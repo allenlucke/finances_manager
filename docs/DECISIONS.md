@@ -474,3 +474,48 @@ row. A suggestion that says "transfer" is ignored here: only the file's own word
 
 **Not yet.** The third tier (a model, local or hosted) and the measured baseline on a synthetic
 twin of the real month; the roadmap's "done when" still stands.
+
+### D-23 — A family's totals: anchored balances, and transfers that are believed
+*Decided 2026-12-22 with Allen, after a six-month made-up family with known answers came out wrong
+while every suite was green. Amends D-22.*
+
+**A balance starts from what the bank said.** `v_account_balance` summed imported rows from zero, so
+any account not imported from its first day was off by its starting balance — and reconciliation,
+which did use the opening balance, reported no difference. Now the newest checkpoint is the starting
+point and only rows after it (by posted date) are added. A checkpoint is a statement's closing
+balance or one a person states (`POST /accounts/{id}/balance`), which is also how a house, a car, a
+401(k) at an unsupported custodian, or a card whose file carries no balance gets a value. A bank's own
+figure replaces a stated one for the same day; a stated one is never reported as a mismatch. An account
+with rows and no checkpoint says "no starting balance" on screen.
+
+**Transfers follow the same 0.90 bar as categories.** D-22 ignored a rule that said "transfer", so a
+card payment or an investment seen from checking counted as spending on top of what it paid for.
+Wording that can only mean the person's own accounts is graded 0.90 and applied; looser wording waits
+in the queue with a yes/no. `TransferMatcher` links the two halves when both are known, and only
+*suggests* when one half is known and an equal, opposite amount sits in another account that week. A
+person's "not a transfer" is final.
+
+**Two identical charges on one day are two charges.** Rows alike on every field are numbered within
+their file, and the number is part of the second one's identity. A re-import counts the same way.
+
+**The account a person picks is the link** when neither it nor the file is linked elsewhere.
+
+**Owner is a label, not a login.** Two adults and "Joint" need telling apart; the one login stays (V6).
+
+### D-24 — What Feeling Froggy sends, as agreed
+*Settled 2026-12-22 between Allen and the two sessions. Refines D-14a. Neither side is built yet.*
+
+This app pulls, read-only, from `/api/integrations/finance/v1/{accounts,categories,transactions,balances}`
+on the Feeling Froggy side. Exact decimals as strings; a stable UUID per record; a correction is a new
+version of the same id; voids stay in the feed; payments and sales only, not unpaid bills; the
+counterparty of a sale is the channel, never the buyer. `balances` also carries a monthly tithing
+figure (10% of sales, shipping included, sales tax left out).
+
+**Allen's decisions — do not reopen.** Business costs the household paid arrive as `kind: expense`,
+`account_id: null`, `paid_by: "household"`, `tax_claimed` true or false, with nothing owed to anyone.
+There is no LLC formation date, no before/after flag and no tax-category mapping, on either side.
+
+**This app still tracks it.** What the household put into the business is a record here
+(`/reports/paid-for-business`, by year) and is never worded as a debt. Later, perhaps, what that money
+might have become over time. When the feed is built, one purchase must not count twice: once from the
+personal card imported here, once from Feeling Froggy's household expense.

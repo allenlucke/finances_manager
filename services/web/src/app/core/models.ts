@@ -39,13 +39,17 @@ export interface Account {
   mask: string | null;
   /**
    * Where the balance came from. `holdings` means a brokerage snapshot's market value — correct
-   * only as of `balanceAsOf`, which is why both are shown rather than hidden. `transactions` means
-   * the ledger sum.
+   * only as of `balanceAsOf`, which is why both are shown rather than hidden. `checkpoint` means a
+   * statement's balance, or one a person stated, plus what moved after it. `transactions` means
+   * the sum of the rows with no starting balance known, which is wrong for any account that had
+   * money in it before its first import.
    */
-  balanceSource: 'transactions' | 'holdings';
+  balanceSource: 'transactions' | 'holdings' | 'checkpoint';
   balanceAsOf: string | null;
   /** Null unless every position has a known basis; a partial basis is not a basis. */
   costBasis: number | null;
+  /** Whose it is, as a label. Not a login. */
+  owner: string | null;
 }
 
 /** One position in an account's latest snapshot. Market value is a magnitude, never signed. */
@@ -103,6 +107,8 @@ export interface Transaction {
   sourceType: string | null;
   /** On a review row: the open suggestion, if any (M3a). */
   suggestion?: Suggestion | null;
+  /** The set of books the row counts in: its account's, unless it was moved. */
+  ledgerEntityId?: number;
 }
 
 /** What the categorizer proposed for a row, how sure it was, from which tier, and why. */
@@ -114,6 +120,8 @@ export interface Suggestion {
   confidence: number;
   method: 'rule' | 'similarity' | 'model';
   rationale: string | null;
+  /** The suggestion is "this is a transfer between your accounts", not a category. */
+  transfer?: boolean;
 }
 
 export interface SuggestOutcome {
@@ -203,7 +211,7 @@ export interface ReconciliationRow {
    * real discrepancy. `full_history`: computed by summing everything ever, so a difference may
    * only mean the account's early history was never imported.
    */
-  baseline: 'opening_balance' | 'full_history';
+  baseline: 'opening_balance' | 'previous_checkpoint' | 'full_history' | 'stated';
 }
 
 /** Watching the market (M7a). A price is not money: nothing here is summed into a balance. */
@@ -320,6 +328,8 @@ export interface ImportResult {
   /** Rows categorized without a person (M3a), and rows left with a suggestion to review. */
   autoCategorized: number;
   suggested: number;
+  /** Rows recognised as moving between the person's own accounts, so not spending. */
+  transfersMarked: number;
   error: string | null;
   startedAt: string;
   completedAt: string | null;
@@ -758,4 +768,13 @@ export interface SystemStatus {
   activeStrategies: number;
   strategyEvaluateEvery: string;
   notifierConfigured: boolean;
+}
+
+/** What the household has put into a business out of its own accounts. A record, not a debt. */
+export interface PaidForBusiness {
+  ledgerEntityId: number;
+  name: string;
+  count: number;
+  total: number;
+  years: { year: number; count: number; total: number }[];
 }

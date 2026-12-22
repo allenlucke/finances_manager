@@ -49,6 +49,7 @@ public class ImportService {
     static final int MAX_WARNING_LENGTH = 240;
 
     private final CategorizationService categorizations;
+    private final TransferMatcher transferMatcher;
     private final AiServiceClient aiService;
     private final TransactionRepository transactions;
     private final AccountRepository accounts;
@@ -62,7 +63,8 @@ public class ImportService {
                          AccountRepository accounts, ImportBatchRepository batches,
                          ImportBatchRecorder recorder, StatementRepository statements,
                          SecurityRepository securities, HoldingRepository holdings,
-                         CategorizationService categorizations) {
+                         CategorizationService categorizations, TransferMatcher transferMatcher) {
+        this.transferMatcher = transferMatcher;
         this.categorizations = categorizations;
         this.aiService = aiService;
         this.transactions = transactions;
@@ -212,6 +214,33 @@ public class ImportService {
         // that violated a constraint rolled the whole import back and left the batch PENDING with
         // no error, which is the one state the recorder promises never to leave behind.
         try {
+        // A file for one account, uploaded to an account the person chose and never linked: their
+        // choice IS the link. This used to be ignored — the file was refused as "not set up yet"
+        // while the account they had picked sat there — unless they had also typed the last four.
+        // An account already linked, or whose digits differ, still wins over the choice.
+        var fileKeys = parsed.transactions().stream().filter(ParsedTransaction::carriesAccount)
+            .map(ParsedTransaction::accountKey).distinct().toList();
+        Account checkpointOwner = account;
+        if (fileKeys.size() == 1 && parsed.transactions().stream().allMatch(ParsedTransaction::carriesAccount)) {
+            var first = parsed.transactions().getFirst();
+            var owner = resolveAccount(userId, first.accountKey(), first.legacyAccountKey(), first.accountMask());
+            if (owner.isEmpty() && account != null && account.getExternalId() == null
+                    && (account.getMask() == null || account.getMask().isBlank()
+                        || account.getMask().equals(first.accountMask()))) {
+                account.setExternalId(first.accountKey());
+                if (first.accountMask() != null) {
+                    account.setMask(first.accountMask());
+                }
+                accounts.save(account);
+                notes.add("Linked this file's account to " + account.getName()
+                    + ". Later files for it will match on their own.");
+                owner = Optional.of(account);
+            }
+            // The closing balance goes where the rows go. It was recorded on the chosen account
+            // even when the rows were refused or belonged to another one.
+            checkpointOwner = owner.orElse(null);
+        }
+        var seen = new java.util.HashMap<String, Integer>();
         for (var row : parsed.transactions()) {
             // A row that names its own account wins over whatever the caller nominated: a brokerage
             // history spans accounts, and applying all of it to one would be silently wrong.
@@ -237,6 +266,13 @@ public class ImportService {
             // TransactionService.dedupeKey for why there is exactly one implementation.
             String dedupeKey = TransactionService.dedupeKey(target.getId(), row.transactionDate(),
                 row.amount(), row.description(), row.externalId());
+            if (row.externalId() == null || row.externalId().isBlank()) {
+                int occurrence = seen.merge(dedupeKey, 1, Integer::sum);
+                if (occurrence > 1) {
+                    dedupeKey = TransactionService.dedupeKey(target.getId(), row.transactionDate(),
+                        row.amount(), row.description(), null, occurrence);
+                }
+            }
 
             // Includes soft-deleted rows on purpose — see the note above.
             if (transactions.findByAccountIdAndDedupeKey(target.getId(), dedupeKey).isPresent()) {
@@ -279,16 +315,20 @@ public class ImportService {
         if (!newRows.isEmpty()) {
             var outcome = categorizations.suggestFor(userId, newRows);
             notes.addAll(outcome.notes());
-            batch.setCategorizationCounts(outcome.applied(), outcome.suggested() - outcome.applied());
+            batch.setCategorizationCounts(outcome.applied(),
+                outcome.suggested() - outcome.applied() - outcome.transfers());
+            transactions.flush();
+            transferMatcher.match(userId);
+            batch.setTransfersMarked((int) newRows.stream().filter(Transaction::isTransfer).count());
         }
 
         // A checkpoint belongs to one account. A single-account file's summary goes against the
         // nominated account; a multi-statement file names each summary's account by the same key
         // its rows carry, and it is recorded against whichever account those rows resolved to —
         // an account the file named but this system lacks gets no checkpoint, as it got no rows.
-        if (account != null && parsed.statement() != null
+        if (checkpointOwner != null && parsed.statement() != null
                 && parsed.statement().closingBalance() != null) {
-            recordStatement(userId, account, batch, parsed.statement(), notes);
+            recordStatement(userId, checkpointOwner, batch, parsed.statement(), notes);
         }
         for (var summary : parsed.perAccountStatements()) {
             if (summary.closingBalance() == null || summary.accountKey() == null) {
@@ -529,6 +569,15 @@ public class ImportService {
         var existing = statements.findByAccountIdAndPeriodEnd(account.getId(), summary.periodEnd());
         if (existing.isPresent()) {
             var current = existing.get();
+            if ("manual".equals(current.getSource())) {
+                // The bank's own figure replaces one typed in by hand for the same date.
+                current.setSource("import");
+                current.setClosingBalance(summary.closingBalance());
+                current.setOpeningBalance(summary.openingBalance());
+                current.setImportBatch(batch);
+                statements.save(current);
+                return;
+            }
             boolean sameClosing = current.getClosingBalance().compareTo(summary.closingBalance()) == 0;
             boolean sameOpening = java.util.Objects.equals(
                 current.getOpeningBalance() == null ? null : current.getOpeningBalance().stripTrailingZeros(),

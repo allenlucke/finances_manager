@@ -96,6 +96,16 @@ GROUP BY h.user_id, h.account_id, s.as_of;
 -- Fidelity's positions export lists money-market and cash rows (SPAXX, USD) as holdings, so the
 -- snapshot covers uninvested cash too — switching sources drops nothing.
 --
+-- ANCHORED TO WHAT THE BANK SAID (D-23). Nobody imports from the day an account opened, so a sum
+-- of imported rows is only the movement since the first import, not the balance: an account that
+-- started with money in it was wrong by exactly that much, on every screen, while reconciliation
+-- reported zero difference. So the newest checkpoint (a statement's closing balance, or a balance a
+-- person typed in) is the starting point and only rows after it are added. Without a checkpoint the
+-- sum of the rows is all there is. "After" is by posted date where there is one, because that is
+-- the date a statement's cut-off uses.
+--
+-- A holdings snapshot and a checkpoint can both exist; the newer one wins, a tie goes to holdings.
+--
 -- `balance_source` and `balance_as_of` are exposed rather than hidden. A market value is only as
 -- current as its last snapshot, and a stale figure whose date you can see beats a fresh-looking one
 -- that is wrong.
@@ -107,13 +117,18 @@ SELECT a.user_id,
        a.ledger_entity_id,
        a.currency,
        a.is_active,
-       COALESCE(mv.market_value, t.transaction_balance, 0)::NUMERIC(19,4) AS balance,
+       (CASE WHEN x.use_holdings THEN mv.market_value
+             WHEN cp.period_end IS NOT NULL THEN cp.closing_balance + COALESCE(after.moved, 0)
+             ELSE COALESCE(t.transaction_balance, 0) END)::NUMERIC(19,4)  AS balance,
        COALESCE(t.transaction_count, 0)                                   AS transaction_count,
        t.last_activity,
-       CASE WHEN mv.market_value IS NOT NULL THEN 'holdings' ELSE 'transactions' END AS balance_source,
-       mv.as_of                                                           AS balance_as_of,
-       mv.cost_basis,
-       a.mask
+       CASE WHEN x.use_holdings THEN 'holdings'
+            WHEN cp.period_end IS NOT NULL THEN 'checkpoint'
+            ELSE 'transactions' END                                       AS balance_source,
+       CASE WHEN x.use_holdings THEN mv.as_of ELSE cp.period_end END      AS balance_as_of,
+       CASE WHEN x.use_holdings THEN mv.cost_basis END::NUMERIC(19,4)     AS cost_basis,
+       a.mask,
+       a.owner
 FROM account a
 LEFT JOIN (
     SELECT r.account_id,
@@ -123,7 +138,24 @@ LEFT JOIN (
     FROM v_transaction_resolved r
     GROUP BY r.account_id
 ) t ON t.account_id = a.id
-LEFT JOIN v_account_market_value mv ON mv.account_id = a.id;
+LEFT JOIN v_account_market_value mv ON mv.account_id = a.id
+LEFT JOIN LATERAL (
+    SELECT st.period_end, st.closing_balance
+    FROM statement st
+    WHERE st.account_id = a.id
+    ORDER BY st.period_end DESC
+    LIMIT 1
+) cp ON TRUE
+CROSS JOIN LATERAL (
+    SELECT mv.market_value IS NOT NULL
+           AND (cp.period_end IS NULL OR mv.as_of >= cp.period_end) AS use_holdings
+) x
+LEFT JOIN LATERAL (
+    SELECT SUM(r.signed_amount) AS moved
+    FROM v_transaction_resolved r
+    WHERE r.account_id = a.id
+      AND COALESCE(r.posted_date, r.transaction_date) > cp.period_end
+) after ON TRUE;
 
 
 -- Net worth, per entity and overall. Because liabilities are already negative this is a plain SUM:
@@ -228,7 +260,26 @@ SELECT s.user_id,
        CASE WHEN tg.monthly_amount IS NULL THEN NULL
             ELSE (tg.monthly_amount - s.net_amount)::NUMERIC(19,4)
        END AS remaining
-FROM v_monthly_category_spend s
+FROM (
+    SELECT user_id, ledger_entity_id, category_id, category_name, category_kind, month,
+           net_amount, transaction_count
+    FROM v_monthly_category_spend
+    UNION ALL
+    -- A target in a month with no spending is $0 of the budget used, not a missing budget. Only
+    -- months that have begun; a budget for next year is not a report.
+    SELECT DISTINCT t.user_id, t.ledger_entity_id, t.category_id, c.name, c.kind, m.month::DATE,
+           0::NUMERIC(19,4), 0::BIGINT
+    FROM target t
+    JOIN category c ON c.id = t.category_id
+    CROSS JOIN LATERAL generate_series(
+        DATE_TRUNC('month', t.effective_from::TIMESTAMP),
+        LEAST(CURRENT_DATE, COALESCE(t.effective_to - 1, CURRENT_DATE))::TIMESTAMP,
+        INTERVAL '1 month') AS m(month)
+    WHERE NOT EXISTS (
+        SELECT 1 FROM v_monthly_category_spend x
+        WHERE x.user_id = t.user_id AND x.ledger_entity_id = t.ledger_entity_id
+          AND x.category_id = t.category_id AND x.month = m.month::DATE)
+) s
 LEFT JOIN LATERAL (
     SELECT t.cadence,
            (CASE t.cadence
@@ -297,6 +348,11 @@ GROUP BY GROUPING SETS (
 --
 -- Computed once, in a LATERAL, and referenced twice. The previous version wrote the correlated
 -- subquery out twice, which is the kind of duplication that drifts on the next edit.
+--
+-- A THIRD, since D-23: with no opening balance but an earlier checkpoint for the same account, the
+-- earlier closing balance is the opening one ('previous_checkpoint'). OFX/QFX files carry only a
+-- closing balance, so without this every one of them after the first was compared to the whole
+-- history. A balance a person typed in ('stated') asserts a figure rather than testing one.
 CREATE OR REPLACE VIEW v_statement_reconciliation AS
 SELECT st.id AS statement_id,
        st.user_id,
@@ -308,21 +364,38 @@ SELECT st.id AS statement_id,
        c.computed_balance,
        (st.closing_balance - c.computed_balance)::NUMERIC(19,4) AS difference,
        st.reconciled_at,
-       CASE WHEN st.opening_balance IS NULL THEN 'full_history' ELSE 'opening_balance' END AS baseline
+       CASE WHEN st.source = 'manual'           THEN 'stated'
+            WHEN st.opening_balance IS NOT NULL THEN 'opening_balance'
+            WHEN prev.period_end IS NOT NULL    THEN 'previous_checkpoint'
+            ELSE 'full_history' END AS baseline
 FROM statement st
+LEFT JOIN LATERAL (
+    SELECT p.period_end, p.closing_balance
+    FROM statement p
+    WHERE p.account_id = st.account_id AND p.period_end < st.period_end
+    ORDER BY p.period_end DESC
+    LIMIT 1
+) prev ON TRUE
 CROSS JOIN LATERAL (
     SELECT (CASE
+        WHEN st.source = 'manual' THEN st.closing_balance
         WHEN st.opening_balance IS NOT NULL THEN
             st.opening_balance + COALESCE((
                 SELECT SUM(r.signed_amount) FROM v_transaction_resolved r
                 WHERE r.account_id = st.account_id
-                  AND r.transaction_date >= st.period_start
-                  AND r.transaction_date <= st.period_end), 0)
+                  AND COALESCE(r.posted_date, r.transaction_date) >= st.period_start
+                  AND COALESCE(r.posted_date, r.transaction_date) <= st.period_end), 0)
+        WHEN prev.period_end IS NOT NULL THEN
+            prev.closing_balance + COALESCE((
+                SELECT SUM(r.signed_amount) FROM v_transaction_resolved r
+                WHERE r.account_id = st.account_id
+                  AND COALESCE(r.posted_date, r.transaction_date) >  prev.period_end
+                  AND COALESCE(r.posted_date, r.transaction_date) <= st.period_end), 0)
         ELSE
             COALESCE((
                 SELECT SUM(r.signed_amount) FROM v_transaction_resolved r
                 WHERE r.account_id = st.account_id
-                  AND r.transaction_date <= st.period_end), 0)
+                  AND COALESCE(r.posted_date, r.transaction_date) <= st.period_end), 0)
     END)::NUMERIC(19,4) AS computed_balance
 ) c;
 

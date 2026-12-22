@@ -496,3 +496,18 @@ def test_muting_a_series_sends_its_key_and_the_verdict(api):
 def test_system_status_is_a_read(api):
     server.system_status()
     assert api.last.method == "GET" and api.last.url.path == "/api/v1/system/status"
+
+
+def test_a_balance_is_stated_as_a_signed_string_and_money_put_in_is_never_called_owed(api):
+    server.set_balance(3, "-612.40", as_of="2026-07-31")
+    assert api.last.url.path == "/api/v1/accounts/3/balance"
+    assert json.loads(api.last.content) == {"balance": "-612.40", "asOf": "2026-07-31"}
+
+    server.set_books(9, 2)
+    assert api.last.url.path == "/api/v1/transactions/9/books"
+    assert json.loads(api.last.content) == {"ledgerEntityId": 2}
+
+    server.list_transactions(account_id=4, text="coffee")
+    assert api.last.url.params["accountId"] == "4" and api.last.url.params["q"] == "coffee"
+    tools = {t.name: t for t in server.mcp._tool_manager.list_tools()}
+    assert "never describe it as owed" in tools["paid_for_business"].description

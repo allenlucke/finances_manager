@@ -142,4 +142,38 @@
       </mat-card>
     </div>
   }
+
+  <mat-card class="paid">
+    <mat-card-header>
+      <mat-card-title><h2 class="card-title">Paid for the business from home</h2></mat-card-title>
+      <mat-card-subtitle>
+        Purchases on personal accounts that you moved to a business's books, all years
+      </mat-card-subtitle>
+    </mat-card-header>
+    <mat-card-content>
+      @if (paid.error()) {
+        <p class="state-error-inline" role="alert">{{ paid.error() }}</p>
+      } @else if (paid.isEmpty()) {
+        <p class="muted">
+          None yet. On <a routerLink="/transactions">Transactions</a>, change a personal purchase's
+          books to the business and it is counted here.
+        </p>
+      } @else {
+        @for (row of paid.value() ?? []; track row.ledgerEntityId) {
+          <p>
+            <strong>{{ row.name }}: {{ money(row.total) }}</strong> across {{ row.count }}
+            transaction(s)
+            <span class="muted">
+              @for (y of row.years; track y.year) {
+                · {{ y.year }}: {{ money(y.total) }}
+              }
+            </span>
+          </p>
+        }
+        <p class="muted small">
+          Refunds are taken off. This is a record of what you put in, not money owed to you.
+        </p>
+      }
+    </mat-card-content>
+  </mat-card>
 </div>

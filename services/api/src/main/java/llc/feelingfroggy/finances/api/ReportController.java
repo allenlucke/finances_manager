@@ -159,31 +159,37 @@ public class ReportController {
             entityClause = " AND r.ledger_entity_id = ?\n";
             args.add(ledgerEntityId);
         }
+        // Out and in kept apart: netted, a year's uncategorized pay hid its uncategorized spending
+        // and this reported $0 out with $17,489 waiting.
+        var uncategorized = new BigDecimal[] {BigDecimal.ZERO, BigDecimal.ZERO};
         List<CategoryYear> rows = jdbc.query("""
-            SELECT c.id AS category_id, c.name, c.kind, SUM(r.signed_amount) AS total, COUNT(*) AS n
+            SELECT c.id AS category_id, c.name, c.kind, SUM(r.signed_amount) AS total, COUNT(*) AS n,
+                   COALESCE(SUM(r.amount) FILTER (WHERE r.direction = 'debit'), 0) AS money_out,
+                   COALESCE(SUM(r.amount) FILTER (WHERE r.direction = 'credit'), 0) AS money_in
             FROM v_transaction_resolved r LEFT JOIN category c ON c.id = r.category_id
             WHERE r.user_id = ? AND r.transaction_date BETWEEN ? AND ? AND r.is_transfer = false
             """ + entityClause + """
             GROUP BY c.id, c.name, c.kind
             ORDER BY c.kind NULLS LAST, SUM(r.signed_amount)
             """,
-            (rs, i) -> new CategoryYear(rs.getObject("category_id", Long.class), rs.getString("name"),
-                rs.getString("kind"), rs.getBigDecimal("total"), rs.getInt("n")),
+            (rs, i) -> {
+                if (rs.getObject("category_id") == null) {
+                    uncategorized[0] = rs.getBigDecimal("money_out");
+                    uncategorized[1] = rs.getBigDecimal("money_in");
+                }
+                return new CategoryYear(rs.getObject("category_id", Long.class), rs.getString("name"),
+                    rs.getString("kind"), rs.getBigDecimal("total"), rs.getInt("n"));
+            },
             args.toArray());
         BigDecimal income = BigDecimal.ZERO;
         BigDecimal expenses = BigDecimal.ZERO;
-        BigDecimal uncategorizedOut = BigDecimal.ZERO;
-        BigDecimal uncategorizedIn = BigDecimal.ZERO;
+        BigDecimal uncategorizedOut = uncategorized[0];
+        BigDecimal uncategorizedIn = uncategorized[1];
         int uncategorizedCount = 0;
         var categories = new java.util.ArrayList<CategoryYear>();
         for (CategoryYear row : rows) {
             if (row.categoryId() == null) {
                 uncategorizedCount += row.count();
-                if (row.amount().signum() < 0) {
-                    uncategorizedOut = uncategorizedOut.add(row.amount().negate());
-                } else {
-                    uncategorizedIn = uncategorizedIn.add(row.amount());
-                }
                 continue;
             }
             if ("income".equals(row.kind())) {
@@ -200,6 +206,43 @@ public class ReportController {
             (rs, i) -> rs.getString("name"), ledgerEntityId, currentUser.id()).stream().findFirst().orElse(null);
         return new YearReview(y, ledgerEntityId, entityName, income, expenses, income.subtract(expenses),
             uncategorizedOut, uncategorizedIn, uncategorizedCount, categories);
+    }
+
+    /**
+     * What the household has put into a business out of its own accounts: rows on a personal
+     * account counted in a business's books, by year, net of refunds. A record, not a debt — nobody
+     * is expected to pay it back (Allen, 2026-12-22, D-24).
+     */
+    @GetMapping("/paid-for-business")
+    public List<PaidForBusiness> paidForBusiness() {
+        var byBusiness = new java.util.LinkedHashMap<Long, PaidForBusiness>();
+        jdbc.query("""
+            SELECT e.id, e.name, EXTRACT(YEAR FROM r.transaction_date)::INT AS year,
+                   COUNT(*) AS n, SUM(-r.signed_amount) AS total
+            FROM v_transaction_resolved r
+            JOIN account a ON a.id = r.account_id
+            JOIN ledger_entity home ON home.id = a.ledger_entity_id AND home.kind = 'personal'
+            JOIN ledger_entity e ON e.id = r.ledger_entity_id AND e.kind = 'business'
+            WHERE r.user_id = ? AND r.is_transfer = false
+            GROUP BY e.id, e.name, year ORDER BY e.name, year
+            """,
+            rs -> {
+                var year = new PaidYear(rs.getInt("year"), rs.getInt("n"), rs.getBigDecimal("total"));
+                byBusiness.merge(rs.getLong("id"),
+                    new PaidForBusiness(rs.getLong("id"), rs.getString("name"), year.count(), year.total(), List.of(year)),
+                    (have, more) -> new PaidForBusiness(have.ledgerEntityId(), have.name(),
+                        have.count() + more.count(), have.total().add(more.total()),
+                        java.util.stream.Stream.concat(have.years().stream(), more.years().stream()).toList()));
+            },
+            currentUser.id());
+        return List.copyOf(byBusiness.values());
+    }
+
+    public record PaidYear(int year, int count, BigDecimal total) {
+    }
+
+    public record PaidForBusiness(Long ledgerEntityId, String name, int count, BigDecimal total,
+                                  List<PaidYear> years) {
     }
 
     /** The same year as a file: one row per category, then the summary lines. */
@@ -263,7 +306,7 @@ public class ReportController {
                                    int uncategorizedCount, int transactionCount) {
     }
 
-    /** @param baseline {@code opening_balance} or {@code full_history} — see the method above */
+    /** @param baseline {@code opening_balance}, {@code previous_checkpoint}, {@code full_history} or {@code stated} — see the method above */
     public record ReconciliationRow(Long statementId, Long accountId, LocalDate periodStart,
                                     LocalDate periodEnd, BigDecimal closingBalance,
                                     BigDecimal computedBalance, BigDecimal difference,

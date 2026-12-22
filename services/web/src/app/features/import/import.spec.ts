@@ -55,6 +55,7 @@ describe('ImportComponent', () => {
     duplicateCount: 0,
     autoCategorized: 0,
     suggested: 0,
+    transfersMarked: 0,
     error: null,
     startedAt: '2026-09-12T00:00:00Z',
     completedAt: '2026-09-12T00:00:01Z',
@@ -329,5 +330,34 @@ describe('ImportComponent', () => {
     const text = (fixture.nativeElement as HTMLElement).textContent ?? '';
     expect(text).toContain('3 applied automatically, 1 accepted, 1 corrected');
     expect(text).toContain('80% right of 5 judged');
+  });
+
+  it('a suggested transfer can be accepted or refused', () => {
+    component['reviewPage'].value.set(
+      page([
+        reviewRow({
+          categoryId: null,
+          categoryName: null,
+          suggestedName: null,
+          confidence: 0.85,
+          method: 'rule',
+          rationale: 'Same amount, opposite direction, on Card on 2026-08-08',
+          transfer: true,
+        }),
+      ]),
+    );
+    fixture.detectChanges();
+    const element = fixture.nativeElement as HTMLElement;
+    expect(element.textContent).toContain('Suggested: a transfer between your accounts');
+    expect(element.textContent).toContain('Same amount, opposite direction');
+    (
+      element.querySelector(
+        'button[aria-label="Accept transfer for NETFLIX.COM"]',
+      ) as HTMLButtonElement
+    ).click();
+    const request = backend.expectOne('/api/v1/transactions/7/transfer');
+    expect(request.request.body).toEqual({ transfer: true });
+    request.flush({});
+    backend.match(() => true).forEach((r) => r.flush([]));
   });
 });

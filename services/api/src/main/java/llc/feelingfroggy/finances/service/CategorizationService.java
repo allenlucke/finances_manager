@@ -40,7 +40,10 @@ import org.springframework.transaction.annotation.Transactional;
  * that record is what the accuracy figure is measured from and what the next tier will learn from.
  *
  * <p>A suggestion of nothing ({@code method="none"}) is never a row. A suggestion that says
- * "transfer" is ignored here: only the file's own word marks a transfer (CLAUDE.md).
+ * "transfer" follows the same bar (D-23): unmistakable wording — "CHASE CREDIT CRD", the person's own
+ * brokerage — is applied, looser wording waits. It used to be ignored, so every card payment and
+ * investment seen from checking counted as spending on top of the purchases it paid for. A row a
+ * person has said is not a transfer is never called one again.
  */
 @Service
 public class CategorizationService {
@@ -48,7 +51,8 @@ public class CategorizationService {
     private static final Logger log = LoggerFactory.getLogger(CategorizationService.class);
     static final BigDecimal APPLY_AT = new BigDecimal("0.90");
 
-    public record Outcome(int considered, int suggested, int applied, List<String> notes) {
+    /** @param transfers rows marked as transfers, beside {@code applied} categories */
+    public record Outcome(int considered, int suggested, int applied, int transfers, List<String> notes) {
     }
 
     public record Stats(long open, long applied, long accepted, long corrected, long rejected,
@@ -56,7 +60,7 @@ public class CategorizationService {
     }
 
     private record Candidate(Category category, String name, BigDecimal confidence,
-                             CategorizationMethod method, String rationale) {
+                             CategorizationMethod method, String rationale, boolean transfer) {
     }
 
     private final CategorizationRepository categorizations;
@@ -85,7 +89,7 @@ public class CategorizationService {
             .toList();
         var notes = new ArrayList<String>();
         if (rows.isEmpty()) {
-            return new Outcome(0, 0, 0, notes);
+            return new Outcome(0, 0, 0, 0, notes);
         }
         Map<String, Category> byName = new HashMap<>();
         for (Category c : categories.findByUserIdOrderByName(userId)) {
@@ -116,7 +120,7 @@ public class CategorizationService {
             BigDecimal confidence = share.multiply(base).setScale(4, RoundingMode.HALF_UP);
             best.put(row.getId(), new Candidate(category, category.getName(), confidence, CategorizationMethod.SIMILARITY,
                 "Matched " + total + " earlier row" + (total == 1 ? "" : "s") + " from " + key + ", "
-                    + top.getValue() + " of them " + category.getName()));
+                    + top.getValue() + " of them " + category.getName(), false));
         }
 
         // Tier: the rules, per account type. The higher confidence wins.
@@ -139,8 +143,11 @@ public class CategorizationService {
             }
             for (var s : suggestions) {
                 Transaction row = byKey.get(s.dedupeKey());
-                if (row == null || s.category() == null || s.isTransfer() || "none".equals(s.method())
+                if (row == null || s.category() == null && !s.isTransfer() || "none".equals(s.method())
                     || !"rule".equals(s.method()) && !"model".equals(s.method())) {
+                    continue;
+                }
+                if (s.isTransfer() && saidNotATransfer(row)) {
                     continue;
                 }
                 BigDecimal confidence = BigDecimal.valueOf(s.confidence()).setScale(4, RoundingMode.HALF_UP);
@@ -148,25 +155,37 @@ public class CategorizationService {
                 if (existing != null && existing.confidence().compareTo(confidence) >= 0) {
                     continue;
                 }
-                Category category = byName.get(s.category().strip().toLowerCase(Locale.ROOT));
-                best.put(row.getId(), new Candidate(category, s.category(), confidence,
+                Category category = s.isTransfer() ? null
+                    : byName.get(s.category().strip().toLowerCase(Locale.ROOT));
+                best.put(row.getId(), new Candidate(category, s.isTransfer() ? null : s.category(), confidence,
                     "model".equals(s.method()) ? CategorizationMethod.MODEL : CategorizationMethod.RULE,
-                    s.rationale()));
+                    s.rationale(), s.isTransfer()));
             }
         }
 
         Instant now = Instant.now(clock);
         int applied = 0;
+        int transfers = 0;
         for (Transaction row : rows) {
             Candidate c = best.get(row.getId());
             if (c == null) {
                 continue;
             }
-            categorizations.findOpenFor(row.getId()).ifPresent(categorizations::delete);
+            categorizations.findOpenFor(row.getId()).ifPresent(open -> {
+                categorizations.delete(open);
+                categorizations.flush();
+            });
             var record = new Categorization(row, c.category(), c.confidence(), c.method());
             record.setUserId(userId);
             record.setRationale(c.rationale());
             record.setSuggestedName(c.name());
+            record.setSuggestedTransfer(c.transfer());
+            if (c.transfer() && c.confidence().compareTo(APPLY_AT) >= 0) {
+                row.markAsTransfer(null);
+                transactions.save(row);
+                record.applied(now);
+                transfers++;
+            }
             if (c.category() != null && c.confidence().compareTo(APPLY_AT) >= 0) {
                 row.setCategory(c.category());
                 transactions.save(row);
@@ -176,7 +195,7 @@ public class CategorizationService {
             categorizations.save(record);
         }
         log.info("categorization considered={} suggested={} applied={}", rows.size(), best.size(), applied);
-        return new Outcome(rows.size(), best.size(), applied, notes);
+        return new Outcome(rows.size(), best.size(), applied, transfers, notes);
     }
 
     /** Everything in the review queue, up to a sensible page. */
@@ -200,7 +219,9 @@ public class CategorizationService {
             return;
         }
         Instant now = Instant.now(clock);
-        if (chosen == null) {
+        if (c.isSuggestedTransfer() && chosen != null) {
+            c.correct(chosen, now);
+        } else if (chosen == null) {
             c.reject(now);
         } else if (c.getSuggestedCategory() != null && chosen.getId().equals(c.getSuggestedCategory().getId())) {
             c.accept(now);
@@ -211,6 +232,36 @@ public class CategorizationService {
             c.correct(chosen, now);
         }
         categorizations.save(c);
+    }
+
+    /** The person said this row is, or is not, a transfer: the same signal, for the same record. */
+    @Transactional
+    public void resolvedAsTransfer(Transaction row, boolean transfer) {
+        var latest = categorizations.findTopByTransactionIdOrderByIdDesc(row.getId()).orElse(null);
+        Instant now = Instant.now(clock);
+        if (latest != null && (latest.getResolution() == null || latest.getResolution() == Resolution.APPLIED)) {
+            if (latest.isSuggestedTransfer() == transfer) {
+                latest.accept(now);
+            } else {
+                latest.reject(now);
+            }
+            categorizations.save(latest);
+        }
+        if (!transfer && !saidNotATransfer(row)) {
+            // The file's own word marked it, so there was no suggestion to reject. Remember the
+            // answer anyway, or the next "suggest" would mark it again.
+            var record = new Categorization(row, null, BigDecimal.ZERO, CategorizationMethod.RULE);
+            record.setUserId(row.getUserId());
+            record.setSuggestedTransfer(true);
+            record.reject(now);
+            categorizations.save(record);
+        }
+    }
+
+    private boolean saidNotATransfer(Transaction row) {
+        return categorizations.findByTransactionIdOrderByIdDesc(row.getId()).stream()
+            .anyMatch(c -> c.isSuggestedTransfer()
+                && (c.getResolution() == Resolution.REJECTED || c.getResolution() == Resolution.CORRECTED));
     }
 
     /** How the suggestions have done, from what people decided. Measured, not felt. */

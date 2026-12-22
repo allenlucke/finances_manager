@@ -2,6 +2,7 @@ import { Component, computed, inject, signal } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
 import { MatCardModule } from '@angular/material/card';
+import { MatCheckboxModule } from '@angular/material/checkbox';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatIconModule } from '@angular/material/icon';
 import { MatInputModule } from '@angular/material/input';
@@ -10,9 +11,10 @@ import { MatSelectModule } from '@angular/material/select';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { MatTableModule } from '@angular/material/table';
 import { MatTooltipModule } from '@angular/material/tooltip';
+import { Observable } from 'rxjs';
 import { ApiClient } from '../../core/api';
 import { LoadState } from '../../core/load-state';
-import { amountClass, money } from '../../core/money';
+import { amountClass, money, today } from '../../core/money';
 import { Account, Holding, LedgerEntity, NetWorthRow } from '../../core/models';
 
 /** Accounts and their balances, what each brokerage holds, and the form to add an account. */
@@ -22,6 +24,7 @@ import { Account, Holding, LedgerEntity, NetWorthRow } from '../../core/models';
     ReactiveFormsModule,
     MatCardModule,
     MatTableModule,
+    MatCheckboxModule,
     MatFormFieldModule,
     MatInputModule,
     MatSelectModule,
@@ -57,11 +60,13 @@ export class AccountsComponent {
     { value: 'savings', label: 'Savings' },
     { value: 'credit_card', label: 'Credit card' },
     { value: 'brokerage', label: 'Brokerage' },
-    { value: 'loan', label: 'Loan' },
+    { value: 'retirement', label: 'Retirement (401k, IRA)' },
+    { value: 'property', label: 'Property (home, car)' },
+    { value: 'loan', label: 'Loan or mortgage' },
     { value: 'cash', label: 'Cash' },
   ];
 
-  protected readonly columns = ['name', 'type', 'entity', 'mask', 'balance'];
+  protected readonly columns = ['name', 'type', 'entity', 'owner', 'mask', 'balance', 'actions'];
   protected readonly holdingColumns = ['symbol', 'quantity', 'price', 'value', 'gain'];
 
   protected readonly form = this.forms.nonNullable.group({
@@ -72,7 +77,83 @@ export class AccountsComponent {
     // Last four only: docs/SECURITY.md is explicit that full account numbers are not stored
     // without a concrete reason.
     mask: ['', [Validators.pattern(/^\d{0,4}$/)]],
+    owner: ['', Validators.maxLength(60)],
   });
+
+  /** The account being corrected, and the one whose balance is being stated. One at a time. */
+  protected readonly editing = signal<Account | null>(null);
+  protected readonly notice = signal<string | null>(null);
+  protected readonly editForm = this.forms.nonNullable.group({
+    name: ['', [Validators.required, Validators.maxLength(160)]],
+    accountType: ['', Validators.required],
+    ledgerEntityId: [0, Validators.required],
+    mask: ['', Validators.pattern(/^\d{0,4}$/)],
+    owner: ['', Validators.maxLength(60)],
+    active: [true],
+  });
+  protected readonly balanceForm = this.forms.nonNullable.group({
+    // A string to the server, like every amount. The sign is ours to add: people know what they
+    // owe, not which way this ledger writes it.
+    amount: ['', [Validators.required, Validators.pattern(/^\d+(\.\d{1,2})?$/)]],
+    asOf: [today(), Validators.required],
+  });
+
+  protected owes(account: Account): boolean {
+    return account.accountType === 'credit_card' || account.accountType === 'loan';
+  }
+
+  protected typeLabel(value: string): string {
+    return this.accountTypes.find((t) => t.value === value)?.label ?? value.replace('_', ' ');
+  }
+
+  protected edit(account: Account): void {
+    this.notice.set(null);
+    this.editing.set(account);
+    this.editForm.reset({
+      name: account.name,
+      accountType: account.accountType,
+      ledgerEntityId: account.ledgerEntityId,
+      mask: account.mask ?? '',
+      owner: account.owner ?? '',
+      active: account.active,
+    });
+    this.balanceForm.reset({ amount: '', asOf: today() });
+  }
+
+  protected saveEdit(): void {
+    const account = this.editing();
+    if (!account || this.editForm.invalid || this.saving()) return;
+    this.finish(this.api.updateAccount(account.id, this.editForm.getRawValue()), 'Account saved');
+  }
+
+  protected saveBalance(): void {
+    const account = this.editing();
+    if (!account || this.balanceForm.invalid || this.saving()) return;
+    const { amount, asOf } = this.balanceForm.getRawValue();
+    const signed = this.owes(account) && Number(amount) !== 0 ? `-${amount}` : amount;
+    this.finish(this.api.stateBalance(account.id, signed, asOf), 'Balance saved');
+  }
+
+  private finish(request: Observable<Account>, done: string): void {
+    this.saving.set(true);
+    request.subscribe({
+      next: () => {
+        this.saving.set(false);
+        this.editing.set(null);
+        this.notice.set(null);
+        this.reload();
+        this.snackBar.open(done, undefined, { duration: 2500 });
+      },
+      error: (error: { status?: number; error?: { detail?: string | null } | null }) => {
+        this.saving.set(false);
+        this.notice.set(
+          error?.status === 409
+            ? 'Another account in the same books already has that name.'
+            : error?.error?.detail || 'Could not save that.',
+        );
+      },
+    });
+  }
 
   /**
    * From the API, not summed here. The first version did `reduce((sum, a) => sum + Number(a.balance))`
@@ -129,6 +210,7 @@ export class AccountsComponent {
         accountType: value.accountType,
         ledgerEntityId: value.ledgerEntityId,
         mask: value.mask || null,
+        owner: value.owner || null,
       })
       .subscribe({
         next: () => {

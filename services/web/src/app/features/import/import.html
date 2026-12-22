@@ -108,6 +108,9 @@
             } @else {
               {{ result.rowCount }} row(s) read — <strong>{{ result.appliedCount }}</strong> added,
               <strong>{{ result.duplicateCount }}</strong> already present.
+              @if (result.transfersMarked) {
+                <strong>{{ result.transfersMarked }}</strong> recognised as transfers, not spending.
+              }
               @if (result.autoCategorized || result.suggested) {
                 <strong>{{ result.autoCategorized }}</strong> categorized automatically,
                 <strong>{{ result.suggested }}</strong> with a suggestion to review below.
@@ -247,7 +250,24 @@
                 @if (row.suggestion; as s) {
                   <div class="suggestion">
                     <span class="muted">Suggested: {{ suggestionText(s) }}</span>
-                    @if (s.categoryId !== null) {
+                    @if (s.transfer) {
+                      <button
+                        mat-stroked-button
+                        type="button"
+                        (click)="markTransfer(row, true)"
+                        [attr.aria-label]="'Accept transfer for ' + row.description"
+                      >
+                        Yes, a transfer
+                      </button>
+                      <button
+                        mat-button
+                        type="button"
+                        (click)="markTransfer(row, false)"
+                        [attr.aria-label]="'Not a transfer: ' + row.description"
+                      >
+                        No, it is spending
+                      </button>
+                    } @else if (s.categoryId !== null) {
                       <button
                         mat-stroked-button
                         type="button"
@@ -283,6 +303,16 @@
                     <mat-option [value]="category.id">{{ category.name }}</mat-option>
                   }
                 </mat-select>
+                @if (!row.suggestion?.transfer) {
+                  <button
+                    mat-button
+                    type="button"
+                    (click)="markTransfer(row, true)"
+                    [attr.aria-label]="'It is a transfer: ' + row.description"
+                  >
+                    It's a transfer
+                  </button>
+                }
               </td>
             </ng-container>
           </table>

@@ -593,6 +593,20 @@ stays quiet on a quiet day, and every run is recorded with what it said and whet
 through. Reminders live beside the list: once or on a cadence, with a lead time, done advancing a
 recurring one. Eight MCP tools.
 
+## M10 — A family's books (D-23), built 2026-12-22
+
+A scan with a made-up family and known answers found the checking balance off by its starting money
+and spending overstated by every card payment and investment. Fixed: anchored balances, transfers
+believed and matched, identical same-day charges kept, a chosen account linked, the year's
+uncategorized money in and out kept apart, targets shown at $0. Added: stated balances, retirement and
+property accounts, an owner label, account editing and closing, category renaming (API and MCP), marking
+a transfer from any row, moving a row to another set of books with the yearly total of what the
+household put in, and filtering the ledger by account or text. V17.
+
+**Next:** real Chase and CommunityAmerica files; the Feeling Froggy pull (D-24); splitting one
+purchase; positions from other custodians; allocation, returns and dividends across accounts; a
+second login if it is wanted; PDF statements for the older years.
+
 ## M9 — The ledger's rhythm (D-21), built 2026-09-26
 
 `net_worth_snapshot` (V14). `RecurringService` finds recurring charges in the last four hundred

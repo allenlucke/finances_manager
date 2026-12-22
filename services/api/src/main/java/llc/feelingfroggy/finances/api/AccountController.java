@@ -1,5 +1,10 @@
 package llc.feelingfroggy.finances.api;
 
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.transaction.annotation.Transactional;
+import llc.feelingfroggy.finances.repo.StatementRepository;
+import llc.feelingfroggy.finances.domain.Statement;
+import llc.feelingfroggy.finances.domain.DomainRuleViolation;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
@@ -31,9 +36,14 @@ public class AccountController {
     private final LedgerEntityRepository entities;
     private final JdbcTemplate jdbc;
     private final CurrentUser currentUser;
+    private final StatementRepository statements;
+    private final java.time.Clock clock;
 
     public AccountController(AccountRepository accounts, LedgerEntityRepository entities,
-                             JdbcTemplate jdbc, CurrentUser currentUser) {
+                             JdbcTemplate jdbc, CurrentUser currentUser,
+                             StatementRepository statements, java.time.Clock clock) {
+        this.statements = statements;
+        this.clock = clock;
         this.accounts = accounts;
         this.entities = entities;
         this.jdbc = jdbc;
@@ -46,7 +56,7 @@ public class AccountController {
         return jdbc.query("""
             SELECT account_id, account_name, account_type, ledger_entity_id, currency,
                    is_active, balance, transaction_count, last_activity,
-                   balance_source, balance_as_of, cost_basis, mask
+                   balance_source, balance_as_of, cost_basis, mask, owner
             FROM v_account_balance
             WHERE user_id = ?
             ORDER BY is_active DESC, account_name
@@ -67,6 +77,7 @@ public class AccountController {
         // The stable link an import reported. Setting it here means the very next import of that
         // file matches exactly, with nobody typing an account number.
         account.setExternalId(request.externalId());
+        account.setOwner(request.owner());
         if (request.currency() != null) {
             account.setCurrency(request.currency());
         }
@@ -74,7 +85,75 @@ public class AccountController {
 
         return new AccountView(saved.getId(), saved.getName(), saved.getAccountType().code(),
             entity.getId(), saved.getCurrency(), saved.isActive(), BigDecimal.ZERO, 0, null,
-            "transactions", null, null, saved.getMask());
+            "transactions", null, null, saved.getMask(), saved.getOwner());
+    }
+
+    /**
+     * Corrects an account. Only the fields given change; its transactions and its import link stay.
+     * Closing one ({@code active=false}) keeps its history and takes it off the pickers.
+     */
+    @PutMapping("/{id}")
+    @Transactional
+    public AccountView update(@PathVariable Long id, @Valid @RequestBody UpdateAccount request) {
+        Long userId = currentUser.id();
+        var account = accounts.findByIdAndUserId(id, userId)
+            .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+        if (request.name() != null && !request.name().isBlank()) {
+            account.setName(request.name().strip());
+        }
+        if (request.accountType() != null) {
+            account.setAccountType(request.accountType());
+        }
+        if (request.ledgerEntityId() != null) {
+            account.setLedgerEntity(entities.findByIdAndUserId(request.ledgerEntityId(), userId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.BAD_REQUEST, "Unknown entity")));
+        }
+        if (request.mask() != null) {
+            account.setMask(request.mask().isBlank() ? null : request.mask());
+        }
+        if (request.owner() != null) {
+            account.setOwner(request.owner());
+        }
+        if (request.active() != null) {
+            account.setActive(request.active());
+        }
+        accounts.saveAndFlush(account);
+        return get(id).getBody();
+    }
+
+    /**
+     * States what the account was worth at the end of a day, signed (negative is owed). The way in
+     * for everything no file gives a balance for: a card whose CSV has none, a 401(k) at a custodian
+     * this app cannot read, a house. It anchors the balance; rows after that day are added to it.
+     */
+    @PostMapping("/{id}/balance")
+    @Transactional
+    public AccountView stateBalance(@PathVariable Long id, @Valid @RequestBody StateBalance request) {
+        Long userId = currentUser.id();
+        var account = accounts.findByIdAndUserId(id, userId)
+            .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+        LocalDate asOf = request.asOf() == null ? LocalDate.now(clock) : request.asOf();
+        if (asOf.isAfter(LocalDate.now(clock))) {
+            throw new DomainRuleViolation("A balance is something that was true on a day, so the date cannot be in the future.");
+        }
+        var existing = statements.findByAccountIdAndPeriodEnd(id, asOf);
+        if (existing.isPresent() && !"manual".equals(existing.get().getSource())) {
+            throw new DomainRuleViolation("An imported statement already gives this account's balance on "
+                + asOf + ". Remove that checkpoint first if it is wrong.");
+        }
+        existing.ifPresentOrElse(current -> {
+            current.setClosingBalance(request.balance());
+            statements.saveAndFlush(current);
+        }, () -> statements.saveAndFlush(Statement.stated(userId, account, asOf, request.balance())));
+        return get(id).getBody();
+    }
+
+    public record UpdateAccount(@Size(max = 160) String name, AccountType accountType, Long ledgerEntityId,
+                                @Size(max = 4) String mask, @Size(max = 60) String owner, Boolean active) {
+    }
+
+    /** @param balance signed: negative means owed */
+    public record StateBalance(@NotNull BigDecimal balance, LocalDate asOf) {
     }
 
     @GetMapping("/{id}")
@@ -85,7 +164,7 @@ public class AccountController {
         var rows = jdbc.query("""
             SELECT account_id, account_name, account_type, ledger_entity_id, currency,
                    is_active, balance, transaction_count, last_activity,
-                   balance_source, balance_as_of, cost_basis, mask
+                   balance_source, balance_as_of, cost_basis, mask, owner
             FROM v_account_balance
             WHERE user_id = ? AND account_id = ?
             """, this::toView, currentUser.id(), id);
@@ -106,12 +185,14 @@ public class AccountController {
             rs.getString("balance_source"),
             rs.getObject("balance_as_of", LocalDate.class),
             rs.getBigDecimal("cost_basis"),
-            rs.getString("mask"));
+            rs.getString("mask"),
+            rs.getString("owner"));
     }
 
     /**
      * @param balanceSource {@code holdings} when the balance is the market value of a positions
-     *     snapshot, {@code transactions} when it is the sum of the ledger. A brokerage switches to
+     *     snapshot, {@code checkpoint} when it is a statement's or a person's
+     *     figure plus what moved since, {@code transactions} when it is the sum of the ledger. A brokerage switches to
      *     the former the moment a positions file is imported, because summing the cash paid in
      *     understates it by every dollar of growth.
      * @param balanceAsOf the snapshot's date, null for a transaction-derived balance. Surfaced so
@@ -125,7 +206,9 @@ public class AccountController {
                               /** Last four, for recognising the account. Stored on creation and,
                                * until now, never returned — the UI had a "Number" column that
                                * rendered a dash on every row, forever. */
-                              String mask) {
+                              String mask,
+                              /** Whose it is, as a label. */
+                              String owner) {
     }
 
     public record CreateAccount(
@@ -135,6 +218,7 @@ public class AccountController {
         @Size(max = 4) String mask,
         @Size(min = 3, max = 3) String currency,
         /** Opaque link reported by an import; never an account number. */
-        @Size(max = 255) String externalId) {
+        @Size(max = 255) String externalId,
+        @Size(max = 60) String owner) {
     }
 }

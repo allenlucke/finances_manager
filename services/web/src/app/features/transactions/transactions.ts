@@ -18,7 +18,7 @@ import { debounceTime } from 'rxjs';
 import { ApiClient } from '../../core/api';
 import { LoadState } from '../../core/load-state';
 import { amountClass, isoDate, money } from '../../core/money';
-import { Account, Category, Direction, Page, Transaction } from '../../core/models';
+import { Account, Category, Direction, LedgerEntity, Page, Transaction } from '../../core/models';
 
 /** The ledger: browse a date range, add entries, recategorize, delete, and undo a delete. */
 @Component({
@@ -58,6 +58,12 @@ export class TransactionsComponent {
   // money by hand.
   protected readonly accounts = new LoadState<Account[]>('Could not load accounts.');
   protected readonly categories = new LoadState<Category[]>('Could not load categories.');
+  protected readonly entities = new LoadState<LedgerEntity[]>('Could not load the sets of books.');
+  protected readonly entityList = computed(() => this.entities.value() ?? []);
+  protected readonly filter = this.forms.nonNullable.group({
+    accountId: [null as number | null],
+    q: [''],
+  });
   protected readonly accountList = computed(() => this.accounts.value() ?? []);
   protected readonly categoryList = computed(() => this.categories.value() ?? []);
   protected readonly saving = signal(false);
@@ -152,6 +158,8 @@ export class TransactionsComponent {
       }
     });
     this.categories.run(this.api.categories());
+    this.entities.run(this.api.entities());
+    this.filter.valueChanges.pipe(debounceTime(250)).subscribe(() => this.reload());
 
     // Clearing the category when marking a transfer mirrors the server, which refuses a
     // categorized transfer outright — the budget was already charged at purchase.
@@ -202,7 +210,7 @@ export class TransactionsComponent {
       return;
     }
     this.rangeError.set(null);
-    this.ledger.run(this.api.transactions(start, end, 0, this.pageSize));
+    this.ledger.run(this.api.transactions(start, end, 0, this.pageSize, this.filter.getRawValue()));
     if (this.showDeleted()) {
       this.deleted.run(this.api.deletedTransactions());
     }
@@ -294,6 +302,31 @@ export class TransactionsComponent {
         );
         // Reload on failure too. The select is bound one-way, so without this it kept showing
         // the category the server had just refused — the message said no, the row said yes.
+        this.reload();
+      },
+    });
+  }
+
+  protected markTransfer(row: Transaction): void {
+    this.api.setTransfer(row.id, true).subscribe({
+      next: () => {
+        this.reload();
+        this.snackBar.open('Marked as a transfer. It no longer counts as spending.', undefined, {
+          duration: 4000,
+        });
+      },
+      error: () => this.snackBar.open('Could not change that.', undefined, { duration: 5000 }),
+    });
+  }
+
+  /** Counts the row in another set of books. The account it was paid from does not change. */
+  protected setBooks(row: Transaction, ledgerEntityId: number): void {
+    this.api.setBooks(row.id, ledgerEntityId).subscribe({
+      next: () => this.reload(),
+      error: (error: { error?: { detail?: string | null } | null }) => {
+        this.snackBar.open(error?.error?.detail || 'Could not change the books.', undefined, {
+          duration: 5000,
+        });
         this.reload();
       },
     });

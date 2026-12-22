@@ -342,19 +342,17 @@ describe('StrategiesComponent', () => {
     fixture.detectChanges();
 
     button('Evaluate now')!.click();
-    backend
-      .expectOne('/api/v1/strategies/evaluate')
-      .flush([
-        {
-          strategyId: 4,
-          name: 'Fast cross',
-          symbol: 'AAPL',
-          action: 'buy',
-          reason: 'SMA5 crossed above SMA20',
-          orderId: 7,
-          note: 'draft proposed',
-        },
-      ]);
+    backend.expectOne('/api/v1/strategies/evaluate').flush([
+      {
+        strategyId: 4,
+        name: 'Fast cross',
+        symbol: 'AAPL',
+        action: 'buy',
+        reason: 'SMA5 crossed above SMA20',
+        orderId: 7,
+        note: 'draft proposed',
+      },
+    ]);
     backend.expectOne('/api/v1/strategies').flush([saved]);
     fixture.detectChanges();
 

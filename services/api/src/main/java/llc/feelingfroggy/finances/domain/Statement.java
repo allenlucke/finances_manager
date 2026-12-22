@@ -47,6 +47,10 @@ public class Statement extends UserOwned {
     @Column(name = "reconciled_at")
     private Instant reconciledAt;
 
+    /** {@code import} from a file, {@code manual} when a person typed the balance in. */
+    @Column(name = "source", nullable = false, length = 10)
+    private String source = "import";
+
     protected Statement() {
     }
 
@@ -57,6 +61,21 @@ public class Statement extends UserOwned {
         this.periodStart = periodStart;
         this.periodEnd = periodEnd;
         this.closingBalance = closingBalance;
+    }
+
+    /** A balance a person stated for a date. It anchors the account and is never a mismatch. */
+    public static Statement stated(Long userId, Account account, LocalDate asOf, BigDecimal balance) {
+        var statement = new Statement(userId, account, asOf, asOf, balance);
+        statement.source = "manual";
+        return statement;
+    }
+
+    public String getSource() {
+        return source;
+    }
+
+    public void setSource(String source) {
+        this.source = source;
     }
 
     public Account getAccount() {

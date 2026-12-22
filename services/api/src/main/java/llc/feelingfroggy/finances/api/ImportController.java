@@ -165,7 +165,7 @@ public class ImportController {
                                 * did not.
                                 */
                                List<String> warnings,
-                               int autoCategorized, int suggested) {
+                               int autoCategorized, int suggested, int transfersMarked) {
         static ImportResult of(ImportBatch batch, List<ImportService.UnlinkedAccount> unlinked) {
             return new ImportResult(batch.getId(),
                 batch.getAccount() == null ? null : batch.getAccount().getId(),
@@ -174,7 +174,7 @@ public class ImportController {
                 batch.getStartedAt(), batch.getCompletedAt(),
                 unlinked.stream().map(UnlinkedAccountView::of).toList(),
                 batch.getWarnings(),
-                batch.getAutoCategorized(), batch.getSuggested());
+                batch.getAutoCategorized(), batch.getSuggested(), batch.getTransfersMarked());
         }
     }
 

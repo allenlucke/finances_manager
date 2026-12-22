@@ -43,6 +43,18 @@ describe('ReportsComponent', () => {
     fixture = TestBed.createComponent(ReportsComponent);
     component = fixture.componentInstance as unknown as Record<string, any>;
     backend = TestBed.inject(HttpTestingController);
+    backend.expectOne('/api/v1/reports/paid-for-business').flush([
+      {
+        ledgerEntityId: 2,
+        name: 'Shop LLC',
+        count: 2,
+        total: 164,
+        years: [
+          { year: 2024, count: 1, total: 120 },
+          { year: 2026, count: 1, total: 44 },
+        ],
+      },
+    ]);
   });
 
   afterEach(() => backend.verify());
@@ -121,5 +133,15 @@ describe('ReportsComponent', () => {
     expect(link.getAttribute('href')).toBe(
       `/api/v1/reports/year.csv?year=${year}&ledgerEntityId=1`,
     );
+  });
+
+  it('says what the household put into the business, by year, and never calls it owed', () => {
+    flushEntities();
+    flushYear(review);
+    fixture.detectChanges();
+
+    expect(text()).toContain('Shop LLC: $164.00 across 2 transaction(s)');
+    expect(text()).toContain('2024: $120.00');
+    expect(text()).toContain('not money owed to you');
   });
 });

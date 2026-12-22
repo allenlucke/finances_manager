@@ -70,6 +70,10 @@ public class ImportBatch {
     @Column(name = "suggested", nullable = false)
     private int suggested;
 
+    /** Rows recognised as moving between the person's own accounts, so not spending. */
+    @Column(name = "transfers_marked", nullable = false)
+    private int transfersMarked;
+
     @Column(name = "error")
     private String error;
 
@@ -197,6 +201,14 @@ public class ImportBatch {
 
     public int getSuggested() {
         return suggested;
+    }
+
+    public int getTransfersMarked() {
+        return transfersMarked;
+    }
+
+    public void setTransfersMarked(int transfersMarked) {
+        this.transfersMarked = transfersMarked;
     }
 
     public void setCategorizationCounts(int autoCategorized, int suggested) {

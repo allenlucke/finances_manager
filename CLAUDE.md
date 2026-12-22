@@ -153,10 +153,20 @@ own, and is not part of the compose stack — Claude Code launches it.
   `src/test/resources/spring.properties` bounds the context cache at six, so old contexts close.
   A new test class that mocks a new combination costs a context; prefer an existing combination
   where one fits.
+- **A total is not tested until something compares it with an answer worked out by hand.** (D-23)
+  Every suite was green while a checking balance ignored the $8,000 it started with and card
+  payments counted as spending, because each test looked at one rule. `e2e/family.spec.ts` runs six
+  months of a made-up family through the real parsers and database against known totals. Change its
+  figures only when the family's own arithmetic changes.
+- **A balance is the newest checkpoint plus what came after, never a sum from zero.** (D-23) A
+  checkpoint is a statement or a balance a person stated. `v_account_balance` is the only place this
+  is computed.
+- **Household money put into a business is a record, never a debt.** (D-24) Allen's decision, with no
+  formation date and no tax mapping. Do not word it as owed or reopen it.
 - **A suggestion is applied at 0.90, waits below it, and every decision resolves it.** (D-22)
   `CategorizationService` runs the person's history first and the rules second; `applied` is a
   resolution of its own so precision can tell a machine's call from a person's. A suggestion of
-  nothing is never a row; a suggestion of "transfer" is ignored (only the file's word marks one).
+  nothing is never a row; a suggestion of "transfer" follows the same bar (D-23).
   A rule naming a category the person lacks waits by name — nothing is created behind their back.
   The categorizer being down is a note on the import. `AutoCategorizationTest` pins it.
 - **Recurring charges are found, with their evidence, never declared.** (D-21) `RecurringService`

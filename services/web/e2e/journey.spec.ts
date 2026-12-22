@@ -117,7 +117,7 @@ test.describe('Journey', () => {
     // cannot construct a request the API will reject with a 422.
     await expect(page.getByLabel('Category')).toBeVisible();
 
-    await page.getByLabel('Transfer').check();
+    await page.getByRole('checkbox', { name: 'Transfer' }).check();
 
     await expect(page.getByLabel('Moved to')).toBeVisible();
     await expect(page.getByLabel('Category')).toBeHidden();

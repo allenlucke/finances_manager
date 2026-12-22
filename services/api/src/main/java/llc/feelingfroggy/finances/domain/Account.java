@@ -58,6 +58,10 @@ public class Account extends UserOwned {
     @Column(name = "is_active", nullable = false)
     private boolean active = true;
 
+    /** Whose it is, as a label: "Allen", "Joint". Not a login. */
+    @Column(name = "owner", length = 60)
+    private String owner;
+
     protected Account() {
     }
 
@@ -114,6 +118,14 @@ public class Account extends UserOwned {
 
     public void setCurrency(String currency) {
         this.currency = currency;
+    }
+
+    public String getOwner() {
+        return owner;
+    }
+
+    public void setOwner(String owner) {
+        this.owner = owner == null || owner.isBlank() ? null : owner.strip();
     }
 
     public String getMask() {

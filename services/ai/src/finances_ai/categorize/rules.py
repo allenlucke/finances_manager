@@ -44,6 +44,9 @@ from finances_ai.models import CategorySuggestion, ParsedTransaction
 
 CONFIDENCE_SOURCE_HINT = 0.99
 CONFIDENCE_MERCHANT = 0.90
+# Wording that can only mean the user's own accounts. Level with a merchant match, and the merchant
+# still wins the tie because its tier runs first. At 0.90 the API applies it (D-23).
+CONFIDENCE_TRANSFER_CERTAIN = 0.90
 CONFIDENCE_TRANSFER_WORDING = 0.80
 
 
@@ -111,6 +114,9 @@ class TransferPattern:
     pattern: re.Pattern[str]
     # Account types the wording is a transfer on. None means any. See Context.account_type.
     on: frozenset[str] | None = None
+    # True when the wording cannot be about paying somebody else. The API applies these; the rest
+    # wait for a person, because a wrong transfer removes a real expense without a word.
+    certain: bool = False
 
 
 _CARD_LIKE = frozenset({"credit_card"})
@@ -139,7 +145,7 @@ TRANSFER_PATTERNS: tuple[TransferPattern, ...] = (
             r"\b(CARD|CRD|VISA|MASTERCARD|AMEX|DISCOVER|CHASE|CITI|CAPITAL\s*ONE|BARCLAY)\b"
         )
     ),
-    TransferPattern(re.compile(r"\bCARDMEMBER\s+SERV\b")),
+    TransferPattern(re.compile(r"\bCARDMEMBER\s+SERV\b"), certain=True),
     # "TRANSFER TO" alone is how banks describe P2P payments and wires as well as moves between
     # the user's own accounts: "ZELLE TRANSFER TO PLUMBER JOE", "WIRE TRANSFER TO ACME
     # CONTRACTORS LLC". Bare, it removed both from the budget by CHECK constraint. The object of
@@ -151,22 +157,31 @@ TRANSFER_PATTERNS: tuple[TransferPattern, ...] = (
             r"X{2,}\d{2,4}|\*{2,}\d{2,4}|\.{2,}\d{2,4}|\d{4})\b"
         )
     ),
+    # The same wording with the account type immediately after it. "TRANSFER TO SAVINGS" is the
+    # user's savings; "WIRE TRANSFER TO JOE'S SAVINGS SHOP 2041" is not, and only matches above.
+    TransferPattern(
+        re.compile(
+            r"^(ONLINE\s+|MOBILE\s+)?TRANSFER\s+(TO|FROM)\s+(MY\s+)?"
+            r"(SAVINGS?|CHECKING|CHK|SAV|SHARE|BROKERAGE|MONEY\s*MARKET|CREDIT\s+CARD)\b"
+        ),
+        certain=True,
+    ),
     # ZELLE is gone. A Zelle to a plumber, a landlord or a friend is spending, and nothing in the
     # description can tell that apart from a Zelle to your own savings. The review queue can; a
     # suppression cannot.
-    TransferPattern(re.compile(r"\bINTERNAL\s+TRANSFER\b")),
+    TransferPattern(re.compile(r"\bINTERNAL\s+TRANSFER\b"), certain=True),
     # Money moving to the user's own brokerage. Found in a real checking export as
     # "ACH PAYMENT FID BKG SVC LLC" — eight times in one month, every one of them counted as
     # spending, which inflates the budget by the whole amount being invested.
-    TransferPattern(re.compile(r"\bFID\s+BKG\s+SVC\b")),
-    TransferPattern(re.compile(r"\bFIDELITY\s+(BROKERAGE|INVESTMENTS)\b")),
+    TransferPattern(re.compile(r"\bFID\s+BKG\s+SVC\b"), certain=True),
+    TransferPattern(re.compile(r"\bFIDELITY\s+(BROKERAGE|INVESTMENTS)\b"), certain=True),
     # Buying a Treasury bill from checking is the same thing: an asset the user still owns. It
     # used to be caught by a \bTREASURY\b merchant rule and booked as Taxes — spending, at 0.9.
-    TransferPattern(re.compile(r"\bTREASURY\s*DIRECT\b")),
+    TransferPattern(re.compile(r"\bTREASURY\s*DIRECT\b"), certain=True),
     # A card payment described from the paying account's side rather than the card's.
     # "ACH PAYMENT CHASE CREDIT CRD" is the other half of "PAYMENT THANK YOU".
-    TransferPattern(re.compile(r"\bCREDIT\s+CRD\b")),
-    TransferPattern(re.compile(r"\bCREDIT\s+CARD\s+(PAYMENT|PMT)\b")),
+    TransferPattern(re.compile(r"\bCREDIT\s+CRD\b"), certain=True),
+    TransferPattern(re.compile(r"\bCREDIT\s+CARD\s+(PAYMENT|PMT)\b"), certain=True),
 )
 
 
@@ -221,7 +236,9 @@ def transfer_wording_tier(transaction: ParsedTransaction, context: Context) -> l
     return [
         Candidate(
             category=None,
-            confidence=CONFIDENCE_TRANSFER_WORDING,
+            confidence=(
+                CONFIDENCE_TRANSFER_CERTAIN if entry.certain else CONFIDENCE_TRANSFER_WORDING
+            ),
             method="rule",
             rationale=f"Matched transfer pattern {entry.pattern.pattern!r}",
             is_transfer=True,

@@ -10,7 +10,7 @@ import { RouterLink } from '@angular/router';
 import { ApiClient } from '../../core/api';
 import { LoadState } from '../../core/load-state';
 import { money } from '../../core/money';
-import { LedgerEntity, YearReview } from '../../core/models';
+import { LedgerEntity, PaidForBusiness, YearReview } from '../../core/models';
 
 /**
  * A year in review, per set of books or all of them: what came in and went out by category,
@@ -37,6 +37,9 @@ export class ReportsComponent {
 
   protected readonly entities = new LoadState<LedgerEntity[]>('Could not load the sets of books.');
   protected readonly review = new LoadState<YearReview>('Could not load the year.');
+  protected readonly paid = new LoadState<PaidForBusiness[]>(
+    'Could not work out what was paid for the business.',
+  );
   protected readonly year = signal(new Date().getFullYear());
   protected readonly entityId = signal<number | null>(null);
   protected readonly money = money;
@@ -56,6 +59,7 @@ export class ReportsComponent {
   constructor() {
     this.entities.run(this.api.entities());
     this.reload();
+    this.paid.run(this.api.paidForBusiness());
   }
 
   protected reload(): void {

@@ -28,6 +28,7 @@ import {
   SuggestOutcome,
   SystemStatus,
   OrderEvent,
+  PaidForBusiness,
   ProposeOrder,
   TradeOrder,
   TradingStatus,
@@ -111,8 +112,29 @@ export class ApiClient {
     ledgerEntityId: number;
     mask?: string | null;
     externalId?: string | null;
+    owner?: string | null;
   }): Observable<Account> {
     return this.http.post<Account>(`${this.base}/accounts`, body);
+  }
+
+  /** Only the fields given change. */
+  updateAccount(
+    id: number,
+    body: {
+      name?: string;
+      accountType?: string;
+      ledgerEntityId?: number;
+      mask?: string;
+      owner?: string;
+      active?: boolean;
+    },
+  ): Observable<Account> {
+    return this.http.put<Account>(`${this.base}/accounts/${id}`, body);
+  }
+
+  /** What the account was worth at the end of a day. Signed: negative is owed. */
+  stateBalance(id: number, balance: string, asOf: string): Observable<Account> {
+    return this.http.post<Account>(`${this.base}/accounts/${id}/balance`, { balance, asOf });
   }
 
   categories(kind?: CategoryKind): Observable<Category[]> {
@@ -143,12 +165,20 @@ export class ApiClient {
 
   // --- transactions ---
 
-  transactions(from: string, to: string, page = 0, size = 50): Observable<Page<Transaction>> {
-    const params = new HttpParams()
+  transactions(
+    from: string,
+    to: string,
+    page = 0,
+    size = 50,
+    filter: { accountId?: number | null; q?: string } = {},
+  ): Observable<Page<Transaction>> {
+    let params = new HttpParams()
       .set('from', from)
       .set('to', to)
       .set('page', page)
       .set('size', size);
+    if (filter.accountId) params = params.set('accountId', filter.accountId);
+    if (filter.q) params = params.set('q', filter.q);
     return this.http.get<Page<Transaction>>(`${this.base}/transactions`, { params });
   }
 
@@ -204,6 +234,15 @@ export class ApiClient {
    */
   setTransfer(id: number, transfer: boolean): Observable<Transaction> {
     return this.http.put<Transaction>(`${this.base}/transactions/${id}/transfer`, { transfer });
+  }
+
+  /** Counts a row in another set of books: the personal card that paid for the business. */
+  setBooks(id: number, ledgerEntityId: number | null): Observable<Transaction> {
+    return this.http.put<Transaction>(`${this.base}/transactions/${id}/books`, { ledgerEntityId });
+  }
+
+  paidForBusiness(): Observable<PaidForBusiness[]> {
+    return this.http.get<PaidForBusiness[]>(`${this.base}/reports/paid-for-business`);
   }
 
   // --- imports ---

@@ -40,7 +40,7 @@
               <ng-container matColumnDef="type">
                 <th mat-header-cell *matHeaderCellDef>Type</th>
                 <td mat-cell *matCellDef="let account" class="muted">
-                  {{ account.accountType.replace('_', ' ') }}
+                  {{ typeLabel(account.accountType) }}
                 </td>
               </ng-container>
 
@@ -49,6 +49,11 @@
                 <td mat-cell *matCellDef="let account" class="muted">
                   {{ entityName(account.ledgerEntityId) }}
                 </td>
+              </ng-container>
+
+              <ng-container matColumnDef="owner">
+                <th mat-header-cell *matHeaderCellDef>Whose</th>
+                <td mat-cell *matCellDef="let account" class="muted">{{ account.owner || '—' }}</td>
               </ng-container>
 
               <ng-container matColumnDef="mask">
@@ -66,7 +71,27 @@
                     <!-- A market value is only as current as the last positions file. Shown,
                          not hidden: a stale figure with a date beats a fresh-looking wrong one. -->
                     <div class="muted as-of">as of {{ account.balanceAsOf }}</div>
+                  } @else if (account.balanceSource === 'checkpoint') {
+                    <div class="muted as-of">from the {{ account.balanceAsOf }} balance</div>
+                  } @else if (account.transactionCount > 0) {
+                    <!-- Rows with nothing to start from. Right only if the first one is the day the
+                         account opened, and nobody can see that from the figure. -->
+                    <div class="as-of state-error-inline">no starting balance</div>
                   }
+                </td>
+              </ng-container>
+
+              <ng-container matColumnDef="actions">
+                <th mat-header-cell *matHeaderCellDef></th>
+                <td mat-cell *matCellDef="let account">
+                  <button
+                    mat-button
+                    type="button"
+                    (click)="edit(account)"
+                    [attr.aria-label]="'Edit ' + account.name"
+                  >
+                    Edit
+                  </button>
                 </td>
               </ng-container>
             </table>
@@ -74,6 +99,73 @@
         }
       </mat-card-content>
     </mat-card>
+
+    @if (editing(); as account) {
+      <mat-card>
+        <mat-card-header>
+          <mat-card-title
+            ><h2 class="card-title">Edit {{ account.name }}</h2></mat-card-title
+          >
+        </mat-card-header>
+        <mat-card-content>
+          @if (notice(); as notice) {
+            <p class="state-error-inline" role="alert">{{ notice }}</p>
+          }
+          <form [formGroup]="balanceForm" (ngSubmit)="saveBalance()" class="edit-block">
+            <p class="muted">
+              Set the balance when no file gives one: a card, a 401(k), a house. Transactions after
+              that day are added to it.
+            </p>
+            <mat-form-field appearance="outline">
+              <mat-label>{{ owes(account) ? 'Amount owed' : 'Balance or value' }}</mat-label>
+              <input matInput formControlName="amount" inputmode="decimal" placeholder="0.00" />
+            </mat-form-field>
+            <mat-form-field appearance="outline">
+              <mat-label>At the end of</mat-label>
+              <input matInput type="date" formControlName="asOf" />
+            </mat-form-field>
+            <button mat-flat-button type="submit" [disabled]="balanceForm.invalid || saving()">
+              Set balance
+            </button>
+          </form>
+          <form [formGroup]="editForm" (ngSubmit)="saveEdit()">
+            <mat-form-field appearance="outline">
+              <mat-label>Account name</mat-label>
+              <input matInput formControlName="name" />
+            </mat-form-field>
+            <mat-form-field appearance="outline">
+              <mat-label>Kind of account</mat-label>
+              <mat-select formControlName="accountType">
+                @for (type of accountTypes; track type.value) {
+                  <mat-option [value]="type.value">{{ type.label }}</mat-option>
+                }
+              </mat-select>
+            </mat-form-field>
+            <mat-form-field appearance="outline">
+              <mat-label>Set of books</mat-label>
+              <mat-select formControlName="ledgerEntityId">
+                @for (entity of entities.value() ?? []; track entity.id) {
+                  <mat-option [value]="entity.id">{{ entity.name }}</mat-option>
+                }
+              </mat-select>
+            </mat-form-field>
+            <mat-form-field appearance="outline">
+              <mat-label>Whose account</mat-label>
+              <input matInput formControlName="owner" />
+            </mat-form-field>
+            <mat-form-field appearance="outline">
+              <mat-label>Last four</mat-label>
+              <input matInput formControlName="mask" inputmode="numeric" maxlength="4" />
+            </mat-form-field>
+            <mat-checkbox formControlName="active">Still open</mat-checkbox>
+            <button mat-stroked-button type="submit" [disabled]="editForm.invalid || saving()">
+              Save changes
+            </button>
+            <button mat-button type="button" (click)="editing.set(null)">Cancel</button>
+          </form>
+        </mat-card-content>
+      </mat-card>
+    }
 
     <mat-card>
       <mat-card-header>
@@ -108,6 +200,11 @@
             <mat-label>Last four digits</mat-label>
             <input matInput formControlName="mask" inputmode="numeric" maxlength="4" />
             <mat-hint>Optional. Only the last four are ever stored.</mat-hint>
+          </mat-form-field>
+
+          <mat-form-field appearance="outline">
+            <mat-label>Whose</mat-label>
+            <input matInput formControlName="owner" placeholder="You, your spouse, Joint" />
           </mat-form-field>
 
           <button mat-flat-button type="submit" [disabled]="form.invalid || saving()">

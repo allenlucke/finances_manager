@@ -57,6 +57,7 @@ describe('AccountsComponent', () => {
         balanceSource: 'transactions',
         balanceAsOf: null,
         costBasis: null,
+        owner: null,
       },
       {
         id: 2,
@@ -72,6 +73,7 @@ describe('AccountsComponent', () => {
         balanceSource: 'transactions',
         balanceAsOf: null,
         costBasis: null,
+        owner: null,
       },
     ]);
     backend.expectOne('/api/v1/reports/net-worth').flush([{ ledgerEntityId: null, netWorth: 0.3 }]);
@@ -98,6 +100,7 @@ describe('AccountsComponent', () => {
         balanceSource: 'holdings',
         balanceAsOf: '2026-08-27',
         costBasis: null,
+        owner: null,
       },
     ]);
     backend.expectOne('/api/v1/reports/net-worth').flush([]);
@@ -114,6 +117,7 @@ describe('AccountsComponent', () => {
         lastPrice: 220,
         marketValue: 2200,
         costBasis: 1800,
+        owner: null,
         totalGainLoss: 400,
       },
       {
@@ -128,6 +132,7 @@ describe('AccountsComponent', () => {
         lastPrice: null,
         marketValue: 900,
         costBasis: null,
+        owner: null,
         totalGainLoss: null,
       },
     ]);
@@ -137,5 +142,46 @@ describe('AccountsComponent', () => {
     expect(groups[0].account.name).toBe('Brokerage');
     expect(groups[0].asOf).toBe('2026-08-27');
     expect(groups[0].rows.map((r: { symbol: string }) => r.symbol)).toEqual(['AAPL', 'SPAXX']);
+  });
+
+  it('a card balance is typed as what is owed and sent negative; a missing start is said', () => {
+    const card = {
+      id: 7,
+      name: 'Card',
+      accountType: 'credit_card',
+      ledgerEntityId: 1,
+      currency: 'USD',
+      active: true,
+      balance: -20,
+      transactionCount: 1,
+      lastActivity: '2026-08-02',
+      mask: null,
+      balanceSource: 'transactions',
+      balanceAsOf: null,
+      costBasis: null,
+      owner: 'Joint',
+    };
+    const flush = () => {
+      backend.expectOne('/api/v1/accounts').flush([card]);
+      backend.expectOne('/api/v1/reports/net-worth').flush([]);
+      backend.expectOne('/api/v1/holdings').flush([]);
+    };
+    backend.expectOne('/api/v1/entities').flush([]);
+    flush();
+    fixture.detectChanges();
+    const element = fixture.nativeElement as HTMLElement;
+    expect(element.textContent).toContain('no starting balance');
+    expect(element.textContent).toContain('Joint');
+
+    const component = fixture.componentInstance as unknown as Record<string, any>;
+    (element.querySelector('button[aria-label="Edit Card"]') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    expect(element.textContent).toContain('Amount owed');
+    component['balanceForm'].setValue({ amount: '612.40', asOf: '2026-07-31' });
+    component['saveBalance']();
+    const request = backend.expectOne('/api/v1/accounts/7/balance');
+    expect(request.request.body).toEqual({ balance: '-612.40', asOf: '2026-07-31' });
+    request.flush(card);
+    flush();
   });
 });

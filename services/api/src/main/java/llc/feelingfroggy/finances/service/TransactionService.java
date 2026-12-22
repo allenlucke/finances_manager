@@ -184,13 +184,27 @@ public class TransactionService {
      */
     public static String dedupeKey(Long accountId, LocalDate date, BigDecimal amount,
                                    String description, String externalId) {
+        return dedupeKey(accountId, date, amount, description, externalId, 1);
+    }
+
+    /**
+     * @param occurrence which one this is among rows identical on every visible field <em>within
+     *     one file</em>, counting from 1. Two $5.75 coffees on one day are two coffees; a Chase CSV
+     *     has no id to say so, and the second was silently dropped as a duplicate of the first.
+     *     Counting makes the second its own identity while a re-import, which counts the same way,
+     *     still adds nothing. The first keeps the key it always had, so a row entered by hand still
+     *     meets its imported twin.
+     */
+    public static String dedupeKey(Long accountId, LocalDate date, BigDecimal amount,
+                                   String description, String externalId, int occurrence) {
         String payload = externalId != null && !externalId.isBlank()
             ? String.join("|", String.valueOf(accountId), "id", externalId.trim())
             : String.join("|",
                 String.valueOf(accountId),
                 date.toString(),
                 amount.abs().setScale(4, RoundingMode.HALF_UP).toPlainString(),
-                description.trim().toUpperCase().replaceAll("\\s+", " "));
+                description.trim().toUpperCase().replaceAll("\\s+", " "))
+                + (occurrence > 1 ? "|occurrence|" + occurrence : "");
         try {
             byte[] digest = MessageDigest.getInstance("SHA-256")
                 .digest(payload.getBytes(StandardCharsets.UTF_8));

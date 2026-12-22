@@ -175,9 +175,28 @@ def test_account_type_reaches_every_row_through_categorize():
 def test_confidences_are_on_one_scale_so_arbitration_is_by_confidence_alone():
     hint = categorize_one(make_transaction("ACH DEBIT 8842", is_probable_transfer=True))
     merchant = categorize_one(make_transaction("KROGER"))
-    wording = categorize_one(make_transaction("TRANSFER TO SAVINGS"))
+    certain = categorize_one(make_transaction("TRANSFER TO SAVINGS"))
+    wording = categorize_one(make_transaction("WIRE TRANSFER TO JOES SAVINGS SHOP"))
 
-    assert hint.confidence > merchant.confidence > wording.confidence > 0.0
+    assert hint.confidence > merchant.confidence == certain.confidence > wording.confidence > 0.0
+
+
+@pytest.mark.parametrize(
+    ("description", "certain"),
+    [
+        ("ACH PAYMENT CHASE CREDIT CRD - AUTOPAY", True),
+        ("ACH PAYMENT FID BKG SVC LLC - MONEYLINE", True),
+        ("Transfer To Credit Card ONLINE PAYMENT", True),
+        ("ONLINE TRANSFER FROM CHK ...4521", True),
+        # Looks like a transfer, could be a payee. These wait for a person.
+        ("WIRE TRANSFER TO JOES SAVINGS SHOP", False),
+        ("ONLINE PAYMENT CHASE CARD", False),
+    ],
+)
+def test_only_unmistakable_wording_is_certain_enough_to_apply(description, certain):
+    suggestion = categorize_one(make_transaction(description))
+    assert suggestion.is_transfer is True
+    assert (suggestion.confidence >= 0.90) is certain
 
 
 def test_a_merchant_outranks_transfer_wording_in_the_same_description():
@@ -212,6 +231,7 @@ def test_every_transfer_pattern_is_exercised_by_the_list_above():
         "CARDMEMBER SERV WEB PYMT",
         "TRANSFER TO SAVINGS 1234",
         "INTERNAL TRANSFER",
+        "TRANSFER TO CREDIT CARD",
         "ACH PAYMENT FID BKG SVC LLC",
         "FIDELITY BROKERAGE",
         "TREASURYDIRECT TREAS PURCHASE",

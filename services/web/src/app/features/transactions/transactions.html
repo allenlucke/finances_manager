@@ -140,6 +140,21 @@
           <span class="state-error-inline" role="alert">{{ rangeError() }}</span>
         }
       </form>
+      <form [formGroup]="filter" class="range">
+        <mat-form-field appearance="outline">
+          <mat-label>Show</mat-label>
+          <mat-select formControlName="accountId">
+            <mat-option [value]="null">Every account</mat-option>
+            @for (account of accountList(); track account.id) {
+              <mat-option [value]="account.id">{{ account.name }}</mat-option>
+            }
+          </mat-select>
+        </mat-form-field>
+        <mat-form-field appearance="outline">
+          <mat-label>Search</mat-label>
+          <input matInput formControlName="q" />
+        </mat-form-field>
+      </form>
 
       @if (ledger.loading()) {
         <mat-progress-bar mode="indeterminate" aria-label="Loading transactions"></mat-progress-bar>
@@ -213,6 +228,26 @@
                       <mat-option [value]="category.id">{{ category.name }}</mat-option>
                     }
                   </mat-select>
+                  @if (entityList().length > 1) {
+                    <mat-select
+                      class="inline-select books"
+                      [value]="row.ledgerEntityId"
+                      (valueChange)="setBooks(row, $event)"
+                      [attr.aria-label]="'Books for ' + row.description"
+                    >
+                      @for (entity of entityList(); track entity.id) {
+                        <mat-option [value]="entity.id">{{ entity.name }}</mat-option>
+                      }
+                    </mat-select>
+                  }
+                  <button
+                    mat-button
+                    type="button"
+                    (click)="markTransfer(row)"
+                    [attr.aria-label]="'It is a transfer: ' + row.description"
+                  >
+                    It's a transfer
+                  </button>
                 }
               </td>
             </ng-container>

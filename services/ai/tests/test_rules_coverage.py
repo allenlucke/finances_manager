@@ -47,4 +47,4 @@ def test_the_rules_tier_covers_at_least_the_measured_baseline(name, floor, expec
         f"{name}: rules now cover {len(hits)} of {len(rows)}, below the {floor} measured"
     )
     # A suggestion of nothing is never a row: every miss says so as method "none".
-    assert all(s.method == "none" for s in suggestions if not s.category)
+    assert all(s.method == "none" for s in suggestions if not s.category and not s.is_transfer)

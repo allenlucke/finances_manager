@@ -30,6 +30,7 @@ describe('TransactionsComponent reference data', () => {
   it('a failed accounts request is an error on screen, not an install with no accounts', () => {
     backend.expectOne('/api/v1/accounts').flush(null, { status: 500, statusText: 'Error' });
     backend.expectOne('/api/v1/categories').flush([]);
+    backend.expectOne('/api/v1/entities').flush([]);
     backend
       .expectOne((r) => r.url.startsWith('/api/v1/transactions'))
       .flush({ content: [], totalElements: 0, totalPages: 0, number: 0, size: 200 });

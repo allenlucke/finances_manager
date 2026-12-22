@@ -137,8 +137,11 @@ def list_transactions(
     date_to: str | None = None,
     page: int = 0,
     size: int = 50,
+    account_id: int | None = None,
+    text: str | None = None,
 ) -> Any:
-    """Transactions in a date range, newest first.
+    """Transactions in a date range, newest first, optionally for one account or containing
+    ``text`` in the description.
 
     Args:
         date_from: ISO date (YYYY-MM-DD) to start from. Omitted, the API uses the first of the
@@ -156,7 +159,14 @@ def list_transactions(
         _guard(
             lambda: client().get(
                 "/api/v1/transactions",
-                **{"from": date_from, "to": date_to, "page": page, "size": size},
+                **{
+                    "from": date_from,
+                    "to": date_to,
+                    "page": page,
+                    "size": size,
+                    "accountId": account_id,
+                    "q": text,
+                },
             )
         ),
         page,
@@ -864,13 +874,14 @@ def create_account(
     mask: str | None = None,
     currency: str | None = None,
     external_id: str | None = None,
+    owner: str | None = None,
 ) -> Any:
     """Create an account.
 
     Args:
         name: the account's name, e.g. "CACU Checking".
         account_type: one of ``checking``, ``savings``, ``credit_card``, ``brokerage``, ``loan``,
-            ``cash``.
+            ``cash``, ``retirement``, ``property``.
         ledger_entity_id: which set of books it belongs to — see ``list_entities``.
         mask: last four digits, for recognising it. Never the full account number.
         currency: ISO code, defaults to USD.
@@ -878,6 +889,7 @@ def create_account(
             link derived from the file, never an account number, and it is what lets that import —
             and every later one — match its rows to this account exactly. Pass it together with
             the reported ``mask`` and ``name`` when creating an account a file asked for.
+        owner: whose it is, as a label — a name, or "Joint".
     """
     return _guard(
         lambda: client().post(
@@ -889,9 +901,77 @@ def create_account(
                 "mask": mask,
                 "currency": currency,
                 "externalId": external_id,
+                "owner": owner,
             },
         )
     )
+
+
+@mcp.tool(annotations=WRITES)
+def update_account(
+    account_id: int,
+    name: str | None = None,
+    account_type: str | None = None,
+    ledger_entity_id: int | None = None,
+    mask: str | None = None,
+    owner: str | None = None,
+    active: bool | None = None,
+) -> Any:
+    """Correct an account. Only the fields given change. ``active=false`` closes it and keeps its
+    history."""
+    return _guard(
+        lambda: client().put(
+            f"/api/v1/accounts/{account_id}",
+            {
+                "name": name,
+                "accountType": account_type,
+                "ledgerEntityId": ledger_entity_id,
+                "mask": mask,
+                "owner": owner,
+                "active": active,
+            },
+        )
+    )
+
+
+@mcp.tool(annotations=WRITES)
+def set_balance(account_id: int, balance: str, as_of: str | None = None) -> Any:
+    """State what an account was worth at the end of a day: a card whose file has no balance, a
+    401(k), a house. It anchors the account; transactions after that day are added to it.
+
+    Args:
+        balance: as a string, SIGNED — what is owed on a card or loan is negative.
+        as_of: ISO date, today when omitted. Never in the future.
+    """
+    return _guard(
+        lambda: client().post(
+            f"/api/v1/accounts/{account_id}/balance", {"balance": balance, "asOf": as_of}
+        )
+    )
+
+
+@mcp.tool(annotations=WRITES)
+def set_books(transaction_id: int, ledger_entity_id: int | None = None) -> Any:
+    """Count one transaction in another set of books, such as a personal purchase made for the
+    business. The account it was paid from does not change. Omit the entity to put it back."""
+    return _guard(
+        lambda: client().put(
+            f"/api/v1/transactions/{transaction_id}/books", {"ledgerEntityId": ledger_entity_id}
+        )
+    )
+
+
+@mcp.tool(annotations=READS)
+def paid_for_business() -> Any:
+    """What the household has put into each business from personal accounts, in total and by year.
+    A record, not a debt: nobody is expected to pay it back, so never describe it as owed."""
+    return _guard(lambda: client().get("/api/v1/reports/paid-for-business"))
+
+
+@mcp.tool(annotations=WRITES)
+def rename_category(category_id: int, name: str) -> Any:
+    """Rename a category. Everything already filed under it follows."""
+    return _guard(lambda: client().put(f"/api/v1/categories/{category_id}", {"name": name}))
 
 
 @mcp.tool(annotations=WRITES)

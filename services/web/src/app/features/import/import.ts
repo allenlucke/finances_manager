@@ -317,7 +317,19 @@ export class ImportComponent {
     });
   }
 
+  /** Money moving between the person's own accounts, or their word that it is not. */
+  protected markTransfer(row: Transaction, transfer: boolean): void {
+    this.api.setTransfer(row.id, transfer).subscribe({
+      next: () => this.reload(),
+      error: (error: { error?: { detail?: string | null } | null }) =>
+        this.snackBar.open(error?.error?.detail || 'Could not change that.', undefined, {
+          duration: 5000,
+        }),
+    });
+  }
+
   protected suggestionText(s: Suggestion): string {
+    if (s.transfer) return 'a transfer between your accounts';
     const who =
       s.method === 'similarity' ? 'your history' : s.method === 'rule' ? 'a rule' : 'the model';
     return `${s.categoryName ?? s.suggestedName} (${Math.round(s.confidence * 100)}%, ${who})`;

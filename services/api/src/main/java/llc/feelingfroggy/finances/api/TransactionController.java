@@ -44,12 +44,15 @@ public class TransactionController {
     private final java.time.Clock clock;
     private final CategorizationRepository categorizationRepo;
     private final CategorizationService categorizationService;
+    private final llc.feelingfroggy.finances.repo.LedgerEntityRepository entities;
 
     public TransactionController(TransactionRepository transactions, TransactionService service,
                                  AccountRepository accounts, CategoryRepository categories,
                                  CurrentUser currentUser, java.time.Clock clock,
                                  CategorizationRepository categorizationRepo,
-                                 CategorizationService categorizationService) {
+                                 CategorizationService categorizationService,
+                                 llc.feelingfroggy.finances.repo.LedgerEntityRepository entities) {
+        this.entities = entities;
         this.transactions = transactions;
         this.service = service;
         this.accounts = accounts;
@@ -61,9 +64,13 @@ public class TransactionController {
     }
 
     @GetMapping
+    @Transactional(readOnly = true)
     public Page<TransactionView> list(
             @RequestParam(required = false) LocalDate from,
             @RequestParam(required = false) LocalDate to,
+            @RequestParam(required = false) Long accountId,
+            @RequestParam(required = false) Long categoryId,
+            @RequestParam(defaultValue = "") String q,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "50") int size) {
 
@@ -72,12 +79,13 @@ public class TransactionController {
         LocalDate end = to == null ? LocalDate.now(clock) : to;
 
         return transactions
-            .findInRange(currentUser.id(), start, end, PageRequest.of(page, Math.min(size, 200)))
+            .findInRange(currentUser.id(), start, end, accountId, categoryId, likeText(q), PageRequest.of(page, Math.min(size, 200)))
             .map(TransactionView::of);
     }
 
     /** Uncategorized, non-transfer rows awaiting a decision, each with its open suggestion if any. */
     @GetMapping("/review")
+    @Transactional(readOnly = true)
     public Page<TransactionView> review(@RequestParam(defaultValue = "0") int page,
                                         @RequestParam(defaultValue = "50") int size) {
         var rows = transactions.findNeedingReview(currentUser.id(), PageRequest.of(page, Math.min(size, 200)));
@@ -93,12 +101,14 @@ public class TransactionController {
 
     /** Ask for suggestions on everything waiting in the queue, now. */
     @PostMapping("/suggest")
+    @Transactional
     public CategorizationService.Outcome suggest() {
         return categorizationService.suggestUncategorized(currentUser.id());
     }
 
     /** How the suggestions have done, from what a person decided. */
     @GetMapping("/categorization-stats")
+    @Transactional(readOnly = true)
     public CategorizationService.Stats categorizationStats() {
         return categorizationService.stats(currentUser.id());
     }
@@ -179,7 +189,41 @@ public class TransactionController {
         } else {
             transaction.clearTransfer();
         }
+        categorizationService.resolvedAsTransfer(transaction, request.transfer());
         return TransactionView.of(transactions.save(transaction));
+    }
+
+    /**
+     * Books one row to a set of books other than its account's: the personal card that bought
+     * something for the business. Null puts it back with its account. The money still left the
+     * personal account, so balances do not move; spending does.
+     */
+    @PutMapping("/{id}/books")
+    @Transactional
+    public TransactionView setBooks(@PathVariable Long id, @RequestBody SetBooks request) {
+        Long userId = currentUser.id();
+        var transaction = transactions.findLive(id, userId)
+            .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+        var entity = request.ledgerEntityId() == null ? null
+            : entities.findByIdAndUserId(request.ledgerEntityId(), userId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.BAD_REQUEST, "Unknown set of books"));
+        if (entity != null && transaction.isTransfer()) {
+            throw new llc.feelingfroggy.finances.domain.DomainRuleViolation(
+                "A transfer is not spending, so it has no set of books to move to.");
+        }
+        boolean same = entity != null && entity.getId().equals(transaction.getAccount().getLedgerEntity().getId());
+        transaction.setLedgerEntity(same ? null : entity);
+        return TransactionView.of(transactions.save(transaction));
+    }
+
+    /** @param ledgerEntityId the set of books, or null for the account's own */
+    public record SetBooks(Long ledgerEntityId) {
+    }
+
+    /** A typed search as a LIKE operand: lowercased, with its wildcards taken literally. */
+    private static String likeText(String q) {
+        return q.strip().toLowerCase(java.util.Locale.ROOT)
+            .replace("!", "!!").replace("%", "!%").replace("_", "!_");
     }
 
     /**
@@ -205,6 +249,7 @@ public class TransactionController {
      * cannot see is not really reversible, whatever the schema supports.
      */
     @GetMapping("/deleted")
+    @Transactional(readOnly = true)
     public List<TransactionView> deleted(
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "100") int size) {
@@ -236,14 +281,15 @@ public class TransactionController {
     /** @param sourceType the file's own word for the row ("Payment", "Return", "XFER"); null when it had none */
     /** An open suggestion on a review row: what, how sure, from which tier, and why. */
     public record SuggestionView(Long categoryId, String categoryName, String suggestedName,
-                                 BigDecimal confidence, String method, String rationale) {
+                                 BigDecimal confidence, String method, String rationale, boolean transfer) {
         static SuggestionView of(Categorization c) {
             if (c == null) {
                 return null;
             }
             return new SuggestionView(c.getSuggestedCategory() == null ? null : c.getSuggestedCategory().getId(),
                 c.getSuggestedCategory() == null ? null : c.getSuggestedCategory().getName(),
-                c.getSuggestedName(), c.getConfidence(), c.getMethod().code(), c.getRationale());
+                c.getSuggestedName(), c.getConfidence(), c.getMethod().code(), c.getRationale(),
+                c.isSuggestedTransfer());
         }
     }
 
@@ -251,7 +297,7 @@ public class TransactionController {
                                   BigDecimal amount, String direction, BigDecimal signedAmount,
                                   String description, String merchant, boolean transfer,
                                   Long transferAccountId, String transferGroupId, String source,
-                                  String sourceType, SuggestionView suggestion) {
+                                  String sourceType, SuggestionView suggestion, Long ledgerEntityId) {
         static TransactionView of(Transaction t) {
             return of(t, null);
         }
@@ -263,7 +309,8 @@ public class TransactionController {
                 t.getDescription(), t.getMerchant(), t.isTransfer(),
                 t.getTransferAccount() == null ? null : t.getTransferAccount().getId(),
                 t.getTransferGroupId() == null ? null : t.getTransferGroupId().toString(),
-                t.getSource().code(), t.getSourceType(), suggestion);
+                t.getSource().code(), t.getSourceType(), suggestion,
+                t.getLedgerEntity() == null ? t.getAccount().getLedgerEntity().getId() : t.getLedgerEntity().getId());
         }
     }
 

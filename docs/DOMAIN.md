@@ -92,6 +92,10 @@ Abandoning it was correct, and the reason governs the rebuild. It derived each r
 every balance after it** — and importing March after April is exactly what M2 does, routinely.
 (The abandoned procedure also hardcoded `account_id` to `1`.)
 
+**Since D-23 an account's balance starts from its newest checkpoint** (a statement's closing balance or
+one a person stated) and adds what came after; summing from zero was wrong for every account that had
+money in it before its first import.
+
 **Rule: running balances are computed with a window function at read time, never stored.**
 Statement closing balances are the checkpoints that prove the arithmetic.
 

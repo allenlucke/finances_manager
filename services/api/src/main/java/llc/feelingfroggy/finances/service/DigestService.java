@@ -163,7 +163,7 @@ public class DigestService {
         return jdbc.query("""
             SELECT r.statement_id, a.name, r.period_end, r.difference
             FROM v_statement_reconciliation r JOIN account a ON a.id = r.account_id
-            WHERE r.user_id = ? AND r.difference <> 0 AND r.baseline = 'opening_balance'
+            WHERE r.user_id = ? AND r.difference <> 0 AND r.baseline IN ('opening_balance', 'previous_checkpoint')
               AND r.reconciled_at IS NULL
             ORDER BY r.period_end DESC
             """,

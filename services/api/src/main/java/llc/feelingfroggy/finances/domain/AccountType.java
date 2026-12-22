@@ -14,6 +14,10 @@ public enum AccountType implements CodedEnum {
     SAVINGS("savings"),
     CREDIT_CARD("credit_card"),
     BROKERAGE("brokerage"),
+    /** A 401(k), IRA or similar, wherever it is held. */
+    RETIREMENT("retirement"),
+    /** A house or a car: worth what the person last said it was. */
+    PROPERTY("property"),
     LOAN("loan"),
     CASH("cash");
 

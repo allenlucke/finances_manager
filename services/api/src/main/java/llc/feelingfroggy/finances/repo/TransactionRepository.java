@@ -21,11 +21,17 @@ public interface TransactionRepository extends JpaRepository<Transaction, Long> 
         select t from Transaction t
         where t.userId = :userId and t.deletedAt is null
           and t.transactionDate >= :from and t.transactionDate <= :to
+          and (:accountId is null or t.account.id = :accountId)
+          and (:categoryId is null or t.category.id = :categoryId)
+          and (:text = '' or lower(t.description) like concat('%', :text, '%') escape '!')
         order by t.transactionDate desc, t.id desc
         """)
     Page<Transaction> findInRange(@Param("userId") Long userId,
                                   @Param("from") LocalDate from,
                                   @Param("to") LocalDate to,
+                                  @Param("accountId") Long accountId,
+                                  @Param("categoryId") Long categoryId,
+                                  @Param("text") String text,
                                   Pageable pageable);
 
     @Query("select t from Transaction t where t.id = :id and t.userId = :userId and t.deletedAt is null")

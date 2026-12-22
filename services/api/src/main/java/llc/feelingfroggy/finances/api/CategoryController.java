@@ -59,6 +59,24 @@ public class CategoryController {
         return CategoryView.of(categories.save(category));
     }
 
+    /** Renames a category, or retires it from the pickers. Its history keeps it either way. */
+    @org.springframework.web.bind.annotation.PutMapping("/{id}")
+    public CategoryView update(@org.springframework.web.bind.annotation.PathVariable Long id,
+                               @Valid @RequestBody UpdateCategory request) {
+        var category = categories.findByIdAndUserId(id, currentUser.id())
+            .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+        if (request.name() != null && !request.name().isBlank()) {
+            category.setName(request.name().strip());
+        }
+        if (request.active() != null) {
+            category.setActive(request.active());
+        }
+        return CategoryView.of(categories.saveAndFlush(category));
+    }
+
+    public record UpdateCategory(@Size(max = 160) String name, Boolean active) {
+    }
+
     public record CategoryView(Long id, String name, String kind, Long parentId, boolean active) {
         static CategoryView of(Category category) {
             return new CategoryView(category.getId(), category.getName(), category.getKind().code(),
