@@ -173,6 +173,20 @@ class ImportIdentityTest extends PostgresIntegrationTest {
     }
 
     @Test
+    @DisplayName("what happens inside a retirement account is neither income nor spending")
+    void retirementRowsStayOutOfTheBudget() {
+        long planId = api.postJson("/api/v1/accounts", Map.of("name", "Plan", "accountType", "RETIREMENT",
+            "ledgerEntityId", api.get("/api/v1/entities").json().get(0).get("id").asLong())).id();
+        parserReturns(row("2026-08-14", "207.81", "credit", "Contributions", null, false, false),
+            row("2026-08-15", "3.10", "debit", "RECORDKEEPING FEE", null, false, false));
+
+        imports.importStatement(userId, accounts.findById(planId).orElseThrow(), new byte[] {1}, "plan.csv");
+
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM transaction WHERE is_transfer", Integer.class))
+            .isEqualTo(2);
+    }
+
+    @Test
     @DisplayName("a card payment is still a transfer")
     void paymentsAreStillTransfers() {
         parserReturns(row("2026-08-10", "512.44", "credit", "Payment Thank You", null, true, false));

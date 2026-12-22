@@ -296,7 +296,11 @@ public class ImportService {
             transaction.setSourceType(row.sourceType());
             transaction.setImportBatch(batch);
 
-            if (row.isProbableTransfer()) {
+            // Inside a retirement account nothing is household income or spending: a contribution
+            // was already counted in the paycheck, and a dividend or a plan fee stays in the plan.
+            boolean insideRetirement = target.getAccountType()
+                == llc.feelingfroggy.finances.domain.AccountType.RETIREMENT;
+            if (row.isProbableTransfer() || insideRetirement) {
                 // The file itself said this is a payment rather than a purchase. Marking it as a
                 // transfer keeps it out of spending totals — the budget was charged when the
                 // purchase happened, and counting the payment too would double-charge it. The

@@ -126,3 +126,33 @@ def test_the_full_account_number_never_rides_along_in_raw():
         joined = t.model_dump_json()
         assert "Z11111111" not in joined
         assert "Z22222222" not in joined
+
+
+_HEADER = (
+    "Run Date,Account,Account Number,Action,Symbol,Description,Quantity,Amount,Settlement Date\n"
+)
+
+
+def test_a_split_and_a_paper_gain_are_not_money():
+    """A share split carried $1,154.20 and a 401(k) lists paper gains. Neither moved a cent."""
+    result = parse_csv(
+        _HEADER
+        + "06/10/2024,Brokerage,Z00000001,DISTRIBUTION SOME CORP (SOME) (Cash),SOME,X,9.4,1154.2,\n"
+        + "06/10/2024,Brokerage,Z00000001,DISTRIBUTION SOME CORP (SOME) (Cash),SOME,X,0,12.5,\n"
+        + "06/11/2024,Plan,00001,Realized Gain/Loss,,FUND,0,44.10,\n",
+        account_ref="1",
+    )
+    # A distribution that moved no shares was paid in cash, and stays.
+    assert [str(t.amount) for t in result.transactions] == ["12.5"]
+    assert any(w.startswith("2 rows left out") for w in result.warnings)
+
+
+def test_a_dividend_is_income_whatever_the_company_is_doing():
+    row = parse_csv(
+        _HEADER
+        + "09/10/2024,Brokerage,Z00000001,"
+        + "DIVIDEND RECEIVED SOME CORP COM EXCHANGED FOR C... (Cash),,X,0,5.7,\n",
+        account_ref="1",
+    ).transactions[0]
+    assert row.is_probable_transfer is False
+    assert row.direction.value == "credit"

@@ -116,6 +116,14 @@ class CsvFormat:
     # For exports whose type field is free text rather than a short enum — a brokerage writes
     # "YOU BOUGHT ... (Cash)", not "Buy" — matched case-insensitively against the type column.
     non_expense_patterns: tuple[str, ...] = ()
+    # Income by the institution's own words, whatever else the text happens to contain. Checked
+    # before non_expense_patterns.
+    income_patterns: tuple[str, ...] = ()
+    # Rows whose "amount" is a valuation and not money: left out, counted, and said out loud.
+    paper_patterns: tuple[str, ...] = ()
+    # The same, but only when the row also moves shares: a split is paid in stock.
+    paid_in_shares_patterns: tuple[str, ...] = ()
+    quantity_column: str | None = None
     # Some exports put outflows as negative, some as positive in a separate column.
     negative_is_debit: bool = True
     # "." for banks that write 1,234.56 and "," for banks that write 1.234,56. Every registered
@@ -176,6 +184,13 @@ _FORMATS: tuple[CsvFormat, ...] = (
             r"\bREINVEST",
             r"\bJOURNAL",
         ),
+        # "DIVIDEND RECEIVED EXXON ... COM EXCHANGED FOR CUSIP" is a dividend, not an exchange.
+        income_patterns=(r"^DIVIDEND\s+RECEIVED\b", r"^(LONG|SHORT)-TERM\s+CAP\s+GAIN\b"),
+        # A 401(k) lists what each trade gained on paper beside the trade itself.
+        paper_patterns=(r"^REALIZED\s+GAIN/LOSS\b",),
+        # The 2024 NVIDIA split arrived as a DISTRIBUTION with a dollar figure and no cash.
+        paid_in_shares_patterns=(r"^DISTRIBUTION\b",),
+        quantity_column="Quantity",
         date_formats=("%m/%d/%Y", "%Y-%m-%d"),
     ),
     CsvFormat(
@@ -288,6 +303,7 @@ def parse_csv(content: str | bytes, account_ref: str = "unknown") -> ParseResult
     # rather than guessed around — see _checkpoint_balances.
     balances: list[tuple[date, Decimal | None, Decimal]] = []
 
+    paper_rows = 0
     for line_number, values in body:
         row = dict(zip(header, values, strict=False))
         if (
@@ -295,6 +311,10 @@ def parse_csv(content: str | bytes, account_ref: str = "unknown") -> ParseResult
             and _try_any(row.get(fmt.date_column, ""), fmt.date_formats) is None
         ):
             # Narrower than the header and no date: footer prose, a download stamp, a note.
+            continue
+
+        if _is_on_paper(row, fmt):
+            paper_rows += 1
             continue
 
         try:
@@ -322,6 +342,12 @@ def parse_csv(content: str | bytes, account_ref: str = "unknown") -> ParseResult
                 latest.amount if latest.direction == TransactionDirection.CREDIT else -latest.amount
             )
             balances.append((latest.transaction_date, running, signed))
+
+    if paper_rows:
+        warnings.append(
+            f"{paper_rows} row{'s' if paper_rows != 1 else ''} left out: a stock split or a gain "
+            "on paper, with no cash behind it."
+        )
 
     if fmt.name == "generic":
         note = _sign_convention_note(transactions)
@@ -690,6 +716,20 @@ def _row_amount(row: dict[str, str], fmt: CsvFormat) -> Decimal:
     raise ValueError("Row has neither a debit nor a credit amount")
 
 
+def _is_on_paper(row: dict[str, str], fmt: CsvFormat) -> bool:
+    """Whether the row states a value and moves no cash. Importing one invents money."""
+    action = (row.get(fmt.type_column or "") or "").strip()
+    if any(re.search(pattern, action, re.IGNORECASE) for pattern in fmt.paper_patterns):
+        return True
+    if not any(re.search(p, action, re.IGNORECASE) for p in fmt.paid_in_shares_patterns):
+        return False
+    try:
+        shares = parse_optional_money(row.get(fmt.quantity_column or ""))
+    except ValueError:
+        return False
+    return bool(shares)
+
+
 def looks_like_transfer(row_type: str | None, fmt: CsvFormat) -> bool:
     """Whether a source row type marks a payment or transfer rather than a purchase.
 
@@ -701,6 +741,8 @@ def looks_like_transfer(row_type: str | None, fmt: CsvFormat) -> bool:
     value = row_type.strip()
     if value in fmt.transfer_types:
         return True
+    if any(re.search(pattern, value, re.IGNORECASE) for pattern in fmt.income_patterns):
+        return False
     return any(re.search(pattern, value, re.IGNORECASE) for pattern in fmt.non_expense_patterns)
 
 

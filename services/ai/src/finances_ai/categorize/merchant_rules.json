@@ -2,16 +2,22 @@
   "_comment": "Tier 1 merchant rules. Each rule carries the strings it was written for and near-misses it must refuse; tests/test_rules_table.py runs every rule against both, so a rule that cannot match a real description cannot be added. Grow this from corrections (docs/DECISIONS.md D-15).",
   "rules": [
     {
+      "pattern": "^(DIVIDEND RECEIVED|(LONG|SHORT)-TERM CAP GAIN)\\b",
+      "category": "Investment Income",
+      "matches": ["DIVIDEND RECEIVED EXXON MOBIL CORP COM (XOM) (CASH)", "LONG-TERM CAP GAIN FIDELITY 500 INDEX FUND (FXAIX) (CASH)", "SHORT-TERM CAP GAIN SOME FUND"],
+      "rejects": ["EXXON 4521", "REINVESTMENT EXXON MOBIL CORP COM"]
+    },
+    {
       "pattern": "\\b(KROGER|HY-?VEE|ALDI|TRADER JOE'?S?|WHOLE FOODS|COSTCO|SAM'?S CLUB|PRICE CHOPPER)\\b",
       "category": "Groceries",
       "matches": ["KROGER #0123 ANYTOWN KS", "HY-VEE 1234", "TRADER JOE'S #201", "COSTCO WHSE #0412", "SAMS CLUB 6321"],
       "rejects": ["SAMSUNG ELECTRONICS", "ALDIVAN CONSULTING"]
     },
     {
-      "pattern": "\\b(SHELL|QUIKTRIP|QT\\d*|CASEY'?S|BP#?\\d*|EXXON|PHILLIPS 66|CONOCO)\\b",
+      "pattern": "(?<!DIVIDEND RECEIVED )\\b(SHELL|QUIKTRIP|QT\\d*|CASEY'?S|BP#?\\d*|EXXON|PHILLIPS 66|CONOCO)\\b",
       "category": "Fuel",
       "matches": ["SHELL OIL 9876543", "QT 1234 OVERLAND PARK KS", "QT1234", "QT 1234", "BP#9876 KANSAS CITY MO", "BP#9876", "CASEYS GEN STORE 2211", "PHILLIPS 66 - LEES SUMMIT"],
-      "rejects": ["SHELLFISH CO", "QTIP SUPPLY", "BPM FITNESS"]
+      "rejects": ["DIVIDEND RECEIVED EXXON MOBIL CORP", "SHELLFISH CO", "QTIP SUPPLY", "BPM FITNESS"]
     },
     {
       "pattern": "\\b(NETFLIX|SPOTIFY|HULU|DISNEY ?PLUS|MAX\\.COM|YOUTUBE ?PREMIUM|APPLE\\.COM/BILL)\\b",
