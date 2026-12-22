@@ -134,6 +134,12 @@ TRANSFER_PATTERNS: tuple[TransferPattern, ...] = (
     # one) so the same words on a checking statement — a merchant's receipt text — are not read as
     # money moving between the user's own accounts.
     TransferPattern(re.compile(r"\b(PAYMENT|AUTOPAY|PMT)\b.{0,40}\bTHANK\s*YOU\b"), on=_CARD_LIKE),
+    # Chase's QFX cuts names at 25 characters, so its autopay arrives as "AUTOMATIC PAYMENT - THANK"
+    # and the rule above never saw it: two years of card payments read as money coming in. The
+    # issuer's own phrase on a card can only be the card being paid, so it is certain.
+    TransferPattern(
+        re.compile(r"\bAUTOMATIC\s+PAYMENT\s*-\s*THANK\b"), on=_CARD_LIKE, certain=True
+    ),
     # ONLINE PAYMENT and E-PAYMENT describe *how*, exactly like AUTOPAY did. Bare, they matched
     # "ONLINE PAYMENT TO CITY UTILITIES" and "E-PAYMENT DENTIST" — and because a transfer is
     # uncategorizable by CHECK constraint, those expenses were not misfiled, they were removed

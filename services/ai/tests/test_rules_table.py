@@ -96,6 +96,7 @@ def test_no_two_rules_claim_the_same_example():
         "CARDMEMBER SERV WEB PYMT",
         "ACH PAYMENT CHASE CREDIT CRD - AUTOPAY",
         "CREDIT CARD PAYMENT",
+        "AUTOMATIC PAYMENT - THANK",
     ],
 )
 def test_the_transfer_wording_list(description):
@@ -161,6 +162,16 @@ def test_thank_you_wording_is_a_card_payment_only_on_a_card():
     for account_type in ("checking", "savings", "brokerage"):
         suggestion = categorize_one(make_transaction(text), Context(account_type=account_type))
         assert suggestion.is_transfer is False, account_type
+
+
+def test_a_card_autopay_cut_short_by_the_bank_is_still_the_card_being_paid():
+    """A Chase QFX cuts the name at 25 characters, losing the "YOU"."""
+    text = "AUTOMATIC PAYMENT - THANK"
+    on_a_card = categorize_one(make_transaction(text), Context(account_type="credit_card"))
+    assert on_a_card.is_transfer is True
+    assert on_a_card.confidence >= 0.90
+    on_checking = categorize_one(make_transaction(text), Context(account_type="checking"))
+    assert on_checking.is_transfer is False
 
 
 def test_account_type_reaches_every_row_through_categorize():
@@ -237,6 +248,7 @@ def test_every_transfer_pattern_is_exercised_by_the_list_above():
         "TREASURYDIRECT TREAS PURCHASE",
         "ACH PAYMENT CHASE CREDIT CRD",
         "CREDIT CARD PAYMENT",
+        "AUTOMATIC PAYMENT - THANK",
     ]:
         for entry in TRANSFER_PATTERNS:
             if entry.pattern.search(text):
