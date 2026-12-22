@@ -61,6 +61,8 @@ public class RecurringService {
     }
 
     private static final Pattern NOISE = Pattern.compile("[^A-Z ]+");
+    private static final Pattern HOW_PAID =
+        Pattern.compile("^(POINT OF SALE (WITHDRAWAL|DEPOSIT)|ACH (PAYMENT|DEPOSIT))\\b");
     private static final Pattern SPACES = Pattern.compile("\\s+");
     private static final BigDecimal CENT = new BigDecimal("0.01");
 
@@ -76,6 +78,13 @@ public class RecurringService {
     public static String merchantKey(String merchant, String description) {
         String source = merchant != null && !merchant.isBlank() ? merchant : description == null ? "" : description;
         String cleaned = SPACES.matcher(NOISE.matcher(source.toUpperCase(Locale.ROOT)).replaceAll(" ")).replaceAll(" ").strip();
+        // How it was paid is not who was paid. Left in, every card purchase at a bank that writes
+        // "Point Of Sale Withdrawal KROGER" shared the key "POINT OF SALE", and one person's
+        // choice for one store would have been learned for all of them.
+        String payee = HOW_PAID.matcher(cleaned).replaceFirst("").strip();
+        if (!payee.isBlank()) {
+            cleaned = payee;
+        }
         // Letters left over from a reference like "MKTPL*2K3J4" are not words; drop the one-letter bits.
         var words = java.util.Arrays.stream(cleaned.split(" ")).filter(w -> w.length() > 1).toList();
         if (words.isEmpty()) {

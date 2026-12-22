@@ -276,6 +276,21 @@ public class Transaction extends UserOwned {
         return merchant;
     }
 
+    /**
+     * Takes the longer wording when the same bank row arrives again with more of its text. Only an
+     * imported row, and only when the stored text is the start of the new one: a description a
+     * person wrote, or one that says something different, is left alone.
+     */
+    public boolean completeDescription(String fuller, String fullerMerchant) {
+        if (source != TxnSource.FILE_IMPORT || deletedAt != null || fuller == null
+                || fuller.length() <= description.length() || !fuller.startsWith(description)) {
+            return false;
+        }
+        description = fuller;
+        merchant = fullerMerchant;
+        return true;
+    }
+
     public void setMerchant(String merchant) {
         this.merchant = merchant;
     }

@@ -135,6 +135,27 @@ class ImportIdentityTest extends PostgresIntegrationTest {
     }
 
     @Test
+    @DisplayName("the same bank row with more of its text completes the description, and adds nothing")
+    void aFullerDescriptionCompletesTheRow() {
+        parserReturns(row("2026-08-14", "98.41", "debit", "Point Of Sale Withdrawal BEST", "T1", false, false));
+        imports.importStatement(userId, card, new byte[] {1}, "bank.ofx");
+        parserReturns(row("2026-08-14", "98.41", "debit", "Point Of Sale Withdrawal BEST BUY #277", "T1", false, false));
+
+        var again = imports.importStatement(userId, card, new byte[] {1}, "bank.ofx");
+
+        assertThat(again.batch().getAppliedCount()).isZero();
+        assertThat(liveRows()).isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT description FROM transaction", String.class))
+            .isEqualTo("Point Of Sale Withdrawal BEST BUY #277");
+
+        // Different wording is not more of the same wording.
+        parserReturns(row("2026-08-14", "98.41", "debit", "SOMETHING ELSE ENTIRELY, AND MUCH LONGER THAN IT", "T1", false, false));
+        imports.importStatement(userId, card, new byte[] {1}, "bank.ofx");
+        assertThat(jdbc.queryForObject("SELECT description FROM transaction", String.class))
+            .isEqualTo("Point Of Sale Withdrawal BEST BUY #277");
+    }
+
+    @Test
     @DisplayName("a refund is a credit that can be categorized, not a transfer")
     void refundsStayCategorizable() {
         parserReturns(row("2026-08-09", "12.00", "credit", "KROGER #4521", null, false, true));

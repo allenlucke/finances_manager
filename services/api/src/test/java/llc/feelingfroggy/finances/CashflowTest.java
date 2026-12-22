@@ -57,6 +57,9 @@ class CashflowTest extends PostgresIntegrationTest {
         assertThat(RecurringService.merchantKey(null, "NETFLIX.COM 866-579-7172 CA")).isEqualTo("NETFLIX COM CA");
         assertThat(RecurringService.merchantKey(null, "AMAZON MKTPL*2K3J4 Amzn.com/bill")).isEqualTo("AMAZON MKTPL AMZN");
         assertThat(RecurringService.merchantKey("Spotify", "SPOTIFY USA 123")).isEqualTo("SPOTIFY");
+        assertThat(RecurringService.merchantKey(null, "Point Of Sale Withdrawal KROGER #4521")).isEqualTo("KROGER");
+        assertThat(RecurringService.merchantKey(null, "ACH Payment CITY POWER - 123")).isEqualTo("CITY POWER");
+        assertThat(RecurringService.merchantKey(null, "Point Of Sale Withdrawal")).isEqualTo("POINT OF SALE");
         assertThat(RecurringService.cadenceOf(30)).isEqualTo("monthly");
         assertThat(RecurringService.cadenceOf(14)).isEqualTo("biweekly");
         assertThat(RecurringService.cadenceOf(45)).isNull();

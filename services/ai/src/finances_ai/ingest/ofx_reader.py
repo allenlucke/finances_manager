@@ -151,7 +151,13 @@ def _map_transaction(
     # former when present: it is the date on the receipt, and the one a person remembers.
     occurred: date = entry.dtuser.date() if getattr(entry, "dtuser", None) else posted
 
-    description = (getattr(entry, "name", None) or getattr(entry, "memo", None) or "").strip()
+    # NAME is 32 characters at most, and a bank that needs more carries on in MEMO: "Point Of Sale
+    # Withdrawal BEST" / "BUY #277". Reading NAME alone cut the store out of 1,254 real rows.
+    # Identity is the FITID, so a fuller description never makes a row look new.
+    name = str(getattr(entry, "name", None) or "").strip()
+    memo = str(getattr(entry, "memo", None) or "").strip()
+    description = f"{name} {memo}" if memo and memo.upper() not in name.upper() else name
+    description = description.strip()
     if not description:
         raise ValueError("Row has neither NAME nor MEMO")
 

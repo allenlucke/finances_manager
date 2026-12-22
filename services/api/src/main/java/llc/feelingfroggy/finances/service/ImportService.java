@@ -240,6 +240,7 @@ public class ImportService {
             // even when the rows were refused or belonged to another one.
             checkpointOwner = owner.orElse(null);
         }
+        int completedNames = 0;
         var seen = new java.util.HashMap<String, Integer>();
         for (var row : parsed.transactions()) {
             // A row that names its own account wins over whatever the caller nominated: a brokerage
@@ -275,7 +276,12 @@ public class ImportService {
             }
 
             // Includes soft-deleted rows on purpose — see the note above.
-            if (transactions.findByAccountIdAndDedupeKey(target.getId(), dedupeKey).isPresent()) {
+            var known = transactions.findByAccountIdAndDedupeKey(target.getId(), dedupeKey);
+            if (known.isPresent()) {
+                if (known.get().completeDescription(row.description(), row.merchant())) {
+                    transactions.save(known.get());
+                    completedNames++;
+                }
                 duplicates++;
                 continue;
             }
@@ -307,6 +313,11 @@ public class ImportService {
             transactions.save(transaction);
             newRows.add(transaction);
             applied++;
+        }
+
+        if (completedNames > 0) {
+            notes.add("Filled in the full description on " + completedNames
+                + " transaction" + (completedNames == 1 ? "" : "s") + " already here.");
         }
 
         // Suggest categories for what just arrived (M3a): the person's own history first, then

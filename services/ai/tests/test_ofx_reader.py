@@ -204,3 +204,18 @@ def test_a_parse_failure_names_the_error_class_not_the_bytes():
         parse_ofx(b"OFXHEADER:100\n\n<OFX><BROKEN>", account_ref="1")
     assert "Not a readable OFX file (" in str(refused.value)
     assert "BROKEN" not in str(refused.value)
+
+
+def test_a_name_that_runs_on_into_the_memo_is_kept_whole():
+    """NAME stops at 32 characters. The store was in MEMO, and the reader dropped it."""
+
+    def one(name: str, memo: str) -> str:
+        statement = _bank_statement("123456789", "CHECKING", "T1", "-98.41", name)
+        content = _ofx(statement.replace("</NAME>", f"</NAME><MEMO>{memo}</MEMO>"))
+        return parse_ofx(content, account_ref="1").transactions[0].description
+
+    assert one("Point Of Sale Withdrawal BEST", "BUY #277") == (
+        "Point Of Sale Withdrawal BEST BUY #277"
+    )
+    # A memo that only repeats the name adds nothing.
+    assert one("KROGER 4521", "Kroger 4521") == "KROGER 4521"
