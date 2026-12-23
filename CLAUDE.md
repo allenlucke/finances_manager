@@ -181,6 +181,12 @@ own, and is not part of the compose stack — Claude Code launches it.
   what it is; it only moves to the end of the queue and is counted apart, so a number that has not
   moved in a month cannot hide what arrived yesterday. Categorizing it or calling it a transfer
   ends it and keeps the note. `SetAsideTest`.
+- **Files are fetched by asking, and the app writes the request.** No aggregator is connected, by
+  Allen's choice. `RefreshService` is the only place the request for a browser assistant is
+  written. Its rules are fixed text and one of them cost a day: it never says to sign out, because
+  signing back in needs a code sent to someone else's phone. An account is judged by when
+  something was last brought in, not by its newest transaction, or a quiet savings account is
+  stale for ever. `RefreshTest` pins the sentences and the prompt.
 - **A split is a carve-out, and only sums by category read it.** (V20) The row keeps its category
   and the parts take stated amounts to others, leaving something behind. So a split row is
   categorized everywhere that asks, and a balance still reads the one bank row. A part may sit in another set of books (V21). Anything that sums

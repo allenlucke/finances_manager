@@ -1348,6 +1348,21 @@ if __name__ == "__main__":
 
 
 @mcp.tool(annotations=READS)
+def what_to_fetch_next() -> Any:
+    """Which accounts are due for new files, and the request to paste into a browser assistant.
+
+    Nothing connects to a bank: files arrive because someone downloads them. This says when each
+    account was last brought up to date (``accounts``), whether anything is past its week (bank,
+    card, brokerage) or month (loan, retirement) in ``due`` and ``summary``, and gives ``prompt``:
+    the whole request, with the standing rules (stay signed in, download only, last four only)
+    and one line per account with the dates to ask for. Hand the prompt over as it is; do not
+    reword the rules. When the files are in Downloads, import them with ``import_statement``,
+    ``import_positions`` or ``import_history``.
+    """
+    return _guard(lambda: client().get("/api/v1/refresh"))
+
+
+@mcp.tool(annotations=READS)
 def money_over_time(months: int = 12, ledger_entity_id: int | None = None) -> Any:
     """Income, spending and what was kept for each of the last ``months`` full months and the
     month under way, with every category's month-by-month figures, averages over the full months

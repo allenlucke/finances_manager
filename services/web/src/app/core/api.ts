@@ -17,6 +17,7 @@ import {
   DigestRun,
   DigestSettings,
   GivingReport,
+  RefreshPlan,
   HoldingAtMarket,
   NetWorthPoint,
   NewReminder,
@@ -553,6 +554,11 @@ export class ApiClient {
     let params = new HttpParams().set('months', months);
     if (ledgerEntityId !== null) params = params.set('ledgerEntityId', ledgerEntityId);
     return this.http.get<OverTime>(`${this.base}/reports/over-time`, { params });
+  }
+
+  /** Which accounts are due for new files, and the request to paste into a browser assistant. */
+  refreshPlan(): Observable<RefreshPlan> {
+    return this.http.get<RefreshPlan>(`${this.base}/refresh`);
   }
 
   // --- giving (D-25) ---

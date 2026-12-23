@@ -81,6 +81,12 @@ export const routes: Routes = [
       import('./features/strategies/strategies').then((m) => m.StrategiesComponent),
   },
   {
+    path: 'new-files',
+    title: 'New files · Finances',
+    canActivate: [signedInGuard],
+    loadComponent: () => import('./features/refresh/refresh').then((m) => m.RefreshComponent),
+  },
+  {
     path: 'import',
     title: 'Import · Finances',
     canActivate: [signedInGuard],

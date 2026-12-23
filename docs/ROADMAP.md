@@ -630,6 +630,12 @@ Real statements are in; these are the things using them showed were missing.
   A part can sit in another set of books (V21): $2,500 of cash drawn at home, $2,000 of it spent
   for the business. So the totals per set of books (`v_monthly_totals`, paid-for-business) read
   the lines as well.
+* **What to fetch next, built 2026-12-23.** No aggregator: Allen looked at SimpleFIN and chose to
+  keep having a browser assistant download files (2026-12-23). `GET /api/v1/refresh` says when
+  each account was last brought up to date, which are past a week (bank, card, brokerage) or a
+  month (loan, retirement), and returns the whole request to paste, with the standing rules and
+  one dated line per account. A line in "needs a look" appears when anything is due. The New
+  files screen has the request and a copy button. One MCP tool.
 * **Money over time, built 2026-12-23.** `GET /api/v1/reports/over-time`: income, spending and
   what was kept for each of the last N full months and the month under way, every category's
   figures by month, and averages over full months only. The Over time screen opens on the

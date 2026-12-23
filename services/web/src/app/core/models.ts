@@ -873,3 +873,25 @@ export interface PaidForBusiness {
   total: number;
   years: { year: number; count: number; total: number }[];
 }
+
+/** One account's standing on the New files screen. */
+export interface RefreshAccount {
+  accountId: number;
+  name: string;
+  mask: string | null;
+  accountType: string;
+  /** The last day anything was brought in for it; null if never. */
+  lastChecked: string | null;
+  daysSince: number | null;
+  everyDays: number;
+  due: boolean;
+  ask: string;
+}
+
+/** What to fetch next, and the request to paste. `prompt` is null when there are no accounts. */
+export interface RefreshPlan {
+  due: boolean;
+  summary: string;
+  accounts: RefreshAccount[];
+  prompt: string | null;
+}

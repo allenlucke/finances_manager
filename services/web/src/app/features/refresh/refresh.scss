@@ -1,0 +1,66 @@
+mat-card {
+  margin-bottom: 16px;
+}
+
+.summary {
+  margin: 0 0 8px;
+  font: var(--mat-sys-title-medium);
+
+  &.due {
+    color: var(--mat-sys-on-surface);
+  }
+}
+
+.muted {
+  color: var(--mat-sys-on-surface-variant);
+}
+
+.copy-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: center;
+  margin-bottom: 12px;
+}
+
+.prompt {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 12px;
+  font: var(--mat-sys-body-medium);
+  color: inherit;
+  background: var(--mat-sys-surface-container-low);
+  border: 1px solid var(--mat-sys-outline-variant);
+  border-radius: 8px;
+  resize: vertical;
+}
+
+.table-scroll {
+  overflow-x: auto;
+}
+
+.accounts {
+  width: 100%;
+  border-collapse: collapse;
+
+  th,
+  td {
+    padding: 8px 12px 8px 0;
+    text-align: left;
+    font: var(--mat-sys-body-medium);
+    border-bottom: 1px solid var(--mat-sys-outline-variant);
+  }
+
+  thead th {
+    color: var(--mat-sys-on-surface-variant);
+    font: var(--mat-sys-label-large);
+  }
+}
+
+.due-mark {
+  padding: 0 6px;
+  border-radius: 4px;
+  background: var(--mat-sys-tertiary-container);
+  color: var(--mat-sys-on-tertiary-container);
+  font: var(--mat-sys-label-medium);
+}

@@ -1,0 +1,103 @@
+<div class="page">
+  <h1 class="page-title">New files</h1>
+
+  @if (plan.loading()) {
+    <mat-progress-bar mode="indeterminate" aria-label="Working out what is due"></mat-progress-bar>
+  }
+
+  @if (plan.error()) {
+    <p class="state-error-inline" role="alert">{{ plan.error() }} Reload to try again.</p>
+  } @else if (plan.value(); as p) {
+    <mat-card>
+      <mat-card-content>
+        <p class="summary" [class.due]="p.due">{{ p.summary }}</p>
+        @if (p.prompt) {
+          <p class="muted">
+            Nothing here signs in to a bank. Paste the request into Cowork, let it download the
+            files, then bring them in on the <a routerLink="/import">Import</a> screen.
+          </p>
+        } @else {
+          <p class="muted"><a routerLink="/accounts">Add an account</a> to start.</p>
+        }
+      </mat-card-content>
+    </mat-card>
+
+    @if (p.prompt) {
+      <mat-card>
+        <mat-card-header>
+          <mat-card-title><h2 class="card-title">The request for Cowork</h2></mat-card-title>
+        </mat-card-header>
+        <mat-card-content>
+          <div class="copy-row">
+            <button mat-flat-button type="button" (click)="copy(p.prompt)">
+              <mat-icon aria-hidden="true" fontSet="material-symbols-outlined"
+                >content_copy</mat-icon
+              >
+              Copy the request
+            </button>
+            @if (copied()) {
+              <span role="status">{{ copied() }}</span>
+            }
+          </div>
+          <textarea
+            class="prompt"
+            readonly
+            rows="16"
+            aria-label="The request for Cowork"
+            [value]="p.prompt"
+          ></textarea>
+        </mat-card-content>
+      </mat-card>
+
+      <mat-card>
+        <mat-card-header>
+          <mat-card-title><h2 class="card-title">Accounts</h2></mat-card-title>
+          <mat-card-subtitle
+            >Bank, card and brokerage accounts are due after a week; a loan or a retirement plan
+            after a month.</mat-card-subtitle
+          >
+        </mat-card-header>
+        <mat-card-content>
+          <div class="table-scroll">
+            <table class="accounts">
+              <thead>
+                <tr>
+                  <th scope="col">Account</th>
+                  <th scope="col">Last brought up to date</th>
+                  <th scope="col">Standing</th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (account of accounts(); track account.accountId) {
+                  <tr>
+                    <th scope="row">
+                      {{ account.name }}
+                      @if (account.mask) {
+                        <span class="muted">ending {{ account.mask }}</span>
+                      }
+                    </th>
+                    <td>
+                      {{ when(account.daysSince) }}
+                      @if (account.lastChecked) {
+                        <span class="muted">({{ account.lastChecked }})</span>
+                      }
+                    </td>
+                    <td>
+                      @if (account.due) {
+                        <span class="due-mark">due</span>
+                      } @else if (account.lastChecked === null) {
+                        <span class="muted">nothing brought in yet</span>
+                      } @else {
+                        <span class="muted">up to date</span>
+                      }
+                    </td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        </mat-card-content>
+      </mat-card>
+    }
+  }
+</div>

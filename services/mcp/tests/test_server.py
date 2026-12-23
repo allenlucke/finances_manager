@@ -572,3 +572,8 @@ def test_split_transaction_sends_each_part_as_text_and_an_empty_list_to_undo(api
     assert json.loads(api.last.content) == {
         "parts": [{"categoryId": 4, "amount": "2000.00", "ledgerEntityId": 2}]
     }
+
+
+def test_what_to_fetch_next_reads_the_plan(api):
+    server.what_to_fetch_next()
+    assert api.last.method == "GET" and api.last.url.path == "/api/v1/refresh"

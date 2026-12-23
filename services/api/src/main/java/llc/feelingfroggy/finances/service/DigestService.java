@@ -53,10 +53,12 @@ public class DigestService {
     private final Notifier notifier;
     private final Clock clock;
     private final GivingService giving;
+    private final RefreshService refresh;
 
     public DigestService(JdbcTemplate jdbc, ReminderRepository reminders, RecurringService recurring,
-                         Notifier notifier, Clock clock, GivingService giving) {
+                         Notifier notifier, Clock clock, GivingService giving, RefreshService refresh) {
         this.giving = giving;
+        this.refresh = refresh;
         this.jdbc = jdbc;
         this.reminders = reminders;
         this.recurring = recurring;
@@ -115,6 +117,7 @@ public class DigestService {
         items.addAll(undeliveredAlerts(userId, now));
         items.addAll(strategiesInTrouble(userId));
         items.addAll(cashflow(userId));
+        refresh.reminder(userId).ifPresent(text -> items.add(new Item("refresh", "low", text, "/new-files")));
         giving.shortfall(userId).ifPresent(text -> items.add(new Item("giving", "low", text, "/giving")));
         items.addAll(waitingForACategory(userId));
         return items;
