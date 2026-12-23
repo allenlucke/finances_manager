@@ -238,6 +238,14 @@ export class ApiClient {
     return this.http.put<Transaction>(`${this.base}/transactions/${id}/transfer`, { transfer });
   }
 
+  /**
+   * A note on a row, and whether it is set aside to come back to. A field left out is left as
+   * it is; a blank note clears it.
+   */
+  setNote(id: number, body: { note?: string; setAside?: boolean }): Observable<Transaction> {
+    return this.http.put<Transaction>(`${this.base}/transactions/${id}/note`, body);
+  }
+
   /** Counts a row in another set of books: the personal card that paid for the business. */
   setBooks(id: number, ledgerEntityId: number | null): Observable<Transaction> {
     return this.http.put<Transaction>(`${this.base}/transactions/${id}/books`, { ledgerEntityId });

@@ -614,6 +614,11 @@ Real statements are in; these are the things using them showed were missing.
 * **A giving plan (D-25), built 2026-12-23.** A share of chosen money in, month by month, against
   what was given: `giving_plan` (V18), `GivingService`, `/api/v1/giving`, the Giving screen, three
   MCP tools, and one sentence in the needs-a-look list when last month closed short.
+* **A note on a row, and "come back to this", built 2026-12-23.** `transaction.note` and
+  `transaction.set_aside` (V19). A set-aside row is still uncategorized in every total; it goes to
+  the end of the review queue and is counted apart ("13 transactions need a category, 5 of them
+  set aside for later"). Deciding the row ends it and keeps the note. The ledger's search reads
+  notes. One MCP tool.
 
 ## M9 — The ledger's rhythm (D-21), built 2026-09-26
 

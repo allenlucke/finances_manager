@@ -192,4 +192,102 @@ describe('TransactionsComponent', () => {
       .expectOne((r) => r.url.startsWith('/api/v1/transactions'))
       .flush({ content: [], totalElements: 0, totalPages: 0, number: 0, size: 200 });
   });
+
+  const waiting = {
+    id: 7,
+    accountId: 1,
+    categoryId: null,
+    transactionDate: '2026-08-14',
+    amount: 300,
+    direction: 'debit',
+    signedAmount: -300,
+    description: 'Withdrawal',
+    merchant: null,
+    transfer: false,
+    transferAccountId: null,
+    transferGroupId: null,
+    source: 'file_import',
+    note: null,
+    setAside: false,
+  };
+  const showRows = (content: unknown[]) => {
+    component['range'].setValue(
+      { from: new Date(2026, 7, 1), to: new Date(2026, 7, 31) },
+      { emitEvent: false },
+    );
+    component['reload']();
+    backend
+      .expectOne((r) => r.url.startsWith('/api/v1/transactions'))
+      .flush({ content, totalElements: content.length, totalPages: 1, number: 0, size: 200 });
+    fixture.detectChanges();
+  };
+  const screenText = () =>
+    ((fixture.nativeElement as HTMLElement).textContent ?? '').replace(/\s+/g, ' ');
+  const button = (label: string) =>
+    [...(fixture.nativeElement as HTMLElement).querySelectorAll('button')].find(
+      (b) => b.textContent?.trim() === label,
+    );
+
+  const labelled = (label: string) =>
+    (fixture.nativeElement as HTMLElement).querySelector<HTMLButtonElement>(
+      `button[aria-label="${label}"]`,
+    );
+
+  it('shows a note and the set-aside mark where there is one, and neither where there is not', () => {
+    showRows([
+      { ...waiting, note: 'Cash for the fence', setAside: true },
+      { ...waiting, id: 8, description: 'Coffee' },
+    ]);
+
+    expect(screenText()).toContain('Note: Cash for the fence');
+    expect(screenText().match(/set aside/g)).toHaveLength(1);
+    expect(screenText().match(/Note:/g)).toHaveLength(1);
+    expect(labelled('Edit the note on Withdrawal')).toBeTruthy();
+    expect(labelled('Add a note to Coffee')).toBeTruthy();
+  });
+
+  it('saves a note and the set-aside choice for a row still waiting for a category', () => {
+    showRows([waiting]);
+    labelled('Add a note to Withdrawal')?.click();
+    fixture.detectChanges();
+    expect(screenText()).toContain('Set aside to come back to');
+
+    component['noteDraft'].set('Asked the credit union');
+    component['asideDraft'].set(true);
+    button('Save note')?.click();
+
+    const request = backend.expectOne('/api/v1/transactions/7/note');
+    expect(request.request.method).toBe('PUT');
+    expect(request.request.body).toEqual({ note: 'Asked the credit union', setAside: true });
+    request.flush({ ...waiting, note: 'Asked the credit union', setAside: true });
+    backend
+      .expectOne((r) => r.url.startsWith('/api/v1/transactions'))
+      .flush({ content: [], totalElements: 0, totalPages: 0, number: 0, size: 200 });
+    fixture.detectChanges();
+    expect(screenText()).not.toContain('Save note');
+  });
+
+  it('never asks to set aside a row that already has a category, and reads out a refusal', () => {
+    const open = vi.spyOn(snackBar, 'open');
+    showRows([{ ...waiting, categoryId: 3 }]);
+    labelled('Add a note to Withdrawal')?.click();
+    fixture.detectChanges();
+    expect(screenText()).not.toContain('Set aside to come back to');
+
+    component['noteDraft'].set('x'.repeat(501));
+    button('Save note')?.click();
+    const request = backend.expectOne('/api/v1/transactions/7/note');
+    expect(request.request.body).toEqual({ note: 'x'.repeat(501) });
+    request.flush(
+      { detail: 'A note is at most 500 characters.' },
+      { status: 422, statusText: 'Unprocessable' },
+    );
+    fixture.detectChanges();
+
+    expect(open).toHaveBeenCalledWith('A note is at most 500 characters.', undefined, {
+      duration: 5000,
+    });
+    // The editor stays open with what was typed: a refused save is not a lost note.
+    expect(screenText()).toContain('Save note');
+  });
 });

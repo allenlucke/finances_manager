@@ -109,6 +109,10 @@ export interface Transaction {
   suggestion?: Suggestion | null;
   /** The set of books the row counts in: its account's, unless it was moved. */
   ledgerEntityId?: number;
+  /** What a person knows about the row that the bank did not say. */
+  note?: string | null;
+  /** Looked at and cannot be answered yet. Still uncategorized in every total. */
+  setAside?: boolean;
 }
 
 /** What the categorizer proposed for a row, how sure it was, from which tier, and why. */

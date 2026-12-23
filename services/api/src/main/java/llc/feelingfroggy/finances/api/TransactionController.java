@@ -216,6 +216,29 @@ public class TransactionController {
         return TransactionView.of(transactions.save(transaction));
     }
 
+    /**
+     * A note on a row, and whether it is set aside to come back to. Either may be left out to
+     * leave it as it is; a blank note clears it. Setting aside is refused for a row that already
+     * has a category or is a transfer — there is nothing left to come back to.
+     */
+    @PutMapping("/{id}/note")
+    @Transactional
+    public TransactionView setNote(@PathVariable Long id, @RequestBody SetNote request) {
+        var transaction = transactions.findLive(id, currentUser.id())
+            .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+        if (request.note() != null) {
+            transaction.setNote(request.note());
+        }
+        if (request.setAside() != null) {
+            transaction.setAside(request.setAside());
+        }
+        return TransactionView.of(transactions.save(transaction));
+    }
+
+    /** @param note null leaves it, blank clears it; @param setAside null leaves it */
+    public record SetNote(String note, Boolean setAside) {
+    }
+
     /** @param ledgerEntityId the set of books, or null for the account's own */
     public record SetBooks(Long ledgerEntityId) {
     }
@@ -297,7 +320,8 @@ public class TransactionController {
                                   BigDecimal amount, String direction, BigDecimal signedAmount,
                                   String description, String merchant, boolean transfer,
                                   Long transferAccountId, String transferGroupId, String source,
-                                  String sourceType, SuggestionView suggestion, Long ledgerEntityId) {
+                                  String sourceType, SuggestionView suggestion, Long ledgerEntityId,
+                                  String note, boolean setAside) {
         static TransactionView of(Transaction t) {
             return of(t, null);
         }
@@ -310,7 +334,8 @@ public class TransactionController {
                 t.getTransferAccount() == null ? null : t.getTransferAccount().getId(),
                 t.getTransferGroupId() == null ? null : t.getTransferGroupId().toString(),
                 t.getSource().code(), t.getSourceType(), suggestion,
-                t.getLedgerEntity() == null ? t.getAccount().getLedgerEntity().getId() : t.getLedgerEntity().getId());
+                t.getLedgerEntity() == null ? t.getAccount().getLedgerEntity().getId() : t.getLedgerEntity().getId(),
+                t.getNote(), t.isSetAside());
         }
     }
 

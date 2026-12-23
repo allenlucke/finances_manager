@@ -1311,6 +1311,22 @@ if __name__ == "__main__":
     main()
 
 
+@mcp.tool(annotations=WRITES)
+def set_note(transaction_id: int, note: str | None = None, set_aside: bool | None = None) -> Any:
+    """Write a note on a transaction, and/or set it aside to come back to. Leave an argument out
+    to leave that part as it is; pass ``note=""`` to clear the note. Setting aside is for a row
+    still waiting for a category that cannot be answered yet: it stays uncategorized in every
+    total, goes to the end of the review queue and is counted apart. A row that already has a
+    category or is a transfer cannot be set aside. Write in the note what was already checked,
+    so nobody checks it twice."""
+    body: dict[str, Any] = {}
+    if note is not None:
+        body["note"] = note
+    if set_aside is not None:
+        body["setAside"] = set_aside
+    return _guard(lambda: client().put(f"/api/v1/transactions/{transaction_id}/note", body))
+
+
 # ---------------------------------------------------------------------------------------------
 # Giving (D-25).
 # ---------------------------------------------------------------------------------------------

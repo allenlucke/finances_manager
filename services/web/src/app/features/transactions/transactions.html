@@ -190,6 +190,39 @@
                     transfer with {{ accountName(row.transferAccountId) }}
                   </span>
                 }
+                @if (row.setAside) {
+                  <span class="set-aside">set aside</span>
+                }
+                @if (row.note) {
+                  <div class="note">Note: {{ row.note }}</div>
+                }
+                @if (noteRow() === row.id) {
+                  <div class="note-editor">
+                    <input
+                      #noteInput
+                      class="note-input"
+                      maxlength="500"
+                      [value]="noteDraft()"
+                      (input)="noteDraft.set(noteInput.value)"
+                      [attr.aria-label]="'Note for ' + row.description"
+                    />
+                    @if (!row.transfer && row.categoryId === null) {
+                      <label class="aside-choice">
+                        <input
+                          #aside
+                          type="checkbox"
+                          [checked]="asideDraft()"
+                          (change)="asideDraft.set(aside.checked)"
+                        />
+                        Set aside to come back to
+                      </label>
+                    }
+                    <button mat-stroked-button type="button" (click)="saveNote(row)">
+                      Save note
+                    </button>
+                    <button mat-button type="button" (click)="noteRow.set(null)">Cancel</button>
+                  </div>
+                }
               </td>
             </ng-container>
 
@@ -261,7 +294,22 @@
 
             <ng-container matColumnDef="actions">
               <th mat-header-cell *matHeaderCellDef></th>
-              <td mat-cell *matCellDef="let row">
+              <td mat-cell *matCellDef="let row" class="nowrap">
+                <!-- Here, not beside the description: a button inside that cell becomes part of
+                     the cell's name, and "KROGER" stops being findable as "KROGER". -->
+                <button
+                  mat-icon-button
+                  type="button"
+                  (click)="editNote(row)"
+                  [attr.aria-label]="
+                    (row.note ? 'Edit the note on ' : 'Add a note to ') + row.description
+                  "
+                  [matTooltip]="row.note ? 'Edit the note' : 'Add a note, or set aside for later'"
+                >
+                  <mat-icon aria-hidden="true" fontSet="material-symbols-outlined"
+                    >edit_note</mat-icon
+                  >
+                </button>
                 <button
                   mat-icon-button
                   (click)="remove(row)"

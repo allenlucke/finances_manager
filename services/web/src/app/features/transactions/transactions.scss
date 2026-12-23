@@ -69,3 +69,41 @@ table {
   vertical-align: text-bottom;
   color: var(--mat-sys-on-surface-variant);
 }
+
+.note {
+  color: var(--mat-sys-on-surface-variant);
+  font: var(--mat-sys-body-small);
+}
+
+.set-aside {
+  margin-left: 8px;
+  padding: 0 6px;
+  border-radius: 4px;
+  background: var(--mat-sys-surface-container-high);
+  font: var(--mat-sys-label-small);
+}
+
+.note-editor {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  margin: 4px 0;
+
+  .note-input {
+    flex: 1 1 240px;
+    min-width: 0;
+    padding: 6px 8px;
+    font: inherit;
+    color: inherit;
+    background: transparent;
+    border: 1px solid var(--mat-sys-outline);
+    border-radius: 4px;
+  }
+}
+
+.aside-choice {
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+}

@@ -176,6 +176,11 @@ own, and is not part of the compose stack — Claude Code launches it.
   month's share is rounded to the cent and the total is the months added up. Short is measured to
   the end of last month. `GivingService` is the only place this is computed; `GivingTest` pins the
   table against figures worked out by hand.
+- **Setting a row aside is not deciding it.** A row waiting for a category that nobody can answer
+  yet can be set aside with a note (V19). It stays uncategorized in every total, because that is
+  what it is; it only moves to the end of the queue and is counted apart, so a number that has not
+  moved in a month cannot hide what arrived yesterday. Categorizing it or calling it a transfer
+  ends it and keeps the note. `SetAsideTest`.
 - **Recurring charges are found, with their evidence, never declared.** (D-21) `RecurringService`
   groups by a normalized merchant and direction and calls three steady occurrences a series; a
   series always shows how many times, the typical amount and the last date, and a status in words.

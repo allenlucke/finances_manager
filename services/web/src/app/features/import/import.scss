@@ -111,3 +111,11 @@ details.detail summary {
 .small {
   font: var(--mat-sys-body-small);
 }
+
+.set-aside {
+  margin-left: 8px;
+  padding: 0 6px;
+  border-radius: 4px;
+  background: var(--mat-sys-surface-container-high);
+  font: var(--mat-sys-label-small);
+}

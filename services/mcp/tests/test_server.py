@@ -532,3 +532,14 @@ def test_a_giving_plan_is_sent_with_its_share_as_a_string_and_removal_is_destruc
     tools = {t.name: t for t in server.mcp._tool_manager.list_tools()}
     assert tools["giving"].annotations.read_only_hint is True
     assert tools["remove_giving_plan"].annotations.destructive_hint is True
+
+
+def test_a_note_sends_only_what_was_given(api):
+    import json
+
+    server.set_note(7, set_aside=True)
+    assert api.last.method == "PUT" and api.last.url.path == "/api/v1/transactions/7/note"
+    assert json.loads(api.last.content) == {"setAside": True}
+
+    server.set_note(7, note="")
+    assert json.loads(api.last.content) == {"note": ""}

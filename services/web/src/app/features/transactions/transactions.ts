@@ -79,6 +79,10 @@ export class TransactionsComponent {
   protected readonly truncated = computed(() => this.total() > this.rows().length);
 
   protected readonly columns = ['date', 'description', 'account', 'category', 'amount', 'actions'];
+  /** The row whose note is being edited, and what has been typed so far. */
+  protected readonly noteRow = signal<number | null>(null);
+  protected readonly noteDraft = signal('');
+  protected readonly asideDraft = signal(false);
   protected readonly deletedColumns = ['date', 'description', 'account', 'amount', 'restore'];
 
   protected readonly range = this.forms.nonNullable.group({
@@ -304,6 +308,34 @@ export class TransactionsComponent {
         // the category the server had just refused — the message said no, the row said yes.
         this.reload();
       },
+    });
+  }
+
+  protected editNote(row: Transaction): void {
+    this.noteDraft.set(row.note ?? '');
+    this.asideDraft.set(row.setAside === true);
+    this.noteRow.set(row.id);
+  }
+
+  /**
+   * Saves the note, and for a row still waiting for a category whether it is set aside. A decided
+   * row is never asked to be set aside: the server would refuse, and there is nothing to come
+   * back to.
+   */
+  protected saveNote(row: Transaction): void {
+    const waiting = !row.transfer && row.categoryId === null;
+    const body = waiting
+      ? { note: this.noteDraft(), setAside: this.asideDraft() }
+      : { note: this.noteDraft() };
+    this.api.setNote(row.id, body).subscribe({
+      next: () => {
+        this.noteRow.set(null);
+        this.reload();
+      },
+      error: (error: { error?: { detail?: string | null } | null }) =>
+        this.snackBar.open(error?.error?.detail || 'Could not save the note.', undefined, {
+          duration: 5000,
+        }),
     });
   }
 

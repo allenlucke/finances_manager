@@ -122,15 +122,20 @@ public class DigestService {
 
     /** The review queue's size: rows in none of the spend figures until someone decides. */
     private List<Item> waitingForACategory(Long userId) {
-        Integer n = jdbc.queryForObject("""
-            SELECT count(*) FROM transaction
+        int[] counts = jdbc.queryForObject("""
+            SELECT count(*), count(*) FILTER (WHERE set_aside) FROM transaction
             WHERE user_id = ? AND deleted_at IS NULL AND category_id IS NULL AND is_transfer = false
-            """, Integer.class, userId);
-        if (n == null || n == 0) {
+            """, (rs, i) -> new int[] {rs.getInt(1), rs.getInt(2)}, userId);
+        int n = counts == null ? 0 : counts[0];
+        int aside = counts == null ? 0 : counts[1];
+        if (n == 0) {
             return List.of();
         }
-        return List.of(new Item("review", "low",
-            n == 1 ? "1 transaction needs a category" : n + " transactions need a category", "/import"));
+        // Set aside is still waiting, so it is still counted; it is said apart so that a number
+        // that has not moved in a month does not hide the three rows that arrived yesterday.
+        String text = (n == 1 ? "1 transaction needs a category" : n + " transactions need a category")
+            + (aside == 0 ? "" : aside == n ? ", all set aside for later" : ", " + aside + " of them set aside for later");
+        return List.of(new Item("review", "low", text, "/import"));
     }
 
     /** What the ledger's rhythm says: a charge that stopped, a duplicate, a spike, the week ahead. */

@@ -23,7 +23,8 @@ public interface TransactionRepository extends JpaRepository<Transaction, Long> 
           and t.transactionDate >= :from and t.transactionDate <= :to
           and (:accountId is null or t.account.id = :accountId)
           and (:categoryId is null or t.category.id = :categoryId)
-          and (:text = '' or lower(t.description) like concat('%', :text, '%') escape '!')
+          and (:text = '' or lower(t.description) like concat('%', :text, '%') escape '!'
+               or lower(t.note) like concat('%', :text, '%') escape '!')
         order by t.transactionDate desc, t.id desc
         """)
     Page<Transaction> findInRange(@Param("userId") Long userId,
@@ -67,13 +68,14 @@ public interface TransactionRepository extends JpaRepository<Transaction, Long> 
      * The review queue: live, uncategorized, and not a transfer.
      *
      * <p>Transfers are excluded because an uncategorized transfer is <em>correct</em>, not pending
-     * — categorizing a card payment would double-count the spend.
+     * — categorizing a card payment would double-count the spend. Rows a person set aside come
+     * last: they have been looked at, and the queue should lead with what has not.
      */
     @Query("""
         select t from Transaction t
         where t.userId = :userId and t.deletedAt is null
           and t.category is null and t.transfer = false
-        order by t.transactionDate desc, t.id desc
+        order by t.setAside asc, t.transactionDate desc, t.id desc
         """)
     Page<Transaction> findNeedingReview(@Param("userId") Long userId, Pageable pageable);
 }

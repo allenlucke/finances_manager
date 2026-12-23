@@ -187,6 +187,9 @@
           Showing {{ review().length }} of {{ reviewTotal() }} —
         }
         Card payments and transfers are not listed — they are not spending
+        @if (asideCount() > 0) {
+          · {{ asideCount() }} set aside for later, shown last
+        }
       </mat-card-subtitle>
     </mat-card-header>
     <mat-card-content>
@@ -235,6 +238,12 @@
                   <!-- The institution's own classification, which is often the whole answer:
                        a "Return" beside a credit says which category to refund. -->
                   <span class="muted"> · file says {{ row.sourceType }}</span>
+                }
+                @if (row.setAside) {
+                  <span class="set-aside">set aside</span>
+                }
+                @if (row.note) {
+                  <div class="muted small">Note: {{ row.note }}</div>
                 }
               </td>
             </ng-container>
@@ -313,6 +322,16 @@
                     It's a transfer
                   </button>
                 }
+                <button
+                  mat-button
+                  type="button"
+                  (click)="setAside(row, !row.setAside)"
+                  [attr.aria-label]="
+                    (row.setAside ? 'Bring back: ' : 'Set aside for later: ') + row.description
+                  "
+                >
+                  {{ row.setAside ? 'Bring back' : 'Set aside' }}
+                </button>
               </td>
             </ng-container>
           </table>

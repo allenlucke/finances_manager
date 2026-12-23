@@ -115,6 +115,17 @@ public class Transaction extends UserOwned {
     @Column(name = "deleted_at")
     private Instant deletedAt;
 
+    /** What a person knows about the row that the bank did not say. At most 500 characters (V19). */
+    @Column(name = "note")
+    private String note;
+
+    /**
+     * Looked at, and cannot be answered yet. Only a row still waiting for a category can be set
+     * aside, and it stays uncategorized in every total: setting aside is not deciding (V19).
+     */
+    @Column(name = "set_aside", nullable = false)
+    private boolean setAside;
+
     protected Transaction() {
     }
 
@@ -152,6 +163,7 @@ public class Transaction extends UserOwned {
     public void markAsTransfer(Account otherSide) {
         this.transfer = true;
         this.category = null;
+        this.setAside = false;
         this.transferAccount = otherSide;
     }
 
@@ -222,6 +234,34 @@ public class Transaction extends UserOwned {
                     + "See docs/DOMAIN.md.");
         }
         this.category = category;
+        if (category != null) {
+            this.setAside = false;
+        }
+    }
+
+    public String getNote() {
+        return note;
+    }
+
+    /** Blank clears it. */
+    public void setNote(String note) {
+        String trimmed = note == null ? "" : note.strip();
+        if (trimmed.length() > 500) {
+            throw new DomainRuleViolation("A note is at most 500 characters.");
+        }
+        this.note = trimmed.isEmpty() ? null : trimmed;
+    }
+
+    public boolean isSetAside() {
+        return setAside;
+    }
+
+    /** Sets a waiting row aside, or brings it back. Refused for a row that has been decided. */
+    public void setAside(boolean setAside) {
+        if (setAside && (transfer || category != null)) {
+            throw new DomainRuleViolation("Only a transaction still waiting for a category can be set aside.");
+        }
+        this.setAside = setAside;
     }
 
     public LocalDate getTransactionDate() {

@@ -78,6 +78,7 @@ export class ImportComponent {
   );
   protected readonly suggesting = signal(false);
   protected readonly reviewTotal = computed(() => this.reviewPage.value()?.totalElements ?? 0);
+  protected readonly asideCount = computed(() => this.review().filter((r) => r.setAside).length);
 
   protected readonly linking = signal(false);
   protected readonly file = signal<File | null>(null);
@@ -320,6 +321,20 @@ export class ImportComponent {
   /** Money moving between the person's own accounts, or their word that it is not. */
   protected markTransfer(row: Transaction, transfer: boolean): void {
     this.api.setTransfer(row.id, transfer).subscribe({
+      next: () => this.reload(),
+      error: (error: { error?: { detail?: string | null } | null }) =>
+        this.snackBar.open(error?.error?.detail || 'Could not change that.', undefined, {
+          duration: 5000,
+        }),
+    });
+  }
+
+  /**
+   * "Come back to this": the row stays uncategorized in every total and goes to the end of the
+   * queue. Notes are written on the Transactions screen, where there is room for them.
+   */
+  protected setAside(row: Transaction, setAside: boolean): void {
+    this.api.setNote(row.id, { setAside }).subscribe({
       next: () => this.reload(),
       error: (error: { error?: { detail?: string | null } | null }) =>
         this.snackBar.open(error?.error?.detail || 'Could not change that.', undefined, {

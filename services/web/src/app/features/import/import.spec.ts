@@ -360,4 +360,64 @@ describe('ImportComponent', () => {
     request.flush({});
     backend.match(() => true).forEach((r) => r.flush([]));
   });
+
+  it('marks a set-aside row, counts it in the heading, and can bring it back', () => {
+    const row = {
+      id: 1,
+      accountId: 1,
+      categoryId: null,
+      transactionDate: '2026-08-07',
+      amount: 300,
+      direction: 'debit',
+      signedAmount: -300,
+      description: 'Withdrawal',
+      merchant: null,
+      transfer: false,
+      transferAccountId: null,
+      transferGroupId: null,
+      source: 'file_import',
+      sourceType: null,
+    };
+    component['reviewPage'].value.set({
+      content: [
+        { ...row, id: 2, description: 'COFFEE' },
+        { ...row, note: 'Asked the credit union', setAside: true },
+      ],
+      totalElements: 2,
+      totalPages: 1,
+      number: 0,
+      size: 100,
+    });
+    fixture.detectChanges();
+
+    const text = () =>
+      ((fixture.nativeElement as HTMLElement).textContent ?? '').replace(/\s+/g, ' ');
+    expect(text()).toContain('1 set aside for later, shown last');
+    expect(text()).toContain('Note: Asked the credit union');
+    const buttons = [...(fixture.nativeElement as HTMLElement).querySelectorAll('button')];
+    expect(buttons.filter((b) => b.textContent?.trim() === 'Set aside')).toHaveLength(1);
+    const back = buttons.find((b) => b.textContent?.trim() === 'Bring back');
+    expect(back?.getAttribute('aria-label')).toBe('Bring back: Withdrawal');
+
+    back?.click();
+    const request = backend.expectOne('/api/v1/transactions/1/note');
+    expect(request.request.body).toEqual({ setAside: false });
+    request.flush({ ...row, setAside: false });
+    backend.match('/api/v1/imports').forEach((r) => r.flush([]));
+    backend
+      .match((r) => r.url.startsWith('/api/v1/transactions'))
+      .forEach((r) =>
+        r.flush({
+          content: [{ ...row, id: 2, description: 'COFFEE' }, row],
+          totalElements: 2,
+          totalPages: 1,
+          number: 0,
+          size: 100,
+        }),
+      );
+    fixture.detectChanges();
+
+    expect(text()).not.toContain('set aside for later');
+    expect(text()).not.toContain('Bring back');
+  });
 });
