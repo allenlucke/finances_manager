@@ -1,0 +1,144 @@
+<div class="page">
+  <h1 class="page-title">Giving</h1>
+
+  @if (report.error()) {
+    <p class="state-error-inline" role="alert">{{ report.error() }}</p>
+  } @else if (report.value(); as r) {
+    <mat-card class="standing">
+      <mat-card-content>
+        <p class="summary">{{ r.summary }}</p>
+        @if (r.plan; as plan) {
+          <p class="muted small">
+            Giving is what was spent under {{ plan.givingCategory.name }} and its sub-categories,
+            less refunds. Transfers are never counted, in or out.
+          </p>
+        } @else {
+          <p class="muted small">
+            Set one below: a share of the money that comes in, and the category giving is booked to.
+          </p>
+        }
+      </mat-card-content>
+    </mat-card>
+
+    @if (r.plan && r.months.length > 0) {
+      <mat-card>
+        <mat-card-header>
+          <mat-card-title><h2 class="card-title">Month by month</h2></mat-card-title>
+          <mat-card-subtitle>
+            Each month's share is rounded to the cent; the totals are the months added up
+          </mat-card-subtitle>
+        </mat-card-header>
+        <mat-card-content>
+          <div class="table-scroll">
+            <table mat-table [dataSource]="months()">
+              <tr mat-header-row *matHeaderRowDef="columns"></tr>
+              <tr mat-row *matRowDef="let row; columns: columns"></tr>
+              <tr mat-footer-row *matFooterRowDef="columns"></tr>
+              <ng-container matColumnDef="month">
+                <th mat-header-cell *matHeaderCellDef>Month</th>
+                <td mat-cell *matCellDef="let row">{{ monthLabel(row.month) }}</td>
+                <td mat-footer-cell *matFooterCellDef><strong>Since the start</strong></td>
+              </ng-container>
+              <ng-container matColumnDef="income">
+                <th mat-header-cell *matHeaderCellDef class="amount">Came in</th>
+                <td mat-cell *matCellDef="let row" class="amount">{{ money(row.income) }}</td>
+                <td mat-footer-cell *matFooterCellDef class="amount">
+                  <strong>{{ money(r.income) }}</strong>
+                </td>
+              </ng-container>
+              <ng-container matColumnDef="due">
+                <th mat-header-cell *matHeaderCellDef class="amount">Share</th>
+                <td mat-cell *matCellDef="let row" class="amount">{{ money(row.due) }}</td>
+                <td mat-footer-cell *matFooterCellDef class="amount">
+                  <strong>{{ money(r.due) }}</strong>
+                </td>
+              </ng-container>
+              <ng-container matColumnDef="given">
+                <th mat-header-cell *matHeaderCellDef class="amount">Given</th>
+                <td mat-cell *matCellDef="let row" class="amount">{{ money(row.given) }}</td>
+                <td mat-footer-cell *matFooterCellDef class="amount">
+                  <strong>{{ money(r.given) }}</strong>
+                </td>
+              </ng-container>
+            </table>
+          </div>
+        </mat-card-content>
+      </mat-card>
+    }
+
+    <mat-card class="plan">
+      <mat-card-header>
+        <mat-card-title>
+          <h2 class="card-title">{{ r.plan ? 'The plan' : 'Set a giving plan' }}</h2>
+        </mat-card-title>
+        <mat-card-subtitle
+          >Saving replaces the plan; nothing in the ledger changes</mat-card-subtitle
+        >
+      </mat-card-header>
+      <mat-card-content>
+        @if (categories.error()) {
+          <p class="state-error-inline" role="alert">{{ categories.error() }}</p>
+        } @else {
+          <form (ngSubmit)="save()">
+            <mat-form-field appearance="outline" class="narrow">
+              <mat-label>Share, percent</mat-label>
+              <input
+                matInput
+                name="percent"
+                inputmode="decimal"
+                [ngModel]="percent()"
+                (ngModelChange)="percent.set($event)"
+              />
+            </mat-form-field>
+            <mat-form-field appearance="outline" class="narrow">
+              <mat-label>Starts on</mat-label>
+              <input
+                matInput
+                type="date"
+                name="startsOn"
+                [ngModel]="startsOn()"
+                (ngModelChange)="startsOn.set($event)"
+              />
+            </mat-form-field>
+            <mat-form-field appearance="outline">
+              <mat-label>Taken from money in under</mat-label>
+              <mat-select
+                multiple
+                name="incomeCategoryIds"
+                [ngModel]="incomeCategoryIds()"
+                (ngModelChange)="incomeCategoryIds.set($event)"
+              >
+                @for (c of categories.value() ?? []; track c.id) {
+                  <mat-option [value]="c.id">{{ c.name }}</mat-option>
+                }
+              </mat-select>
+            </mat-form-field>
+            <mat-form-field appearance="outline">
+              <mat-label>Giving is booked to</mat-label>
+              <mat-select
+                name="givingCategoryId"
+                [ngModel]="givingCategoryId()"
+                (ngModelChange)="givingCategoryId.set($event)"
+              >
+                @for (c of expenseCategories(); track c.id) {
+                  <mat-option [value]="c.id">{{ c.name }}</mat-option>
+                }
+              </mat-select>
+            </mat-form-field>
+            <div class="actions">
+              <button mat-flat-button type="submit" [disabled]="!canSave()">Save the plan</button>
+              @if (r.plan) {
+                <button mat-button type="button" [disabled]="saving()" (click)="remove()">
+                  Remove the plan
+                </button>
+              }
+            </div>
+            @if (saveError()) {
+              <p class="state-error-inline" role="alert">{{ saveError() }}</p>
+            }
+          </form>
+        }
+      </mat-card-content>
+    </mat-card>
+  }
+</div>

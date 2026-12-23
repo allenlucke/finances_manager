@@ -1,0 +1,221 @@
+package llc.feelingfroggy.finances;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import llc.feelingfroggy.finances.support.ApiClient;
+import llc.feelingfroggy.finances.support.PostgresIntegrationTest;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.jdbc.core.JdbcTemplate;
+
+/**
+ * A giving plan (D-25), against figures worked out by hand: three months of a made-up household,
+ * with pay, a payout from the business, a reimbursement, a refund and a transfer.
+ */
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@DisplayName("Giving")
+class GivingTest extends PostgresIntegrationTest {
+
+    @Autowired private JdbcTemplate jdbc;
+    @LocalServerPort private int port;
+
+    private ApiClient api;
+    private long personal;
+    private long business;
+    private long checking;
+    private long savings;
+    private final LocalDate thisMonth = LocalDate.now(ZoneId.of("America/Chicago")).withDayOfMonth(1);
+    private final LocalDate start = thisMonth.minusMonths(2);
+
+    @BeforeEach
+    void setUp() {
+        cleanDatabase(jdbc);
+        api = new ApiClient(port);
+        api.primeCsrf();
+        api.postJson("/api/v1/setup", Map.of("email", "owner@finances.invalid",
+            "displayName", "Owner", "password", "a-long-enough-passphrase"));
+        api.login("owner@finances.invalid", "a-long-enough-passphrase");
+        for (var e : api.get("/api/v1/entities").json()) {
+            if ("personal".equals(e.get("kind").asText())) {
+                personal = e.get("id").asLong();
+            } else {
+                business = e.get("id").asLong();
+            }
+        }
+        checking = account("Checking", "checking");
+        savings = account("Savings", "savings");
+    }
+
+    private long account(String name, String type) {
+        var r = api.postJson("/api/v1/accounts", Map.of("ledgerEntityId", personal, "name", name, "accountType", type));
+        assertThat(r.status()).as(r.body()).isEqualTo(201);
+        return r.json().get("id").asLong();
+    }
+
+    private long category(String name, String kind, Long parentId) {
+        var body = new HashMap<String, Object>(Map.of("name", name, "kind", kind));
+        if (parentId != null) {
+            body.put("parentId", parentId);
+        }
+        var r = api.postJson("/api/v1/categories", body);
+        assertThat(r.status()).as(r.body()).isEqualTo(201);
+        return r.json().get("id").asLong();
+    }
+
+    private long row(LocalDate date, String amount, String direction, String description, Long categoryId) {
+        var body = new HashMap<String, Object>(Map.of("accountId", checking, "transactionDate", date.toString(),
+            "amount", amount, "direction", direction, "description", description));
+        if (categoryId != null) {
+            body.put("categoryId", categoryId);
+        }
+        var r = api.postJson("/api/v1/transactions", body);
+        assertThat(r.status()).as(r.body()).isEqualTo(201);
+        return r.json().get(0).get("id").asLong();
+    }
+
+    private static BigDecimal money(tools.jackson.databind.JsonNode node, String field) {
+        return new BigDecimal(node.get(field).asText());
+    }
+
+    @Test
+    @DisplayName("ten percent of chosen money in, month by month, against what was given")
+    void theTableAddsUpByHand() {
+        long pay = category("Paycheck", "income", null);
+        long payout = category("Returned to Household", "expense", null);
+        long travel = category("Travel", "expense", null);
+        long giving = category("Giving", "expense", null);
+        long tithing = category("Tithing", "expense", giving);
+        LocalDate second = start.plusMonths(1);
+
+        // Before the plan starts: in no month.
+        row(start.minusDays(1), "5000.00", "credit", "Pay before the plan", pay);
+
+        // First month: 4,150.37 + 1,326.21 = 5,476.58 in; a tenth is 547.658, so 547.66. Gave 500.
+        row(start.plusDays(1), "4150.37", "credit", "Pay", pay);
+        row(start.plusDays(14), "1326.21", "credit", "Other pay", pay);
+        row(start.plusDays(15), "500.00", "debit", "Church", tithing);
+
+        // Second month: 4,150.37 pay + 2,000 the business paid its owner = 6,150.37; a tenth is
+        // 615.037, so 615.04. Gave 700 and had 50 of it refunded: 650.
+        row(second.plusDays(1), "4150.37", "credit", "Pay", pay);
+        long fromBusiness = row(second.plusDays(3), "2000.00", "credit", "From the shop", payout);
+        assertThat(api.putJson("/api/v1/transactions/" + fromBusiness + "/books",
+            Map.of("ledgerEntityId", business)).status()).isEqualTo(200);
+        row(second.plusDays(5), "700.00", "debit", "Church", giving);
+        row(second.plusDays(6), "50.00", "credit", "Church refund", giving);
+        // Not pay: a reimbursement booked against travel, and money moved to savings.
+        row(second.plusDays(7), "240.00", "credit", "Work repaid a flight", travel);
+        api.postJson("/api/v1/transactions", Map.of("accountId", checking, "transactionDate", second.plusDays(8).toString(),
+            "amount", "1000.00", "direction", "debit", "description", "To savings", "transfer", true,
+            "transferAccountId", savings));
+
+        // This month, still under way: 4,150.37 in; a tenth is 415.037, so 415.04. Nothing given yet.
+        row(thisMonth, "4150.37", "credit", "Pay", pay);
+
+        var saved = api.putJson("/api/v1/giving", Map.of("percent", "10", "startsOn", start.toString(),
+            "givingCategoryId", giving, "incomeCategoryIds", List.of(pay, payout)));
+        assertThat(saved.status()).as(saved.body()).isEqualTo(200);
+
+        var report = api.get("/api/v1/giving").json();
+        assertThat(report.get("plan").get("givingCategory").get("name").asText()).isEqualTo("Giving");
+        var months = report.get("months");
+        assertThat(months.size()).isEqualTo(3);
+        assertThat(months.get(0).get("month").asText()).isEqualTo(start.toString());
+        assertThat(money(months.get(0), "income")).isEqualByComparingTo("5476.58");
+        assertThat(money(months.get(0), "due")).isEqualByComparingTo("547.66");
+        assertThat(money(months.get(0), "given")).isEqualByComparingTo("500.00");
+        assertThat(money(months.get(1), "income")).isEqualByComparingTo("6150.37");
+        assertThat(money(months.get(1), "due")).isEqualByComparingTo("615.04");
+        assertThat(money(months.get(1), "given")).isEqualByComparingTo("650.00");
+        assertThat(money(months.get(2), "income")).isEqualByComparingTo("4150.37");
+        assertThat(money(months.get(2), "due")).isEqualByComparingTo("415.04");
+        assertThat(money(months.get(2), "given")).isEqualByComparingTo("0.00");
+
+        // 5,476.58 + 6,150.37 + 4,150.37 = 15,777.32; 547.66 + 615.04 + 415.04 = 1,577.74;
+        // 500 + 650 = 1,150; 1,577.74 - 1,150 = 427.74 short.
+        assertThat(money(report, "income")).isEqualByComparingTo("15777.32");
+        assertThat(money(report, "due")).isEqualByComparingTo("1577.74");
+        assertThat(money(report, "given")).isEqualByComparingTo("1150.00");
+        assertThat(money(report, "behind")).isEqualByComparingTo("427.74");
+        assertThat(report.get("summary").asText()).isEqualTo("Since "
+            + start.format(DateTimeFormatter.ofPattern("MMMM d, yyyy", Locale.US))
+            + ": $15,777.32 came in as Paycheck and Returned to Household, 10% of that is $1,577.74,"
+            + " and $1,150.00 was given. $427.74 short.");
+
+        // The needs-a-look list measures to the end of last month: 547.66 + 615.04 = 1,162.70 due,
+        // 1,150 given, 12.70 short. The month under way is unfinished, not behind.
+        var items = api.get("/api/v1/digest/preview").body();
+        assertThat(items).contains("Giving is $12.70 short of 10% of what came in through "
+            + second.format(DateTimeFormatter.ofPattern("MMMM", Locale.US)));
+
+        // Giving the difference clears the sentence; giving more reads as ahead.
+        row(thisMonth, "1000.00", "debit", "Church", tithing);
+        assertThat(api.get("/api/v1/digest/preview").body()).doesNotContain("Giving is");
+        var after = api.get("/api/v1/giving").json();
+        assertThat(money(after, "behind")).isEqualByComparingTo("-572.26");
+        assertThat(after.get("summary").asText()).endsWith("$572.26 ahead.");
+    }
+
+    @Test
+    @DisplayName("with no plan it says so, and a plan that has not started names its day")
+    void noPlanAndNotYetStarted() {
+        var none = api.get("/api/v1/giving").json();
+        assertThat(none.get("plan").isNull()).isTrue();
+        assertThat(none.get("summary").asText()).isEqualTo("No giving plan is set.");
+        assertThat(api.get("/api/v1/digest/preview").body()).doesNotContain("Giving");
+
+        long pay = category("Paycheck", "income", null);
+        long giving = category("Giving", "expense", null);
+        row(thisMonth, "5000.00", "credit", "Pay", pay);
+        LocalDate later = thisMonth.plusMonths(2);
+        var saved = api.putJson("/api/v1/giving", Map.of("percent", "10.00", "startsOn", later.toString(),
+            "givingCategoryId", giving, "incomeCategoryIds", List.of(pay)));
+        assertThat(saved.status()).as(saved.body()).isEqualTo(200);
+        assertThat(saved.json().get("months").size()).isZero();
+        assertThat(saved.json().get("summary").asText()).isEqualTo("Giving starts on "
+            + later.format(DateTimeFormatter.ofPattern("MMMM d, yyyy", Locale.US))
+            + ": 10% of what comes in as Paycheck.");
+
+        assertThat(api.delete("/api/v1/giving").status()).isEqualTo(204);
+        assertThat(api.get("/api/v1/giving").json().get("plan").isNull()).isTrue();
+    }
+
+    @Test
+    @DisplayName("a plan that cannot be worked out is refused with its reason")
+    void refusals() {
+        long pay = category("Paycheck", "income", null);
+        long giving = category("Giving", "expense", null);
+
+        var noBase = api.putJson("/api/v1/giving", Map.of("percent", "10", "startsOn", start.toString(),
+            "givingCategoryId", giving, "incomeCategoryIds", List.of()));
+        assertThat(noBase.status()).isEqualTo(422);
+        assertThat(noBase.body()).contains("Choose at least one category");
+
+        var tooMuch = api.putJson("/api/v1/giving", Map.of("percent", "150", "startsOn", start.toString(),
+            "givingCategoryId", giving, "incomeCategoryIds", List.of(pay)));
+        assertThat(tooMuch.status()).isEqualTo(422);
+        assertThat(tooMuch.body()).contains("above 0 and at most 100");
+
+        var circular = api.putJson("/api/v1/giving", Map.of("percent", "10", "startsOn", start.toString(),
+            "givingCategoryId", giving, "incomeCategoryIds", List.of(giving)));
+        assertThat(circular.status()).isEqualTo(422);
+        assertThat(circular.body()).contains("cannot also be money the share is taken from");
+
+        var stranger = api.putJson("/api/v1/giving", Map.of("percent", "10", "startsOn", start.toString(),
+            "givingCategoryId", giving, "incomeCategoryIds", List.of(999_999)));
+        assertThat(stranger.status()).isEqualTo(422);
+        assertThat(api.get("/api/v1/giving").json().get("plan").isNull()).isTrue();
+    }
+}

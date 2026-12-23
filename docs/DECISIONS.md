@@ -519,3 +519,25 @@ There is no LLC formation date, no before/after flag and no tax-category mapping
 (`/reports/paid-for-business`, by year) and is never worded as a debt. Later, perhaps, what that money
 might have become over time. When the feed is built, one purchase must not count twice: once from the
 personal card imported here, once from Feeling Froggy's household expense.
+
+### D-25 — A giving plan: a share of chosen money in, against what was given
+*Settled 2026-12-23 with Allen. Built the same day (V18).*
+
+One plan per person: a percentage, the day it starts, the category giving is booked to, and the
+categories whose money in is the base. `GivingService` is the only place the arithmetic is done; the
+Giving screen, the MCP `giving` tool and the needs-a-look list all read it.
+
+* **The base is chosen, not "all income".** Take-home pay counts. A reimbursement is not pay, so its
+  category is simply not chosen. What a business pays its owners counts, and it lives in that
+  business's books under an expense category as a credit — so the base is "money in under these
+  categories, net, in every set of books", not "categories of kind income".
+* **Invested money is not counted while it stays invested.** Moving money to or from a brokerage is
+  a transfer, and transfers are never in the base. What a withdrawal should count as (the gain, or
+  the whole of it) is still open; until it is settled nothing from a brokerage is counted.
+* **Given is the giving category and its sub-categories, net of refunds.**
+* **Each month's share is rounded to the cent, and the total is the months added up**, so the table
+  can be checked by hand (D-23).
+* **Behind is measured to the end of last month.** A month under way is unfinished, not short; the
+  needs-a-look sentence appears only when what was due through last month exceeds everything given
+  so far by a dollar or more.
+

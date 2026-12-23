@@ -56,6 +56,12 @@ export const routes: Routes = [
     loadComponent: () => import('./features/reports/reports').then((m) => m.ReportsComponent),
   },
   {
+    path: 'giving',
+    title: 'Giving · Finances',
+    canActivate: [signedInGuard],
+    loadComponent: () => import('./features/giving/giving').then((m) => m.GivingComponent),
+  },
+  {
     path: 'cashflow',
     title: 'Cash flow · Finances',
     canActivate: [signedInGuard],

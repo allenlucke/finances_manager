@@ -607,6 +607,14 @@ household put in, and filtering the ledger by account or text. V17.
 purchase; positions from other custodians; allocation, returns and dividends across accounts; a
 second login if it is wanted; PDF statements for the older years.
 
+## M11 — What a family asks of its books, started 2026-12-23
+
+Real statements are in; these are the things using them showed were missing.
+
+* **A giving plan (D-25), built 2026-12-23.** A share of chosen money in, month by month, against
+  what was given: `giving_plan` (V18), `GivingService`, `/api/v1/giving`, the Giving screen, three
+  MCP tools, and one sentence in the needs-a-look list when last month closed short.
+
 ## M9 — The ledger's rhythm (D-21), built 2026-09-26
 
 `net_worth_snapshot` (V14). `RecurringService` finds recurring charges in the last four hundred

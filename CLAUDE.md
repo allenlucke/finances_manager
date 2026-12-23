@@ -169,6 +169,13 @@ own, and is not part of the compose stack — Claude Code launches it.
   nothing is never a row; a suggestion of "transfer" follows the same bar (D-23).
   A rule naming a category the person lacks waits by name — nothing is created behind their back.
   The categorizer being down is a note on the import. `AutoCategorizationTest` pins it.
+- **A giving plan takes its share from chosen money in, never from "all income".** (D-25) The base is
+  the categories the person picked, net, in every set of books: pay counts, a reimbursement does
+  not, and what a business pays its owners is a credit in an expense category of that business's
+  books. Transfers are never in it, so invested money is not counted while it stays invested. Each
+  month's share is rounded to the cent and the total is the months added up. Short is measured to
+  the end of last month. `GivingService` is the only place this is computed; `GivingTest` pins the
+  table against figures worked out by hand.
 - **Recurring charges are found, with their evidence, never declared.** (D-21) `RecurringService`
   groups by a normalized merchant and direction and calls three steady occurrences a series; a
   series always shows how many times, the typical amount and the last date, and a status in words.

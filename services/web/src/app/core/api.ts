@@ -16,11 +16,13 @@ import {
   DigestItem,
   DigestRun,
   DigestSettings,
+  GivingReport,
   HoldingAtMarket,
   NetWorthPoint,
   NewReminder,
   Reminder,
   RunBacktest,
+  SaveGivingPlan,
   SavedStrategy,
   SaveStrategy,
   StrategyInfo,
@@ -524,5 +526,20 @@ export class ApiClient {
     let params = new HttpParams().set('year', year);
     if (ledgerEntityId !== null) params = params.set('ledgerEntityId', ledgerEntityId);
     return this.http.get<YearReview>(`${this.base}/reports/year`, { params });
+  }
+
+  // --- giving (D-25) ---
+
+  giving(): Observable<GivingReport> {
+    return this.http.get<GivingReport>(`${this.base}/giving`);
+  }
+
+  /** Sets the plan, replacing any earlier one, and answers with how it stands. */
+  saveGivingPlan(body: SaveGivingPlan): Observable<GivingReport> {
+    return this.http.put<GivingReport>(`${this.base}/giving`, body);
+  }
+
+  removeGivingPlan(): Observable<void> {
+    return this.http.delete<void>(`${this.base}/giving`);
   }
 }

@@ -747,6 +747,48 @@ export interface YearReview {
   categories: CategoryYear[];
 }
 
+// --- giving (D-25) ---
+
+export interface NamedCategory {
+  id: number;
+  name: string;
+}
+
+export interface GivingPlan {
+  percent: number;
+  startsOn: string;
+  /** Giving is booked here; its sub-categories count too. */
+  givingCategory: NamedCategory;
+  /** The share is taken from money in under these. */
+  incomeCategories: NamedCategory[];
+}
+
+export interface GivingMonth {
+  month: string;
+  income: number;
+  due: number;
+  given: number;
+}
+
+export interface GivingReport {
+  /** Null when no plan is set. */
+  plan: GivingPlan | null;
+  months: GivingMonth[];
+  income: number;
+  due: number;
+  given: number;
+  /** The share less what was given: positive is short, negative is ahead. */
+  behind: number;
+  summary: string;
+}
+
+export interface SaveGivingPlan {
+  percent: string;
+  startsOn: string;
+  givingCategoryId: number;
+  incomeCategoryIds: number[];
+}
+
 // --- the machinery's account of itself ---
 
 export interface SystemStatus {

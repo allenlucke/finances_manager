@@ -1309,3 +1309,46 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
+
+
+# ---------------------------------------------------------------------------------------------
+# Giving (D-25).
+# ---------------------------------------------------------------------------------------------
+
+
+@mcp.tool(annotations=READS)
+def giving() -> Any:
+    """The giving plan and how it stands: a share of chosen money in, month by month since the
+    plan started, against what was given, and one summary sentence. ``behind`` is the share less
+    what was given: positive is short, negative is ahead. ``plan`` is null when none is set."""
+    return _guard(lambda: client().get("/api/v1/giving"))
+
+
+@mcp.tool(annotations=WRITES)
+def set_giving_plan(
+    percent: str,
+    starts_on: str,
+    giving_category_id: int,
+    income_category_ids: list[int],
+) -> Any:
+    """Set the giving plan, replacing any earlier one. ``percent`` is a string such as "10".
+    The share is taken from money in under ``income_category_ids`` (net, in every set of books);
+    giving is what was spent under ``giving_category_id`` and its sub-categories. Nothing in the
+    ledger changes. Returns the standing."""
+    return _guard(
+        lambda: client().put(
+            "/api/v1/giving",
+            {
+                "percent": percent,
+                "startsOn": starts_on,
+                "givingCategoryId": giving_category_id,
+                "incomeCategoryIds": income_category_ids,
+            },
+        )
+    )
+
+
+@mcp.tool(annotations=REMOVES)
+def remove_giving_plan() -> Any:
+    """Remove the giving plan. What was given stays in the ledger; only the plan goes."""
+    return _guard(lambda: client().delete("/api/v1/giving"))

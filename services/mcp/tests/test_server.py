@@ -511,3 +511,24 @@ def test_a_balance_is_stated_as_a_signed_string_and_money_put_in_is_never_called
     assert api.last.url.params["accountId"] == "4" and api.last.url.params["q"] == "coffee"
     tools = {t.name: t for t in server.mcp._tool_manager.list_tools()}
     assert "never describe it as owed" in tools["paid_for_business"].description
+
+
+def test_a_giving_plan_is_sent_with_its_share_as_a_string_and_removal_is_destructive(api):
+    import json
+
+    server.set_giving_plan("10", "2027-01-01", 6, [38, 53])
+
+    assert api.last.method == "PUT" and api.last.url.path == "/api/v1/giving"
+    assert json.loads(api.last.content) == {
+        "percent": "10",
+        "startsOn": "2027-01-01",
+        "givingCategoryId": 6,
+        "incomeCategoryIds": [38, 53],
+    }
+
+    server.giving()
+    assert api.last.method == "GET" and api.last.url.path == "/api/v1/giving"
+
+    tools = {t.name: t for t in server.mcp._tool_manager.list_tools()}
+    assert tools["giving"].annotations.read_only_hint is True
+    assert tools["remove_giving_plan"].annotations.destructive_hint is True

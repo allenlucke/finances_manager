@@ -1,0 +1,42 @@
+.standing {
+  margin-bottom: 16px;
+}
+
+.summary {
+  font: var(--mat-sys-title-large);
+  margin: 0 0 8px;
+}
+
+.small {
+  font: var(--mat-sys-body-small);
+}
+
+table {
+  width: 100%;
+}
+
+.plan {
+  margin-top: 16px;
+
+  form {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 12px;
+    align-items: start;
+  }
+
+  mat-form-field {
+    width: min(280px, 100%);
+  }
+
+  .narrow {
+    width: min(160px, 100%);
+  }
+
+  .actions {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    width: 100%;
+  }
+}
