@@ -691,7 +691,7 @@ export interface NetWorthPoint {
   snapshotAccounts: number;
 }
 
-export type RecurringStatus = 'upcoming' | 'on track' | 'missing';
+export type RecurringStatus = 'upcoming' | 'on track' | 'missing' | 'ended';
 
 /** A recurring charge found in the ledger, with its evidence. */
 export interface RecurringSeries {

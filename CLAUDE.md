@@ -204,7 +204,11 @@ own, and is not part of the compose stack — Claude Code launches it.
   series always shows how many times, the typical amount and the last date, and a status in words.
   It is arithmetic over the ledger and lives in the API, not the AI service. An exact same-day
   duplicate never reaches the ledger (the dedupe rule refuses it), so the duplicate check looks at
-  the next two days. `CashflowTest` pins the sentences.
+  the next two days. A charge missed once is "missing" and
+  is news; missed twice running it has "ended" and leaves the list and every forecast. A payee
+  with three or more same-price pairs bills that way and is not flagged, and "needs a look" drops
+  an anomaly after 30 days: all three were burying the one line that mattered. `CashflowTest` pins
+  the sentences.
 - **What needs a look is one list, read by three things.** (D-20) `DigestService.compose` is the
   only place the "needs a look" sentences are made; the dashboard card, the MCP tool and the daily
   push all call it, so a new kind of item is added once and they can never disagree. Items are

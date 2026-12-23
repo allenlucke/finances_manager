@@ -85,6 +85,8 @@ export class CashflowComponent {
     switch (s.status) {
       case 'missing':
         return `missing — expected around ${s.nextExpected}, not seen since ${s.lastDate}`;
+      case 'ended':
+        return `stopped — last seen ${s.lastDate}`;
       case 'upcoming':
         return `expected ${s.nextExpected}`;
       default:

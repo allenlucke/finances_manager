@@ -21,7 +21,7 @@ import org.springframework.stereotype.Service;
  * <p>Arithmetic, not a model: rows are grouped by a normalized merchant and direction, and a group
  * with three or more occurrences at a steady interval is a series. Every series carries its
  * evidence — how many times, the typical amount, the last date — and a status a person can act
- * on: upcoming, on track, or missing. Nothing here writes anything; it is a way of reading.
+ * on: upcoming, on track, missing (one due date passed), or ended (two). Nothing here writes anything; it is a way of reading.
  */
 @Service
 public class RecurringService {
@@ -65,6 +65,7 @@ public class RecurringService {
         Pattern.compile("^(POINT OF SALE (WITHDRAWAL|DEPOSIT)|ACH (PAYMENT|DEPOSIT))\\b");
     private static final Pattern SPACES = Pattern.compile("\\s+");
     private static final BigDecimal CENT = new BigDecimal("0.01");
+    private static final int HABITUAL_PAIRS = 3;
 
     private final JdbcTemplate jdbc;
     private final Clock clock;
@@ -144,7 +145,7 @@ public class RecurringService {
         BigDecimal in = BigDecimal.ZERO;
         LocalDate horizon = today.plusDays(days);
         for (Series s : series) {
-            if (s.nextExpected() == null || "missing".equals(s.status())) {
+            if (s.nextExpected() == null || lapsed(s)) {
                 continue;
             }
             LocalDate at = s.nextExpected().isBefore(today) ? today : s.nextExpected();
@@ -168,7 +169,7 @@ public class RecurringService {
         // The rate, not the window: what the found outflows add up to per month at their cadence.
         BigDecimal monthlyOut = BigDecimal.ZERO;
         for (Series s : series) {
-            if ("debit".equals(s.direction()) && !"missing".equals(s.status())) {
+            if ("debit".equals(s.direction()) && !lapsed(s)) {
                 monthlyOut = monthlyOut.add(s.typicalAmount().multiply(perMonth(s.cadence())));
             }
         }
@@ -245,7 +246,11 @@ public class RecurringService {
             case "monthly" -> 5;
             default -> 10;
         };
-        String status = next.isBefore(today.minusDays(grace)) ? "missing"
+        // Missed once is news: something may have failed, or been cancelled without meaning to.
+        // Missed twice running is not news any more, it is a charge that stopped, and saying
+        // "missing" about it every day for a year buries the one that went missing last week.
+        String status = advance(next, cadence).isBefore(today.minusDays(grace)) ? "ended"
+            : next.isBefore(today.minusDays(grace)) ? "missing"
             : !next.isAfter(today.plusDays(14)) ? "upcoming" : "on track";
         String label = mostCommon(group.stream().map(r -> r.merchant() != null && !r.merchant().isBlank()
             ? r.merchant() : r.description()).toList());
@@ -253,6 +258,16 @@ public class RecurringService {
             last.amount().setScale(2, RoundingMode.HALF_UP), last.date(), next, dates.size(), status);
     }
 
+    /** Not arriving any more, whether it has just been missed or has stopped: in no forecast. */
+    private static boolean lapsed(Series s) {
+        return "missing".equals(s.status()) || "ended".equals(s.status());
+    }
+
+    /**
+     * Same amount, same payee, within two days. Three or more such pairs from one payee is not a
+     * run of mistakes, it is how that payee bills — a shop's own till, a vending machine, a bus
+     * fare — and flagging every one of them hid the single double charge this exists to catch.
+     */
     private List<Anomaly> duplicatesIn(List<Row> group) {
         var found = new ArrayList<Anomaly>();
         for (int i = 1; i < group.size(); i++) {
@@ -264,7 +279,7 @@ public class RecurringService {
                     + dollars(b.amount()) + " on " + a.date() + " and again on " + b.date(), b.date()));
             }
         }
-        return found;
+        return found.size() >= HABITUAL_PAIRS ? List.of() : found;
     }
 
     private List<Anomaly> unusualAmount(List<Row> group, Series s) {

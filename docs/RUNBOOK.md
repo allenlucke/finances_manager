@@ -106,7 +106,9 @@ is left running; `make e2e-down` removes it.
   passphrase only, which is the recovery path when every authenticator is lost.
 * **The passphrase.** There is no reset and no email. Change it while signed in, on Sign-in
   security → Passphrase, by proving the current one (`PUT /api/v1/auth/password`). If the current
-  one is lost, it is a database update of `app_user.password_hash` with a bcrypt hash.
+  one is lost, run `make reset-passphrase` from the box: it asks for a new one twice, hashes it
+  with the encoder sign-in uses, writes `app_user.password_hash`, and ends every open session.
+  Reaching the database is the proof of ownership; nothing does this over the network.
 * **`ACCOUNT_KEY_SECRET` — do not rotate it.** Every import link was keyed under it, and an
   account linked under one secret is not found under another. See §5 for the loss case.
 

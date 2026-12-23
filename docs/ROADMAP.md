@@ -636,6 +636,12 @@ Real statements are in; these are the things using them showed were missing.
   month (loan, retirement), and returns the whole request to paste, with the standing rules and
   one dated line per account. A line in "needs a look" appears when anything is due. The New
   files screen has the request and a copy button. One MCP tool.
+* **Less noise in "needs a look", 2026-12-23.** With real data the list was nineteen "possible
+  duplicate" lines for a shop's own repeated sales and eight "missing" lines for subscriptions
+  dropped months ago. A series two due dates overdue is `ended`; a payee with three or more
+  same-price pairs is not flagged; anomalies leave the digest after 30 days (they stay on Cashflow).
+* **A lost passphrase, 2026-12-23.** `make reset-passphrase` asks for a new one twice, hashes it in
+  the api container with the encoder sign-in uses, writes it, and ends open sessions.
 * **Money over time, built 2026-12-23.** `GET /api/v1/reports/over-time`: income, spending and
   what was kept for each of the last N full months and the month under way, every category's
   figures by month, and averages over full months only. The Over time screen opens on the

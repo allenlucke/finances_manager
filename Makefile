@@ -286,6 +286,9 @@ restore: ## Restore FILE=backups/x.dump or x.enc into the scratch stack and veri
 	if [ $$fail -ne 0 ]; then echo "RESTORE VERIFICATION FAILED"; exit 1; fi; \
 	echo "restore verified: every table matches."
 
+reset-passphrase: ## Set a new sign-in passphrase when the old one is lost (asks for it twice; dev stack must be up)
+	@sh scripts/reset-passphrase.sh
+
 fmt: ## Format everything
 	cd services/web && npm run format
 	cd services/ai && uv run ruff format src tests && uv run ruff check --fix src tests

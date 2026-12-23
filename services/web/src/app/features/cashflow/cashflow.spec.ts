@@ -51,6 +51,20 @@ describe('CashflowComponent', () => {
         status: 'missing',
       },
       {
+        key: 'd',
+        label: 'WEEKLY READER',
+        accountName: 'Everyday checking',
+        direction: 'debit',
+        cadence: 'monthly',
+        typicalAmount: 9,
+        amountVaries: false,
+        lastAmount: 9,
+        lastDate: '2026-03-10',
+        nextExpected: '2026-04-10',
+        occurrences: 5,
+        status: 'ended',
+      },
+      {
         key: 'c',
         label: 'CITY POWER',
         accountName: 'Everyday checking',
@@ -124,6 +138,9 @@ describe('CashflowComponent', () => {
     expect(text()).toContain('CITY POWER was $310.00 on 2026-09-20, usually about $120.00');
     expect(text()).toContain('-$135.49');
     expect(text()).toContain('1 missing');
+    // A charge that stopped is said to have stopped, and is not counted as missing.
+    expect(text()).toContain('stopped — last seen 2026-03-10');
+    expect(text()).not.toContain('2 missing');
     expect(text()).toContain('2.7 weeks');
     expect(text()).toContain(
       '$84.56 on hand covers about 2.7 weeks of recurring charges at $135.49 a month.',

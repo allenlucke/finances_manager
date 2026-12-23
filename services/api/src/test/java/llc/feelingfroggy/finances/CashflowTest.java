@@ -76,11 +76,23 @@ class CashflowTest extends PostgresIntegrationTest {
         for (int m = 5; m >= 0; m--) {
             debit(anchor.minusMonths(m), "15.49", "NETFLIX.COM 866-579-7172 CA");
         }
-        // A gym charge on the 3rd that stopped three months ago.
-        LocalDate gym = today.withDayOfMonth(3).minusMonths(3);
+        // A gym charge last seen 45 days ago: one due date has passed without it.
+        LocalDate gym = today.minusDays(45);
         for (int m = 4; m >= 0; m--) {
             debit(gym.minusMonths(m), "40.00", "PLANET FITNESS CLUB 0412");
         }
+        // A magazine last charged 100 days ago: two due dates have passed. It stopped.
+        LocalDate magazine = today.minusDays(100);
+        for (int m = 4; m >= 0; m--) {
+            debit(magazine.minusMonths(m), "9.00", "WEEKLY READER MAGAZINE");
+        }
+        // A shop that rings up the same price over and over: four same-price pairs in a week, and
+        // that long ago a double charge at the bakery that nobody can dispute any more.
+        for (int d = 12; d >= 8; d--) {
+            debit(today.minusDays(d), "21.10", "TEE SHIRT STALL");
+        }
+        debit(today.minusDays(91), "8.00", "OLD BAKERY");
+        debit(today.minusDays(90), "8.00", "OLD BAKERY");
         // Electric: five normal bills then a spike.
         LocalDate power = today.minusDays(6);
         for (int m = 5; m >= 1; m--) {
@@ -107,6 +119,7 @@ class CashflowTest extends PostgresIntegrationTest {
 
         var gymSeries = byLabel.get("PLANET FITNESS CLUB 0412");
         assertThat(gymSeries.get("status").asText()).isEqualTo("missing");
+        assertThat(byLabel.get("WEEKLY READER MAGAZINE").get("status").asText()).isEqualTo("ended");
 
         var powerSeries = byLabel.get("CITY POWER & LIGHT");
         assertThat(powerSeries.get("amountVaries").asBoolean()).isTrue();
@@ -115,18 +128,25 @@ class CashflowTest extends PostgresIntegrationTest {
         var anomalies = report.get("anomalies");
         assertThat(anomalies).extracting(a -> a.get("kind").asText()).contains("duplicate", "unusual_amount");
         assertThat(anomalies.toString()).contains("Possible duplicate: CORNER COFFEE 118 for $6.25");
+        // How a payee always bills is not a mistake; an old double charge is still on this screen.
+        assertThat(anomalies.toString()).doesNotContain("TEE SHIRT STALL");
+        assertThat(anomalies.toString()).contains("Possible duplicate: OLD BAKERY for $8.00");
         assertThat(anomalies.toString()).contains("CITY POWER & LIGHT was $310.00").contains("usually about $120.00");
 
         // The forecast carries Netflix (and power) into the next 30 days; the missing gym is left out.
         var upcoming = report.get("upcoming");
         assertThat(upcoming.toString()).contains("NETFLIX");
         assertThat(upcoming.toString()).doesNotContain("PLANET FITNESS");
+        assertThat(upcoming.toString()).doesNotContain("WEEKLY READER");
         assertThat(new BigDecimal(report.get("expectedOut").asText())).isGreaterThan(BigDecimal.ZERO);
 
         // The digest says the same things, and summarises the week ahead only when something is due in it.
         var digest = api.get("/api/v1/digest/preview").json().toString();
         assertThat(digest).contains("PLANET FITNESS CLUB 0412 ($40.00 monthly) has not appeared since");
-        assertThat(digest).contains("Possible duplicate");
+        assertThat(digest).contains("Possible duplicate: CORNER COFFEE 118");
+        // What needs a look is what can still be acted on: not a charge that stopped months ago,
+        // not a three-month-old double charge, not a stall's ordinary week.
+        assertThat(digest).doesNotContain("WEEKLY READER").doesNotContain("OLD BAKERY").doesNotContain("TEE SHIRT");
         boolean dueThisWeek = !api.get("/api/v1/cashflow?days=7").json().get("upcoming").isEmpty();
         assertThat(digest.contains("expected in the next 7 days")).isEqualTo(dueThisWeek);
 

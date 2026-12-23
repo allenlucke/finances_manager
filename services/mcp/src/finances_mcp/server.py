@@ -784,7 +784,8 @@ def delete_reminder(reminder_id: int) -> Any:
 def recurring_charges(days: int = 30) -> Any:
     """Recurring charges found in the ledger (three or more occurrences at a steady interval),
     each with its evidence — cadence, typical amount, how many times, last seen, next expected —
-    and a status: upcoming, on track, or missing. Also what is expected in the next ``days`` with
+    and a status: upcoming, on track, missing (one due date has passed) or ended (two have:
+    it stopped, and is in no forecast). Also what is expected in the next ``days`` with
     totals in and out; the monthly rate of what recurs, the liquid cash on hand and the runway in
     weeks; anomalies (possible double charges, amounts far from usual); and the series the person
     has muted. Nothing is declared by hand; transfers are left out."""

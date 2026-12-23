@@ -34,6 +34,7 @@ import org.springframework.transaction.annotation.Transactional;
 public class DigestService {
 
     private static final Logger log = LoggerFactory.getLogger(DigestService.class);
+    private static final int ANOMALY_DAYS = 30;
 
     public record Item(String kind, String severity, String text, String link) {
     }
@@ -145,8 +146,13 @@ public class DigestService {
     private List<Item> cashflow(Long userId) {
         var items = new ArrayList<Item>();
         RecurringService.Report report = recurring.report(userId, 7);
+        // An anomaly is something to act on while it can still be disputed. One from last spring is
+        // history: it stays on the Cashflow screen and leaves this list.
+        LocalDate recent = LocalDate.now(clock).minusDays(ANOMALY_DAYS);
         for (var a : report.anomalies()) {
-            items.add(new Item(a.kind(), a.severity(), a.text(), "/cashflow"));
+            if (!a.date().isBefore(recent)) {
+                items.add(new Item(a.kind(), a.severity(), a.text(), "/cashflow"));
+            }
         }
         for (var s : report.series()) {
             if ("missing".equals(s.status())) {
