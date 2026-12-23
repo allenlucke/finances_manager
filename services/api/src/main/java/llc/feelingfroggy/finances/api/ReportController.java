@@ -166,7 +166,7 @@ public class ReportController {
             SELECT c.id AS category_id, c.name, c.kind, SUM(r.signed_amount) AS total, COUNT(*) AS n,
                    COALESCE(SUM(r.amount) FILTER (WHERE r.direction = 'debit'), 0) AS money_out,
                    COALESCE(SUM(r.amount) FILTER (WHERE r.direction = 'credit'), 0) AS money_in
-            FROM v_transaction_resolved r LEFT JOIN category c ON c.id = r.category_id
+            FROM v_transaction_line r LEFT JOIN category c ON c.id = r.category_id
             WHERE r.user_id = ? AND r.transaction_date BETWEEN ? AND ? AND r.is_transfer = false
             """ + entityClause + """
             GROUP BY c.id, c.name, c.kind

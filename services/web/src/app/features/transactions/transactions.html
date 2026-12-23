@@ -196,6 +196,91 @@
                 @if (row.note) {
                   <div class="note">Note: {{ row.note }}</div>
                 }
+                @if (row.splits?.length) {
+                  <div class="note split-summary">
+                    Split:
+                    @for (part of row.splits; track part.id) {
+                      {{ categoryName(part.categoryId) }} {{ money(part.amount) }},
+                    }
+                    {{ categoryName(row.categoryId) }} keeps {{ money(row.remainder ?? 0) }}
+                  </div>
+                }
+                @if (splitRow() === row.id) {
+                  <div class="split-editor">
+                    <p class="split-lead">
+                      Take parts of this {{ money(row.amount) }} to other categories.
+                      {{ categoryName(row.categoryId) }} keeps the rest.
+                    </p>
+                    @for (part of splitDraft(); track $index) {
+                      <div class="split-part">
+                        <select
+                          #partCategory
+                          class="note-input part-category"
+                          [attr.aria-label]="'Category for part ' + ($index + 1)"
+                          (change)="
+                            setPart($index, {
+                              categoryId: partCategory.value ? +partCategory.value : null,
+                            })
+                          "
+                        >
+                          <option value="" [selected]="part.categoryId === null">Category…</option>
+                          @for (category of categoryList(); track category.id) {
+                            @if (category.id !== row.categoryId) {
+                              <option
+                                [value]="category.id"
+                                [selected]="category.id === part.categoryId"
+                              >
+                                {{ category.name }}
+                              </option>
+                            }
+                          }
+                        </select>
+                        <input
+                          #partAmount
+                          class="note-input part-amount"
+                          inputmode="decimal"
+                          placeholder="0.00"
+                          [value]="part.amount"
+                          (input)="setPart($index, { amount: partAmount.value })"
+                          [attr.aria-label]="'Amount for part ' + ($index + 1)"
+                        />
+                        <button
+                          mat-icon-button
+                          type="button"
+                          (click)="removePart($index)"
+                          [attr.aria-label]="'Remove part ' + ($index + 1)"
+                        >
+                          <mat-icon aria-hidden="true" fontSet="material-symbols-outlined"
+                            >close</mat-icon
+                          >
+                        </button>
+                      </div>
+                    }
+                    @if (splitProblem(row); as problem) {
+                      <p class="state-error-inline" role="alert">{{ problem }}</p>
+                    } @else if (splitDraft().length) {
+                      <p class="split-rest">
+                        {{ categoryName(row.categoryId) }} keeps {{ money(splitRemainder(row)) }}.
+                      </p>
+                    } @else {
+                      <p class="split-rest">
+                        No parts: all of it is {{ categoryName(row.categoryId) }}.
+                      </p>
+                    }
+                    <div class="split-actions">
+                      <button mat-button type="button" (click)="addPart()">Add a part</button>
+                      <button
+                        mat-stroked-button
+                        type="button"
+                        [disabled]="!!splitProblem(row)"
+                        (click)="saveSplit(row)"
+                      >
+                        Save split
+                      </button>
+                      <button mat-button type="button" (click)="splitRow.set(null)">Cancel</button>
+                    </div>
+                  </div>
+                }
                 @if (noteRow() === row.id) {
                   <div class="note-editor">
                     <input
@@ -310,6 +395,23 @@
                     >edit_note</mat-icon
                   >
                 </button>
+                @if (!row.transfer && row.categoryId !== null) {
+                  <button
+                    mat-icon-button
+                    type="button"
+                    (click)="editSplit(row)"
+                    [attr.aria-label]="
+                      (row.splits?.length ? 'Change the split of ' : 'Split ') +
+                      row.description +
+                      (row.splits?.length ? '' : ' across categories')
+                    "
+                    matTooltip="Split across categories"
+                  >
+                    <mat-icon aria-hidden="true" fontSet="material-symbols-outlined"
+                      >call_split</mat-icon
+                    >
+                  </button>
+                }
                 <button
                   mat-icon-button
                   (click)="remove(row)"

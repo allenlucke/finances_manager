@@ -290,4 +290,122 @@ describe('TransactionsComponent', () => {
     // The editor stays open with what was typed: a refused save is not a lost note.
     expect(screenText()).toContain('Save note');
   });
+
+  const cats = [
+    { id: 3, name: 'Groceries', kind: 'expense' },
+    { id: 4, name: 'Clothing', kind: 'expense' },
+    { id: 5, name: 'Household', kind: 'expense' },
+  ];
+  const store = { ...waiting, description: 'Big store', categoryId: 3, amount: 212.4 };
+
+  it('shows the parts of a split row and what its own category keeps, and nothing on a plain row', () => {
+    component['categories'].value.set(cats);
+    showRows([
+      {
+        ...store,
+        remainder: 137.4,
+        splits: [
+          { id: 1, categoryId: 4, amount: 45, note: null },
+          { id: 2, categoryId: 5, amount: 30, note: null },
+        ],
+      },
+      { ...store, id: 8, description: 'Market', splits: [], remainder: 212.4 },
+      { ...waiting, id: 9 },
+    ]);
+
+    expect(screenText()).toContain(
+      'Split: Clothing $45.00, Household $30.00, Groceries keeps $137.40',
+    );
+    expect(screenText().match(/Split:/g)).toHaveLength(1);
+    expect(labelled('Change the split of Big store')).toBeTruthy();
+    expect(labelled('Split Market across categories')).toBeTruthy();
+    // A row still waiting for a category has nothing to take parts out of.
+    expect(labelled('Split Withdrawal across categories')).toBeNull();
+  });
+
+  it('says what the row keeps while parts are typed, and sends them as text', () => {
+    component['categories'].value.set(cats);
+    showRows([{ ...store, splits: [], remainder: 212.4 }]);
+    labelled('Split Big store across categories')?.click();
+    fixture.detectChanges();
+    expect(screenText()).toContain('Choose a category for each part.');
+    expect(button('Save split')?.disabled).toBe(true);
+
+    component['setPart'](0, { categoryId: 4, amount: '45.00' });
+    component['addPart']();
+    component['setPart'](1, { categoryId: 5, amount: '30' });
+    fixture.detectChanges();
+    expect(screenText()).toContain('Groceries keeps $137.40.');
+    expect(screenText()).not.toContain('Choose a category');
+
+    button('Save split')?.click();
+    const request = backend.expectOne('/api/v1/transactions/7/split');
+    expect(request.request.method).toBe('PUT');
+    expect(request.request.body).toEqual({
+      parts: [
+        { categoryId: 4, amount: '45.00' },
+        { categoryId: 5, amount: '30' },
+      ],
+    });
+    request.flush(store);
+    backend
+      .expectOne((r) => r.url.startsWith('/api/v1/transactions'))
+      .flush({ content: [], totalElements: 0, totalPages: 0, number: 0, size: 200 });
+    fixture.detectChanges();
+    expect(screenText()).not.toContain('Save split');
+  });
+
+  it('refuses parts that leave nothing, name a category twice, or are not money, before anything is sent', () => {
+    component['categories'].value.set(cats);
+    showRows([{ ...store, splits: [], remainder: 212.4 }]);
+    labelled('Split Big store across categories')?.click();
+
+    component['setPart'](0, { categoryId: 4, amount: '212.40' });
+    fixture.detectChanges();
+    expect(screenText()).toContain(
+      'The parts must leave something for Groceries. To move all of it, change the category instead.',
+    );
+
+    component['setPart'](0, { amount: '10.00' });
+    component['addPart']();
+    component['setPart'](1, { categoryId: 4, amount: '5.00' });
+    fixture.detectChanges();
+    expect(screenText()).toContain('Clothing is listed twice.');
+
+    component['setPart'](1, { categoryId: 5, amount: 'five' });
+    fixture.detectChanges();
+    expect(screenText()).toContain('Each part needs an amount in dollars and cents, above zero.');
+    expect(button('Save split')?.disabled).toBe(true);
+    component['saveSplit']({ ...store });
+    backend.expectNone('/api/v1/transactions/7/split');
+  });
+
+  it('opens on the parts a row already has, undoes a split with no parts, and reads out a refusal', () => {
+    const open = vi.spyOn(snackBar, 'open');
+    component['categories'].value.set(cats);
+    showRows([
+      { ...store, remainder: 167.4, splits: [{ id: 1, categoryId: 4, amount: 45, note: null }] },
+    ]);
+    labelled('Change the split of Big store')?.click();
+    fixture.detectChanges();
+    expect(component['splitDraft']()).toEqual([{ categoryId: 4, amount: '45.00' }]);
+
+    labelled('Remove part 1')?.click();
+    fixture.detectChanges();
+    expect(screenText()).toContain('No parts: all of it is Groceries.');
+    button('Save split')?.click();
+    const request = backend.expectOne('/api/v1/transactions/7/split');
+    expect(request.request.body).toEqual({ parts: [] });
+    request.flush(
+      { detail: 'A transfer is not spending, so there is nothing in it to split.' },
+      { status: 422, statusText: 'Unprocessable' },
+    );
+    fixture.detectChanges();
+    expect(open).toHaveBeenCalledWith(
+      'A transfer is not spending, so there is nothing in it to split.',
+      undefined,
+      { duration: 6000 },
+    );
+    expect(screenText()).toContain('Save split');
+  });
 });

@@ -1085,6 +1085,31 @@ def categorize_transaction(transaction_id: int, category_id: int | None) -> Any:
     )
 
 
+@mcp.tool(annotations=WRITES)
+def split_transaction(transaction_id: int, parts: list[dict[str, Any]]) -> Any:
+    """Split one transaction across categories, replacing any split it already has.
+
+    The transaction keeps its own category and whatever the parts leave, so set its category
+    first (the largest share is the natural choice) and list only the *other* categories here.
+
+    Args:
+        transaction_id: the row to split. It must have a category and not be a transfer.
+        parts: one per other category, each ``{"category_id": 12, "amount": "45.00"}``. Amounts
+            are positive decimal strings in dollars and cents, never floats, and must add up to
+            less than the transaction. An empty list undoes the split.
+
+    The answer carries ``splits`` and ``remainder`` (what the row's own category keeps). Balances
+    do not change: only the sums by category read the parts. A refusal is a sentence; pass it on.
+    """
+    body = {
+        "parts": [
+            {"categoryId": part.get("category_id"), "amount": str(part.get("amount"))}
+            for part in parts
+        ]
+    }
+    return _guard(lambda: client().put(f"/api/v1/transactions/{transaction_id}/split", body))
+
+
 @mcp.tool(annotations=REMOVES)
 def delete_transaction(transaction_id: int) -> Any:
     """Delete a transaction.

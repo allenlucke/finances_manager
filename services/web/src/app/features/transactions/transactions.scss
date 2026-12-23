@@ -107,3 +107,55 @@ table {
   gap: 4px;
   align-items: center;
 }
+
+.split-editor {
+  margin: 4px 0 8px;
+  padding: 8px 12px;
+  border: 1px solid var(--mat-sys-outline-variant);
+  border-radius: 8px;
+
+  p {
+    margin: 4px 0;
+  }
+
+  .split-lead,
+  .split-rest {
+    color: var(--mat-sys-on-surface-variant);
+    font: var(--mat-sys-body-small);
+  }
+
+  .split-part {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    margin: 4px 0;
+  }
+
+  .note-input {
+    padding: 6px 8px;
+    font: inherit;
+    color: inherit;
+    background: var(--mat-sys-surface);
+    border: 1px solid var(--mat-sys-outline);
+    border-radius: 4px;
+  }
+
+  .part-category {
+    flex: 1 1 160px;
+    min-width: 0;
+  }
+
+  .part-amount {
+    flex: 0 0 96px;
+    width: 96px;
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .split-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: center;
+  }
+}

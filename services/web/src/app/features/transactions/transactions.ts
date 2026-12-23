@@ -83,6 +83,9 @@ export class TransactionsComponent {
   protected readonly noteRow = signal<number | null>(null);
   protected readonly noteDraft = signal('');
   protected readonly asideDraft = signal(false);
+  /** The row being split, and the parts as typed so far. Amounts stay strings: no rounding. */
+  protected readonly splitRow = signal<number | null>(null);
+  protected readonly splitDraft = signal<{ categoryId: number | null; amount: string }[]>([]);
   protected readonly deletedColumns = ['date', 'description', 'account', 'amount', 'restore'];
 
   protected readonly range = this.forms.nonNullable.group({
@@ -335,6 +338,94 @@ export class TransactionsComponent {
       error: (error: { error?: { detail?: string | null } | null }) =>
         this.snackBar.open(error?.error?.detail || 'Could not save the note.', undefined, {
           duration: 5000,
+        }),
+    });
+  }
+
+  /** Opens the split editor on what the row has now, or on one empty part. */
+  protected editSplit(row: Transaction): void {
+    const parts = (row.splits ?? []).map((s) => ({
+      categoryId: s.categoryId as number | null,
+      amount: s.amount.toFixed(2),
+    }));
+    this.splitDraft.set(parts.length ? parts : [{ categoryId: null, amount: '' }]);
+    this.noteRow.set(null);
+    this.splitRow.set(row.id);
+  }
+
+  protected addPart(): void {
+    this.splitDraft.update((parts) => [...parts, { categoryId: null, amount: '' }]);
+  }
+
+  protected removePart(index: number): void {
+    this.splitDraft.update((parts) => parts.filter((_, i) => i !== index));
+  }
+
+  protected setPart(index: number, change: { categoryId?: number | null; amount?: string }): void {
+    this.splitDraft.update((parts) => parts.map((p, i) => (i === index ? { ...p, ...change } : p)));
+  }
+
+  /** Dollars and cents typed as text, in whole cents; null when it is not an amount. */
+  private static cents(text: string): number | null {
+    const match = /^(\d+)(?:\.(\d{1,2}))?$/.exec(text.trim());
+    return match ? Number(match[1]) * 100 + Number((match[2] ?? '').padEnd(2, '0')) : null;
+  }
+
+  /**
+   * What is wrong with the parts as typed, in words, or null when they can be saved. The server
+   * holds the same rules; this is so the sentence appears before the click, not after.
+   */
+  protected splitProblem(row: Transaction): string | null {
+    let carved = 0;
+    const seen = new Set<number>();
+    for (const part of this.splitDraft()) {
+      if (part.categoryId === null) {
+        return 'Choose a category for each part.';
+      }
+      if (part.categoryId === row.categoryId) {
+        return `${this.categoryName(row.categoryId)} keeps whatever the parts leave, so it is not listed as a part.`;
+      }
+      if (seen.has(part.categoryId)) {
+        return `${this.categoryName(part.categoryId)} is listed twice.`;
+      }
+      seen.add(part.categoryId);
+      const cents = TransactionsComponent.cents(part.amount);
+      if (cents === null || cents === 0) {
+        return 'Each part needs an amount in dollars and cents, above zero.';
+      }
+      carved += cents;
+    }
+    if (this.splitDraft().length && carved >= Math.round(row.amount * 100)) {
+      return `The parts must leave something for ${this.categoryName(row.categoryId)}. To move all of it, change the category instead.`;
+    }
+    return null;
+  }
+
+  /** What the row's own category would keep, from the parts as typed. */
+  protected splitRemainder(row: Transaction): number {
+    const carved = this.splitDraft().reduce(
+      (sum, part) => sum + (TransactionsComponent.cents(part.amount) ?? 0),
+      0,
+    );
+    return (Math.round(row.amount * 100) - carved) / 100;
+  }
+
+  protected saveSplit(row: Transaction): void {
+    if (this.splitProblem(row)) {
+      return;
+    }
+    const parts = this.splitDraft().map((p) => ({
+      categoryId: p.categoryId as number,
+      amount: p.amount.trim(),
+    }));
+    this.api.splitTransaction(row.id, parts).subscribe({
+      next: () => {
+        this.splitRow.set(null);
+        this.reload();
+      },
+      error: (error: { error?: { detail?: string | null } | null }) =>
+        this.snackBar.open(error?.error?.detail || 'Could not save the split.', undefined, {
+          duration: 6000,
         }),
     });
   }

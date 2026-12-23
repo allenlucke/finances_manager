@@ -235,6 +235,37 @@ public class TransactionController {
         return TransactionView.of(transactions.save(transaction));
     }
 
+    /**
+     * Splits one row across categories, replacing any split it had. The row keeps its category
+     * and whatever the parts leave; an empty list undoes the split. Refusals come from
+     * {@link Transaction#split} as sentences.
+     */
+    @PutMapping("/{id}/split")
+    @Transactional
+    public TransactionView split(@PathVariable Long id, @Valid @RequestBody SetSplit request) {
+        Long userId = currentUser.id();
+        var transaction = transactions.findLive(id, userId)
+            .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+        var parts = new java.util.ArrayList<Transaction.Part>();
+        for (SplitPart part : request.parts()) {
+            var category = categories.findByIdAndUserId(part.categoryId(), userId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.BAD_REQUEST, "Unknown category"));
+            parts.add(new Transaction.Part(category, part.amount(), part.note()));
+        }
+        transaction.split(parts);
+        return TransactionView.of(transactions.saveAndFlush(transaction));
+    }
+
+    public record SetSplit(@NotNull List<@Valid SplitPart> parts) {
+    }
+
+    public record SplitPart(@NotNull Long categoryId, @NotNull BigDecimal amount, String note) {
+    }
+
+    /** One part of a split as shown: which category, how much, and the note if any. */
+    public record SplitView(Long id, Long categoryId, BigDecimal amount, String note) {
+    }
+
     /** @param note null leaves it, blank clears it; @param setAside null leaves it */
     public record SetNote(String note, Boolean setAside) {
     }
@@ -321,7 +352,8 @@ public class TransactionController {
                                   String description, String merchant, boolean transfer,
                                   Long transferAccountId, String transferGroupId, String source,
                                   String sourceType, SuggestionView suggestion, Long ledgerEntityId,
-                                  String note, boolean setAside) {
+                                  String note, boolean setAside, List<SplitView> splits,
+                                  BigDecimal remainder) {
         static TransactionView of(Transaction t) {
             return of(t, null);
         }
@@ -335,7 +367,10 @@ public class TransactionController {
                 t.getTransferGroupId() == null ? null : t.getTransferGroupId().toString(),
                 t.getSource().code(), t.getSourceType(), suggestion,
                 t.getLedgerEntity() == null ? t.getAccount().getLedgerEntity().getId() : t.getLedgerEntity().getId(),
-                t.getNote(), t.isSetAside());
+                t.getNote(), t.isSetAside(),
+                t.getSplits().stream()
+                    .map(s -> new SplitView(s.getId(), s.getCategory().getId(), s.getAmount(), s.getNote())).toList(),
+                t.remainder());
         }
     }
 

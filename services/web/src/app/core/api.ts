@@ -247,6 +247,17 @@ export class ApiClient {
     return this.http.put<Transaction>(`${this.base}/transactions/${id}/note`, body);
   }
 
+  /**
+   * Splits one row across categories, replacing any split it had. The row keeps its category and
+   * what the parts leave; an empty list undoes the split. Amounts stay strings all the way.
+   */
+  splitTransaction(
+    id: number,
+    parts: { categoryId: number; amount: string }[],
+  ): Observable<Transaction> {
+    return this.http.put<Transaction>(`${this.base}/transactions/${id}/split`, { parts });
+  }
+
   /** Counts a row in another set of books: the personal card that paid for the business. */
   setBooks(id: number, ledgerEntityId: number | null): Observable<Transaction> {
     return this.http.put<Transaction>(`${this.base}/transactions/${id}/books`, { ledgerEntityId });

@@ -46,6 +46,44 @@ JOIN account a ON a.id = t.account_id
 WHERE t.deleted_at IS NULL;
 
 
+-- One line per category a transaction counts toward (V20).
+--
+-- An unsplit row is one line, itself. A split row is its own category for what the parts leave,
+-- plus one line per part. Same columns as v_transaction_resolved, so a query that sums BY CATEGORY
+-- reads this instead and changes nothing else; split_id says which lines are parts.
+--
+-- Everything that is not a sum by category keeps reading v_transaction_resolved: a balance, a
+-- running balance, money in and out, the uncategorized counts. Summing this view by account gives
+-- the same figure (the lines add up to the row), but counting it counts lines, not bank rows.
+--
+-- Parts only count on a row that has a category and is not a transfer. The service never leaves
+-- parts on any other row; this makes it true of the totals even if something else did.
+CREATE OR REPLACE VIEW v_transaction_line AS
+SELECT r.id, r.user_id, r.account_id, r.account_type, r.ledger_entity_id,
+       r.category_id, r.transaction_date, r.posted_date,
+       (r.amount - COALESCE(s.carved, 0))::NUMERIC(19,4) AS amount,
+       r.direction, r.currency, r.description, r.merchant, r.is_transfer, r.transfer_account_id,
+       r.pending, r.source,
+       (CASE WHEN r.direction = 'debit' THEN -(r.amount - COALESCE(s.carved, 0))
+             ELSE r.amount - COALESCE(s.carved, 0) END)::NUMERIC(19,4) AS signed_amount,
+       NULL::BIGINT AS split_id
+FROM v_transaction_resolved r
+LEFT JOIN (
+    SELECT transaction_id, SUM(amount) AS carved FROM transaction_split GROUP BY transaction_id
+) s ON s.transaction_id = r.id AND r.category_id IS NOT NULL AND r.is_transfer = FALSE
+UNION ALL
+SELECT r.id, r.user_id, r.account_id, r.account_type, r.ledger_entity_id,
+       p.category_id, r.transaction_date, r.posted_date,
+       p.amount,
+       r.direction, r.currency, r.description, r.merchant, r.is_transfer, r.transfer_account_id,
+       r.pending, r.source,
+       (CASE WHEN r.direction = 'debit' THEN -p.amount ELSE p.amount END)::NUMERIC(19,4) AS signed_amount,
+       p.id AS split_id
+FROM v_transaction_resolved r
+JOIN transaction_split p ON p.transaction_id = r.id
+WHERE r.category_id IS NOT NULL AND r.is_transfer = FALSE;
+
+
 -- ---------------------------------------------------------------------------------------------
 -- Holdings (M4). Owned here rather than in V5 so the definition can evolve without a migration.
 -- ---------------------------------------------------------------------------------------------
@@ -210,6 +248,9 @@ FROM v_transaction_resolved r;
 -- transfers here would double-count every card payment — the exact bug the 2021 schema's comments
 -- warned about.
 --
+-- Reads the LINES (V20): a split purchase counts toward each category by its part, and
+-- transaction_count is the number of lines, so a split row counts once in each category it touches.
+--
 -- Sign is flipped back to "positive means spent" because that is how a spend report reads; refunds
 -- arrive as credits and correctly reduce the total.
 CREATE OR REPLACE VIEW v_monthly_category_spend AS
@@ -221,7 +262,7 @@ SELECT r.user_id,
        DATE_TRUNC('month', r.transaction_date)::DATE AS month,
        SUM(-r.signed_amount)::NUMERIC(19,4)          AS net_amount,
        COUNT(*)                                      AS transaction_count
-FROM v_transaction_resolved r
+FROM v_transaction_line r
 JOIN category c ON c.id = r.category_id
 WHERE r.is_transfer = FALSE
   AND r.category_id IS NOT NULL

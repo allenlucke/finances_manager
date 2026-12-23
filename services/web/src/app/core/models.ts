@@ -87,6 +87,14 @@ export interface Target {
   note: string | null;
 }
 
+/** A stated amount of one transaction that belongs to another category. */
+export interface TransactionSplit {
+  id: number;
+  categoryId: number;
+  amount: number;
+  note: string | null;
+}
+
 export interface Transaction {
   id: number;
   accountId: number;
@@ -113,6 +121,10 @@ export interface Transaction {
   note?: string | null;
   /** Looked at and cannot be answered yet. Still uncategorized in every total. */
   setAside?: boolean;
+  /** Parts of the row that belong to other categories. The row's own category keeps the rest. */
+  splits?: TransactionSplit[];
+  /** What the row's own category keeps once the parts are taken out. */
+  remainder?: number;
 }
 
 /** What the categorizer proposed for a row, how sure it was, from which tier, and why. */

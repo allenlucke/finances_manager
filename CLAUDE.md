@@ -181,6 +181,13 @@ own, and is not part of the compose stack — Claude Code launches it.
   what it is; it only moves to the end of the queue and is counted apart, so a number that has not
   moved in a month cannot hide what arrived yesterday. Categorizing it or calling it a transfer
   ends it and keeps the note. `SetAsideTest`.
+- **A split is a carve-out, and only sums by category read it.** (V20) The row keeps its category
+  and the parts take stated amounts to others, leaving something behind. So a split row is
+  categorized everywhere that asks, and a balance still reads the one bank row. Anything that sums
+  **by category** reads `v_transaction_line`, never `v_transaction_resolved`: the first would put
+  a $212 store run wholly under Groceries again. Anything that counts rows or sums by account
+  keeps reading the resolved view, because the line view has one line per part. `SplitTest` works
+  a month by hand.
 - **A month under way is not a month.** Money over time marks the current month incomplete, draws
   it fainter, and leaves it out of every average: three weeks of December is not a cheap December.
   What was kept is income less spending, and a transfer is neither, so money moved to savings or a

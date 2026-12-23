@@ -22,7 +22,8 @@ public interface TransactionRepository extends JpaRepository<Transaction, Long> 
         where t.userId = :userId and t.deletedAt is null
           and t.transactionDate >= :from and t.transactionDate <= :to
           and (:accountId is null or t.account.id = :accountId)
-          and (:categoryId is null or t.category.id = :categoryId)
+          and (:categoryId is null or t.category.id = :categoryId
+               or exists (select 1 from TransactionSplit s where s.transaction = t and s.category.id = :categoryId))
           and (:text = '' or lower(t.description) like concat('%', :text, '%') escape '!'
                or lower(t.note) like concat('%', :text, '%') escape '!')
         order by t.transactionDate desc, t.id desc

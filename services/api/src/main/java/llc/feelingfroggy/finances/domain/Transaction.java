@@ -5,11 +5,17 @@ import jakarta.persistence.Convert;
 import jakarta.persistence.Entity;
 import jakarta.persistence.FetchType;
 import jakarta.persistence.JoinColumn;
+import jakarta.persistence.CascadeType;
 import jakarta.persistence.ManyToOne;
+import jakarta.persistence.OneToMany;
+import jakarta.persistence.OrderBy;
 import jakarta.persistence.Table;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
 import java.util.UUID;
 
 /**
@@ -126,6 +132,15 @@ public class Transaction extends UserOwned {
     @Column(name = "set_aside", nullable = false)
     private boolean setAside;
 
+    /**
+     * Parts of this row that belong to other categories (V20). The row's own category keeps what
+     * is left. Changed only through {@link #split}.
+     */
+    @OneToMany(mappedBy = "transaction", cascade = CascadeType.ALL, orphanRemoval = true)
+    @OrderBy("id")
+    @org.hibernate.annotations.BatchSize(size = 100)
+    private List<TransactionSplit> splits = new ArrayList<>();
+
     protected Transaction() {
     }
 
@@ -164,7 +179,82 @@ public class Transaction extends UserOwned {
         this.transfer = true;
         this.category = null;
         this.setAside = false;
+        this.splits.clear();
         this.transferAccount = otherSide;
+    }
+
+    /** One part of a split, as asked for. */
+    public record Part(Category category, BigDecimal amount, String note) {
+    }
+
+    /**
+     * Says that parts of this row belong to other categories, replacing whatever split it had.
+     * An empty list puts the whole row back under its own category.
+     *
+     * <p>The row keeps its category and what the parts leave. So a split needs a row that has a
+     * category, each part must name a different category from the row's and from each other, and
+     * the parts must leave something: to move all of it, change the category instead. Amounts are
+     * in the row's own direction, so a split refund takes each part back off its category.
+     */
+    public void split(List<Part> parts) {
+        if (parts.isEmpty()) {
+            splits.clear();
+            return;
+        }
+        if (transfer) {
+            throw new DomainRuleViolation("A transfer is not spending, so there is nothing in it to split.");
+        }
+        if (category == null) {
+            throw new DomainRuleViolation("Give this transaction a category first. A split takes parts of it "
+                + "to other categories and leaves the rest where it is.");
+        }
+        var seen = new HashSet<Long>();
+        BigDecimal carved = BigDecimal.ZERO;
+        for (Part part : parts) {
+            if (part.amount() == null || part.amount().signum() <= 0) {
+                throw new DomainRuleViolation("Each part of a split needs an amount above zero.");
+            }
+            if (part.amount().stripTrailingZeros().scale() > 2) {
+                throw new DomainRuleViolation("A part of a split is an amount in dollars and cents.");
+            }
+            if (part.category().getId().equals(category.getId())) {
+                throw new DomainRuleViolation("\"" + category.getName() + "\" is already this transaction's "
+                    + "category. It keeps whatever the parts leave, so it is not listed as a part.");
+            }
+            if (!seen.add(part.category().getId())) {
+                throw new DomainRuleViolation("\"" + part.category().getName() + "\" is listed twice. "
+                    + "Give each category one part.");
+            }
+            String note = part.note() == null ? "" : part.note().strip();
+            if (note.length() > 200) {
+                throw new DomainRuleViolation("A note on a part is at most 200 characters.");
+            }
+            carved = carved.add(part.amount());
+        }
+        if (carved.compareTo(amount) >= 0) {
+            throw new DomainRuleViolation("The parts add up to " + carved.setScale(2, java.math.RoundingMode.UNNECESSARY)
+                + ", and the transaction is " + amount.setScale(2, java.math.RoundingMode.HALF_UP)
+                + ". They must leave something for \"" + category.getName()
+                + "\". To move all of it, change the category instead.");
+        }
+        splits.clear();
+        for (Part part : parts) {
+            String note = part.note() == null || part.note().isBlank() ? null : part.note().strip();
+            splits.add(new TransactionSplit(this, part.category(), part.amount(), note));
+        }
+    }
+
+    public List<TransactionSplit> getSplits() {
+        return List.copyOf(splits);
+    }
+
+    /** What the row's own category keeps once the parts are taken out. */
+    public BigDecimal remainder() {
+        BigDecimal left = amount;
+        for (TransactionSplit s : splits) {
+            left = left.subtract(s.getAmount());
+        }
+        return left;
     }
 
     /**
@@ -234,8 +324,13 @@ public class Transaction extends UserOwned {
                     + "See docs/DOMAIN.md.");
         }
         this.category = category;
-        if (category != null) {
+        if (category == null) {
+            // Nothing left for parts to be parts of.
+            this.splits.clear();
+        } else {
             this.setAside = false;
+            // A part in the row's new category folds back into what the row keeps.
+            this.splits.removeIf(s -> s.getCategory().getId().equals(category.getId()));
         }
     }
 

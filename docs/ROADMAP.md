@@ -619,6 +619,14 @@ Real statements are in; these are the things using them showed were missing.
   the end of the review queue and is counted apart ("13 transactions need a category, 5 of them
   set aside for later"). Deciding the row ends it and keeps the note. The ledger's search reads
   notes. One MCP tool.
+* **Splitting a purchase, built 2026-12-23.** `transaction_split` (V20) and
+  `PUT /api/v1/transactions/{id}/split`. A split is a carve-out: the row keeps its category and
+  each part takes a stated amount to another, so nothing that asks "does this row have a
+  category" had to change. The sums by category read `v_transaction_line`: the spend views, the
+  year, money over time and the giving plan. Balances, money in and out, and the uncategorized
+  counts still read the bank row. Clearing the category or calling the row a transfer removes the
+  parts; giving the row the category of one of its parts folds that part back. The Transactions
+  screen has the editor, which says what the row keeps as the parts are typed. One MCP tool.
 * **Money over time, built 2026-12-23.** `GET /api/v1/reports/over-time`: income, spending and
   what was kept for each of the last N full months and the month under way, every category's
   figures by month, and averages over full months only. The Over time screen opens on the

@@ -89,7 +89,7 @@ public class GivingService {
         var income = new HashMap<LocalDate, BigDecimal>();
         jdbc.query("""
             SELECT date_trunc('month', r.transaction_date)::date AS month, SUM(r.signed_amount) AS total
-            FROM v_transaction_resolved r
+            FROM v_transaction_line r
             WHERE r.user_id = ? AND r.is_transfer = false
               AND r.transaction_date >= ? AND r.transaction_date <= ?
               AND r.category_id IN (SELECT category_id FROM giving_plan_income WHERE plan_id = ?)
@@ -102,7 +102,7 @@ public class GivingService {
         var given = new HashMap<LocalDate, BigDecimal>();
         jdbc.query("""
             SELECT date_trunc('month', r.transaction_date)::date AS month, SUM(-r.signed_amount) AS total
-            FROM v_transaction_resolved r
+            FROM v_transaction_line r
             WHERE r.user_id = ? AND r.is_transfer = false
               AND r.transaction_date >= ? AND r.transaction_date <= ?
               AND r.category_id IN (SELECT c.id FROM category c

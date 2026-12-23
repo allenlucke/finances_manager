@@ -552,3 +552,18 @@ def test_money_over_time_asks_for_a_span_and_only_names_books_when_given(api):
 
     server.money_over_time(months=24, ledger_entity_id=1)
     assert api.last.url.params["months"] == "24" and api.last.url.params["ledgerEntityId"] == "1"
+
+
+def test_split_transaction_sends_each_part_as_text_and_an_empty_list_to_undo(api):
+    import json
+
+    server.split_transaction(
+        7, [{"category_id": 4, "amount": "45.00"}, {"category_id": 5, "amount": "30"}]
+    )
+    assert api.last.method == "PUT" and api.last.url.path == "/api/v1/transactions/7/split"
+    assert json.loads(api.last.content) == {
+        "parts": [{"categoryId": 4, "amount": "45.00"}, {"categoryId": 5, "amount": "30"}]
+    }
+
+    server.split_transaction(7, [])
+    assert json.loads(api.last.content) == {"parts": []}
