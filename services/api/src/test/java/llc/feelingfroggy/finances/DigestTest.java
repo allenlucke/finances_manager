@@ -129,6 +129,15 @@ class DigestTest extends PostgresIntegrationTest {
         assertThat(message.getValue()).contains("• Groceries is $60.00 over");
         assertThat(run.get("body").asText()).isEqualTo(message.getValue());
 
+        // A file brought in today with nothing new in it still means the account was looked at.
+        jdbc.update("""
+            INSERT INTO import_batch (user_id, account_id, source_format, status, completed_at)
+            VALUES ((SELECT id FROM app_user LIMIT 1), ?, 'qfx', 'applied', now())
+            """, checking);
+        assertThat(api.get("/api/v1/digest/preview").json().toString()).doesNotContain("nothing imported since");
+        jdbc.update("DELETE FROM import_batch WHERE account_id = ?", checking);
+        assertThat(api.get("/api/v1/digest/preview").json().toString()).contains("nothing imported since");
+
         // A longer patience makes the stale item go away; the mismatch does not care.
         api.putJson("/api/v1/digest/settings", Map.of("staleAfterDays", 90));
         assertThat(api.get("/api/v1/digest/preview").json()).hasSize(2);

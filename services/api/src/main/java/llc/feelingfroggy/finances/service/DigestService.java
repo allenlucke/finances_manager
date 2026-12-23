@@ -249,11 +249,20 @@ public class DigestService {
             userId, today);
     }
 
+    /**
+     * An account nothing has been brought in for in a long while. A file imported yesterday counts
+     * even when it held nothing new: a savings account with no activity since September, loaded
+     * yesterday, was reported as 113 days stale because only its last statement date was read.
+     */
     private List<Item> staleAccounts(Long userId, LocalDate today, Preferences p) {
         return jdbc.query("""
             SELECT a.name,
                    GREATEST((SELECT max(period_end) FROM statement s WHERE s.account_id = a.id),
-                            (SELECT max(as_of) FROM holding h WHERE h.account_id = a.id)) AS last_seen
+                            (SELECT max(as_of) FROM holding h WHERE h.account_id = a.id),
+                            (SELECT max((b.completed_at AT TIME ZONE ?)::date) FROM import_batch b
+                              WHERE b.account_id = a.id AND b.status = 'applied'),
+                            (SELECT max((t.created_at AT TIME ZONE ?)::date) FROM transaction t
+                              WHERE t.account_id = a.id AND t.source = 'file_import')) AS last_seen
             FROM account a
             WHERE a.user_id = ? AND a.is_active
             ORDER BY a.name
@@ -270,7 +279,8 @@ public class DigestService {
                 return new Item("stale", "low", rs.getString("name") + ": nothing imported since "
                     + lastSeen + " (" + days + " days)", "/import");
             },
-            userId).stream().filter(java.util.Objects::nonNull).toList();
+            clock.getZone().getId(), clock.getZone().getId(), userId)
+            .stream().filter(java.util.Objects::nonNull).toList();
     }
 
     private List<Item> undeliveredAlerts(Long userId, Instant now) {
