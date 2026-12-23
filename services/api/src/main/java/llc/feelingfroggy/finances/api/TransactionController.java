@@ -151,6 +151,25 @@ public class TransactionController {
             request.amount(), request.direction(), request.description(), category)));
     }
 
+    /**
+     * Corrects the date, amount or description of a row entered by hand. A field left out stays as
+     * it is. An imported row, and one side of a two-sided transfer, are refused in a sentence; so
+     * is a change that would make the row identical to another on the account (409, as in
+     * {@link #create}).
+     */
+    @PutMapping("/{id}")
+    @Transactional
+    public TransactionView correct(@PathVariable Long id, @RequestBody CorrectTransaction request) {
+        var transaction = transactions.findLive(id, currentUser.id())
+            .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+        return TransactionView.of(service.correct(transaction, request.transactionDate(), request.amount(),
+            request.description()));
+    }
+
+    /** Null leaves a field as it is. */
+    public record CorrectTransaction(LocalDate transactionDate, BigDecimal amount, String description) {
+    }
+
     /** Recategorize. Rejected for transfers by the domain, which the handler turns into a 422. */
     @PutMapping("/{id}/category")
     @Transactional

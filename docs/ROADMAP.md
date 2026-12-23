@@ -642,6 +642,19 @@ Real statements are in; these are the things using them showed were missing.
   same-price pairs is not flagged; anomalies leave the digest after 30 days (they stay on Cashflow).
 * **A lost passphrase, 2026-12-23.** `make reset-passphrase` asks for a new one twice, hashes it in
   the api container with the encoder sign-in uses, writes it, and ends open sessions.
+* **Correcting a hand-entered transaction, built 2026-12-23.** `PUT /api/v1/transactions/{id}`
+  changes the date, amount or description of a row typed by hand, and its identity is worked out
+  again with them, so it still meets its imported twin. An imported row is what the bank said and
+  is refused; so is one side of a two-sided transfer, an amount a split's parts would use up, and a
+  change that makes two rows identical (409). A pencil on the Transactions screen. One MCP tool.
+* **Renaming and nesting categories, built 2026-12-23.** `PUT /api/v1/categories/{id}` takes a
+  parent (or `topLevel`) as well as a name. Same kind, one level deep, never itself, because a
+  giving plan counts a category and its children and no further. The Categories card on the Budget
+  screen shows children under their parent and edits both. One MCP tool.
+* **One item per site in the request to paste, built 2026-12-23.** A brokerage gives all its
+  accounts in one download, so accounts at one site that need the same thing are one item, asked
+  from the earliest date any of them needs. The site is the institution, or the first word of the
+  account's name.
 * **Money over time, built 2026-12-23.** `GET /api/v1/reports/over-time`: income, spending and
   what was kept for each of the last N full months and the month under way, every category's
   figures by month, and averages over full months only. The Over time screen opens on the

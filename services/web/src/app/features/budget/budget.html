@@ -191,11 +191,86 @@
 
             <ng-container matColumnDef="name">
               <th mat-header-cell *matHeaderCellDef>Category</th>
-              <td mat-cell *matCellDef="let row">{{ row.name }}</td>
+              <td mat-cell *matCellDef="let row" [class.child]="row.parentId !== null">
+                {{ row.name }}
+                @if (row.parentId !== null) {
+                  <!-- The indent says this to the eye and to nobody else. -->
+                  <span class="visually-hidden">under {{ categoryName(row.parentId) }}</span>
+                }
+                @if (editing() === row.id) {
+                  <div class="category-editor">
+                    <input
+                      #draftName
+                      class="plain-input"
+                      maxlength="160"
+                      [value]="categoryDraft().name"
+                      (input)="setCategoryDraft({ name: draftName.value })"
+                      [attr.aria-label]="'New name for ' + row.name"
+                    />
+                    @if (hasChildren(row)) {
+                      <p class="muted">
+                        It has categories under it, so it stays at the top level. Categories nest
+                        one level deep.
+                      </p>
+                    } @else {
+                      <select
+                        #draftParent
+                        class="plain-input"
+                        [attr.aria-label]="'Put ' + row.name + ' under'"
+                        (change)="
+                          setCategoryDraft({
+                            parentId: draftParent.value ? +draftParent.value : null,
+                          })
+                        "
+                      >
+                        <option value="" [selected]="categoryDraft().parentId === null">
+                          Top level
+                        </option>
+                        @for (parent of possibleParents(row); track parent.id) {
+                          <option
+                            [value]="parent.id"
+                            [selected]="parent.id === categoryDraft().parentId"
+                          >
+                            Under {{ parent.name }}
+                          </option>
+                        }
+                      </select>
+                    }
+                    @if (!categoryDraft().name.trim()) {
+                      <p class="state-error-inline" role="alert">A category needs a name.</p>
+                    }
+                    <button
+                      mat-stroked-button
+                      type="button"
+                      [disabled]="!categoryDraft().name.trim() || saving()"
+                      (click)="saveCategory(row)"
+                    >
+                      Save category
+                    </button>
+                    <button mat-button type="button" (click)="editing.set(null)">Cancel</button>
+                  </div>
+                }
+              </td>
             </ng-container>
             <ng-container matColumnDef="kind">
               <th mat-header-cell *matHeaderCellDef>Kind</th>
               <td mat-cell *matCellDef="let row" class="muted">{{ row.kind }}</td>
+            </ng-container>
+            <ng-container matColumnDef="actions">
+              <th mat-header-cell *matHeaderCellDef></th>
+              <td mat-cell *matCellDef="let row" class="nowrap">
+                <!-- "Edit", not "Rename": a label containing "name" is found by anything looking
+                     for the Name field of the form above. -->
+                <button
+                  mat-icon-button
+                  type="button"
+                  (click)="editCategory(row)"
+                  [attr.aria-label]="'Edit ' + row.name"
+                  matTooltip="Rename it, or put it under another category"
+                >
+                  <mat-icon aria-hidden="true" fontSet="material-symbols-outlined">edit</mat-icon>
+                </button>
+              </td>
             </ng-container>
           </table>
         </div>

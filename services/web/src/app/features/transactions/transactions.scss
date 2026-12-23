@@ -102,6 +102,24 @@ table {
   }
 }
 
+.correct-editor {
+  .correct-date {
+    flex: 0 0 150px;
+  }
+
+  .correct-amount {
+    flex: 0 0 96px;
+    width: 96px;
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+  }
+
+  p {
+    flex-basis: 100%;
+    margin: 0;
+  }
+}
+
 .aside-choice {
   display: inline-flex;
   gap: 4px;

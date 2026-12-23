@@ -577,3 +577,25 @@ def test_split_transaction_sends_each_part_as_text_and_an_empty_list_to_undo(api
 def test_what_to_fetch_next_reads_the_plan(api):
     server.what_to_fetch_next()
     assert api.last.method == "GET" and api.last.url.path == "/api/v1/refresh"
+
+
+def test_correct_transaction_sends_only_what_changes_and_the_amount_as_text(api):
+    server.correct_transaction(7, amount="84.31")
+    assert api.last.method == "PUT" and api.last.url.path == "/api/v1/transactions/7"
+    assert json.loads(api.last.content) == {"amount": "84.31"}
+
+    server.correct_transaction(7, transaction_date="2026-08-14", description="Hardware store")
+    assert json.loads(api.last.content) == {
+        "transactionDate": "2026-08-14",
+        "description": "Hardware store",
+    }
+
+
+def test_set_category_parent_puts_a_category_under_another_and_takes_it_out(api):
+    server.set_category_parent(4, 9)
+    assert api.last.method == "PUT" and api.last.url.path == "/api/v1/categories/4"
+    assert json.loads(api.last.content) == {"parentId": 9}
+
+    # A null parent would mean "leave it" to the API, so taking it out is said outright.
+    server.set_category_parent(4, None)
+    assert json.loads(api.last.content) == {"topLevel": True}

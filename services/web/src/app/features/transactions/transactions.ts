@@ -88,6 +88,9 @@ export class TransactionsComponent {
   protected readonly splitDraft = signal<
     { categoryId: number | null; amount: string; ledgerEntityId: number | null }[]
   >([]);
+  /** The hand-entered row being corrected, and its fields as typed so far. */
+  protected readonly correctRow = signal<number | null>(null);
+  protected readonly correctDraft = signal({ transactionDate: '', amount: '', description: '' });
   protected readonly deletedColumns = ['date', 'description', 'account', 'amount', 'restore'];
 
   protected readonly range = this.forms.nonNullable.group({
@@ -319,6 +322,7 @@ export class TransactionsComponent {
   protected editNote(row: Transaction): void {
     this.noteDraft.set(row.note ?? '');
     this.asideDraft.set(row.setAside === true);
+    this.correctRow.set(null);
     this.noteRow.set(row.id);
   }
 
@@ -344,6 +348,87 @@ export class TransactionsComponent {
     });
   }
 
+  /**
+   * Only a row typed by hand can be corrected: an imported one is what the bank said. A two-sided
+   * transfer is removed and entered again, or its other side would still say the old thing.
+   */
+  protected canCorrect(row: Transaction): boolean {
+    return row.source === 'manual' && row.transferGroupId === null;
+  }
+
+  /** The row's fields as the editor first shows them, and what a change is measured against. */
+  private static fields(row: Transaction) {
+    // Cents, unless the row was entered with more places than that: rounding here would show an
+    // amount the row does not have.
+    const places = (String(row.amount).split('.')[1] ?? '').length;
+    return {
+      transactionDate: row.transactionDate,
+      amount: places > 2 ? String(row.amount) : row.amount.toFixed(2),
+      description: row.description,
+    };
+  }
+
+  protected editCorrection(row: Transaction): void {
+    this.correctDraft.set(TransactionsComponent.fields(row));
+    this.noteRow.set(null);
+    this.splitRow.set(null);
+    this.correctRow.set(row.id);
+  }
+
+  protected setCorrection(change: {
+    transactionDate?: string;
+    amount?: string;
+    description?: string;
+  }): void {
+    this.correctDraft.update((draft) => ({ ...draft, ...change }));
+  }
+
+  /** What is wrong with the correction as typed, in words, or null when it can be saved. */
+  protected readonly correctProblem = computed(() => {
+    const draft = this.correctDraft();
+    if (parseIso(draft.transactionDate) === null) {
+      return 'Choose a real date.';
+    }
+    // The same amounts the entry form takes.
+    const amount = draft.amount.trim();
+    if (!/^\d+(\.\d{1,4})?$/.test(amount) || !/[1-9]/.test(amount)) {
+      return 'A transaction needs an amount above zero.';
+    }
+    return draft.description.trim() ? null : 'A transaction needs a description.';
+  });
+
+  /** Sends only what was changed, so a field nobody touched cannot be altered by the trip. */
+  protected saveCorrection(row: Transaction): void {
+    if (this.correctProblem()) {
+      return;
+    }
+    const was = TransactionsComponent.fields(row);
+    const draft = this.correctDraft();
+    const amount = draft.amount.trim();
+    const description = draft.description.trim();
+    const body = {
+      ...(draft.transactionDate !== was.transactionDate
+        ? { transactionDate: draft.transactionDate }
+        : {}),
+      ...(amount !== was.amount ? { amount } : {}),
+      ...(description !== was.description.trim() ? { description } : {}),
+    };
+    if (Object.keys(body).length === 0) {
+      this.correctRow.set(null);
+      return;
+    }
+    this.api.updateTransaction(row.id, body).subscribe({
+      next: () => {
+        this.correctRow.set(null);
+        this.reload();
+      },
+      error: (error: { error?: { detail?: string | null } | null }) =>
+        this.snackBar.open(error?.error?.detail || 'Could not save the correction.', undefined, {
+          duration: 6000,
+        }),
+    });
+  }
+
   protected entityName(id: number | null | undefined): string {
     return this.entityList().find((entity) => entity.id === id)?.name ?? '';
   }
@@ -359,6 +444,7 @@ export class TransactionsComponent {
       parts.length ? parts : [{ categoryId: null, amount: '', ledgerEntityId: null }],
     );
     this.noteRow.set(null);
+    this.correctRow.set(null);
     this.splitRow.set(row.id);
   }
 

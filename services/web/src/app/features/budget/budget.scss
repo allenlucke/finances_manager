@@ -42,3 +42,30 @@ table {
 .history-card {
   margin-top: 16px;
 }
+
+.child {
+  padding-left: 40px;
+}
+
+.category-editor {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  margin: 4px 0;
+
+  p {
+    margin: 0;
+  }
+
+  .plain-input {
+    flex: 0 1 220px;
+    min-width: 0;
+    padding: 6px 8px;
+    font: inherit;
+    color: inherit;
+    background: var(--mat-sys-surface);
+    border: 1px solid var(--mat-sys-outline);
+    border-radius: 4px;
+  }
+}

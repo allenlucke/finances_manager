@@ -66,14 +66,32 @@ export class BudgetComponent {
   protected readonly targetColumns = ['category', 'entity', 'amount', 'from', 'to'];
   protected readonly historyColumns = ['month', 'category', 'spent', 'target', 'remaining'];
   protected readonly incomeColumns = ['month', 'category', 'received', 'expected'];
-  protected readonly categoryColumns = ['name', 'kind'];
+  protected readonly categoryColumns = ['name', 'kind', 'actions'];
+  /** The category being edited, and what has been typed or chosen so far. */
+  protected readonly editing = signal<number | null>(null);
+  protected readonly categoryDraft = signal<{ name: string; parentId: number | null }>({
+    name: '',
+    parentId: null,
+  });
 
-  /** Expenses first, then income — the order they are thought about. */
-  protected readonly sortedCategories = computed(() =>
-    [...(this.categories.value() ?? [])].sort(
+  /**
+   * Expenses first, then income — the order they are thought about — with each category's
+   * children straight after it. Anything whose parent is not in the list, or is itself a child, is
+   * still listed: a category the screen leaves out is one nobody can fix.
+   */
+  protected readonly sortedCategories = computed(() => {
+    const all = [...(this.categories.value() ?? [])].sort(
       (a, b) => a.kind.localeCompare(b.kind) || a.name.localeCompare(b.name),
-    ),
-  );
+    );
+    const ids = new Set(all.map((category) => category.id));
+    const withChildren = (category: Category): Category[] => [
+      category,
+      ...all.filter((child) => child.parentId === category.id).flatMap(withChildren),
+    ];
+    return all
+      .filter((category) => category.parentId === null || !ids.has(category.parentId))
+      .flatMap(withChildren);
+  });
 
   protected readonly categoryForm = this.forms.nonNullable.group({
     name: ['', [Validators.required, Validators.maxLength(160)]],
@@ -170,6 +188,72 @@ export class BudgetComponent {
           undefined,
           { duration: 4000 },
         );
+      },
+    });
+  }
+
+  protected editCategory(row: Category): void {
+    this.categoryDraft.set({ name: row.name, parentId: row.parentId });
+    this.editing.set(row.id);
+  }
+
+  protected setCategoryDraft(change: { name?: string; parentId?: number | null }): void {
+    this.categoryDraft.update((draft) => ({ ...draft, ...change }));
+  }
+
+  protected hasChildren(row: Category): boolean {
+    return (this.categories.value() ?? []).some((category) => category.parentId === row.id);
+  }
+
+  /**
+   * What a category can go under: another of its kind, at the top level, still in use. The server
+   * holds the same rules; this is so nothing it would refuse is offered. Where the category
+   * already is stays in the list whatever its state, or the select would show the wrong answer.
+   */
+  protected possibleParents(row: Category): Category[] {
+    return this.sortedCategories().filter(
+      (category) =>
+        category.id === row.parentId ||
+        (category.id !== row.id &&
+          category.kind === row.kind &&
+          category.parentId === null &&
+          category.active),
+    );
+  }
+
+  /** Sends only what changed, in one request: a rename and a move are both done or neither is. */
+  protected saveCategory(row: Category): void {
+    const { name, parentId } = this.categoryDraft();
+    if (!name.trim() || this.saving()) {
+      return;
+    }
+    const body: { name?: string; parentId?: number; topLevel?: true } = {};
+    if (name.trim() !== row.name) {
+      body.name = name.trim();
+    }
+    if (parentId !== row.parentId) {
+      if (parentId === null) {
+        body.topLevel = true;
+      } else {
+        body.parentId = parentId;
+      }
+    }
+    if (Object.keys(body).length === 0) {
+      this.editing.set(null);
+      return;
+    }
+    this.saving.set(true);
+    this.api.updateCategory(row.id, body).subscribe({
+      next: () => {
+        this.saving.set(false);
+        this.editing.set(null);
+        this.reload();
+      },
+      error: (error: { error?: { detail?: string | null } | null }) => {
+        this.saving.set(false);
+        this.snackBar.open(error?.error?.detail || 'Could not change the category.', undefined, {
+          duration: 6000,
+        });
       },
     });
   }

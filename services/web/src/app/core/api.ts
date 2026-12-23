@@ -150,6 +150,17 @@ export class ApiClient {
     return this.http.post<Category>(`${this.base}/categories`, body);
   }
 
+  /**
+   * Renames a category, or moves it. A field left out is left as it is, so taking a category out
+   * from under its parent is said with `topLevel`, not with a null parent.
+   */
+  updateCategory(
+    id: number,
+    body: { name?: string; parentId?: number; topLevel?: true },
+  ): Observable<Category> {
+    return this.http.put<Category>(`${this.base}/categories/${id}`, body);
+  }
+
   targets(): Observable<Target[]> {
     return this.http.get<Target[]>(`${this.base}/targets`);
   }
@@ -246,6 +257,17 @@ export class ApiClient {
    */
   setNote(id: number, body: { note?: string; setAside?: boolean }): Observable<Transaction> {
     return this.http.put<Transaction>(`${this.base}/transactions/${id}/note`, body);
+  }
+
+  /**
+   * Corrects a row entered by hand. A field left out is left as it is, and the amount stays a
+   * string all the way. The server refuses an imported row and one side of a two-sided transfer.
+   */
+  updateTransaction(
+    id: number,
+    body: { transactionDate?: string; amount?: string; description?: string },
+  ): Observable<Transaction> {
+    return this.http.put<Transaction>(`${this.base}/transactions/${id}`, body);
   }
 
   /**

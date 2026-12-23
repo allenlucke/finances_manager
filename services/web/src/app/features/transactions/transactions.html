@@ -306,6 +306,45 @@
                     </div>
                   </div>
                 }
+                @if (correctRow() === row.id) {
+                  <div class="note-editor correct-editor">
+                    <input
+                      #correctDate
+                      type="date"
+                      class="note-input correct-date"
+                      [value]="correctDraft().transactionDate"
+                      (input)="setCorrection({ transactionDate: correctDate.value })"
+                      [attr.aria-label]="'Date of ' + row.description"
+                    />
+                    <input
+                      #correctAmount
+                      class="note-input correct-amount"
+                      inputmode="decimal"
+                      [value]="correctDraft().amount"
+                      (input)="setCorrection({ amount: correctAmount.value })"
+                      [attr.aria-label]="'Amount of ' + row.description"
+                    />
+                    <input
+                      #correctDescription
+                      class="note-input"
+                      [value]="correctDraft().description"
+                      (input)="setCorrection({ description: correctDescription.value })"
+                      [attr.aria-label]="'Description of ' + row.description"
+                    />
+                    @if (correctProblem(); as problem) {
+                      <p class="state-error-inline" role="alert">{{ problem }}</p>
+                    }
+                    <button
+                      mat-stroked-button
+                      type="button"
+                      [disabled]="!!correctProblem()"
+                      (click)="saveCorrection(row)"
+                    >
+                      Save correction
+                    </button>
+                    <button mat-button type="button" (click)="correctRow.set(null)">Cancel</button>
+                  </div>
+                }
                 @if (noteRow() === row.id) {
                   <div class="note-editor">
                     <input
@@ -420,6 +459,17 @@
                     >edit_note</mat-icon
                   >
                 </button>
+                @if (canCorrect(row)) {
+                  <button
+                    mat-icon-button
+                    type="button"
+                    (click)="editCorrection(row)"
+                    [attr.aria-label]="'Correct ' + row.description"
+                    matTooltip="Correct the date, amount or description"
+                  >
+                    <mat-icon aria-hidden="true" fontSet="material-symbols-outlined">edit</mat-icon>
+                  </button>
+                }
                 @if (!row.transfer && row.categoryId !== null) {
                   <button
                     mat-icon-button

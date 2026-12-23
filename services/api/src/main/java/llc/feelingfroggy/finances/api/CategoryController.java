@@ -5,10 +5,13 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 import java.util.List;
+import java.util.Objects;
 import llc.feelingfroggy.finances.domain.Category;
 import llc.feelingfroggy.finances.domain.CategoryKind;
+import llc.feelingfroggy.finances.domain.DomainRuleViolation;
 import llc.feelingfroggy.finances.repo.CategoryRepository;
 import org.springframework.http.HttpStatus;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -48,33 +51,65 @@ public class CategoryController {
         if (request.parentId() != null) {
             var parent = categories.findByIdAndUserId(request.parentId(), userId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.BAD_REQUEST, "Unknown parent"));
-            if (parent.getKind() != request.kind()) {
-                // An expense nested under an income category would make every roll-up meaningless.
-                throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
-                    "A category must have the same kind as its parent");
-            }
-            category.setParent(parent);
+            category.moveUnder(parent, false);
         }
 
         return CategoryView.of(categories.save(category));
     }
 
-    /** Renames a category, or retires it from the pickers. Its history keeps it either way. */
+    /**
+     * Renames a category, puts it under another or takes it out, or retires it from the pickers.
+     * Its history keeps it either way.
+     *
+     * <p>One request rather than one per change, so a rename and a move are both done or neither
+     * is. A null leaves a field as it is, which is why taking a category out from under its parent
+     * is a word of its own ({@code topLevel}) and not a null {@code parentId}.
+     */
     @org.springframework.web.bind.annotation.PutMapping("/{id}")
+    @Transactional
     public CategoryView update(@org.springframework.web.bind.annotation.PathVariable Long id,
                                @Valid @RequestBody UpdateCategory request) {
-        var category = categories.findByIdAndUserId(id, currentUser.id())
+        Long userId = currentUser.id();
+        var category = categories.findByIdAndUserId(id, userId)
             .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+        boolean topLevel = Boolean.TRUE.equals(request.topLevel());
+        if (topLevel && request.parentId() != null) {
+            throw new DomainRuleViolation("Choose a category to put it under, or the top level, not both.");
+        }
+        // Read before anything changes: a query flushes pending changes first, and the flush would
+        // meet the unique index before the sentence below could be said.
+        var sameKind = categories.findByUserIdAndKindOrderByName(userId, category.getKind());
+        if (topLevel) {
+            category.moveUnder(null, false);
+        } else if (request.parentId() != null) {
+            var parent = categories.findByIdAndUserId(request.parentId(), userId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.BAD_REQUEST, "Unknown parent"));
+            category.moveUnder(parent, sameKind.stream().anyMatch(c -> id.equals(parentOf(c))));
+        }
         if (request.name() != null && !request.name().isBlank()) {
             category.setName(request.name().strip());
         }
         if (request.active() != null) {
             category.setActive(request.active());
         }
+        if (sameKind.stream().anyMatch(c -> !c.getId().equals(id) && c.getName().equals(category.getName())
+                && Objects.equals(parentOf(c), parentOf(category)))) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "There is already a category called \""
+                + category.getName() + "\" " + (category.getParent() == null ? "at the top level."
+                    : "under \"" + category.getParent().getName() + "\"."));
+        }
         return CategoryView.of(categories.saveAndFlush(category));
     }
 
-    public record UpdateCategory(@Size(max = 160) String name, Boolean active) {
+    private static Long parentOf(Category category) {
+        return category.getParent() == null ? null : category.getParent().getId();
+    }
+
+    /**
+     * @param parentId the category to put it under; null leaves it where it is
+     * @param topLevel true takes it out from under its parent
+     */
+    public record UpdateCategory(@Size(max = 160) String name, Boolean active, Long parentId, Boolean topLevel) {
     }
 
     public record CategoryView(Long id, String name, String kind, Long parentId, boolean active) {

@@ -149,4 +149,59 @@ class RefreshTest extends PostgresIntegrationTest {
         // Nothing but the last four ever identifies an account, and nothing says to sign out as a step.
         assertThat(prompt.toLowerCase(Locale.ROOT).replace("do not sign out", "")).doesNotContain("sign out");
     }
+
+    @Test
+    @DisplayName("accounts at one site are one item, from the earliest date any of them needs")
+    void accountsAtOneSite() {
+        long one = account("Acme One", "brokerage", "1111");
+        long two = account("Acme Two", "brokerage", "2222");
+        long three = account("Acme Three", "brokerage", "3333");
+        long bank = account("Everyday Checking", "checking", "4444");
+        checked(one, 8);
+        checked(two, 12);
+        checked(three, 8);
+        checked(bank, 9);
+
+        var plan = api.get("/api/v1/refresh").json();
+        String prompt = plan.get("prompt").asText();
+        // Twelve days ago less a week of overlap is nineteen days ago, for all three.
+        assertThat(prompt).contains("\n1. Brokerage accounts at Acme: One (ending 1111), Three (ending 3333) and "
+            + "Two (ending 2222). Download the current positions as a CSV file, and the account activity or history "
+            + "from " + today.minusDays(19).format(LONG) + " through today as a CSV file. One file covering all of "
+            + "them is fine if the site offers it.\n");
+        assertThat(prompt).contains("\n2. Everyday Checking (ending 4444): download the transactions from "
+            + today.minusDays(16).format(LONG));
+        assertThat(prompt).doesNotContain("\n3. ").doesNotContain(today.minusDays(15).format(LONG));
+        // The list of accounts is still one entry each, with its own date.
+        assertThat(plan.get("accounts").size()).isEqualTo(4);
+        assertThat(named(plan, "Acme One").get("ask").asText()).startsWith("Acme One (ending 1111): download the "
+            + "current positions").contains("from " + today.minusDays(15).format(LONG));
+    }
+
+    @Test
+    @DisplayName("the institution names the site when there is one, and each kind of ask is its own item, side by side")
+    void theInstitutionIsTheSite() {
+        long checking = account("Everyday Checking", "checking", "1111");
+        long house = account("House Loan", "loan", "2222");
+        long market = account("Money Market", "savings", "3333");
+        long other = account("Nest Egg", "retirement", "4444");
+        long truck = account("Truck Loan", "loan", "5555");
+        jdbc.update("INSERT INTO institution (user_id, name, kind) SELECT user_id, 'First Example', 'bank' "
+            + "FROM account WHERE id = ?", checking);
+        jdbc.update("UPDATE account SET institution_id = (SELECT id FROM institution) WHERE id <> ?", other);
+        checked(checking, 3);
+        checked(house, 3);
+        checked(truck, 3);
+        checked(other, 3);
+
+        String prompt = api.get("/api/v1/refresh").json().get("prompt").asText();
+        // Nothing was ever brought in for one of them, so the earliest date is as far back as it goes.
+        assertThat(prompt).contains("\n1. Accounts at First Example: Everyday Checking (ending 1111) and Money "
+            + "Market (ending 3333). Download the transactions of each as far back as the site offers through today, "
+            + "as a QFX file if the site offers one and otherwise CSV. One file covering all of them is fine if the "
+            + "site offers it. Also read the current balance of each and its date.\n"
+            + "2. Loans at First Example: House Loan (ending 2222) and Truck Loan (ending 5555). Read the current "
+            + "principal balance of each and the date it is as of. No file is needed.\n"
+            + "3. Nest Egg (ending 4444): download the current positions as a CSV file");
+    }
 }

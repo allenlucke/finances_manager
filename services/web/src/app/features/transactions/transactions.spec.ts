@@ -454,4 +454,88 @@ describe('TransactionsComponent', () => {
       .expectOne((r) => r.url.startsWith('/api/v1/transactions'))
       .flush({ content: [], totalElements: 0, totalPages: 0, number: 0, size: 200 });
   });
+
+  const typed = { ...waiting, description: 'Lunch', source: 'manual', amount: 48.3 };
+  const type = (label: string, value: string) => {
+    const input = labelledAny(label) as HTMLInputElement;
+    input.value = value;
+    input.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+  };
+
+  it('offers a correction on a hand-entered row, never on an imported one or a two-sided transfer', () => {
+    showRows([
+      typed,
+      { ...waiting, id: 8, description: 'Fuel' },
+      { ...typed, id: 9, description: 'To savings', transfer: true, transferGroupId: 'g-1' },
+    ]);
+
+    expect(labelled('Correct Lunch')).toBeTruthy();
+    expect(labelled('Correct Fuel')).toBeNull();
+    expect(labelled('Correct To savings')).toBeNull();
+    // Closed, the editor adds nothing to the row.
+    expect(screenText()).not.toContain('Save correction');
+  });
+
+  it('opens on what the row says and sends only what was changed, the amount as text', () => {
+    showRows([typed]);
+    labelled('Correct Lunch')?.click();
+    fixture.detectChanges();
+    expect((labelledAny('Date of Lunch') as HTMLInputElement).value).toBe('2026-08-14');
+    expect((labelledAny('Amount of Lunch') as HTMLInputElement).value).toBe('48.30');
+    expect((labelledAny('Description of Lunch') as HTMLInputElement).value).toBe('Lunch');
+
+    type('Amount of Lunch', '84.30');
+    button('Save correction')?.click();
+    const request = backend.expectOne('/api/v1/transactions/7');
+    expect(request.request.method).toBe('PUT');
+    expect(request.request.body).toEqual({ amount: '84.30' });
+    request.flush({ ...typed, amount: 84.3 });
+    backend
+      .expectOne((r) => r.url.startsWith('/api/v1/transactions'))
+      .flush({ content: [], totalElements: 0, totalPages: 0, number: 0, size: 200 });
+    fixture.detectChanges();
+    expect(screenText()).not.toContain('Save correction');
+  });
+
+  it('says what is wrong with a correction before anything is sent, and sends nothing for no change', () => {
+    showRows([typed]);
+    labelled('Correct Lunch')?.click();
+    fixture.detectChanges();
+    expect(screenText()).not.toContain('A transaction needs');
+
+    type('Amount of Lunch', '0.00');
+    expect(screenText()).toContain('A transaction needs an amount above zero.');
+    expect(button('Save correction')?.disabled).toBe(true);
+    type('Amount of Lunch', '48.30');
+    type('Description of Lunch', '  ');
+    expect(screenText()).toContain('A transaction needs a description.');
+    type('Description of Lunch', 'Lunch');
+    type('Date of Lunch', '');
+    expect(screenText()).toContain('Choose a real date.');
+    type('Date of Lunch', '2026-08-14');
+    expect(screenText()).not.toContain('Choose a real date.');
+
+    button('Save correction')?.click();
+    fixture.detectChanges();
+    backend.expectNone('/api/v1/transactions/7');
+    expect(screenText()).not.toContain('Save correction');
+  });
+
+  it('reads out a refused correction and keeps what was typed', () => {
+    const open = vi.spyOn(snackBar, 'open');
+    showRows([typed]);
+    labelled('Correct Lunch')?.click();
+    fixture.detectChanges();
+    type('Date of Lunch', '2026-08-13');
+    button('Save correction')?.click();
+    const request = backend.expectOne('/api/v1/transactions/7');
+    expect(request.request.body).toEqual({ transactionDate: '2026-08-13' });
+    const detail = 'An identical transaction is already recorded for that day.';
+    request.flush({ detail }, { status: 409, statusText: 'Conflict' });
+    fixture.detectChanges();
+
+    expect(open).toHaveBeenCalledWith(detail, undefined, { duration: 6000 });
+    expect((labelledAny('Date of Lunch') as HTMLInputElement).value).toBe('2026-08-13');
+  });
 });

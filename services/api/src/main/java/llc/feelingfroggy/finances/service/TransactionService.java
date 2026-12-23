@@ -16,8 +16,10 @@ import llc.feelingfroggy.finances.domain.Direction;
 import llc.feelingfroggy.finances.domain.DomainRuleViolation;
 import llc.feelingfroggy.finances.domain.Transaction;
 import llc.feelingfroggy.finances.repo.TransactionRepository;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
 
 /**
  * Business rules for transactions. Lives here rather than in a controller because
@@ -43,6 +45,37 @@ public class TransactionService {
             transaction.setCategory(category);
         }
         return transactions.save(transaction);
+    }
+
+    /**
+     * Corrects a hand-entered row. Null leaves a field as it is.
+     *
+     * <p>The identity is recomputed with the values, by the one implementation: a row that kept its
+     * old key would no longer meet its imported twin, and would block entering the thing it used to
+     * say. The unique index also covers deleted rows, so the twin may be one nobody can see on the
+     * ledger, and the refusal says so.
+     */
+    @Transactional
+    public Transaction correct(Transaction transaction, LocalDate date, BigDecimal amount, String description) {
+        LocalDate newDate = date == null ? transaction.getTransactionDate() : date;
+        BigDecimal newAmount = amount == null ? transaction.getAmount() : amount;
+        String newDescription = description == null ? transaction.getDescription() : description.strip();
+        Long accountId = transaction.getAccount().getId();
+        String key = dedupeKey(accountId, newDate, newAmount, newDescription);
+
+        // Asked before the row changes: a query flushes pending changes first, and the flush would
+        // meet the unique index before this could say anything readable.
+        var twin = transactions.findByAccountIdAndDedupeKey(accountId, key)
+            .filter(other -> !other.getId().equals(transaction.getId()));
+        transaction.correct(newDate, newAmount, newDescription, key);
+        if (twin.isPresent()) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, twin.get().isDeleted()
+                ? "An identical transaction for that day is among the deleted ones. Restore that one, or add "
+                    + "something to the description that tells them apart."
+                : "An identical transaction is already recorded for that day. If this is a second one, add "
+                    + "something to the description that tells them apart.");
+        }
+        return transactions.saveAndFlush(transaction);
     }
 
     /**

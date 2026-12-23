@@ -46,8 +46,39 @@ public class Category extends UserOwned {
         return parent;
     }
 
-    public void setParent(Category parent) {
+    /**
+     * Puts this category under another, or at the top level when {@code parent} is null.
+     *
+     * <p>One level deep. A giving plan counts a category and its children, not its grandchildren,
+     * so a deeper tree would show money on a screen that a total then left out. Same kind only: an
+     * expense nested under an income category would make every roll-up meaningless.
+     *
+     * @param hasChildren whether other categories sit under this one
+     */
+    public void moveUnder(Category parent, boolean hasChildren) {
+        if (parent != null) {
+            // Getters, not fields: another category's parent arrives as a lazy proxy, whose fields are null.
+            if (getId() != null && getId().equals(parent.getId())) {
+                throw new DomainRuleViolation("A category cannot go under itself.");
+            }
+            if (parent.getKind() != kind) {
+                throw new DomainRuleViolation("\"" + name + "\" is " + article(kind) + " category and \"" + parent.getName()
+                    + "\" is " + article(parent.getKind()) + " category. A category goes under one of its own kind.");
+            }
+            if (hasChildren) {
+                throw new DomainRuleViolation("\"" + name + "\" has categories under it, so it cannot go under "
+                    + "another. Categories nest one level deep.");
+            }
+            if (parent.getParent() != null) {
+                throw new DomainRuleViolation("\"" + parent.getName() + "\" is itself under another category, so nothing "
+                    + "can go under it. Categories nest one level deep.");
+            }
+        }
         this.parent = parent;
+    }
+
+    private static String article(CategoryKind kind) {
+        return "an " + kind.code();
     }
 
     public String getName() {

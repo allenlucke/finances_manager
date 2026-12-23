@@ -290,6 +290,43 @@ public class Transaction extends UserOwned {
         this.transferAccount = null;
     }
 
+    /**
+     * Corrects a row a person typed: its date, amount and description, with the identity that goes
+     * with them. The key is passed in because {@code TransactionService.dedupeKey} is its only
+     * implementation; use {@code TransactionService.correct} rather than calling this directly.
+     *
+     * <p>Only a hand-entered row. An imported one is evidence of what the bank said, and changing it
+     * would also change its identity, so the next overlapping statement would bring the original
+     * back beside the edited copy. One leg of a two-sided transfer is refused for the reason
+     * {@link #clearTransfer()} refuses it: the other leg would still say the old thing.
+     */
+    public void correct(LocalDate date, BigDecimal newAmount, String newDescription, String newKey) {
+        if (source != TxnSource.MANUAL) {
+            throw new DomainRuleViolation("This transaction came from the bank, and it stays as the bank "
+                + "said it. Use a note or a category to say more about it.");
+        }
+        if (transferGroupId != null) {
+            throw new DomainRuleViolation("This is one side of a two-sided transfer. Remove the "
+                + "transfer and enter it again instead.");
+        }
+        if (newAmount.signum() <= 0) {
+            throw new DomainRuleViolation("A transaction needs an amount above zero.");
+        }
+        if (newDescription.isBlank()) {
+            throw new DomainRuleViolation("A transaction needs a description.");
+        }
+        BigDecimal carved = amount.subtract(remainder());
+        if (!splits.isEmpty() && newAmount.compareTo(carved) <= 0) {
+            throw new DomainRuleViolation("The parts of this transaction's split add up to "
+                + carved.setScale(2, java.math.RoundingMode.HALF_UP) + ", so its amount must be more than "
+                + "that. Change the split first.");
+        }
+        this.transactionDate = date;
+        this.amount = newAmount;
+        this.description = newDescription;
+        this.dedupeKey = newKey;
+    }
+
     /** Soft delete: the dedupe key stays claimed so a re-import cannot resurrect this row. */
     public void softDelete(Instant when) {
         this.deletedAt = when;

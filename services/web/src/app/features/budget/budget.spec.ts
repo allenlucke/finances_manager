@@ -3,6 +3,7 @@ import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { provideZonelessChangeDetection } from '@angular/core';
 import { provideNativeDateAdapter } from '@angular/material/core';
+import { MatSnackBar } from '@angular/material/snack-bar';
 import { BudgetComponent } from './budget';
 
 describe('BudgetComponent', () => {
@@ -153,5 +154,141 @@ describe('BudgetComponent', () => {
     });
     request.flush({ id: 1 });
     backend.match(() => true).forEach((r) => r.flush([]));
+  });
+
+  const category = (
+    id: number,
+    name: string,
+    parentId: number | null = null,
+    kind = 'expense',
+  ) => ({
+    id,
+    name,
+    kind,
+    parentId,
+    active: true,
+  });
+  /** Answers the screen's four requests, with these categories. */
+  const load = (categories: unknown[]) => {
+    backend.expectOne('/api/v1/categories').flush(categories);
+    backend.expectOne('/api/v1/targets').flush([]);
+    backend.expectOne((r) => r.url.startsWith('/api/v1/reports/spend-vs-target')).flush([]);
+    fixture.detectChanges();
+  };
+  const labelled = <T extends HTMLElement>(label: string) =>
+    (fixture.nativeElement as HTMLElement).querySelector<T>(`[aria-label="${label}"]`);
+  const button = (label: string) =>
+    [...(fixture.nativeElement as HTMLElement).querySelectorAll('button')].find(
+      (b) => b.textContent?.trim() === label,
+    );
+  const options = (label: string) =>
+    [...labelled<HTMLSelectElement>(label)!.options].map((o) => o.text.trim());
+  const household = [
+    category(1, 'Clothing'),
+    category(2, 'Electric', 4),
+    category(3, 'Pay', null, 'income'),
+    category(4, 'Utilities'),
+    category(5, 'Water', 4),
+  ];
+
+  it('lists each category under its parent, indented, and leaves none out', () => {
+    backend.expectOne('/api/v1/entities').flush([]);
+    load([...household, category(6, 'Stray', 99)]);
+
+    const cells = [
+      ...(fixture.nativeElement as HTMLElement).querySelectorAll<HTMLElement>('td.mat-column-name'),
+    ];
+    const read = cells.map((c) => (c.textContent ?? '').replace(/\s+/g, ' ').trim());
+    expect(read).toEqual([
+      'Clothing',
+      expect.stringMatching(/^Stray under/),
+      'Utilities',
+      'Electric under Utilities',
+      'Water under Utilities',
+      'Pay',
+    ]);
+    expect(cells[3].classList).toContain('child');
+    expect(cells[2].classList).not.toContain('child');
+    // Nothing is being edited, so nothing of the editor is on the screen.
+    expect(text()).not.toContain('Save category');
+    expect(text()).not.toContain('Top level');
+  });
+
+  it('renames and moves in one request, offering only parents the server would take', () => {
+    backend.expectOne('/api/v1/entities').flush([]);
+    load(household);
+    labelled('Edit Clothing')?.click();
+    fixture.detectChanges();
+    // Not itself, not the income category, not a category that is already under another.
+    expect(options('Put Clothing under')).toEqual(['Top level', 'Under Utilities']);
+
+    const name = labelled<HTMLInputElement>('New name for Clothing')!;
+    name.value = ' Gas ';
+    name.dispatchEvent(new Event('input'));
+    const parent = labelled<HTMLSelectElement>('Put Clothing under')!;
+    parent.value = '4';
+    parent.dispatchEvent(new Event('change'));
+    fixture.detectChanges();
+    button('Save category')?.click();
+
+    const request = backend.expectOne('/api/v1/categories/1');
+    expect(request.request.method).toBe('PUT');
+    expect(request.request.body).toEqual({ name: 'Gas', parentId: 4 });
+    request.flush(category(1, 'Gas', 4));
+    load([category(1, 'Gas', 4), ...household.slice(1)]);
+    expect(text()).toContain('Gas');
+    expect(text()).not.toContain('Clothing');
+    expect(text()).not.toContain('Save category');
+  });
+
+  it('takes a category out from under its parent, and says why one with children stays', () => {
+    backend.expectOne('/api/v1/entities').flush([]);
+    load(household);
+    labelled('Edit Utilities')?.click();
+    fixture.detectChanges();
+    expect(text()).toContain('It has categories under it, so it stays at the top level.');
+    expect(labelled('Put Utilities under')).toBeNull();
+
+    labelled('Edit Electric')?.click();
+    fixture.detectChanges();
+    expect(text()).not.toContain('It has categories under it');
+    const parent = labelled<HTMLSelectElement>('Put Electric under')!;
+    expect(parent.value).toBe('4');
+    parent.value = '';
+    parent.dispatchEvent(new Event('change'));
+    button('Save category')?.click();
+    const request = backend.expectOne('/api/v1/categories/2');
+    expect(request.request.body).toEqual({ topLevel: true });
+    request.flush(category(2, 'Electric'));
+    load(household);
+  });
+
+  it('asks for a name, and reads out a refusal without losing what was typed', () => {
+    const open = vi.spyOn(TestBed.inject(MatSnackBar), 'open');
+    backend.expectOne('/api/v1/entities').flush([]);
+    load(household);
+    labelled('Edit Clothing')?.click();
+    fixture.detectChanges();
+    expect(text()).not.toContain('A category needs a name.');
+
+    const name = labelled<HTMLInputElement>('New name for Clothing')!;
+    name.value = ' ';
+    name.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+    expect(text()).toContain('A category needs a name.');
+    expect(button('Save category')?.disabled).toBe(true);
+
+    name.value = 'Utilities';
+    name.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+    expect(text()).not.toContain('A category needs a name.');
+    button('Save category')?.click();
+    const detail = 'There is already a category called "Utilities" at the top level.';
+    backend
+      .expectOne('/api/v1/categories/1')
+      .flush({ detail }, { status: 409, statusText: 'Conflict' });
+    fixture.detectChanges();
+    expect(open).toHaveBeenCalledWith(detail, undefined, { duration: 6000 });
+    expect(labelled<HTMLInputElement>('New name for Clothing')!.value).toBe('Utilities');
   });
 });

@@ -976,6 +976,19 @@ def rename_category(category_id: int, name: str) -> Any:
 
 
 @mcp.tool(annotations=WRITES)
+def set_category_parent(category_id: int, parent_id: int | None) -> Any:
+    """Put a category under another one, or take it out.
+
+    Pass ``parent_id`` as null to move it back to the top level. Both must be the same kind, and
+    nesting is one level deep: a category with others under it cannot go under another, and nothing
+    can go under one that already has a parent. A giving plan counts its category and the ones
+    directly under it, so moving a category can change what that plan counts as given.
+    """
+    body = {"topLevel": True} if parent_id is None else {"parentId": parent_id}
+    return _guard(lambda: client().put(f"/api/v1/categories/{category_id}", body))
+
+
+@mcp.tool(annotations=WRITES)
 def create_category(name: str, kind: str, parent_id: int | None = None) -> Any:
     """Create a category.
 
@@ -1082,6 +1095,41 @@ def categorize_transaction(transaction_id: int, category_id: int | None) -> Any:
     return _guard(
         lambda: client().put(
             f"/api/v1/transactions/{transaction_id}/category", {"categoryId": category_id}
+        )
+    )
+
+
+@mcp.tool(annotations=WRITES)
+def correct_transaction(
+    transaction_id: int,
+    transaction_date: str | None = None,
+    amount: str | None = None,
+    description: str | None = None,
+) -> Any:
+    """Correct the date, amount or description of a transaction that was entered by hand.
+
+    Args:
+        transaction_id: the row to correct.
+        transaction_date: ISO date (YYYY-MM-DD).
+        amount: a positive decimal string such as "84.31", never a float. The direction (money in
+            or out) does not change.
+        description: the new wording.
+
+    Leave out whatever should stay as it is. Only hand-entered rows: an imported one is what the
+    bank said, so annotate it with ``set_note`` or ``categorize_transaction`` instead. One side of a
+    two-sided transfer is refused too; delete the transfer and record it again. A split
+    transaction must stay above the sum of its parts. A 409 means the change would make it
+    identical to another transaction on the account. A refusal is a sentence; pass it on.
+    """
+    body = {
+        "transactionDate": transaction_date,
+        "amount": None if amount is None else str(amount),
+        "description": description,
+    }
+    return _guard(
+        lambda: client().put(
+            f"/api/v1/transactions/{transaction_id}",
+            {field: value for field, value in body.items() if value is not None},
         )
     )
 
