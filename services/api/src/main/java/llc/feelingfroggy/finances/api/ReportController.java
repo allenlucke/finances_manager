@@ -219,7 +219,7 @@ public class ReportController {
         jdbc.query("""
             SELECT e.id, e.name, EXTRACT(YEAR FROM r.transaction_date)::INT AS year,
                    COUNT(*) AS n, SUM(-r.signed_amount) AS total
-            FROM v_transaction_resolved r
+            FROM v_transaction_line r
             JOIN account a ON a.id = r.account_id
             JOIN ledger_entity home ON home.id = a.ledger_entity_id AND home.kind = 'personal'
             JOIN ledger_entity e ON e.id = r.ledger_entity_id AND e.kind = 'business'

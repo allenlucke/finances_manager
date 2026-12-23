@@ -183,10 +183,11 @@ own, and is not part of the compose stack — Claude Code launches it.
   ends it and keeps the note. `SetAsideTest`.
 - **A split is a carve-out, and only sums by category read it.** (V20) The row keeps its category
   and the parts take stated amounts to others, leaving something behind. So a split row is
-  categorized everywhere that asks, and a balance still reads the one bank row. Anything that sums
-  **by category** reads `v_transaction_line`, never `v_transaction_resolved`: the first would put
+  categorized everywhere that asks, and a balance still reads the one bank row. A part may sit in another set of books (V21). Anything that sums
+  **by category or by set of books** reads `v_transaction_line`, never `v_transaction_resolved`: the first would put
   a $212 store run wholly under Groceries again. Anything that counts rows or sums by account
-  keeps reading the resolved view, because the line view has one line per part. `SplitTest` works
+  keeps reading the resolved view (or filters `split_id IS NULL`), because the line view has one
+  line per part. `SplitTest` works
   a month by hand.
 - **A month under way is not a month.** Money over time marks the current month incomplete, draws
   it fainter, and leaves it out of every average: three weeks of December is not a cheap December.

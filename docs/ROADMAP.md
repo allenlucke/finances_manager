@@ -627,6 +627,9 @@ Real statements are in; these are the things using them showed were missing.
   counts still read the bank row. Clearing the category or calling the row a transfer removes the
   parts; giving the row the category of one of its parts folds that part back. The Transactions
   screen has the editor, which says what the row keeps as the parts are typed. One MCP tool.
+  A part can sit in another set of books (V21): $2,500 of cash drawn at home, $2,000 of it spent
+  for the business. So the totals per set of books (`v_monthly_totals`, paid-for-business) read
+  the lines as well.
 * **Money over time, built 2026-12-23.** `GET /api/v1/reports/over-time`: income, spending and
   what was kept for each of the last N full months and the month under way, every category's
   figures by month, and averages over full months only. The Over time screen opens on the

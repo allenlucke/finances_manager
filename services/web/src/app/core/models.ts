@@ -93,6 +93,8 @@ export interface TransactionSplit {
   categoryId: number;
   amount: number;
   note: string | null;
+  /** The set of books this part counts in, when it is not the row's own. */
+  ledgerEntityId?: number | null;
 }
 
 export interface Transaction {

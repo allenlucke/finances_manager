@@ -242,4 +242,45 @@ class SplitTest extends PostgresIntegrationTest {
         assertThat(api.putJson("/api/v1/transactions/" + store + "/transfer", Map.of("transfer", true)).status()).isEqualTo(200);
         assertThat(jdbc.queryForObject("SELECT count(*) FROM transaction_split", Integer.class)).isZero();
     }
+
+    @Test
+    @DisplayName("a part can sit in the business's books: cash drawn at home, some of it spent for the shop")
+    void aPartInOtherBooks() {
+        long checking = account(personal, "Checking", "checking");
+        long cash = category("Cash", "expense");
+        long stock = category("Stock", "expense");
+        // 2,500.00 of cash drawn: 2,000.00 bought stock for the shop, 500.00 stayed in a wallet.
+        long drawn = row(checking, second.plusDays(2), "2500.00", "debit", "Withdrawal", cash);
+        var done = api.putJson("/api/v1/transactions/" + drawn + "/split", Map.of("parts", java.util.List.of(
+            Map.of("categoryId", stock, "amount", "2000.00", "ledgerEntityId", business))));
+        assertThat(done.status()).as(done.body()).isEqualTo(200);
+        assertThat(done.json().get("splits").get(0).get("ledgerEntityId").asLong()).isEqualTo(business);
+        assertThat(done.json().get("ledgerEntityId").asLong()).isEqualTo(personal);
+
+        // The household spent 500.00; the shop spent 2,000.00; together 2,500.00.
+        var home = api.get("/api/v1/reports/over-time?months=1&ledgerEntityId=" + personal).json();
+        assertThat(money(home.get("months").get(0), "spending")).isEqualByComparingTo("500.00");
+        assertThat(home.get("categories").toString()).doesNotContain("Stock");
+        var shop = api.get("/api/v1/reports/over-time?months=1&ledgerEntityId=" + business).json();
+        assertThat(money(shop.get("months").get(0), "spending")).isEqualByComparingTo("2000.00");
+        assertThat(money(api.get("/api/v1/reports/over-time?months=1").json().get("months").get(0), "spending"))
+            .isEqualByComparingTo("2500.00");
+
+        // It is household money put into the business: 2,000.00, one line.
+        var paid = api.get("/api/v1/reports/paid-for-business").json();
+        assertThat(paid.size()).isEqualTo(1);
+        assertThat(money(paid.get(0), "total")).isEqualByComparingTo("2000.00");
+        assertThat(paid.get(0).get("count").asInt()).isEqualTo(1);
+
+        // The account still lost 2,500.00.
+        assertThat(money(api.get("/api/v1/accounts").json().get(0), "balance")).isEqualByComparingTo("-2500.00");
+
+        // The same category in the other books is a different thing from the row's own, and allowed;
+        // naming the row's own books is the same as naming none.
+        assertThat(api.putJson("/api/v1/transactions/" + drawn + "/split", Map.of("parts", java.util.List.of(
+            Map.of("categoryId", cash, "amount", "100.00", "ledgerEntityId", business)))).status()).isEqualTo(200);
+        assertThat(api.putJson("/api/v1/transactions/" + drawn + "/split", Map.of("parts", java.util.List.of(
+            Map.of("categoryId", cash, "amount", "100.00", "ledgerEntityId", personal)))).body())
+            .contains("already this transaction's category");
+    }
 }

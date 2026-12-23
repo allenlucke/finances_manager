@@ -291,6 +291,8 @@ describe('TransactionsComponent', () => {
     expect(screenText()).toContain('Save note');
   });
 
+  const labelledAny = (label: string) =>
+    (fixture.nativeElement as HTMLElement).querySelector(`[aria-label="${label}"]`);
   const cats = [
     { id: 3, name: 'Groceries', kind: 'expense' },
     { id: 4, name: 'Clothing', kind: 'expense' },
@@ -388,7 +390,9 @@ describe('TransactionsComponent', () => {
     ]);
     labelled('Change the split of Big store')?.click();
     fixture.detectChanges();
-    expect(component['splitDraft']()).toEqual([{ categoryId: 4, amount: '45.00' }]);
+    expect(component['splitDraft']()).toEqual([
+      { categoryId: 4, amount: '45.00', ledgerEntityId: null },
+    ]);
 
     labelled('Remove part 1')?.click();
     fixture.detectChanges();
@@ -407,5 +411,47 @@ describe('TransactionsComponent', () => {
       { duration: 6000 },
     );
     expect(screenText()).toContain('Save split');
+  });
+
+  it("books a part to another set of books, says so on the row, and never sends the row's own books", () => {
+    component['categories'].value.set(cats);
+    component['entities'].value.set([
+      { id: 1, name: 'Personal', kind: 'personal' },
+      { id: 2, name: 'The Shop', kind: 'business' },
+    ]);
+    const drawn = { ...store, description: 'Cash', amount: 2500, ledgerEntityId: 1 };
+    showRows([
+      {
+        ...drawn,
+        remainder: 500,
+        splits: [{ id: 1, categoryId: 4, amount: 2000, note: null, ledgerEntityId: 2 }],
+      },
+    ]);
+    expect(screenText()).toContain(
+      'Split: Clothing $2,000.00 in The Shop, Groceries keeps $500.00',
+    );
+
+    labelled('Change the split of Cash')?.click();
+    fixture.detectChanges();
+    expect(labelledAny('Books for part 1')).toBeTruthy();
+    // The row's own category is allowed for a part in other books, and only there.
+    component['setPart'](0, { categoryId: 3 });
+    fixture.detectChanges();
+    expect(screenText()).not.toContain('is not listed as a part');
+    component['addPart']();
+    component['setPart'](1, { categoryId: 5, amount: '100.00', ledgerEntityId: 1 });
+    fixture.detectChanges();
+    button('Save split')?.click();
+    const request = backend.expectOne('/api/v1/transactions/7/split');
+    expect(request.request.body).toEqual({
+      parts: [
+        { categoryId: 3, amount: '2000.00', ledgerEntityId: 2 },
+        { categoryId: 5, amount: '100.00' },
+      ],
+    });
+    request.flush(drawn);
+    backend
+      .expectOne((r) => r.url.startsWith('/api/v1/transactions'))
+      .flush({ content: [], totalElements: 0, totalPages: 0, number: 0, size: 200 });
   });
 });

@@ -56,6 +56,10 @@ WHERE t.deleted_at IS NULL;
 -- running balance, money in and out, the uncategorized counts. Summing this view by account gives
 -- the same figure (the lines add up to the row), but counting it counts lines, not bank rows.
 --
+-- A part may sit in another set of books than its row (V21): cash drawn from the household, some
+-- of it spent for the business. So anything that sums BY SET OF BOOKS reads this view too, and
+-- counts bank rows with FILTER (WHERE split_id IS NULL).
+--
 -- Parts only count on a row that has a category and is not a transfer. The service never leaves
 -- parts on any other row; this makes it true of the totals even if something else did.
 CREATE OR REPLACE VIEW v_transaction_line AS
@@ -72,7 +76,8 @@ LEFT JOIN (
     SELECT transaction_id, SUM(amount) AS carved FROM transaction_split GROUP BY transaction_id
 ) s ON s.transaction_id = r.id AND r.category_id IS NOT NULL AND r.is_transfer = FALSE
 UNION ALL
-SELECT r.id, r.user_id, r.account_id, r.account_type, r.ledger_entity_id,
+SELECT r.id, r.user_id, r.account_id, r.account_type,
+       COALESCE(p.ledger_entity_id, r.ledger_entity_id) AS ledger_entity_id,
        p.category_id, r.transaction_date, r.posted_date,
        p.amount,
        r.direction, r.currency, r.description, r.merchant, r.is_transfer, r.transfer_account_id,
@@ -349,6 +354,10 @@ LEFT JOIN LATERAL (
 -- uncategorized. Transfers are excluded here for the same reason as everywhere else — they are not
 -- spending — and refunds land in money_in, which is why money_in is not called income.
 --
+-- Reads the lines, because a part of a split can sit in another set of books (V21) and this view
+-- is per set of books. An uncategorized row is never split, so the uncategorized figures are the
+-- same as before; transaction_count counts bank rows, not lines.
+--
 -- GROUPING SETS gives a combined row (ledger_entity_id NULL) beside the per-entity rows, so the
 -- dashboard can show one figure without summing in the browser.
 CREATE OR REPLACE VIEW v_monthly_totals AS
@@ -360,8 +369,8 @@ SELECT r.user_id,
        SUM(CASE WHEN r.category_id IS NULL AND r.direction = 'debit' THEN r.amount ELSE 0 END)
            ::NUMERIC(19,4)                                                          AS uncategorized_out,
        COUNT(*) FILTER (WHERE r.category_id IS NULL)                                 AS uncategorized_count,
-       COUNT(*)                                                                      AS transaction_count
-FROM v_transaction_resolved r
+       COUNT(*) FILTER (WHERE r.split_id IS NULL)                                    AS transaction_count
+FROM v_transaction_line r
 WHERE r.is_transfer = FALSE
 GROUP BY GROUPING SETS (
     (r.user_id, r.ledger_entity_id, DATE_TRUNC('month', r.transaction_date)),

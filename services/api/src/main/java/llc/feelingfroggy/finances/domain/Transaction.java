@@ -184,7 +184,15 @@ public class Transaction extends UserOwned {
     }
 
     /** One part of a split, as asked for. */
-    public record Part(Category category, BigDecimal amount, String note) {
+    public record Part(Category category, BigDecimal amount, String note, LedgerEntity books) {
+        public Part(Category category, BigDecimal amount, String note) {
+            this(category, amount, note, null);
+        }
+    }
+
+    /** The set of books this row counts in: its own if it was moved, otherwise its account's. */
+    private Long booksId() {
+        return (ledgerEntity != null ? ledgerEntity : account.getLedgerEntity()).getId();
     }
 
     /**
@@ -192,7 +200,7 @@ public class Transaction extends UserOwned {
      * An empty list puts the whole row back under its own category.
      *
      * <p>The row keeps its category and what the parts leave. So a split needs a row that has a
-     * category, each part must name a different category from the row's and from each other, and
+     * category, each part must name a different category from the row's and from each other (unless it sits in another set of books, V21), and
      * the parts must leave something: to move all of it, change the category instead. Amounts are
      * in the row's own direction, so a split refund takes each part back off its category.
      */
@@ -208,7 +216,7 @@ public class Transaction extends UserOwned {
             throw new DomainRuleViolation("Give this transaction a category first. A split takes parts of it "
                 + "to other categories and leaves the rest where it is.");
         }
-        var seen = new HashSet<Long>();
+        var seen = new HashSet<String>();
         BigDecimal carved = BigDecimal.ZERO;
         for (Part part : parts) {
             if (part.amount() == null || part.amount().signum() <= 0) {
@@ -217,11 +225,13 @@ public class Transaction extends UserOwned {
             if (part.amount().stripTrailingZeros().scale() > 2) {
                 throw new DomainRuleViolation("A part of a split is an amount in dollars and cents.");
             }
-            if (part.category().getId().equals(category.getId())) {
+            // Books that are the row's own are no books of the part's.
+            boolean elsewhere = part.books() != null && !part.books().getId().equals(booksId());
+            if (!elsewhere && part.category().getId().equals(category.getId())) {
                 throw new DomainRuleViolation("\"" + category.getName() + "\" is already this transaction's "
                     + "category. It keeps whatever the parts leave, so it is not listed as a part.");
             }
-            if (!seen.add(part.category().getId())) {
+            if (!seen.add(part.category().getId() + ":" + (elsewhere ? part.books().getId() : 0))) {
                 throw new DomainRuleViolation("\"" + part.category().getName() + "\" is listed twice. "
                     + "Give each category one part.");
             }
@@ -240,7 +250,9 @@ public class Transaction extends UserOwned {
         splits.clear();
         for (Part part : parts) {
             String note = part.note() == null || part.note().isBlank() ? null : part.note().strip();
-            splits.add(new TransactionSplit(this, part.category(), part.amount(), note));
+            boolean elsewhere = part.books() != null && !part.books().getId().equals(booksId());
+            splits.add(new TransactionSplit(this, part.category(), part.amount(), note,
+                elsewhere ? part.books() : null));
         }
     }
 
@@ -330,7 +342,8 @@ public class Transaction extends UserOwned {
         } else {
             this.setAside = false;
             // A part in the row's new category folds back into what the row keeps.
-            this.splits.removeIf(s -> s.getCategory().getId().equals(category.getId()));
+            this.splits.removeIf(s -> s.getLedgerEntity() == null
+                && s.getCategory().getId().equals(category.getId()));
         }
     }
 

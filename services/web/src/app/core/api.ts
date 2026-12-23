@@ -253,7 +253,7 @@ export class ApiClient {
    */
   splitTransaction(
     id: number,
-    parts: { categoryId: number; amount: string }[],
+    parts: { categoryId: number; amount: string; ledgerEntityId?: number }[],
   ): Observable<Transaction> {
     return this.http.put<Transaction>(`${this.base}/transactions/${id}/split`, { parts });
   }

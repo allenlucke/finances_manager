@@ -85,7 +85,9 @@ export class TransactionsComponent {
   protected readonly asideDraft = signal(false);
   /** The row being split, and the parts as typed so far. Amounts stay strings: no rounding. */
   protected readonly splitRow = signal<number | null>(null);
-  protected readonly splitDraft = signal<{ categoryId: number | null; amount: string }[]>([]);
+  protected readonly splitDraft = signal<
+    { categoryId: number | null; amount: string; ledgerEntityId: number | null }[]
+  >([]);
   protected readonly deletedColumns = ['date', 'description', 'account', 'amount', 'restore'];
 
   protected readonly range = this.forms.nonNullable.group({
@@ -342,26 +344,39 @@ export class TransactionsComponent {
     });
   }
 
+  protected entityName(id: number | null | undefined): string {
+    return this.entityList().find((entity) => entity.id === id)?.name ?? '';
+  }
+
   /** Opens the split editor on what the row has now, or on one empty part. */
   protected editSplit(row: Transaction): void {
     const parts = (row.splits ?? []).map((s) => ({
       categoryId: s.categoryId as number | null,
       amount: s.amount.toFixed(2),
+      ledgerEntityId: s.ledgerEntityId ?? null,
     }));
-    this.splitDraft.set(parts.length ? parts : [{ categoryId: null, amount: '' }]);
+    this.splitDraft.set(
+      parts.length ? parts : [{ categoryId: null, amount: '', ledgerEntityId: null }],
+    );
     this.noteRow.set(null);
     this.splitRow.set(row.id);
   }
 
   protected addPart(): void {
-    this.splitDraft.update((parts) => [...parts, { categoryId: null, amount: '' }]);
+    this.splitDraft.update((parts) => [
+      ...parts,
+      { categoryId: null, amount: '', ledgerEntityId: null },
+    ]);
   }
 
   protected removePart(index: number): void {
     this.splitDraft.update((parts) => parts.filter((_, i) => i !== index));
   }
 
-  protected setPart(index: number, change: { categoryId?: number | null; amount?: string }): void {
+  protected setPart(
+    index: number,
+    change: { categoryId?: number | null; amount?: string; ledgerEntityId?: number | null },
+  ): void {
     this.splitDraft.update((parts) => parts.map((p, i) => (i === index ? { ...p, ...change } : p)));
   }
 
@@ -377,18 +392,24 @@ export class TransactionsComponent {
    */
   protected splitProblem(row: Transaction): string | null {
     let carved = 0;
-    const seen = new Set<number>();
+    const seen = new Set<string>();
     for (const part of this.splitDraft()) {
       if (part.categoryId === null) {
         return 'Choose a category for each part.';
       }
-      if (part.categoryId === row.categoryId) {
+      // Books that are the row's own are no books of the part's.
+      const elsewhere =
+        part.ledgerEntityId !== null && part.ledgerEntityId !== row.ledgerEntityId
+          ? part.ledgerEntityId
+          : 0;
+      const key = `${part.categoryId}:${elsewhere}`;
+      if (!elsewhere && part.categoryId === row.categoryId) {
         return `${this.categoryName(row.categoryId)} keeps whatever the parts leave, so it is not listed as a part.`;
       }
-      if (seen.has(part.categoryId)) {
+      if (seen.has(key)) {
         return `${this.categoryName(part.categoryId)} is listed twice.`;
       }
-      seen.add(part.categoryId);
+      seen.add(key);
       const cents = TransactionsComponent.cents(part.amount);
       if (cents === null || cents === 0) {
         return 'Each part needs an amount in dollars and cents, above zero.';
@@ -417,6 +438,9 @@ export class TransactionsComponent {
     const parts = this.splitDraft().map((p) => ({
       categoryId: p.categoryId as number,
       amount: p.amount.trim(),
+      ...(p.ledgerEntityId !== null && p.ledgerEntityId !== row.ledgerEntityId
+        ? { ledgerEntityId: p.ledgerEntityId }
+        : {}),
     }));
     this.api.splitTransaction(row.id, parts).subscribe({
       next: () => {

@@ -250,7 +250,10 @@ public class TransactionController {
         for (SplitPart part : request.parts()) {
             var category = categories.findByIdAndUserId(part.categoryId(), userId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.BAD_REQUEST, "Unknown category"));
-            parts.add(new Transaction.Part(category, part.amount(), part.note()));
+            var books = part.ledgerEntityId() == null ? null
+                : entities.findByIdAndUserId(part.ledgerEntityId(), userId)
+                    .orElseThrow(() -> new ResponseStatusException(HttpStatus.BAD_REQUEST, "Unknown set of books"));
+            parts.add(new Transaction.Part(category, part.amount(), part.note(), books));
         }
         transaction.split(parts);
         return TransactionView.of(transactions.saveAndFlush(transaction));
@@ -259,11 +262,13 @@ public class TransactionController {
     public record SetSplit(@NotNull List<@Valid SplitPart> parts) {
     }
 
-    public record SplitPart(@NotNull Long categoryId, @NotNull BigDecimal amount, String note) {
+    /** @param ledgerEntityId the set of books this part counts in; null for the row's own */
+    public record SplitPart(@NotNull Long categoryId, @NotNull BigDecimal amount, String note,
+                            Long ledgerEntityId) {
     }
 
     /** One part of a split as shown: which category, how much, and the note if any. */
-    public record SplitView(Long id, Long categoryId, BigDecimal amount, String note) {
+    public record SplitView(Long id, Long categoryId, BigDecimal amount, String note, Long ledgerEntityId) {
     }
 
     /** @param note null leaves it, blank clears it; @param setAside null leaves it */
@@ -369,7 +374,8 @@ public class TransactionController {
                 t.getLedgerEntity() == null ? t.getAccount().getLedgerEntity().getId() : t.getLedgerEntity().getId(),
                 t.getNote(), t.isSetAside(),
                 t.getSplits().stream()
-                    .map(s -> new SplitView(s.getId(), s.getCategory().getId(), s.getAmount(), s.getNote())).toList(),
+                    .map(s -> new SplitView(s.getId(), s.getCategory().getId(), s.getAmount(), s.getNote(),
+                        s.getLedgerEntity() == null ? null : s.getLedgerEntity().getId())).toList(),
                 t.remainder());
         }
     }

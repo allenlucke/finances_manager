@@ -200,7 +200,8 @@
                   <div class="note split-summary">
                     Split:
                     @for (part of row.splits; track part.id) {
-                      {{ categoryName(part.categoryId) }} {{ money(part.amount) }},
+                      {{ categoryName(part.categoryId) }} {{ money(part.amount)
+                      }}{{ part.ledgerEntityId ? ' in ' + entityName(part.ledgerEntityId) : '' }},
                     }
                     {{ categoryName(row.categoryId) }} keeps {{ money(row.remainder ?? 0) }}
                   </div>
@@ -225,16 +226,40 @@
                         >
                           <option value="" [selected]="part.categoryId === null">Category…</option>
                           @for (category of categoryList(); track category.id) {
-                            @if (category.id !== row.categoryId) {
-                              <option
-                                [value]="category.id"
-                                [selected]="category.id === part.categoryId"
-                              >
-                                {{ category.name }}
-                              </option>
-                            }
+                            <option
+                              [value]="category.id"
+                              [selected]="category.id === part.categoryId"
+                            >
+                              {{ category.name }}
+                            </option>
                           }
                         </select>
+                        @if (entityList().length > 1) {
+                          <select
+                            #partBooks
+                            class="note-input part-books"
+                            [attr.aria-label]="'Books for part ' + ($index + 1)"
+                            (change)="
+                              setPart($index, {
+                                ledgerEntityId: partBooks.value ? +partBooks.value : null,
+                              })
+                            "
+                          >
+                            <option value="" [selected]="part.ledgerEntityId === null">
+                              Same books
+                            </option>
+                            @for (entity of entityList(); track entity.id) {
+                              @if (entity.id !== row.ledgerEntityId) {
+                                <option
+                                  [value]="entity.id"
+                                  [selected]="entity.id === part.ledgerEntityId"
+                                >
+                                  {{ entity.name }}
+                                </option>
+                              }
+                            }
+                          </select>
+                        }
                         <input
                           #partAmount
                           class="note-input part-amount"

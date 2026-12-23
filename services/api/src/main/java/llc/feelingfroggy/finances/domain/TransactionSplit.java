@@ -30,15 +30,26 @@ public class TransactionSplit extends UserOwned {
     @Column(name = "note")
     private String note;
 
+    /** Null means the row's own books. Set to count this part in another set (V21). */
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "ledger_entity_id")
+    private LedgerEntity ledgerEntity;
+
     protected TransactionSplit() {
     }
 
-    TransactionSplit(Transaction transaction, Category category, BigDecimal amount, String note) {
+    TransactionSplit(Transaction transaction, Category category, BigDecimal amount, String note,
+                     LedgerEntity ledgerEntity) {
         super(transaction.getUserId());
         this.transaction = transaction;
         this.category = category;
         this.amount = amount;
         this.note = note;
+        this.ledgerEntity = ledgerEntity;
+    }
+
+    public LedgerEntity getLedgerEntity() {
+        return ledgerEntity;
     }
 
     public Category getCategory() {

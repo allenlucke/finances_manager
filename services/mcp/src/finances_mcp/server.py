@@ -1096,14 +1096,25 @@ def split_transaction(transaction_id: int, parts: list[dict[str, Any]]) -> Any:
         transaction_id: the row to split. It must have a category and not be a transfer.
         parts: one per other category, each ``{"category_id": 12, "amount": "45.00"}``. Amounts
             are positive decimal strings in dollars and cents, never floats, and must add up to
-            less than the transaction. An empty list undoes the split.
+            less than the transaction. An empty list undoes the split. A part may add
+            ``"ledger_entity_id"`` to count in another set of books than the row: cash drawn from
+            the household, part of it spent for the business. That part then shows as household
+            money put into the business.
 
     The answer carries ``splits`` and ``remainder`` (what the row's own category keeps). Balances
     do not change: only the sums by category read the parts. A refusal is a sentence; pass it on.
     """
     body = {
         "parts": [
-            {"categoryId": part.get("category_id"), "amount": str(part.get("amount"))}
+            {
+                "categoryId": part.get("category_id"),
+                "amount": str(part.get("amount")),
+                **(
+                    {"ledgerEntityId": part["ledger_entity_id"]}
+                    if part.get("ledger_entity_id") is not None
+                    else {}
+                ),
+            }
             for part in parts
         ]
     }

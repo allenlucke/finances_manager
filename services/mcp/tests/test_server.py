@@ -567,3 +567,8 @@ def test_split_transaction_sends_each_part_as_text_and_an_empty_list_to_undo(api
 
     server.split_transaction(7, [])
     assert json.loads(api.last.content) == {"parts": []}
+
+    server.split_transaction(7, [{"category_id": 4, "amount": "2000.00", "ledger_entity_id": 2}])
+    assert json.loads(api.last.content) == {
+        "parts": [{"categoryId": 4, "amount": "2000.00", "ledgerEntityId": 2}]
+    }
