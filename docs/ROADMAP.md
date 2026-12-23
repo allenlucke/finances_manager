@@ -680,6 +680,49 @@ to become reasonable, and it's now the easy part — but only if M2 and M3 produ
 M3, which depends on reliable ingestion in M2, which depends on a sound model from M1. Resist
 building M6 early on synthetic data; it will teach you the wrong things.
 
+## Later — A notebook of ideas, his and the AI's (asked for 2026-12-23, not started)
+
+Not scheduled. Written down so it is designed once, when the trading work begins, rather than
+bolted on.
+
+**What was asked for.** A place to keep notions about the market: "I think X is going to do
+this." Two authors, kept apart and both first-class: the person, and the AI, which is to form its
+own over time and say them. The two are meant to be argued over, each side able to answer the
+other. And every one is tracked afterwards whether or not anyone acted on it, so that in a year
+there is a record of what would have happened, and of whose intuitions were worth what.
+
+**What an idea has to hold for that to work.** Most of the value is decided the day it is written:
+
+* The claim in the author's own words, and who the author is. Never edited afterwards; a change
+  of mind is a new entry that points at the old one.
+* Something checkable: the symbol, a direction, and a horizon ("by June", "over two years"). An
+  idea with no horizon can never be wrong, so it can never teach anything. A vaguer note can
+  still be kept, marked as not scoreable.
+* How sure, on a plain scale. Without it a hunch and a conviction are scored alike.
+* The price on the day it was written, taken from the quotes the app already stores (M7).
+* The replies: agreement, objection, new evidence, each with its author and date.
+* Whether it was acted on, as a link to the order if one was drafted. Not acting is recorded
+  too, with the reason when there is one.
+
+**What tracking means.** At the horizon, and at fixed points on the way, the app records what the
+price did and what a stated position would have returned, beside what simply holding the index
+did over the same days. That last part is the same rule as backtests (D-19): never a return
+without the buy-and-hold return next to it. Over time this gives each author a record: how often
+right, how right when confident, and whether the ideas that were argued over did better than the
+ones that were not.
+
+**What it must not become.** An idea is not an order, and scoring is not advice. Nothing here
+drafts, confirms or sends anything; acting on an idea goes through the order pipeline and its
+gates like everything else. A price is not money (M7), so none of this touches the ledger or a
+balance. And the AI's ideas are labelled as the AI's on every screen, with what it had read when
+it formed them, so a confident sentence is never mistaken for knowledge.
+
+**Open questions for when it is built.** Whether ideas can be about things other than one stock
+(a sector, a rate, "the house is worth more than the county says"); how the AI's ideas are
+prompted, daily or only when asked; and whether a hit rate is shown before there are enough
+ideas for it to mean anything (the backtester's "too few trades" warning is the precedent).
+
+
 ## M2.5 — Conversational control (D-17), 2026-08-28
 
 `services/mcp` exposes the API to Claude Code over MCP. Reads, writes, imports, deletes and undo —
