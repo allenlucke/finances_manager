@@ -181,6 +181,10 @@ own, and is not part of the compose stack — Claude Code launches it.
   what it is; it only moves to the end of the queue and is counted apart, so a number that has not
   moved in a month cannot hide what arrived yesterday. Categorizing it or calling it a transfer
   ends it and keeps the note. `SetAsideTest`.
+- **A month under way is not a month.** Money over time marks the current month incomplete, draws
+  it fainter, and leaves it out of every average: three weeks of December is not a cheap December.
+  What was kept is income less spending, and a transfer is neither, so money moved to savings or a
+  brokerage counts as kept. `OverTimeTest` works two full months and a part of one by hand.
 - **Recurring charges are found, with their evidence, never declared.** (D-21) `RecurringService`
   groups by a normalized merchant and direction and calls three steady occurrences a series; a
   series always shows how many times, the typical amount and the last date, and a status in words.

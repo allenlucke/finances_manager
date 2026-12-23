@@ -1,0 +1,166 @@
+import { Component, computed, inject, signal } from '@angular/core';
+import { FormsModule } from '@angular/forms';
+import { MatCardModule } from '@angular/material/card';
+import { MatFormFieldModule } from '@angular/material/form-field';
+import { MatIconModule } from '@angular/material/icon';
+import { MatSelectModule } from '@angular/material/select';
+import { MatTableModule } from '@angular/material/table';
+import { RouterLink } from '@angular/router';
+import { ApiClient } from '../../core/api';
+import { LoadState } from '../../core/load-state';
+import { money, monthLabel } from '../../core/money';
+import { LedgerEntity, OverTime } from '../../core/models';
+
+/** One month's pair of bars: where they sit and how tall they are, in the chart's own units. */
+interface Bars {
+  month: string;
+  label: string;
+  x: number;
+  income: string;
+  spending: string;
+  incomeTitle: string;
+  spendingTitle: string;
+  complete: boolean;
+}
+
+const SLOT = 44;
+const BAR = 16;
+const GAP = 2;
+const TOP = 16;
+const BASE = 136;
+
+/**
+ * Money over time: what came in, what went out and what was kept, a month at a time.
+ *
+ * <p>The sentence at the top is the server's. The chart and the table under it show the same
+ * figures; the table is the one to check by hand, and it is why the chart carries no numbers.
+ * The month under way is drawn fainter and marked "so far": three weeks of a month is not a cheap
+ * month. Opens on the household's own books, because a business's spending is not the family's.
+ */
+@Component({
+  selector: 'app-trends',
+  imports: [
+    FormsModule,
+    RouterLink,
+    MatCardModule,
+    MatTableModule,
+    MatFormFieldModule,
+    MatSelectModule,
+    MatIconModule,
+  ],
+  templateUrl: './trends.html',
+  styleUrl: './trends.scss',
+})
+export class TrendsComponent {
+  private readonly api = inject(ApiClient);
+
+  protected readonly entities = new LoadState<LedgerEntity[]>('Could not load the sets of books.');
+  protected readonly report = new LoadState<OverTime>('Could not load money over time.');
+  protected readonly span = signal(12);
+  protected readonly entityId = signal<number | null>(null);
+  protected readonly categoryId = signal<number | null>(null);
+  protected readonly spans = [6, 12, 24];
+  protected readonly money = money;
+  protected readonly monthLabel = monthLabel;
+  protected readonly columns = ['month', 'income', 'spending', 'kept'];
+  protected readonly categoryColumns = ['month', 'amount'];
+  protected readonly chartHeight = BASE + 20;
+
+  /** Newest month first in the tables: the one under way is the one being looked at. */
+  protected readonly months = computed(() => [...(this.report.value()?.months ?? [])].reverse());
+  protected readonly chartWidth = computed(() => (this.report.value()?.months.length ?? 0) * SLOT);
+  protected readonly peak = computed(() =>
+    Math.max(0, ...(this.report.value()?.months ?? []).flatMap((m) => [m.income, m.spending])),
+  );
+
+  protected readonly bars = computed<Bars[]>(() => {
+    const months = this.report.value()?.months ?? [];
+    const peak = this.peak();
+    const everyOther = months.length > 13;
+    return months.map((m, i) => {
+      const x = i * SLOT + (SLOT - 2 * BAR - GAP) / 2;
+      const name = monthLabel(m.month);
+      const soFar = m.complete ? '' : ' so far';
+      return {
+        month: m.month,
+        label: everyOther && (months.length - 1 - i) % 2 === 1 ? '' : name.slice(0, 3),
+        x: i * SLOT + SLOT / 2,
+        income: bar(x, m.income, peak),
+        spending: bar(x + BAR + GAP, m.spending, peak),
+        incomeTitle: `${name}: ${money(m.income)} came in${soFar}`,
+        spendingTitle: `${name}: ${money(m.spending)} went out${soFar}`,
+        complete: m.complete,
+      };
+    });
+  });
+
+  protected readonly category = computed(
+    () => this.report.value()?.categories.find((c) => c.categoryId === this.categoryId()) ?? null,
+  );
+  /** The chosen category month by month, newest first, with its average over full months. */
+  protected readonly categoryRows = computed(() => {
+    const months = this.report.value()?.months ?? [];
+    const series = this.category();
+    if (!series) return [];
+    return months
+      .map((m, i) => ({ month: m.month, complete: m.complete, amount: series.amounts[i] ?? 0 }))
+      .reverse();
+  });
+  protected readonly categoryAverage = computed(() => {
+    const full = this.categoryRows().filter((r) => r.complete);
+    return full.length === 0 ? null : full.reduce((sum, r) => sum + r.amount, 0) / full.length;
+  });
+
+  constructor() {
+    // The household's books first. If the list cannot be had, every set of books is still an
+    // honest answer, so the report is asked for either way.
+    this.api.entities().subscribe({
+      next: (entities) => {
+        this.entities.value.set(entities);
+        const personal = entities.find((e) => e.kind === 'personal');
+        this.entityId.set(personal ? personal.id : null);
+        this.reload();
+      },
+      error: () => {
+        this.entities.error.set('Could not load the sets of books.');
+        this.reload();
+      },
+    });
+  }
+
+  protected setSpan(span: number): void {
+    this.span.set(span);
+    this.reload();
+  }
+
+  protected setEntity(id: number | null): void {
+    this.entityId.set(id);
+    this.reload();
+  }
+
+  protected axisLabel(): string {
+    return money(this.peak()).replace(/\.\d\d$/, '');
+  }
+
+  protected readonly top = TOP;
+  protected readonly base = BASE;
+
+  private reload(): void {
+    this.report.run(this.api.overTime(this.span(), this.entityId()), (report) => {
+      // A category that the new window or set of books does not have is no longer a choice.
+      if (!report.categories.some((c) => c.categoryId === this.categoryId())) {
+        this.categoryId.set(null);
+      }
+    });
+  }
+}
+
+/** A bar growing from the baseline: square at the bottom, 4px rounded at the top. */
+function bar(x: number, value: number, peak: number): string {
+  const height = peak <= 0 || value <= 0 ? 0 : Math.max(1, ((BASE - TOP) * value) / peak);
+  if (height === 0) return '';
+  const r = Math.min(4, height);
+  const y = BASE - height;
+  const right = x + BAR;
+  return `M${x},${BASE}V${y + r}Q${x},${y} ${x + r},${y}H${right - r}Q${right},${y} ${right},${y + r}V${BASE}Z`;
+}

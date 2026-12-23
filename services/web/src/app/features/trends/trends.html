@@ -1,0 +1,210 @@
+<div class="page">
+  <div class="page-head">
+    <h1 class="page-title">Over time</h1>
+    <div class="pickers">
+      <mat-form-field appearance="outline" class="pick">
+        <mat-label>Months</mat-label>
+        <mat-select [ngModel]="span()" (ngModelChange)="setSpan($event)">
+          @for (s of spans; track s) {
+            <mat-option [value]="s">{{ s }}</mat-option>
+          }
+        </mat-select>
+      </mat-form-field>
+      <mat-form-field appearance="outline" class="pick wide">
+        <mat-label>Set of books</mat-label>
+        <mat-select [ngModel]="entityId()" (ngModelChange)="setEntity($event)">
+          <mat-option [value]="null">All</mat-option>
+          @for (e of entities.value() ?? []; track e.id) {
+            <mat-option [value]="e.id">{{ e.name }}</mat-option>
+          }
+        </mat-select>
+      </mat-form-field>
+    </div>
+  </div>
+
+  @if (entities.error()) {
+    <p class="state-error-inline" role="alert">
+      {{ entities.error() }} Showing every set of books together.
+    </p>
+  }
+
+  @if (report.error()) {
+    <p class="state-error-inline" role="alert">{{ report.error() }}</p>
+  } @else if (report.value(); as r) {
+    @if (r.uncategorizedCount > 0) {
+      <div class="state-error" role="status">
+        <mat-icon aria-hidden="true" fontSet="material-symbols-outlined">rule</mat-icon>
+        <div>
+          <strong>
+            {{ r.uncategorizedCount }} transaction(s) worth {{ money(r.uncategorizedOut) }} out
+            @if (r.uncategorizedIn > 0) {
+              and {{ money(r.uncategorizedIn) }} in
+            }
+            are still uncategorized.
+          </strong>
+          <span class="muted">
+            They are in none of the figures below. The review queue is on the
+            <a routerLink="/import">Import</a> screen.
+          </span>
+        </div>
+      </div>
+    }
+
+    <mat-card class="standing">
+      <mat-card-content>
+        <p class="summary">{{ r.summary }}</p>
+        <p class="muted small">
+          Transfers are neither income nor spending, so money moved to savings or investments is
+          part of what was kept.
+        </p>
+      </mat-card-content>
+    </mat-card>
+
+    <mat-card>
+      <mat-card-header>
+        <mat-card-title><h2 class="card-title">Month by month</h2></mat-card-title>
+      </mat-card-header>
+      <mat-card-content>
+        @if (peak() > 0) {
+          <figure class="chart">
+            <div class="legend" aria-hidden="true">
+              <span><i class="swatch in"></i>Came in</span>
+              <span><i class="swatch out"></i>Went out</span>
+              <span class="muted">Fainter: the month so far</span>
+            </div>
+            <div class="chart-scroll">
+              <svg
+                [attr.viewBox]="'0 0 ' + chartWidth() + ' ' + chartHeight"
+                [attr.width]="chartWidth()"
+                [attr.height]="chartHeight"
+                role="img"
+                aria-labelledby="trend-chart-title"
+              >
+                <title id="trend-chart-title">
+                  Money in and money out for each month. The table below has the figures.
+                </title>
+                <line
+                  class="grid"
+                  x1="0"
+                  [attr.x2]="chartWidth()"
+                  [attr.y1]="top"
+                  [attr.y2]="top"
+                />
+                <text class="axis" x="0" [attr.y]="top - 4">{{ axisLabel() }}</text>
+                @for (b of bars(); track b.month) {
+                  <g [class.partial]="!b.complete">
+                    @if (b.income) {
+                      <path class="in" [attr.d]="b.income">
+                        <title>{{ b.incomeTitle }}</title>
+                      </path>
+                    }
+                    @if (b.spending) {
+                      <path class="out" [attr.d]="b.spending">
+                        <title>{{ b.spendingTitle }}</title>
+                      </path>
+                    }
+                  </g>
+                  <text class="axis month" [attr.x]="b.x" [attr.y]="base + 14">{{ b.label }}</text>
+                }
+                <line
+                  class="baseline"
+                  x1="0"
+                  [attr.x2]="chartWidth()"
+                  [attr.y1]="base"
+                  [attr.y2]="base"
+                />
+              </svg>
+            </div>
+          </figure>
+        }
+        <div class="table-scroll">
+          <table mat-table [dataSource]="months()">
+            <tr mat-header-row *matHeaderRowDef="columns"></tr>
+            <tr mat-row *matRowDef="let row; columns: columns"></tr>
+            <tr mat-footer-row *matFooterRowDef="columns"></tr>
+            <ng-container matColumnDef="month">
+              <th mat-header-cell *matHeaderCellDef>Month</th>
+              <td mat-cell *matCellDef="let row">
+                {{ monthLabel(row.month) }}
+                @if (!row.complete) {
+                  <span class="muted">so far</span>
+                }
+              </td>
+              <td mat-footer-cell *matFooterCellDef><strong>Average, full months</strong></td>
+            </ng-container>
+            <ng-container matColumnDef="income">
+              <th mat-header-cell *matHeaderCellDef class="amount">Came in</th>
+              <td mat-cell *matCellDef="let row" class="amount">{{ money(row.income) }}</td>
+              <td mat-footer-cell *matFooterCellDef class="amount">
+                <strong>{{ money(r.averageIncome) }}</strong>
+              </td>
+            </ng-container>
+            <ng-container matColumnDef="spending">
+              <th mat-header-cell *matHeaderCellDef class="amount">Went out</th>
+              <td mat-cell *matCellDef="let row" class="amount">{{ money(row.spending) }}</td>
+              <td mat-footer-cell *matFooterCellDef class="amount">
+                <strong>{{ money(r.averageSpending) }}</strong>
+              </td>
+            </ng-container>
+            <ng-container matColumnDef="kept">
+              <th mat-header-cell *matHeaderCellDef class="amount">Kept</th>
+              <td mat-cell *matCellDef="let row" class="amount">{{ money(row.kept) }}</td>
+              <td mat-footer-cell *matFooterCellDef class="amount">
+                <strong>{{ money(r.averageKept) }}</strong>
+              </td>
+            </ng-container>
+          </table>
+        </div>
+      </mat-card-content>
+    </mat-card>
+
+    <mat-card class="one">
+      <mat-card-header>
+        <mat-card-title><h2 class="card-title">One category over time</h2></mat-card-title>
+      </mat-card-header>
+      <mat-card-content>
+        @if (r.categories.length === 0) {
+          <p class="muted">Nothing is categorized in these months yet.</p>
+        } @else {
+          <mat-form-field appearance="outline" class="wide">
+            <mat-label>Category</mat-label>
+            <mat-select [ngModel]="categoryId()" (ngModelChange)="categoryId.set($event)">
+              @for (c of r.categories; track c.categoryId) {
+                <mat-option [value]="c.categoryId">{{ c.name }}</mat-option>
+              }
+            </mat-select>
+          </mat-form-field>
+          @if (category(); as c) {
+            @if (categoryAverage() !== null) {
+              <p>
+                {{ c.name }} averages <strong>{{ money(categoryAverage()) }}</strong> a month over
+                the full months shown.
+              </p>
+            }
+            <div class="table-scroll">
+              <table mat-table [dataSource]="categoryRows()">
+                <tr mat-header-row *matHeaderRowDef="categoryColumns"></tr>
+                <tr mat-row *matRowDef="let row; columns: categoryColumns"></tr>
+                <ng-container matColumnDef="month">
+                  <th mat-header-cell *matHeaderCellDef>Month</th>
+                  <td mat-cell *matCellDef="let row">
+                    {{ monthLabel(row.month) }}
+                    @if (!row.complete) {
+                      <span class="muted">so far</span>
+                    }
+                  </td>
+                </ng-container>
+                <ng-container matColumnDef="amount">
+                  <th mat-header-cell *matHeaderCellDef class="amount">
+                    {{ c.kind === 'income' ? 'Received' : 'Spent' }}
+                  </th>
+                  <td mat-cell *matCellDef="let row" class="amount">{{ money(row.amount) }}</td>
+                </ng-container>
+              </table>
+            </div>
+          }
+        }
+      </mat-card-content>
+    </mat-card>
+  }
+</div>

@@ -30,6 +30,7 @@ import {
   SuggestOutcome,
   SystemStatus,
   OrderEvent,
+  OverTime,
   PaidForBusiness,
   ProposeOrder,
   TradeOrder,
@@ -534,6 +535,13 @@ export class ApiClient {
     let params = new HttpParams().set('year', year);
     if (ledgerEntityId !== null) params = params.set('ledgerEntityId', ledgerEntityId);
     return this.http.get<YearReview>(`${this.base}/reports/year`, { params });
+  }
+
+  /** The last `months` full months and the one under way, for one set of books or all. */
+  overTime(months: number, ledgerEntityId: number | null): Observable<OverTime> {
+    let params = new HttpParams().set('months', months);
+    if (ledgerEntityId !== null) params = params.set('ledgerEntityId', ledgerEntityId);
+    return this.http.get<OverTime>(`${this.base}/reports/over-time`, { params });
   }
 
   // --- giving (D-25) ---

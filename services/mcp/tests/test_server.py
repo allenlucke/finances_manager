@@ -543,3 +543,12 @@ def test_a_note_sends_only_what_was_given(api):
 
     server.set_note(7, note="")
     assert json.loads(api.last.content) == {"note": ""}
+
+
+def test_money_over_time_asks_for_a_span_and_only_names_books_when_given(api):
+    server.money_over_time()
+    assert api.last.url.path == "/api/v1/reports/over-time"
+    assert api.last.url.params["months"] == "12" and "ledgerEntityId" not in api.last.url.params
+
+    server.money_over_time(months=24, ledger_entity_id=1)
+    assert api.last.url.params["months"] == "24" and api.last.url.params["ledgerEntityId"] == "1"

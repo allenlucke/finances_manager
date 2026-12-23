@@ -238,6 +238,141 @@ public class ReportController {
         return List.copyOf(byBusiness.values());
     }
 
+    /**
+     * Money over time: each month's income, spending and what was kept, with every category's
+     * month-by-month figures beside them, for one set of books or all.
+     *
+     * <p>The window is the last {@code months} full months and the month under way, which is
+     * marked incomplete and left out of the averages — three weeks of December is not a cheap
+     * December. Income is what came in under income categories; spending is what went out under
+     * expense categories, refunds taken off. Transfers are neither, so money moved to savings or
+     * a brokerage is part of what was kept. What is still uncategorized is in none of it and is
+     * reported apart, by month and in total.
+     */
+    @GetMapping("/over-time")
+    public OverTime overTime(@RequestParam(defaultValue = "12") int months,
+                             @RequestParam(required = false) Long ledgerEntityId) {
+        int span = Math.min(Math.max(months, 1), 60);
+        LocalDate thisMonth = LocalDate.now(clock).withDayOfMonth(1);
+        LocalDate first = thisMonth.minusMonths(span);
+        var index = new java.util.HashMap<LocalDate, Integer>();
+        for (int i = 0; i <= span; i++) {
+            index.put(first.plusMonths(i), i);
+        }
+        var income = new BigDecimal[span + 1];
+        var spending = new BigDecimal[span + 1];
+        var uncategorizedOut = new BigDecimal[span + 1];
+        var uncategorizedIn = new BigDecimal[span + 1];
+        var uncategorizedCount = new int[span + 1];
+        for (var array : List.of(income, spending, uncategorizedOut, uncategorizedIn)) {
+            java.util.Arrays.fill(array, BigDecimal.ZERO);
+        }
+        var args = new java.util.ArrayList<Object>(List.of(currentUser.id(), first, thisMonth));
+        String entityClause = "";
+        if (ledgerEntityId != null) {
+            entityClause = " AND ledger_entity_id = ?\n";
+            args.add(ledgerEntityId);
+        }
+
+        var series = new java.util.LinkedHashMap<Long, CategorySeries>();
+        jdbc.query("""
+            SELECT month, category_id, category_name, category_kind, SUM(net_amount) AS net
+            FROM v_monthly_category_spend
+            WHERE user_id = ? AND month >= ? AND month <= ?
+            """ + entityClause + """
+            GROUP BY month, category_id, category_name, category_kind
+            ORDER BY category_kind, category_name, month
+            """,
+            rs -> {
+                int i = index.get(rs.getObject("month", LocalDate.class));
+                boolean isIncome = "income".equals(rs.getString("category_kind"));
+                // The view says "spent"; income is that figure turned round.
+                BigDecimal amount = isIncome ? rs.getBigDecimal("net").negate() : rs.getBigDecimal("net");
+                if (isIncome) {
+                    income[i] = income[i].add(amount);
+                } else {
+                    spending[i] = spending[i].add(amount);
+                }
+                String name = rs.getString("category_name");
+                String kind = rs.getString("category_kind");
+                series.computeIfAbsent(rs.getLong("category_id"), id -> new CategorySeries(id, name, kind,
+                    new java.util.ArrayList<>(java.util.Collections.nCopies(span + 1, BigDecimal.ZERO))))
+                    .amounts().set(i, amount);
+            },
+            args.toArray());
+
+        var waitingArgs = new java.util.ArrayList<Object>(List.of(currentUser.id(), first, thisMonth.plusMonths(1)));
+        if (ledgerEntityId != null) {
+            waitingArgs.add(ledgerEntityId);
+        }
+        jdbc.query("""
+            SELECT date_trunc('month', transaction_date)::date AS month, COUNT(*) AS n,
+                   COALESCE(SUM(amount) FILTER (WHERE direction = 'debit'), 0) AS money_out,
+                   COALESCE(SUM(amount) FILTER (WHERE direction = 'credit'), 0) AS money_in
+            FROM v_transaction_resolved
+            WHERE user_id = ? AND is_transfer = false AND category_id IS NULL
+              AND transaction_date >= ? AND transaction_date < ?
+            """ + entityClause + """
+            GROUP BY 1
+            """,
+            rs -> {
+                int i = index.get(rs.getObject("month", LocalDate.class));
+                uncategorizedOut[i] = rs.getBigDecimal("money_out");
+                uncategorizedIn[i] = rs.getBigDecimal("money_in");
+                uncategorizedCount[i] = rs.getInt("n");
+            },
+            waitingArgs.toArray());
+
+        var rows = new java.util.ArrayList<MonthOverTime>();
+        BigDecimal incomeSum = BigDecimal.ZERO;
+        BigDecimal spendingSum = BigDecimal.ZERO;
+        BigDecimal waitingOut = BigDecimal.ZERO;
+        BigDecimal waitingIn = BigDecimal.ZERO;
+        int waiting = 0;
+        for (int i = 0; i <= span; i++) {
+            boolean complete = i < span;
+            rows.add(new MonthOverTime(first.plusMonths(i), income[i], spending[i], income[i].subtract(spending[i]),
+                uncategorizedOut[i], uncategorizedIn[i], uncategorizedCount[i], complete));
+            if (complete) {
+                incomeSum = incomeSum.add(income[i]);
+                spendingSum = spendingSum.add(spending[i]);
+            }
+            waitingOut = waitingOut.add(uncategorizedOut[i]);
+            waitingIn = waitingIn.add(uncategorizedIn[i]);
+            waiting += uncategorizedCount[i];
+        }
+        BigDecimal n = BigDecimal.valueOf(span);
+        BigDecimal averageIncome = incomeSum.divide(n, 2, java.math.RoundingMode.HALF_UP);
+        BigDecimal averageSpending = spendingSum.divide(n, 2, java.math.RoundingMode.HALF_UP);
+        BigDecimal averageKept = averageIncome.subtract(averageSpending);
+        String summary = "Over the last " + (span == 1 ? "full month" : span + " full months") + ", an average of "
+            + dollars(averageIncome) + " came in and " + dollars(averageSpending) + " went out each month, "
+            + (averageKept.signum() >= 0 ? "leaving " + dollars(averageKept) + "."
+                : "which is " + dollars(averageKept.negate()) + " more than came in.");
+        return new OverTime(ledgerEntityId, rows, List.copyOf(series.values()), averageIncome, averageSpending,
+            averageKept, waitingOut, waitingIn, waiting, summary);
+    }
+
+    private static String dollars(BigDecimal amount) {
+        return "$" + String.format(java.util.Locale.US, "%,.2f", amount);
+    }
+
+    /** @param complete false for the month under way, which the averages leave out */
+    public record MonthOverTime(LocalDate month, BigDecimal income, BigDecimal spending, BigDecimal kept,
+                                BigDecimal uncategorizedOut, BigDecimal uncategorizedIn,
+                                int uncategorizedCount, boolean complete) {
+    }
+
+    /** @param amounts one figure per month of the window, in order: received for income, spent for an expense */
+    public record CategorySeries(Long categoryId, String name, String kind, List<BigDecimal> amounts) {
+    }
+
+    public record OverTime(Long ledgerEntityId, List<MonthOverTime> months, List<CategorySeries> categories,
+                           BigDecimal averageIncome, BigDecimal averageSpending, BigDecimal averageKept,
+                           BigDecimal uncategorizedOut, BigDecimal uncategorizedIn, int uncategorizedCount,
+                           String summary) {
+    }
+
     public record PaidYear(int year, int count, BigDecimal total) {
     }
 

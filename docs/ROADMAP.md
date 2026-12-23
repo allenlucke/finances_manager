@@ -619,6 +619,11 @@ Real statements are in; these are the things using them showed were missing.
   the end of the review queue and is counted apart ("13 transactions need a category, 5 of them
   set aside for later"). Deciding the row ends it and keeps the note. The ledger's search reads
   notes. One MCP tool.
+* **Money over time, built 2026-12-23.** `GET /api/v1/reports/over-time`: income, spending and
+  what was kept for each of the last N full months and the month under way, every category's
+  figures by month, and averages over full months only. The Over time screen opens on the
+  household's own books, draws the months as paired bars with the table of the same figures
+  beneath, and shows any one category by month. One MCP tool.
 
 ## M9 — The ledger's rhythm (D-21), built 2026-09-26
 

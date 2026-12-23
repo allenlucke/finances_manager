@@ -56,6 +56,12 @@ export const routes: Routes = [
     loadComponent: () => import('./features/reports/reports').then((m) => m.ReportsComponent),
   },
   {
+    path: 'trends',
+    title: 'Over time · Finances',
+    canActivate: [signedInGuard],
+    loadComponent: () => import('./features/trends/trends').then((m) => m.TrendsComponent),
+  },
+  {
     path: 'giving',
     title: 'Giving · Finances',
     canActivate: [signedInGuard],

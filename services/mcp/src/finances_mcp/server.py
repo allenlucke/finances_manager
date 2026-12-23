@@ -1311,6 +1311,20 @@ if __name__ == "__main__":
     main()
 
 
+@mcp.tool(annotations=READS)
+def money_over_time(months: int = 12, ledger_entity_id: int | None = None) -> Any:
+    """Income, spending and what was kept for each of the last ``months`` full months and the
+    month under way, with every category's month-by-month figures, averages over the full months
+    only, and one summary sentence. For one set of books or all; ask for the household's own
+    books to leave a business's spending out. Transfers are neither income nor spending, so money
+    moved to savings or investments is part of what was kept. What is still uncategorized is in
+    none of the figures and is reported apart: say it first when it is not zero."""
+    params: dict[str, Any] = {"months": months}
+    if ledger_entity_id is not None:
+        params["ledgerEntityId"] = ledger_entity_id
+    return _guard(lambda: client().get("/api/v1/reports/over-time", **params))
+
+
 @mcp.tool(annotations=WRITES)
 def set_note(transaction_id: int, note: str | None = None, set_aside: bool | None = None) -> Any:
     """Write a note on a transaction, and/or set it aside to come back to. Leave an argument out

@@ -793,6 +793,41 @@ export interface SaveGivingPlan {
   incomeCategoryIds: number[];
 }
 
+// --- money over time ---
+
+export interface MonthOverTime {
+  month: string;
+  income: number;
+  spending: number;
+  kept: number;
+  uncategorizedOut: number;
+  uncategorizedIn: number;
+  uncategorizedCount: number;
+  /** False for the month under way, which the averages leave out. */
+  complete: boolean;
+}
+
+export interface CategorySeries {
+  categoryId: number;
+  name: string;
+  kind: CategoryKind;
+  /** One figure per month of the window, in order: received for income, spent for an expense. */
+  amounts: number[];
+}
+
+export interface OverTime {
+  ledgerEntityId: number | null;
+  months: MonthOverTime[];
+  categories: CategorySeries[];
+  averageIncome: number;
+  averageSpending: number;
+  averageKept: number;
+  uncategorizedOut: number;
+  uncategorizedIn: number;
+  uncategorizedCount: number;
+  summary: string;
+}
+
 // --- the machinery's account of itself ---
 
 export interface SystemStatus {
