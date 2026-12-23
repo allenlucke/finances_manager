@@ -21,6 +21,13 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("/api/v1/reports")
 public class ReportController {
 
+    /**
+     * "All books" means all of the household's: books held for someone else are asked for by id
+     * or not at all. Appended to any query with an unqualified or unambiguous ledger_entity_id.
+     */
+    private static final String NOT_HELD =
+        " AND ledger_entity_id NOT IN (SELECT id FROM ledger_entity WHERE kind = 'held')\n";
+
     private final JdbcTemplate jdbc;
     private final CurrentUser currentUser;
     private final Clock clock;
@@ -38,33 +45,49 @@ public class ReportController {
      * A brokerage balance is the last positions import, and a deposit made since is not in the
      * figure until the next one — so the number without its date is a number that can be quietly
      * wrong by whatever moved after the snapshot.
+     *
+     * <p>Books held for someone else have their own row and are not in the combined figure;
+     * {@code heldForOthers} on that row says how much was kept apart.
      */
     @GetMapping("/net-worth")
     public List<NetWorthRow> netWorth() {
         return jdbc.query("""
-            SELECT ledger_entity_id, net_worth, snapshot_accounts, oldest_snapshot
+            SELECT ledger_entity_id, net_worth, snapshot_accounts, oldest_snapshot, held_for_others
             FROM v_net_worth WHERE user_id = ?
             ORDER BY ledger_entity_id NULLS LAST
             """,
             (rs, row) -> new NetWorthRow(
                 rs.getObject("ledger_entity_id", Long.class), rs.getBigDecimal("net_worth"),
-                rs.getInt("snapshot_accounts"), rs.getObject("oldest_snapshot", LocalDate.class)),
+                rs.getInt("snapshot_accounts"), rs.getObject("oldest_snapshot", LocalDate.class),
+                rs.getBigDecimal("held_for_others")),
             currentUser.id());
     }
 
-    /** Spend against target by month. Defaults to the last twelve months. */
+    /**
+     * Spend against target by month. Defaults to the last twelve months, and to the household's
+     * own books: every reader lists these rows together, so spending in books held for someone
+     * else would read as the household's. Ask for those books by id to see it.
+     */
     @GetMapping("/spend-vs-target")
     public List<SpendRow> spendVsTarget(@RequestParam(required = false) LocalDate from,
-                                        @RequestParam(required = false) LocalDate to) {
+                                        @RequestParam(required = false) LocalDate to,
+                                        @RequestParam(required = false) Long ledgerEntityId) {
         // The configured zone, not the container's UTC — see ClockConfig.
         LocalDate start = from == null ? LocalDate.now(clock).withDayOfMonth(1).minusMonths(11) : from;
         LocalDate end = to == null ? LocalDate.now(clock) : to;
+        var args = new java.util.ArrayList<Object>(List.of(currentUser.id(), start, end));
+        String entityClause = NOT_HELD;
+        if (ledgerEntityId != null) {
+            entityClause = " AND ledger_entity_id = ?\n";
+            args.add(ledgerEntityId);
+        }
 
         return jdbc.query("""
             SELECT month, category_id, category_name, category_kind, ledger_entity_id,
                    net_amount, target_amount, remaining, transaction_count
             FROM v_spend_vs_target
             WHERE user_id = ? AND month >= date_trunc('month', ?::date) AND month <= ?::date
+            """ + entityClause + """
             ORDER BY month DESC, category_name
             """,
             (rs, row) -> new SpendRow(
@@ -77,14 +100,15 @@ public class ReportController {
                 rs.getBigDecimal("target_amount"),
                 rs.getBigDecimal("remaining"),
                 rs.getInt("transaction_count")),
-            currentUser.id(), start, end);
+            args.toArray());
     }
 
     /**
      * What moved in each month, categorized or not: the denominator every other spend figure
      * lacks. A month where most rows are still in the review queue looked like a cheap month on
      * every screen, so this says how much is still uncategorized. Transfers are excluded, as
-     * everywhere. The row with a null entity is the combined figure.
+     * everywhere. The row with a null entity is the combined figure, without books held for
+     * someone else.
      */
     @GetMapping("/monthly-totals")
     public List<MonthlyTotalsRow> monthlyTotals(@RequestParam(required = false) LocalDate from,
@@ -143,7 +167,8 @@ public class ReportController {
     }
 
     /**
-     * A year in review, per set of books or across all of them: what came in and went out by
+     * A year in review, per set of books or across all of the household's (books held for someone
+     * else only when asked for by id): what came in and went out by
      * category, transfers excluded, with what is still uncategorized said out loud — a year total
      * that quietly omits its review queue is the "cheap month" bug at annual scale.
      */
@@ -154,7 +179,7 @@ public class ReportController {
         LocalDate from = LocalDate.of(y, 1, 1);
         LocalDate to = LocalDate.of(y, 12, 31);
         var args = new java.util.ArrayList<Object>(List.of(currentUser.id(), from, to));
-        String entityClause = "";
+        String entityClause = NOT_HELD;
         if (ledgerEntityId != null) {
             entityClause = " AND r.ledger_entity_id = ?\n";
             args.add(ledgerEntityId);
@@ -240,7 +265,8 @@ public class ReportController {
 
     /**
      * Money over time: each month's income, spending and what was kept, with every category's
-     * month-by-month figures beside them, for one set of books or all.
+     * month-by-month figures beside them, for one set of books or all of the household's (books
+     * held for someone else only when asked for by id).
      *
      * <p>The window is the last {@code months} full months and the month under way, which is
      * marked incomplete and left out of the averages — three weeks of December is not a cheap
@@ -268,7 +294,7 @@ public class ReportController {
             java.util.Arrays.fill(array, BigDecimal.ZERO);
         }
         var args = new java.util.ArrayList<Object>(List.of(currentUser.id(), first, thisMonth));
-        String entityClause = "";
+        String entityClause = NOT_HELD;
         if (ledgerEntityId != null) {
             entityClause = " AND ledger_entity_id = ?\n";
             args.add(ledgerEntityId);
@@ -419,9 +445,11 @@ public class ReportController {
     /**
      * @param snapshotAccounts accounts in this figure valued from a holdings snapshot, not the ledger
      * @param oldestSnapshot the date of the oldest such snapshot; null when there are none
+     * @param heldForOthers on the combined row, what is in books held for someone else and so not
+     *     in {@code netWorth}; on a set of books that is held, all of it; otherwise zero
      */
     public record NetWorthRow(Long ledgerEntityId, BigDecimal netWorth, int snapshotAccounts,
-                              LocalDate oldestSnapshot) {
+                              LocalDate oldestSnapshot, BigDecimal heldForOthers) {
     }
 
     public record SpendRow(LocalDate month, Long categoryId, String categoryName, String categoryKind,

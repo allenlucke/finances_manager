@@ -211,14 +211,32 @@ LEFT JOIN LATERAL (
 -- movements to the market value is the better fix and waits on M5, transfer pairing: until a
 -- "YOU BOUGHT" row is known to be cash changing form rather than leaving, summing the ledger on
 -- top of a snapshot would subtract every purchase from the balance.)
+--
+-- Books of kind 'held' (V22) are someone else's money. They keep their own row and are not in the
+-- total; `held_for_others` on the total row says how much was kept apart, so the money is named
+-- and never quietly missing. Two SELECTs rather than GROUPING SETS, because the total is no longer
+-- the sum of the rows. The total filters each aggregate, not the rows, so a person whose only
+-- accounts are held still gets a total row, of zero.
 CREATE OR REPLACE VIEW v_net_worth AS
-SELECT user_id,
-       ledger_entity_id,
-       SUM(balance)::NUMERIC(19,4)                                    AS net_worth,
-       COUNT(*) FILTER (WHERE balance_source = 'holdings')            AS snapshot_accounts,
-       MIN(balance_as_of) FILTER (WHERE balance_source = 'holdings')  AS oldest_snapshot
-FROM v_account_balance
-GROUP BY GROUPING SETS ((user_id, ledger_entity_id), (user_id));
+SELECT b.user_id,
+       b.ledger_entity_id,
+       SUM(b.balance)::NUMERIC(19,4)                                      AS net_worth,
+       COUNT(*) FILTER (WHERE b.balance_source = 'holdings')              AS snapshot_accounts,
+       MIN(b.balance_as_of) FILTER (WHERE b.balance_source = 'holdings')  AS oldest_snapshot,
+       (CASE WHEN e.kind = 'held' THEN SUM(b.balance) ELSE 0 END)::NUMERIC(19,4) AS held_for_others
+FROM v_account_balance b
+JOIN ledger_entity e ON e.id = b.ledger_entity_id
+GROUP BY b.user_id, b.ledger_entity_id, e.kind
+UNION ALL
+SELECT b.user_id,
+       NULL::BIGINT,
+       COALESCE(SUM(b.balance) FILTER (WHERE e.kind <> 'held'), 0)::NUMERIC(19,4),
+       COUNT(*) FILTER (WHERE e.kind <> 'held' AND b.balance_source = 'holdings'),
+       MIN(b.balance_as_of) FILTER (WHERE e.kind <> 'held' AND b.balance_source = 'holdings'),
+       COALESCE(SUM(b.balance) FILTER (WHERE e.kind = 'held'), 0)::NUMERIC(19,4)
+FROM v_account_balance b
+JOIN ledger_entity e ON e.id = b.ledger_entity_id
+GROUP BY b.user_id;
 
 
 -- Running balance per account, computed at read time and never stored.
@@ -358,8 +376,9 @@ LEFT JOIN LATERAL (
 -- is per set of books. An uncategorized row is never split, so the uncategorized figures are the
 -- same as before; transaction_count counts bank rows, not lines.
 --
--- GROUPING SETS gives a combined row (ledger_entity_id NULL) beside the per-entity rows, so the
--- dashboard can show one figure without summing in the browser.
+-- A combined row (ledger_entity_id NULL) sits beside the per-entity rows, so the dashboard can show
+-- one figure without summing in the browser. The combined row leaves out books held for someone
+-- else (V22), which is why this is two SELECTs and not GROUPING SETS.
 CREATE OR REPLACE VIEW v_monthly_totals AS
 SELECT r.user_id,
        r.ledger_entity_id,
@@ -372,10 +391,21 @@ SELECT r.user_id,
        COUNT(*) FILTER (WHERE r.split_id IS NULL)                                    AS transaction_count
 FROM v_transaction_line r
 WHERE r.is_transfer = FALSE
-GROUP BY GROUPING SETS (
-    (r.user_id, r.ledger_entity_id, DATE_TRUNC('month', r.transaction_date)),
-    (r.user_id, DATE_TRUNC('month', r.transaction_date))
-);
+GROUP BY r.user_id, r.ledger_entity_id, DATE_TRUNC('month', r.transaction_date)
+UNION ALL
+SELECT r.user_id,
+       NULL::BIGINT,
+       DATE_TRUNC('month', r.transaction_date)::DATE,
+       SUM(CASE WHEN r.direction = 'debit'  THEN r.amount ELSE 0 END)::NUMERIC(19,4),
+       SUM(CASE WHEN r.direction = 'credit' THEN r.amount ELSE 0 END)::NUMERIC(19,4),
+       SUM(CASE WHEN r.category_id IS NULL AND r.direction = 'debit' THEN r.amount ELSE 0 END)
+           ::NUMERIC(19,4),
+       COUNT(*) FILTER (WHERE r.category_id IS NULL),
+       COUNT(*) FILTER (WHERE r.split_id IS NULL)
+FROM v_transaction_line r
+JOIN ledger_entity e ON e.id = r.ledger_entity_id
+WHERE r.is_transfer = FALSE AND e.kind <> 'held'
+GROUP BY r.user_id, DATE_TRUNC('month', r.transaction_date);
 
 
 -- ---------------------------------------------------------------------------------------------

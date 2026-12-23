@@ -254,7 +254,7 @@
                                   [value]="entity.id"
                                   [selected]="entity.id === part.ledgerEntityId"
                                 >
-                                  {{ entity.name }}
+                                  {{ booksLabel(entity) }}
                                 </option>
                               }
                             }
@@ -418,7 +418,7 @@
                       [attr.aria-label]="'Books for ' + row.description"
                     >
                       @for (entity of entityList(); track entity.id) {
-                        <mat-option [value]="entity.id">{{ entity.name }}</mat-option>
+                        <mat-option [value]="entity.id">{{ booksLabel(entity) }}</mat-option>
                       }
                     </mat-select>
                   }

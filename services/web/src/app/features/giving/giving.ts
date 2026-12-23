@@ -2,13 +2,14 @@ import { Component, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
 import { MatCardModule } from '@angular/material/card';
+import { MatCheckboxModule } from '@angular/material/checkbox';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatInputModule } from '@angular/material/input';
 import { MatSelectModule } from '@angular/material/select';
 import { MatTableModule } from '@angular/material/table';
 import { ApiClient } from '../../core/api';
 import { LoadState } from '../../core/load-state';
-import { money, monthLabel } from '../../core/money';
+import { money, monthLabel, shortDate } from '../../core/money';
 import { Category, GivingReport } from '../../core/models';
 
 /**
@@ -22,6 +23,7 @@ import { Category, GivingReport } from '../../core/models';
   imports: [
     FormsModule,
     MatCardModule,
+    MatCheckboxModule,
     MatTableModule,
     MatFormFieldModule,
     MatInputModule,
@@ -38,12 +40,20 @@ export class GivingComponent {
   protected readonly categories = new LoadState<Category[]>('Could not load categories.');
   protected readonly money = money;
   protected readonly monthLabel = monthLabel;
-  protected readonly columns = ['month', 'income', 'due', 'given'];
+  protected readonly shortDate = shortDate;
+  /** The gain has a column only when the plan counts it: a column of zeros reads as a finding. */
+  protected readonly columns = computed(() =>
+    this.countsWithdrawals()
+      ? ['month', 'income', 'gain', 'due', 'given']
+      : ['month', 'income', 'due', 'given'],
+  );
+  protected readonly withdrawalColumns = ['date', 'account', 'amount', 'counted', 'how'];
 
   protected readonly percent = signal('10');
   protected readonly startsOn = signal('');
   protected readonly givingCategoryId = signal<number | null>(null);
   protected readonly incomeCategoryIds = signal<number[]>([]);
+  protected readonly countWithdrawals = signal(false);
   protected readonly saving = signal(false);
   /** The server's own reason for refusing a plan, or a sentence when it gave none. */
   protected readonly saveError = signal<string | null>(null);
@@ -53,6 +63,13 @@ export class GivingComponent {
   );
   /** Newest month first: the one under way is the one being looked at. */
   protected readonly months = computed(() => [...(this.report.value()?.months ?? [])].reverse());
+  /** What the saved plan does, not what the checkbox on the form says at the moment. */
+  protected readonly countsWithdrawals = computed(
+    () => this.report.value()?.plan?.countWithdrawals ?? false,
+  );
+  protected readonly withdrawals = computed(() =>
+    [...(this.report.value()?.withdrawals ?? [])].reverse(),
+  );
   protected readonly canSave = computed(
     () =>
       /^\d{1,3}(\.\d{1,2})?$/.test(this.percent().trim()) &&
@@ -80,6 +97,7 @@ export class GivingComponent {
         startsOn: this.startsOn(),
         givingCategoryId,
         incomeCategoryIds: this.incomeCategoryIds(),
+        countWithdrawals: this.countWithdrawals(),
       })
       .subscribe({
         next: (report) => {
@@ -118,5 +136,6 @@ export class GivingComponent {
     this.startsOn.set(plan.startsOn);
     this.givingCategoryId.set(plan.givingCategory.id);
     this.incomeCategoryIds.set(plan.incomeCategories.map((c) => c.id));
+    this.countWithdrawals.set(plan.countWithdrawals);
   }
 }

@@ -10,7 +10,12 @@
         @if (r.plan; as plan) {
           <p class="muted small">
             Giving is what was spent under {{ plan.givingCategory.name }} and its sub-categories,
-            less refunds. Transfers are never counted, in or out.
+            less refunds.
+            @if (countsWithdrawals()) {
+              Money taken out of investments is counted as listed below; no other transfer is.
+            } @else {
+              Transfers are never counted, in or out.
+            }
           </p>
         } @else {
           <p class="muted small">
@@ -31,9 +36,9 @@
         <mat-card-content>
           <div class="table-scroll">
             <table mat-table [dataSource]="months()">
-              <tr mat-header-row *matHeaderRowDef="columns"></tr>
-              <tr mat-row *matRowDef="let row; columns: columns"></tr>
-              <tr mat-footer-row *matFooterRowDef="columns"></tr>
+              <tr mat-header-row *matHeaderRowDef="columns()"></tr>
+              <tr mat-row *matRowDef="let row; columns: columns()"></tr>
+              <tr mat-footer-row *matFooterRowDef="columns()"></tr>
               <ng-container matColumnDef="month">
                 <th mat-header-cell *matHeaderCellDef>Month</th>
                 <td mat-cell *matCellDef="let row">{{ monthLabel(row.month) }}</td>
@@ -44,6 +49,15 @@
                 <td mat-cell *matCellDef="let row" class="amount">{{ money(row.income) }}</td>
                 <td mat-footer-cell *matFooterCellDef class="amount">
                   <strong>{{ money(r.income) }}</strong>
+                </td>
+              </ng-container>
+              <ng-container matColumnDef="gain">
+                <th mat-header-cell *matHeaderCellDef class="amount">Investment gain</th>
+                <td mat-cell *matCellDef="let row" class="amount">
+                  {{ money(row.investmentGain) }}
+                </td>
+                <td mat-footer-cell *matFooterCellDef class="amount">
+                  <strong>{{ money(r.investmentGain) }}</strong>
                 </td>
               </ng-container>
               <ng-container matColumnDef="due">
@@ -62,6 +76,51 @@
               </ng-container>
             </table>
           </div>
+        </mat-card-content>
+      </mat-card>
+    }
+
+    @if (countsWithdrawals() && r.months.length > 0) {
+      <mat-card class="taken-out">
+        <mat-card-header>
+          <mat-card-title><h2 class="card-title">Taken out of investments</h2></mat-card-title>
+        </mat-card-header>
+        <mat-card-content>
+          @if (withdrawals().length === 0) {
+            <p class="muted">Nothing has been taken out of investments since the plan started.</p>
+          } @else {
+            <div class="table-scroll">
+              <table mat-table [dataSource]="withdrawals()">
+                <tr mat-header-row *matHeaderRowDef="withdrawalColumns"></tr>
+                <tr mat-row *matRowDef="let row; columns: withdrawalColumns"></tr>
+                <ng-container matColumnDef="date">
+                  <th mat-header-cell *matHeaderCellDef>Date</th>
+                  <td mat-cell *matCellDef="let row">{{ shortDate(row.date) }}</td>
+                </ng-container>
+                <ng-container matColumnDef="account">
+                  <th mat-header-cell *matHeaderCellDef>Account</th>
+                  <td mat-cell *matCellDef="let row">
+                    {{ row.accountName }}
+                    <div class="muted small">{{ row.description }}</div>
+                  </td>
+                </ng-container>
+                <ng-container matColumnDef="amount">
+                  <th mat-header-cell *matHeaderCellDef class="amount">Taken out</th>
+                  <td mat-cell *matCellDef="let row" class="amount">{{ money(row.amount) }}</td>
+                </ng-container>
+                <ng-container matColumnDef="counted">
+                  <th mat-header-cell *matHeaderCellDef class="amount">Counted</th>
+                  <td mat-cell *matCellDef="let row" class="amount">
+                    {{ row.counted === null ? 'not worked out' : money(row.counted) }}
+                  </td>
+                </ng-container>
+                <ng-container matColumnDef="how">
+                  <th mat-header-cell *matHeaderCellDef>How</th>
+                  <td mat-cell *matCellDef="let row" class="muted">{{ row.how }}</td>
+                </ng-container>
+              </table>
+            </div>
+          }
         </mat-card-content>
       </mat-card>
     }
@@ -125,6 +184,19 @@
                 }
               </mat-select>
             </mat-form-field>
+            <div class="withdrawals-choice">
+              <mat-checkbox
+                name="countWithdrawals"
+                aria-describedby="withdrawals-hint"
+                [ngModel]="countWithdrawals()"
+                (ngModelChange)="countWithdrawals.set($event)"
+                >Count the gain when money is taken out of investments</mat-checkbox
+              >
+              <p id="withdrawals-hint" class="muted small">
+                Only the growth counts from an ordinary investment account; a retirement account
+                counts in full.
+              </p>
+            </div>
             <div class="actions">
               <button mat-flat-button type="submit" [disabled]="!canSave()">Save the plan</button>
               @if (r.plan) {

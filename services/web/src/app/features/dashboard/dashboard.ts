@@ -111,7 +111,7 @@ export class DashboardComponent {
   protected readonly currentMonthLabel = computed(() => monthLabel(this.monthStart()));
 
   /**
-   * The combined figure is the row with no entity; see v_net_worth's GROUPING SETS. Null, not
+   * The combined figure is the row with no entity; see v_net_worth. Null, not
    * zero, when it has not arrived: `money(null)` renders a dash, and a dash is honest where
    * `$0.00` would be a claim.
    */
@@ -132,9 +132,28 @@ export class DashboardComponent {
     return `Includes ${row.snapshotAccounts} ${noun} valued as of ${shortDate(row.oldestSnapshot)}. Deposits since then count after the next positions import.`;
   });
 
+  /** Money that is tracked here and is someone else's: named beside the figure it is not in. */
+  protected readonly heldNote = computed(() => {
+    const amount =
+      this.netWorth.value()?.find((row) => row.ledgerEntityId === null)?.heldForOthers ?? 0;
+    if (Number(amount) === 0) {
+      return null;
+    }
+    // Only books that hold an account have a row; an empty set of books holds nothing for anyone.
+    const withRows = new Set(this.netWorth.value()?.map((row) => row.ledgerEntityId));
+    const names = (this.entities.value() ?? [])
+      .filter((entity) => entity.kind === 'held' && withRows.has(entity.id))
+      .map((entity) => entity.name);
+    const where = names.length
+      ? ` in ${new Intl.ListFormat('en-US', { type: 'conjunction' }).format(names)}`
+      : '';
+    return `Held for others: ${money(amount)}${where}, kept apart from the figure above.`;
+  });
+
+  /** What the headline is made of, so held books are not among them: these add up to it. */
   protected readonly perEntity = computed(() =>
     (this.netWorth.value() ?? [])
-      .filter((row) => row.ledgerEntityId !== null)
+      .filter((row) => row.ledgerEntityId !== null && !this.isHeld(row.ledgerEntityId))
       .map((row) => ({
         name: this.entities.value()?.find((e) => e.id === row.ledgerEntityId)?.name ?? 'Unknown',
         netWorth: row.netWorth,
@@ -221,6 +240,10 @@ export class DashboardComponent {
       error: () =>
         this.snackBar.open('Could not remove that checkpoint.', undefined, { duration: 4000 }),
     });
+  }
+
+  private isHeld(id: number): boolean {
+    return this.entities.value()?.find((entity) => entity.id === id)?.kind === 'held';
   }
 
   protected accountName(id: number): string {

@@ -15,6 +15,10 @@ table {
   width: 100%;
 }
 
+.taken-out {
+  margin-top: 16px;
+}
+
 .plan {
   margin-top: 16px;
 
@@ -31,6 +35,14 @@ table {
 
   .narrow {
     width: min(160px, 100%);
+  }
+
+  .withdrawals-choice {
+    width: 100%;
+
+    p {
+      margin: 0 0 8px 12px;
+    }
   }
 
   .actions {

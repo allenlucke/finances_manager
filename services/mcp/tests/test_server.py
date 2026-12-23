@@ -524,7 +524,11 @@ def test_a_giving_plan_is_sent_with_its_share_as_a_string_and_removal_is_destruc
         "startsOn": "2027-01-01",
         "givingCategoryId": 6,
         "incomeCategoryIds": [38, 53],
+        "countWithdrawals": False,
     }
+
+    server.set_giving_plan("10", "2027-01-01", 6, [38], count_withdrawals=True)
+    assert json.loads(api.last.content)["countWithdrawals"] is True
 
     server.giving()
     assert api.last.method == "GET" and api.last.url.path == "/api/v1/giving"
@@ -532,6 +536,14 @@ def test_a_giving_plan_is_sent_with_its_share_as_a_string_and_removal_is_destruc
     tools = {t.name: t for t in server.mcp._tool_manager.list_tools()}
     assert tools["giving"].annotations.read_only_hint is True
     assert tools["remove_giving_plan"].annotations.destructive_hint is True
+
+
+def test_books_held_for_someone_else_can_be_created(api):
+    import json
+
+    server.create_entity("Children", "held")
+    assert api.last.method == "POST" and api.last.url.path == "/api/v1/entities"
+    assert json.loads(api.last.content) == {"name": "Children", "kind": "held"}
 
 
 def test_a_note_sends_only_what_was_given(api):
@@ -599,3 +611,13 @@ def test_set_category_parent_puts_a_category_under_another_and_takes_it_out(api)
     # A null parent would mean "leave it" to the API, so taking it out is said outright.
     server.set_category_parent(4, None)
     assert json.loads(api.last.content) == {"topLevel": True}
+
+
+def test_a_transfer_can_name_the_account_it_went_to(api):
+    """A wire the importer could not pair gets its other side, so a giving plan can count it."""
+    import json
+
+    server.set_transfer(9, True, transfer_account_id=4)
+
+    assert api.last.url.path == "/api/v1/transactions/9/transfer"
+    assert json.loads(api.last.content) == {"transfer": True, "transferAccountId": 4}

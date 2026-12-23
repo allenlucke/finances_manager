@@ -9,7 +9,8 @@
 
 export type Direction = 'debit' | 'credit';
 export type CategoryKind = 'expense' | 'income';
-export type EntityKind = 'personal' | 'business';
+/** `held` is someone else's money: its own row everywhere, in no combined total. */
+export type EntityKind = 'personal' | 'business' | 'held';
 
 export interface Me {
   id: number;
@@ -183,6 +184,8 @@ export interface NetWorthRow {
    */
   snapshotAccounts: number;
   oldestSnapshot: string | null;
+  /** On the combined row: what is in books held for someone else, and so not in `netWorth`. */
+  heldForOthers: number;
 }
 
 export interface SpendRow {
@@ -779,13 +782,30 @@ export interface GivingPlan {
   givingCategory: NamedCategory;
   /** The share is taken from money in under these. */
   incomeCategories: NamedCategory[];
+  /** Whether money taken out of investments joins the base. */
+  countWithdrawals: boolean;
 }
 
 export interface GivingMonth {
   month: string;
+  /** Money in under the chosen categories only. */
   income: number;
+  /** What counted of the money taken out of investments. */
+  investmentGain: number;
   due: number;
   given: number;
+}
+
+/** Money that left an investment account while the plan counts it. */
+export interface GivingWithdrawal {
+  transactionId: number;
+  date: string;
+  accountName: string;
+  description: string;
+  amount: number;
+  /** Null when the gain could not be worked out; `how` then says why. Never shown as zero. */
+  counted: number | null;
+  how: string;
 }
 
 export interface GivingReport {
@@ -793,10 +813,15 @@ export interface GivingReport {
   plan: GivingPlan | null;
   months: GivingMonth[];
   income: number;
+  investmentGain: number;
   due: number;
   given: number;
   /** The share less what was given: positive is short, negative is ahead. */
   behind: number;
+  /** Oldest first; empty when the plan does not count them. */
+  withdrawals: GivingWithdrawal[];
+  /** How many withdrawals are in none of the figures. */
+  unresolved: number;
   summary: string;
 }
 
@@ -805,6 +830,7 @@ export interface SaveGivingPlan {
   startsOn: string;
   givingCategoryId: number;
   incomeCategoryIds: number[];
+  countWithdrawals: boolean;
 }
 
 // --- money over time ---

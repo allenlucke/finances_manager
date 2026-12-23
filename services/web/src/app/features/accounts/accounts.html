@@ -145,7 +145,7 @@
               <mat-label>Set of books</mat-label>
               <mat-select formControlName="ledgerEntityId">
                 @for (entity of entities.value() ?? []; track entity.id) {
-                  <mat-option [value]="entity.id">{{ entity.name }}</mat-option>
+                  <mat-option [value]="entity.id">{{ booksLabel(entity) }}</mat-option>
                 }
               </mat-select>
             </mat-form-field>
@@ -191,7 +191,7 @@
             <mat-label>Books</mat-label>
             <mat-select formControlName="ledgerEntityId">
               @for (entity of entities.value() ?? []; track entity.id) {
-                <mat-option [value]="entity.id">{{ entity.name }}</mat-option>
+                <mat-option [value]="entity.id">{{ booksLabel(entity) }}</mat-option>
               }
             </mat-select>
           </mat-form-field>

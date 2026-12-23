@@ -16,7 +16,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
-/** Personal vs. Feeling Froggy LLC. Everything else hangs off one of these. */
+/** Personal, Feeling Froggy LLC, or held for someone else. Everything else hangs off one of these. */
 @RestController
 @RequestMapping("/api/v1/entities")
 public class LedgerEntityController {

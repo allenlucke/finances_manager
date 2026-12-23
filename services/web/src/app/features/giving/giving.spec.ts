@@ -23,14 +23,18 @@ describe('GivingComponent', () => {
     startsOn: '2027-01-01',
     givingCategory: { id: 2, name: 'Giving' },
     incomeCategories: [{ id: 1, name: 'Paycheck' }],
+    countWithdrawals: false,
   };
   const standing = {
     plan,
     months: [
-      { month: '2027-01-01', income: 5476.58, due: 547.66, given: 500 },
-      { month: '2027-02-01', income: 6150.37, due: 615.04, given: 650 },
+      { month: '2027-01-01', income: 5476.58, investmentGain: 0, due: 547.66, given: 500 },
+      { month: '2027-02-01', income: 6150.37, investmentGain: 0, due: 615.04, given: 650 },
     ],
     income: 11626.95,
+    investmentGain: 0,
+    withdrawals: [],
+    unresolved: 0,
     due: 1162.7,
     given: 1150,
     behind: 12.7,
@@ -41,6 +45,9 @@ describe('GivingComponent', () => {
     plan: null,
     months: [],
     income: 0,
+    investmentGain: 0,
+    withdrawals: [],
+    unresolved: 0,
     due: 0,
     given: 0,
     behind: 0,
@@ -121,6 +128,7 @@ describe('GivingComponent', () => {
       startsOn: '2027-01-01',
       givingCategoryId: 2,
       incomeCategoryIds: [1],
+      countWithdrawals: false,
     });
     request.flush(standing);
     fixture.detectChanges();
@@ -147,6 +155,106 @@ describe('GivingComponent', () => {
     expect(text()).toContain('The giving category cannot also be money the share is taken from.');
     // The standing it had is still on screen: a refused save is not a lost plan.
     expect(text()).toContain('$12.70 short.');
+  });
+
+  const counting = {
+    ...standing,
+    plan: { ...plan, countWithdrawals: true },
+    // 5,000 of pay and 3,000 of gain: 8,000, and a tenth is 800.
+    months: [{ month: '2027-01-01', income: 5000, investmentGain: 3000, due: 800, given: 0 }],
+    income: 5000,
+    investmentGain: 3000,
+    due: 800,
+    given: 0,
+    behind: 800,
+    withdrawals: [
+      {
+        transactionId: 9,
+        date: '2027-01-10',
+        accountName: 'Brokerage One',
+        description: 'Wire out',
+        amount: 10000,
+        counted: 3000,
+        how: '30.0% of the account was gain on January 5, 2027 (worth $100,000.00, put in $70,000.00).',
+      },
+    ],
+    summary: 'Since January 1, 2027: the sentence the server wrote.',
+  };
+
+  it('a plan that counts withdrawals shows the gain by month and each withdrawal with its arithmetic', () => {
+    flushGiving(counting);
+    fixture.detectChanges();
+
+    expect(text()).toContain('Investment gain');
+    expect(text()).toContain('Taken out of investments');
+    expect(text()).toContain('Brokerage One');
+    expect(text()).toContain('$10,000.00');
+    expect(text()).toContain('$3,000.00');
+    expect(text()).toContain('30.0% of the account was gain on January 5, 2027');
+    expect(text()).not.toContain('not worked out');
+    expect(text()).not.toContain('Nothing has been taken out');
+    expect(text()).not.toContain('Transfers are never counted');
+    expect(component['countWithdrawals']()).toBe(true);
+  });
+
+  it('a plan that does not count them shows neither, and says transfers never count', () => {
+    flushGiving(standing);
+    fixture.detectChanges();
+
+    expect(text()).toContain('Transfers are never counted, in or out.');
+    expect(text()).not.toContain('Investment gain');
+    expect(text()).not.toContain('Taken out of investments');
+    expect(text()).not.toContain('Nothing has been taken out');
+    // The choice is offered, with what it means.
+    expect(text()).toContain('Count the gain when money is taken out of investments');
+    expect(text()).toContain('a retirement account counts in full.');
+  });
+
+  it('a gain that could not be worked out is said, not shown as nothing', () => {
+    flushGiving({
+      ...counting,
+      withdrawals: [
+        {
+          ...counting.withdrawals[0],
+          counted: null,
+          how: 'The gain could not be worked out: no positions have been imported for this account.',
+        },
+      ],
+      unresolved: 1,
+    });
+    fixture.detectChanges();
+
+    const row = (fixture.nativeElement as HTMLElement).querySelector('.taken-out tr.mat-mdc-row');
+    expect(row?.textContent).toContain('not worked out');
+    expect(row?.textContent).toContain('no positions have been imported for this account.');
+    expect(row?.textContent).not.toContain('$0.00');
+    expect(row?.textContent).not.toContain('—');
+  });
+
+  it('says so when nothing has been taken out, and only then', () => {
+    flushGiving({ ...counting, withdrawals: [] });
+    fixture.detectChanges();
+
+    expect(text()).toContain('Nothing has been taken out of investments since the plan started.');
+    expect((fixture.nativeElement as HTMLElement).querySelector('.taken-out table')).toBeNull();
+  });
+
+  it('ticking the box saves the choice', async () => {
+    flushGiving(standing);
+    fixture.detectChanges();
+    // A control inside a form is wired up a tick after it is drawn.
+    await fixture.whenStable();
+    const box = (fixture.nativeElement as HTMLElement).querySelector<HTMLInputElement>(
+      'mat-checkbox input',
+    );
+    box!.click();
+    component['save']();
+
+    const request = backend.expectOne({ method: 'PUT', url: '/api/v1/giving' });
+    expect(request.request.body.countWithdrawals).toBe(true);
+    request.flush(counting);
+    fixture.detectChanges();
+    expect(text()).toContain('Taken out of investments');
   });
 
   it('removing the plan asks again and shows that none is set', () => {

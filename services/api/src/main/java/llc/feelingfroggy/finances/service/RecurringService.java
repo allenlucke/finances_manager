@@ -22,6 +22,9 @@ import org.springframework.stereotype.Service;
  * with three or more occurrences at a steady interval is a series. Every series carries its
  * evidence — how many times, the typical amount, the last date — and a status a person can act
  * on: upcoming, on track, missing (one due date passed), or ended (two). Nothing here writes anything; it is a way of reading.
+ *
+ * <p>Books held for someone else are left out on both sides: their cash cannot cover this
+ * household's bills, and what recurs in them is not one of those bills.
  */
 @Service
 public class RecurringService {
@@ -101,6 +104,7 @@ public class RecurringService {
                    r.amount, r.transaction_date
             FROM v_transaction_resolved r JOIN account a ON a.id = r.account_id
             WHERE r.user_id = ? AND r.transaction_date >= ? AND r.is_transfer = false AND r.pending = false
+              AND r.ledger_entity_id NOT IN (SELECT id FROM ledger_entity WHERE kind = 'held')
             ORDER BY r.transaction_date, r.id
             """,
             (rs, i) -> new Row(rs.getLong("id"), rs.getLong("account_id"), rs.getString("account_name"),
@@ -177,6 +181,7 @@ public class RecurringService {
         BigDecimal liquid = jdbc.queryForObject("""
             SELECT COALESCE(SUM(balance), 0) FROM v_account_balance
             WHERE user_id = ? AND account_type IN ('checking', 'savings', 'cash') AND balance > 0
+              AND ledger_entity_id NOT IN (SELECT id FROM ledger_entity WHERE kind = 'held')
             """, BigDecimal.class, userId);
         BigDecimal runway = null;
         if (liquid != null && liquid.signum() > 0 && monthlyOut.signum() > 0) {

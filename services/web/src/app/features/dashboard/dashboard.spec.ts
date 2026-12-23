@@ -133,6 +133,51 @@ describe('DashboardComponent', () => {
     expect(text()).not.toContain('valued as of');
   });
 
+  const books = [
+    { id: 1, name: 'Household', kind: 'personal', active: true },
+    { id: 2, name: 'Children', kind: 'held', active: true },
+  ];
+  const worth = (ledgerEntityId: number | null, netWorth: number, heldForOthers: number) => ({
+    ledgerEntityId,
+    netWorth,
+    heldForOthers,
+    snapshotAccounts: 0,
+    oldestSnapshot: null,
+  });
+
+  it('names what is held for others beneath the figure it is not in', () => {
+    answerAll({
+      '/api/v1/entities': ok(books),
+      '/api/v1/reports/net-worth': ok([
+        worth(1, 1500, 0),
+        worth(2, 300, 300),
+        worth(null, 1500, 300),
+      ]),
+    });
+    fixture.detectChanges();
+
+    expect(component['combined']()).toBe(1500);
+    expect(text()).toContain(
+      'Held for others: $300.00 in Children, kept apart from the figure above.',
+    );
+    // The figures under the headline are the ones that add up to it.
+    const split = (fixture.nativeElement as HTMLElement).querySelector('.entity-split');
+    expect(split?.textContent).toContain('Household');
+    expect(split?.textContent).not.toContain('Children');
+  });
+
+  it('says nothing about others when nothing is held for them', () => {
+    answerAll({
+      '/api/v1/entities': ok(books),
+      '/api/v1/reports/net-worth': ok([worth(1, 1800, 0), worth(null, 1800, 0)]),
+    });
+    fixture.detectChanges();
+
+    expect(text()).toContain('$1,800.00');
+    expect(text()).not.toContain('Held for others');
+    expect(text()).not.toContain('kept apart');
+  });
+
   it('says, in text, when a mismatch was computed by summing the whole ledger — and only then', () => {
     // The API returns `baseline` per row; the branch on it was dead for two weeks because the
     // endpoint did not select the column, and no spec rendered this template to notice. Two rows,

@@ -8,6 +8,7 @@ import { MatSelectModule } from '@angular/material/select';
 import { MatTableModule } from '@angular/material/table';
 import { RouterLink } from '@angular/router';
 import { ApiClient } from '../../core/api';
+import { allBooksLabel, booksLabel } from '../../core/books';
 import { LoadState } from '../../core/load-state';
 import { money } from '../../core/money';
 import { LedgerEntity, PaidForBusiness, YearReview } from '../../core/models';
@@ -43,6 +44,8 @@ export class ReportsComponent {
   protected readonly year = signal(new Date().getFullYear());
   protected readonly entityId = signal<number | null>(null);
   protected readonly money = money;
+  protected readonly booksLabel = booksLabel;
+  protected readonly allBooksLabel = allBooksLabel;
   protected readonly columns = ['name', 'count', 'amount'];
 
   protected readonly years = computed(() => {

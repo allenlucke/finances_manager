@@ -12,6 +12,7 @@ import { MatSnackBar } from '@angular/material/snack-bar';
 import { MatTableModule } from '@angular/material/table';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { ApiClient } from '../../core/api';
+import { booksLabel } from '../../core/books';
 import { LoadState } from '../../core/load-state';
 import { amountClass, isoDate, money, monthLabel } from '../../core/money';
 import { Category, CategoryKind, LedgerEntity, SpendRow, Target } from '../../core/models';
@@ -53,6 +54,7 @@ export class BudgetComponent {
   protected readonly saving = signal(false);
 
   protected readonly money = money;
+  protected readonly booksLabel = booksLabel;
   protected readonly amountClass = amountClass;
   protected readonly monthLabel = monthLabel;
 

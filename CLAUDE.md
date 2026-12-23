@@ -172,10 +172,21 @@ own, and is not part of the compose stack — Claude Code launches it.
 - **A giving plan takes its share from chosen money in, never from "all income".** (D-25) The base is
   the categories the person picked, net, in every set of books: pay counts, a reimbursement does
   not, and what a business pays its owners is a credit in an expense category of that business's
-  books. Transfers are never in it, so invested money is not counted while it stays invested. Each
+  books. Transfers are never in it, so invested money is not counted while it stays invested. When
+  the plan says so (V23), money taken OUT of the household's investments joins it: only the gain
+  from an ordinary account, by the account's own proportion in the nearest positions, and all of
+  it from a retirement account, wherever the money went. Where the gain cannot be worked out, or a
+  wire's other side is unknown, the withdrawal is listed and counted apart, never taken as zero.
+  Each
   month's share is rounded to the cent and the total is the months added up. Short is measured to
   the end of last month. `GivingService` is the only place this is computed; `GivingTest` pins the
   table against figures worked out by hand.
+- **Books held for someone else are in no total that speaks for the household.** (V22) Money given
+  to the children is tracked in books of kind `held`. Those books keep their own row everywhere,
+  and the net worth total, the combined month, "all books" in the year and over time, targets,
+  cash flow and giving all leave them out. Net worth names the amount kept apart
+  (`held_for_others`) so it is never quietly missing. A new "all books" figure must make the same
+  choice on purpose. `HeldBooksTest`.
 - **Setting a row aside is not deciding it.** A row waiting for a category that nobody can answer
   yet can be set aside with a note (V19). It stays uncategorized in every total, because that is
   what it is; it only moves to the end of the queue and is counted apart, so a number that has not

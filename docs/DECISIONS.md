@@ -541,3 +541,32 @@ Giving screen, the MCP `giving` tool and the needs-a-look list all read it.
   needs-a-look sentence appears only when what was due through last month exceeds everything given
   so far by a dollar or more.
 
+**2026-12-23: money taken out of investments.** *Settled with Allen; closes what the second point
+left open. Applies when the plan says to count it (`count_withdrawals`, V23), which is off unless
+chosen.*
+
+* **(a) From an ordinary investment account, only the gain counts.** What was put in was already
+  counted when it was earned.
+* **(b) Where the money goes makes no difference.** A wire to the business counts the same as a move
+  to checking. Cash changing form inside the account (a purchase, a reinvestment, a fee) and a move
+  to another investment account are not withdrawals.
+* **(c) From a retirement account the whole amount counts**, as recorded in the file, which is after
+  any tax withheld, because that money was never counted.
+* **(d) Accounts in books held for someone else are never counted.** It is not the household's money.
+* **A wire nobody paired is listed, not skipped.** The importer marks a wire or funds transfer as a
+  transfer and names the other account only when it finds exactly one match. Left unpaired it has
+  the same shape as a purchase, so it would vanish from the list without a word. A transfer with no
+  other account whose description reads as a wire or an electronic funds transfer is listed as
+  undecided and counted in nothing until someone says which account received it
+  (`PUT /transactions/{id}/transfer` takes `transferAccountId`) or that it is not a transfer.
+
+**The gain is worked out by proportion.** From the positions nearest the day (the last on or before
+it, otherwise the first after): what the account was worth, less what was put in, over what it was
+worth. Put in is the cost basis of the holdings, with cash at its face. That share of the withdrawal
+counts, to the cent. An account at a loss counts nothing. With no positions, or a holding whose cost
+basis is missing, the gain is *not worked out*: it is listed, counted apart and named in the summary,
+never taken as zero.
+
+*Why:* the exact gain on the shares sold is not in the brokerage's history file, and the year-end tax
+form that has it would count swaps, where one holding was sold to buy another and the money never
+left. The proportion needs only the positions already imported, and anyone can check it by hand.

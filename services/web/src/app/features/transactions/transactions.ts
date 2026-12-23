@@ -16,6 +16,7 @@ import { MatTooltipModule } from '@angular/material/tooltip';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { debounceTime } from 'rxjs';
 import { ApiClient } from '../../core/api';
+import { booksLabel } from '../../core/books';
 import { LoadState } from '../../core/load-state';
 import { amountClass, isoDate, money } from '../../core/money';
 import { Account, Category, Direction, LedgerEntity, Page, Transaction } from '../../core/models';
@@ -72,6 +73,7 @@ export class TransactionsComponent {
   protected readonly rangeError = signal<string | null>(null);
 
   protected readonly money = money;
+  protected readonly booksLabel = booksLabel;
   protected readonly amountClass = amountClass;
 
   protected readonly rows = computed(() => this.ledger.value()?.content ?? []);

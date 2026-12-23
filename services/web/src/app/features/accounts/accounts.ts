@@ -13,6 +13,7 @@ import { MatTableModule } from '@angular/material/table';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { Observable } from 'rxjs';
 import { ApiClient } from '../../core/api';
+import { booksLabel } from '../../core/books';
 import { LoadState } from '../../core/load-state';
 import { amountClass, money, today } from '../../core/money';
 import { Account, Holding, LedgerEntity, NetWorthRow } from '../../core/models';
@@ -47,6 +48,7 @@ export class AccountsComponent {
   protected readonly holdings = new LoadState<Holding[]>('Could not load holdings.');
   protected readonly saving = signal(false);
   protected readonly money = money;
+  protected readonly booksLabel = booksLabel;
   protected readonly amountClass = amountClass;
 
   /**

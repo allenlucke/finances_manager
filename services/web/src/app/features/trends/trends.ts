@@ -7,6 +7,7 @@ import { MatSelectModule } from '@angular/material/select';
 import { MatTableModule } from '@angular/material/table';
 import { RouterLink } from '@angular/router';
 import { ApiClient } from '../../core/api';
+import { allBooksLabel, booksLabel } from '../../core/books';
 import { LoadState } from '../../core/load-state';
 import { money, monthLabel } from '../../core/money';
 import { LedgerEntity, OverTime } from '../../core/models';
@@ -61,6 +62,8 @@ export class TrendsComponent {
   protected readonly categoryId = signal<number | null>(null);
   protected readonly spans = [6, 12, 24];
   protected readonly money = money;
+  protected readonly booksLabel = booksLabel;
+  protected readonly allBooksLabel = allBooksLabel;
   protected readonly monthLabel = monthLabel;
   protected readonly columns = ['month', 'income', 'spending', 'kept'];
   protected readonly categoryColumns = ['month', 'amount'];

@@ -7,8 +7,10 @@ import jakarta.validation.constraints.Positive;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
+import llc.feelingfroggy.finances.domain.Account;
 import llc.feelingfroggy.finances.domain.Categorization;
 import llc.feelingfroggy.finances.domain.Direction;
+import llc.feelingfroggy.finances.domain.DomainRuleViolation;
 import llc.feelingfroggy.finances.domain.Transaction;
 import llc.feelingfroggy.finances.repo.AccountRepository;
 import llc.feelingfroggy.finances.repo.CategorizationRepository;
@@ -204,7 +206,17 @@ public class TransactionController {
         var transaction = transactions.findLive(id, currentUser.id())
             .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
         if (request.transfer()) {
-            transaction.markAsTransfer(null);
+            // Naming the other account is how a row the importer could not pair gets its other
+            // side: a giving plan needs to know money left an investment account for a bank.
+            Account other = null;
+            if (request.transferAccountId() != null) {
+                other = accounts.findByIdAndUserId(request.transferAccountId(), currentUser.id())
+                    .orElseThrow(() -> new DomainRuleViolation("Unknown transfer account."));
+                if (other.getId().equals(transaction.getAccount().getId())) {
+                    throw new DomainRuleViolation("A transfer goes to another account, not back to its own.");
+                }
+            }
+            transaction.markAsTransfer(other);
         } else {
             transaction.clearTransfer();
         }
@@ -399,7 +411,8 @@ public class TransactionController {
         }
     }
 
-    public record SetTransfer(@NotNull Boolean transfer) {
+    /** @param transferAccountId optional: the account on the other side, when it is known */
+    public record SetTransfer(@NotNull Boolean transfer, Long transferAccountId) {
     }
 
     public record CreateTransaction(

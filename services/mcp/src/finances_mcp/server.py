@@ -115,13 +115,18 @@ def net_worth() -> Any:
 
     The row with a null ``ledgerEntityId`` is the combined total; the others are per entity
     (personal vs Feeling Froggy). Use ``list_entities`` to turn those ids into names.
+
+    Books of kind ``held`` are someone else's money: they have their own row and are NOT in the
+    combined total. ``heldForOthers`` on the combined row says how much was kept apart. Never add
+    it to the total or call it the household's.
     """
     return _guard(lambda: client().get("/api/v1/reports/net-worth"))
 
 
 @mcp.tool(annotations=READS)
 def list_entities() -> Any:
-    """The sets of books — personal and business. Every account belongs to exactly one."""
+    """The sets of books, each with its ``kind``: ``personal``, ``business``, or ``held`` (held for
+    someone else: tracked, and in no combined total). Every account belongs to exactly one."""
     return _guard(lambda: client().get("/api/v1/entities"))
 
 
@@ -199,7 +204,7 @@ def spending(date_from: str | None = None, date_to: str | None = None) -> Any:
         date_to: ISO date; defaults to today.
 
     Returns one row per category per month, with ``netAmount`` spent, the ``targetAmount`` if a
-    budget is set, and what ``remaining``.
+    budget is set, and what ``remaining``. Books held for someone else are left out.
     """
     return _guard(
         lambda: client().get(
@@ -228,7 +233,7 @@ def monthly_totals(date_from: str | None = None, date_to: str | None = None) -> 
     Every figure from ``spending`` is categorized spend only, so a month where most rows are still
     in the review queue looks cheap there. This is the denominator. Transfers are excluded;
     ``moneyIn`` includes refunds, which is why it is not called income. The row with a null
-    ``ledgerEntityId`` is the combined figure.
+    ``ledgerEntityId`` is the combined figure, without books held for someone else.
 
     Args:
         date_from: ISO date; defaults to the start of the current month.
@@ -788,7 +793,8 @@ def recurring_charges(days: int = 30) -> Any:
     it stopped, and is in no forecast). Also what is expected in the next ``days`` with
     totals in and out; the monthly rate of what recurs, the liquid cash on hand and the runway in
     weeks; anomalies (possible double charges, amounts far from usual); and the series the person
-    has muted. Nothing is declared by hand; transfers are left out."""
+    has muted. Nothing is declared by hand; transfers are left out, and so are books held for
+    someone else."""
     return _guard(lambda: client().get("/api/v1/cashflow", days=days))
 
 
@@ -796,7 +802,8 @@ def recurring_charges(days: int = 30) -> Any:
 def year_in_review(year: int | None = None, ledger_entity_id: int | None = None) -> Any:
     """A year by category, for one set of books or all: income, spending (refunds reduce their
     category), net, and — say this first — how much is still uncategorized and therefore in none
-    of the figures. Transfers are excluded. Defaults to the current year and all books."""
+    of the figures. Transfers are excluded. Defaults to the current year and all books, which
+    leaves out books held for someone else: ask for those by id."""
     params: dict[str, Any] = {}
     if year is not None:
         params["year"] = year
@@ -862,7 +869,10 @@ def create_entity(name: str, kind: str) -> Any:
 
     Args:
         name: what to call it, e.g. "Feeling Froggy LLC".
-        kind: ``personal`` or ``business``.
+        kind: ``personal``, ``business``, or ``held`` for money that is someone else's and only
+            tracked here, such as accounts given to children. Held books keep their own figures
+            and are in no combined total, year, trend or giving plan. Move an account into them
+            by changing which set of books it belongs to.
     """
     return _guard(lambda: client().post("/api/v1/entities", {"name": name, "kind": kind}))
 
@@ -1192,7 +1202,9 @@ def delete_transaction(transaction_id: int) -> Any:
 
 
 @mcp.tool(annotations=WRITES)
-def set_transfer(transaction_id: int, transfer: bool) -> Any:
+def set_transfer(
+    transaction_id: int, transfer: bool, transfer_account_id: int | None = None
+) -> Any:
     """Mark a transaction as a transfer, or say it is not one after all.
 
     A transfer is money moving between the user's own accounts and is never spending, so marking
@@ -1200,12 +1212,15 @@ def set_transfer(transaction_id: int, transfer: bool) -> Any:
     wrongly — a Zelle to a plumber, a wire to a contractor — so it can be categorized again. Only
     single-sided rows can be un-marked: a manual transfer has two legs and is removed with
     ``delete_transaction`` instead.
+
+    ``transfer_account_id`` names the account on the other side when it is known. A giving plan
+    that counts withdrawals needs it for a wire out of an investment account the importer could
+    not pair: without it the withdrawal is listed as undecided and counted in nothing.
     """
-    return _guard(
-        lambda: client().put(
-            f"/api/v1/transactions/{transaction_id}/transfer", {"transfer": transfer}
-        )
-    )
+    body: dict[str, Any] = {"transfer": transfer}
+    if transfer_account_id is not None:
+        body["transferAccountId"] = transfer_account_id
+    return _guard(lambda: client().put(f"/api/v1/transactions/{transaction_id}/transfer", body))
 
 
 @mcp.tool(annotations=WRITES)
@@ -1415,7 +1430,8 @@ def what_to_fetch_next() -> Any:
 def money_over_time(months: int = 12, ledger_entity_id: int | None = None) -> Any:
     """Income, spending and what was kept for each of the last ``months`` full months and the
     month under way, with every category's month-by-month figures, averages over the full months
-    only, and one summary sentence. For one set of books or all; ask for the household's own
+    only, and one summary sentence. For one set of books or all (books held for someone else only
+    when asked for by id); ask for the household's own
     books to leave a business's spending out. Transfers are neither income nor spending, so money
     moved to savings or investments is part of what was kept. What is still uncategorized is in
     none of the figures and is reported apart: say it first when it is not zero."""
@@ -1450,7 +1466,14 @@ def set_note(transaction_id: int, note: str | None = None, set_aside: bool | Non
 def giving() -> Any:
     """The giving plan and how it stands: a share of chosen money in, month by month since the
     plan started, against what was given, and one summary sentence. ``behind`` is the share less
-    what was given: positive is short, negative is ahead. ``plan`` is null when none is set."""
+    what was given: positive is short, negative is ahead. ``plan`` is null when none is set.
+
+    When the plan has ``countWithdrawals``, money taken out of investments joins the base:
+    ``investmentGain`` by month and in total (``income`` stays the chosen categories only), and
+    ``withdrawals`` lists each one with ``counted`` and ``how``, the arithmetic in a sentence. Only
+    the gain counts from an ordinary account; a retirement account counts in full. A null
+    ``counted`` means the gain could not be worked out: it is in none of the figures, and
+    ``unresolved`` says how many. Say so; never report it as zero."""
     return _guard(lambda: client().get("/api/v1/giving"))
 
 
@@ -1460,11 +1483,16 @@ def set_giving_plan(
     starts_on: str,
     giving_category_id: int,
     income_category_ids: list[int],
+    count_withdrawals: bool = False,
 ) -> Any:
     """Set the giving plan, replacing any earlier one. ``percent`` is a string such as "10".
     The share is taken from money in under ``income_category_ids`` (net, in every set of books);
-    giving is what was spent under ``giving_category_id`` and its sub-categories. Nothing in the
-    ledger changes. Returns the standing."""
+    giving is what was spent under ``giving_category_id`` and its sub-categories. Books held for
+    someone else are in neither. Nothing in the ledger changes. Returns the standing.
+
+    ``count_withdrawals`` also counts money taken out of investments: the gain from an ordinary
+    account, all of it from a retirement account. Saving replaces the whole plan, so leaving this
+    out turns it off: read ``giving`` first and pass on what the plan has now."""
     return _guard(
         lambda: client().put(
             "/api/v1/giving",
@@ -1473,6 +1501,7 @@ def set_giving_plan(
                 "startsOn": starts_on,
                 "givingCategoryId": giving_category_id,
                 "incomeCategoryIds": income_category_ids,
+                "countWithdrawals": count_withdrawals,
             },
         )
     )

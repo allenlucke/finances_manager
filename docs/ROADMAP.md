@@ -660,6 +660,17 @@ Real statements are in; these are the things using them showed were missing.
   figures by month, and averages over full months only. The Over time screen opens on the
   household's own books, draws the months as paired bars with the table of the same figures
   beneath, and shows any one category by month. One MCP tool.
+* **Books held for someone else, built 2026-12-23.** A third kind of books, `held` (V22), for money
+  that has been given away and is only tracked here. It keeps its own row in net worth and the
+  monthly totals and is in no combined figure: not the net worth total (`held_for_others` says how
+  much was kept apart), the all-books month, year, over-time or spending by category, the cash
+  flow, or a giving plan. An account moves in or out by changing its set of books. The daily net
+  worth snapshot copies the view, so from here on the stored total is the household's own; history
+  already stored is not rewritten, and the trend steps down on the day an account is moved.
+* **Money taken out of investments counts toward giving, built 2026-12-23.** `count_withdrawals` on
+  the plan (V23, off unless chosen). The gain from an ordinary investment account, by proportion
+  from the nearest positions, and the whole amount from a retirement account; each withdrawal is
+  listed with its arithmetic, and one that cannot be worked out is counted apart (D-25 addendum).
 
 ## M9 — The ledger's rhythm (D-21), built 2026-09-26
 

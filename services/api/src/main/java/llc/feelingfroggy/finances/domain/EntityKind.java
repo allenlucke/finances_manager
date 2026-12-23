@@ -5,12 +5,14 @@ import com.fasterxml.jackson.annotation.JsonValue;
 import jakarta.persistence.Converter;
 
 /**
- * Personal books vs. a business entity such as Feeling Froggy LLC.
+ * Personal books, a business entity such as Feeling Froggy LLC, or books held for someone else.
  */
 public enum EntityKind implements CodedEnum {
 
     PERSONAL("personal"),
-    BUSINESS("business");
+    BUSINESS("business"),
+    /** Someone else's money, tracked here: its own row in every report, in no combined total. */
+    HELD("held");
 
     private final String code;
 
