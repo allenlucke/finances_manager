@@ -4,6 +4,7 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.OffsetDateTime;
 import java.util.List;
 import llc.feelingfroggy.finances.config.AiServiceProperties;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
@@ -160,9 +161,17 @@ public class MarketDataClient {
                                  @JsonProperty("second_asked") boolean secondAsked, String detail) {
     }
 
-    /** @param splitFactor shares after for each before, on a split's first day; 1 otherwise */
+    /**
+     * @param splitFactor shares after for each before, on a split's first day; 1 otherwise
+     * @param closesAt when the day ended, for what trades around the clock; null for the rest
+     */
     public record WireClose(LocalDate date, BigDecimal close,
-                            @JsonProperty("split_factor") BigDecimal splitFactor, String source) {
+                            @JsonProperty("split_factor") BigDecimal splitFactor, String source,
+                            @JsonProperty("closes_at") OffsetDateTime closesAt) {
+
+        public WireClose(LocalDate date, BigDecimal close, BigDecimal splitFactor, String source) {
+            this(date, close, splitFactor, source, null);
+        }
     }
 
     /**

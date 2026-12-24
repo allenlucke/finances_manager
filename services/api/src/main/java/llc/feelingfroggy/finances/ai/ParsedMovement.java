@@ -10,6 +10,7 @@ import java.time.LocalDate;
  *
  * @param quantity signed shares, in is positive; zero when none moved
  * @param cash signed; zero when shares moved in kind, whatever value the file put on them
+ * @param statedValue the dollar figure beside shares that moved in kind; null when there is none
  * @param kind {@code trade}, {@code split}, {@code in_kind} or {@code cash}
  * @param readable false when the row moved something and its figures made no sense
  */
@@ -25,5 +26,13 @@ public record ParsedMovement(
     @JsonProperty("account_mask") String accountMask,
     @JsonProperty("account_key") String accountKey,
     @JsonProperty("legacy_account_key") String legacyAccountKey,
-    @JsonProperty("account_name") String accountName) {
+    @JsonProperty("account_name") String accountName,
+    @JsonProperty("stated_value") BigDecimal statedValue) {
+
+    public ParsedMovement(LocalDate tradeDate, String description, String symbol, String securityName,
+                          BigDecimal quantity, BigDecimal cash, String kind, boolean readable, String accountMask,
+                          String accountKey, String legacyAccountKey, String accountName) {
+        this(tradeDate, description, symbol, securityName, quantity, cash, kind, readable, accountMask, accountKey,
+            legacyAccountKey, accountName, null);
+    }
 }

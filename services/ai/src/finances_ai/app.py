@@ -276,7 +276,10 @@ def market_quotes(
 
 @app.get("/market/closes", response_model=ClosesResponse)
 def market_closes(
-    symbol: str = Query(pattern=r"^[A-Za-z0-9][A-Za-z0-9.\-]{0,15}$"),
+    # A ticker, or a crypto pair such as ZZC/USD.
+    symbol: str = Query(
+        pattern=r"^([A-Za-z0-9][A-Za-z0-9.\-]{0,15}|[A-Za-z0-9]{2,10}/[A-Za-z]{3,4})$"
+    ),
     start: date = Query(description="First day, inclusive"),
     end: date = Query(description="Last day, inclusive"),
     second: bool = Query(

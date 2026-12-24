@@ -165,7 +165,10 @@ dashboard's graph is `NetWorthHistoryService` instead: past days worked out from
 request (`GET /api/v1/reports/net-worth/worked-history`), so it is not limited to the days the app
 was running. `HoldingsWalkService` takes an investment account back past its first positions file,
 from `security_movement` (what a brokerage history says moved, written by the import) and
-`daily_close` (filled in by `CloseHistoryService` with each quote refresh, never by the graph).
+`daily_close` (filled in by `CloseHistoryService` with each quote refresh, never by the graph). A row
+that names its security in words or by a CUSIP is resolved by `security_name_match`, which
+`SecurityNameService` writes when told (`/api/v1/security-names`, and the MCP `match_security_name`
+tool) and checks against those closes before the walk may use it.
 
 ## Categorization (M3a, D-22)
 

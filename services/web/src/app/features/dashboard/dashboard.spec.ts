@@ -462,6 +462,38 @@ describe('DashboardComponent', () => {
     expect(host().querySelectorAll('.figures th')).toHaveLength(3);
   });
 
+  it('says a name is waiting, a file has no shares, and what hour a crypto price is from, only when so', () => {
+    const waiting =
+      'Example brokerage is not known before Nov 21, 2026: the name "MU GROWTH FD" in its trade history is waiting to be matched to a symbol.';
+    const noShares =
+      'Old plan is not in this line. Its history file lists contributions and no shares, so it is known only from its first positions file.';
+    const hour =
+      "A day's price of ZZC/USD is its last one before 1:00 AM New York time the next day.";
+    answerAll({
+      '/api/v1/reports/net-worth/worked-history': ok({
+        ...invested,
+        investmentNotes: [waiting, noShares, hour],
+      }),
+    });
+    fixture.detectChanges();
+
+    const said = [...host().querySelectorAll('[data-line="investments"] .says')].map((p) =>
+      p.textContent?.trim(),
+    );
+    expect(said).toContain(waiting);
+    expect(said).toContain(noShares);
+    expect(said).toContain(hour);
+    expect(host().querySelector('[data-line="banks"]')?.textContent).not.toContain('MU GROWTH FD');
+  });
+
+  it('says none of it when nothing is waiting', () => {
+    answerAll({ '/api/v1/reports/net-worth/worked-history': ok(invested) });
+    fixture.detectChanges();
+    expect(trendText()).not.toContain('waiting to be matched');
+    expect(trendText()).not.toContain('contributions and no shares');
+    expect(trendText()).not.toContain('New York time');
+  });
+
   it('has no investments panel when no account has a positions file', () => {
     answerAll({ '/api/v1/reports/net-worth/worked-history': ok(worked) });
     fixture.detectChanges();

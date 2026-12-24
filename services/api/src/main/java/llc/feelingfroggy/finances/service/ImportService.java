@@ -350,6 +350,10 @@ public class ImportService {
             notes.add("Kept " + moved + (moved == 1 ? " movement" : " movements")
                 + " of shares and cash, to work out what these accounts held on past days.");
         }
+        if (keeper.valued() > 0) {
+            notes.add("Filled in what the shares were worth on " + keeper.valued()
+                + (keeper.valued() == 1 ? " movement" : " movements") + " already here.");
+        }
 
         if (completedNames > 0) {
             notes.add("Filled in the full description on " + completedNames

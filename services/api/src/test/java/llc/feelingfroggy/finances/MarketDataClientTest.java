@@ -100,7 +100,7 @@ class MarketDataClientTest {
     void parsesCloses() throws IOException {
         var answer = clientFor(200, """
             {"symbol":"ZZTEST","source":"alpaca","closes":[{"date":"2025-06-10","close":"9.90",
-             "split_factor":"10","source":"alpaca"}],"outcome":"could_not_ask","missing":["2025-06-11"],
+             "split_factor":"10","source":"alpaca","closes_at":"2025-06-11T05:00:00Z"}],"outcome":"could_not_ask","missing":["2025-06-11"],
              "second_asked":true,"detail":"Tiingo's request limit is used up for now"}
             """).closes("ZZTEST", LocalDate.of(2025, 6, 10), LocalDate.of(2025, 6, 11), true);
 
@@ -113,5 +113,6 @@ class MarketDataClientTest {
         assertThat(close.close()).isEqualByComparingTo("9.90");
         assertThat(close.splitFactor()).isEqualByComparingTo("10");
         assertThat(close.source()).isEqualTo("alpaca");
+        assertThat(close.closesAt().toInstant()).isEqualTo("2025-06-11T05:00:00Z");
     }
 }

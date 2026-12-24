@@ -16,9 +16,10 @@ import java.util.Map;
 import java.util.NavigableMap;
 import java.util.Optional;
 import java.util.Set;
+import java.util.TreeSet;
 import java.util.TreeMap;
-import java.util.regex.Pattern;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import llc.feelingfroggy.finances.domain.Dates;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
@@ -39,6 +40,9 @@ import org.springframework.transaction.annotation.Transactional;
  * zero, that the price source's splits and the history's are the same splits, and that the closes
  * agree with the price in the file.
  *
+ * <p>A row that names its security in words, or by a CUSIP, is one the walk can use only once
+ * somebody has said which symbol that is and the prices bore it out ({@link SecurityNameService}).
+ *
  * <p>Nothing here is stored and nothing here asks for a price. {@link CloseHistoryService} does that.
  */
 @Service
@@ -53,9 +57,8 @@ public class HoldingsWalkService {
     /** A purchase can come before the deposit that pays for it, by as long as the two take to settle. */
     private static final int CASH_SHORT_DAYS = 7;
     /** Share counts are kept to three decimals by most brokers; less than this is their rounding. */
-    private static final BigDecimal NO_SHARES = new BigDecimal("0.005");
+    static final BigDecimal NO_SHARES = new BigDecimal("0.005");
     private static final BigDecimal SMALL_SPLIT = new BigDecimal("0.04");
-    private static final Pattern MONEY_FUND = Pattern.compile("^[A-Z]{3}XX$");
     private static final ZoneId NEW_YORK = ZoneId.of("America/New_York");
     /** Fidelity's line for trades that have not settled. The walk is by trade date, so it is cash. */
     private static final String UNSETTLED = "PENDING ACTIVITY";
@@ -68,8 +71,9 @@ public class HoldingsWalkService {
         this.clock = clock;
     }
 
-    /** Why the walk stopped. {@code START} is the end of the history, which is not a fault. */
-    public enum Stop { NO_HISTORY, START, PRICES_TO_COME, FAULT }
+    /** Why the walk stopped. {@code START} is the end of the history, which is not a fault,
+     * and {@code NO_SHARES} a history that lists money and never a share. */
+    public enum Stop { NO_HISTORY, NO_SHARES, START, PRICES_TO_COME, FAULT }
 
     /** The closes one security needs so that every day it was held can be priced. */
     public record Need(long securityId, String symbol, LocalDate from, LocalDate to) {
@@ -86,9 +90,10 @@ public class HoldingsWalkService {
      * @param from the first day it is known; {@code fileDay} when the walk got nowhere
      * @param because why not before {@code from}, as a clause: "its trade history starts that day"
      * @param unpriced needed securities whose closes are not in yet
+     * @param unmatched what its history calls securities that nobody has matched to a symbol
      */
     public record Walk(long accountId, LocalDate fileDay, LocalDate from, Stop stop, String because,
-                       List<Need> needs, Set<Long> unpriced, Valuer valuer) {
+                       List<Need> needs, Set<Long> unpriced, List<String> unmatched, Valuer valuer) {
 
         public boolean goesBack() {
             return from.isBefore(fileDay);
@@ -104,22 +109,56 @@ public class HoldingsWalkService {
         BigDecimal on(LocalDate day);
     }
 
-    private record Held(Long securityId, String symbol, String name, boolean cash, BigDecimal quantity,
+    record Held(Long securityId, String symbol, String name, boolean cash, BigDecimal quantity,
                         BigDecimal value, BigDecimal price) {
     }
 
-    private record Move(LocalDate day, Long securityId, String symbol, String name, String kind,
-                        BigDecimal quantity, BigDecimal cash, boolean readable) {
+    record Move(LocalDate day, Long securityId, String symbol, String name, String kind,
+                BigDecimal quantity, BigDecimal cash, BigDecimal stated, boolean readable, String description) {
         Move on(LocalDate other) {
-            return new Move(other, securityId, symbol, name, kind, quantity, cash, readable);
+            return new Move(other, securityId, symbol, name, kind, quantity, cash, stated, readable, description);
+        }
+
+        /** Shares of a fund that is always a dollar are that many dollars. */
+        Move asCash() {
+            return new Move(day, null, null, null, "cash", BigDecimal.ZERO, cash.add(quantity), null, readable,
+                description);
+        }
+
+        boolean movesShares() {
+            return readable && quantity.signum() != 0;
+        }
+
+        /** What the row says its shares were worth, or null when it says nothing. */
+        BigDecimal dollars() {
+            return cash.signum() != 0 ? cash.abs() : "split".equals(kind) ? null : stated;
+        }
+
+        /** The CUSIP the row goes by, or null. A symbol that is not one is the row's own answer. */
+        String cusip() {
+            if (symbol != null) {
+                return Symbols.cusip(symbol) ? symbol : null;
+            }
+            String named = Symbols.cusipIn(name);
+            return named != null ? named : Symbols.cusipIn(description);
+        }
+
+        /** What makes two rows the same unmatched security; null when the row says nothing at all. */
+        String key() {
+            return cusip() != null ? cusip() : Symbols.name(name);
+        }
+
+        /** What the file calls it, for a person. */
+        String called() {
+            return name != null ? name : cusip();
         }
     }
 
-    private record Close(BigDecimal price, BigDecimal splitFactor) {
+    record Close(BigDecimal price, BigDecimal splitFactor) {
     }
 
     /** What is in for one security. {@code none} and {@code empty} are answers; the rest is not one yet. */
-    private record Prices(String outcome, LocalDate from, LocalDate to, Set<LocalDate> missing,
+    record Prices(String outcome, LocalDate from, LocalDate to, Set<LocalDate> missing,
                           NavigableMap<LocalDate, Close> closes) {
 
         static final Prices NOTHING = new Prices(null, null, null, Set.of(), new TreeMap<>());
@@ -143,12 +182,56 @@ public class HoldingsWalkService {
         }
     }
 
+    /** Something said about a name ({@code security_name_match}). */
+    record Match(long id, long accountId, boolean byCusip, String called, long securityId, String symbol,
+                 boolean cash, String status, String evidence) {
+        boolean is(Move m) {
+            return called.equals(byCusip ? m.cusip() : Symbols.name(m.name()));
+        }
+
+        boolean confirmed() {
+            return "confirmed".equals(status);
+        }
+
+        boolean dropped() {
+            return "dropped".equals(status);
+        }
+    }
+
+    /** One account's history up to its first positions file, and what is known about it. */
+    record Account(long id, LocalDate fileDay, List<Held> held, List<Move> moves, List<Match> matches,
+                   boolean moneyOnly) {
+
+        /** Whether the row says itself which security it is: by symbol, or by a holding's own name. */
+        Long own(Move m) {
+            if (m.securityId() != null) {
+                boolean stated = !Symbols.cusip(m.symbol())
+                    || held.stream().anyMatch(h -> m.securityId().equals(h.securityId()));
+                return stated ? m.securityId() : null;
+            }
+            var same = m.name() == null ? List.<Held>of() : held.stream()
+                .filter(h -> !h.cash() && h.quantity() != null && m.name().equalsIgnoreCase(h.name())).toList();
+            return same.size() == 1 ? same.getFirst().securityId() : null;
+        }
+
+        /** What somebody said about a row that does not say it itself; null when nobody has. */
+        Match said(Move m) {
+            return matches.stream().filter(x -> !x.dropped() && x.is(m)).findFirst().orElse(null);
+        }
+    }
+
     private record Fault(LocalDate day, Stop stop, String because) {
     }
 
     /** Every counted account with a positions file. Books held for someone else are in no total. */
     @Transactional(readOnly = true)
     public List<Walk> walks(Long userId) {
+        List<Account> accounts = accounts(userId);
+        Map<Long, Prices> prices = accounts.stream().allMatch(a -> a.moves().isEmpty()) ? Map.of() : prices(userId);
+        return accounts.stream().map(a -> walk(a, prices)).toList();
+    }
+
+    List<Account> accounts(Long userId) {
         Map<Long, LocalDate> files = new TreeMap<>();
         jdbc.query("""
             SELECT account_id, known_from FROM v_account_known_since
@@ -161,20 +244,30 @@ public class HoldingsWalkService {
         }
         Map<Long, List<Held>> held = held(userId);
         Map<Long, List<Move>> moves = moves(userId);
-        Map<Long, Prices> prices = moves.isEmpty() ? Map.of() : prices(userId);
-        return files.entrySet().stream()
-            .map(e -> walk(e.getKey(), e.getValue(), held.getOrDefault(e.getKey(), List.of()),
-                moves.getOrDefault(e.getKey(), List.of()), prices))
+        Map<Long, List<Match>> matches = matches(userId);
+        Set<Long> moneyOnly = moneyOnly(userId);
+        return files.entrySet().stream().map(e -> new Account(e.getKey(), e.getValue(),
+                held.getOrDefault(e.getKey(), List.of()),
+                moves.getOrDefault(e.getKey(), List.of()).stream()
+                    .filter(m -> !m.day().isAfter(e.getValue())).toList(),
+                matches.getOrDefault(e.getKey(), List.of()), moneyOnly.contains(e.getKey())))
             .toList();
     }
 
-    private Walk walk(long accountId, LocalDate fileDay, List<Held> held, List<Move> every,
-                      Map<Long, Prices> prices) {
-        List<Move> moves = every.stream().filter(m -> !m.day().isAfter(fileDay)).toList();
-        if (moves.isEmpty()) {
-            return new Walk(accountId, fileDay, fileDay, Stop.NO_HISTORY, "it has no trade history on record before its first positions file",
-                List.of(), Set.of(), day -> null);
+    private Walk walk(Account account, Map<Long, Prices> prices) {
+        LocalDate fileDay = account.fileDay();
+        List<Held> held = account.held();
+        if (account.moves().isEmpty()) {
+            return new Walk(account.id(), fileDay, fileDay, account.moneyOnly() ? Stop.NO_SHARES : Stop.NO_HISTORY,
+                account.moneyOnly() ? "its history file lists contributions and no shares"
+                    : "it has no trade history on record before its first positions file",
+                List.of(), Set.of(), List.of(), day -> null);
         }
+        // Shares of a money fund that somebody named are cash from here on.
+        List<Move> moves = account.moves().stream().map(m -> {
+            Match said = m.movesShares() && account.own(m) == null ? account.said(m) : null;
+            return said != null && said.confirmed() && said.cash() ? m.asCash() : m;
+        }).toList();
         var faults = new ArrayList<Fault>();
         faults.add(new Fault(moves.getFirst().day(), Stop.START, "its trade history on record starts that day"));
 
@@ -190,24 +283,53 @@ public class HoldingsWalkService {
             }
         }
 
+        var unmatched = new HashMap<String, Move>();
+        var checking = new HashMap<Match, LocalDate>();
         Map<Long, List<Move>> bySecurity = new TreeMap<>();
         Map<Long, String> symbols = new HashMap<>();
         for (Move m : moves) {
             if (!m.readable()) {
                 faults.add(fault(m.day(), "a row in its trade history on " + Dates.date(m.day()) + " could not be read"));
             } else if (m.quantity().signum() != 0) {
-                Held named = m.securityId() == null ? named(holdings, m.name()) : null;
-                Long id = named == null ? m.securityId() : named.securityId();
-                if (id == null) {
-                    faults.add(fault(m.day(), "its trade history moves shares of "
-                        + (m.name() == null ? "something it does not name" : m.name()) + " on "
-                        + Dates.date(m.day()) + ", and no holding here has that name"));
-                } else {
-                    symbols.put(id, named == null ? m.symbol() : named.symbol());
+                Long own = account.own(m);
+                Match said = own == null ? account.said(m) : null;
+                if (own != null || (said != null && said.confirmed())) {
+                    Long id = own != null ? own : Long.valueOf(said.securityId());
+                    if (said != null || m.symbol() != null) {
+                        symbols.put(id, said != null ? said.symbol() : m.symbol());
+                    }
                     bySecurity.computeIfAbsent(id, k -> new ArrayList<>()).add(m);
+                } else if (said != null) {
+                    checking.merge(said, m.day(), HoldingsWalkService::later);
+                } else if (m.key() != null) {
+                    // The moves are in order of their days, so the last one put is the latest.
+                    unmatched.put(m.key(), m);
+                } else {
+                    faults.add(fault(m.day(), "its trade history moves shares of something it does not name on "
+                        + Dates.date(m.day())));
                 }
             }
         }
+        List<Move> latest = unmatched.values().stream()
+            .sorted(Comparator.comparing(Move::day).reversed().thenComparing(Move::called)).toList();
+        List<String> names = latest.stream().map(Move::called).toList();
+        if (!names.isEmpty()) {
+            faults.add(fault(latest.getFirst().day(), waiting(names)));
+        }
+        // What has to be priced to check a match that nothing can be built on yet.
+        var toCheck = new ArrayList<Need>();
+        checking.forEach((said, day) -> {
+            Need need = said.cash() ? null : toCheck(account, said);
+            Prices known = prices.getOrDefault(said.securityId(), Prices.NOTHING);
+            boolean coming = need != null && !known.settled() && !(known.covers(need.from()) && known.covers(need.to()));
+            if (need != null) {
+                toCheck.add(need);
+            }
+            faults.add(coming ? new Fault(day, Stop.PRICES_TO_COME, "closing prices for " + said.symbol()
+                    + " are still to be filled in")
+                : fault(day, "\"" + said.called() + "\" in its trade history was said to be " + said.symbol()
+                    + ", and that could not be checked"));
+        });
         holdings.values().forEach(h -> {
             symbols.put(h.securityId(), h.symbol());
             bySecurity.computeIfAbsent(h.securityId(), k -> new ArrayList<>());
@@ -228,7 +350,8 @@ public class HoldingsWalkService {
         NavigableMap<LocalDate, BigDecimal> cashFrom = cashBack(moves, cash, faults);
 
         LocalDate reach = last(faults).day();
-        List<Need> needs = needs(shares, symbols, reach, fileDay);
+        List<Need> needs = List.copyOf(Stream.concat(needs(shares, symbols, reach, fileDay).stream(), toCheck.stream())
+            .collect(Collectors.toMap(Need::securityId, n -> n, Need::with, TreeMap::new)).values());
         Set<Long> unpriced = needs.stream().filter(n -> {
             Prices p = prices.getOrDefault(n.securityId(), Prices.NOTHING);
             return !p.settled() && !(p.covers(n.from()) && p.covers(n.to()));
@@ -236,7 +359,7 @@ public class HoldingsWalkService {
         firstDayWithoutAPrice(shares, symbols, prices, unpriced, reach, fileDay).ifPresent(faults::add);
 
         Fault stopped = last(faults);
-        return new Walk(accountId, fileDay, stopped.day(), stopped.stop(), stopped.because(), needs, unpriced,
+        return new Walk(account.id(), fileDay, stopped.day(), stopped.stop(), stopped.because(), needs, unpriced, names,
             day -> worth(day, shares, cashFrom, prices));
     }
 
@@ -250,16 +373,34 @@ public class HoldingsWalkService {
         return new Fault(day, Stop.FAULT, because);
     }
 
-    /** A plan's history names its funds and gives no symbol. The name has to be the holding's own. */
-    private static Held named(Map<Long, Held> holdings, String name) {
-        if (name == null) {
-            return null;
-        }
-        var same = holdings.values().stream().filter(h -> name.equalsIgnoreCase(h.name())).toList();
-        return same.size() == 1 ? same.getFirst() : null;
+    private static LocalDate later(LocalDate a, LocalDate b) {
+        return a.isAfter(b) ? a : b;
     }
 
-    private static BigDecimal sharesOn(LocalDate day, List<Move> moves, BigDecimal atFile) {
+    /** "the name "X" in its trade history is waiting to be matched to a symbol", as a clause. */
+    private static String waiting(List<String> names) {
+        return (names.size() == 1 ? "the name \"" + names.getFirst() + "\" in its trade history is"
+            : "\"" + names.getFirst() + "\" and " + (names.size() - 1) + " more "
+                + (names.size() == 2 ? "name" : "names") + " in its trade history are")
+            + " waiting to be matched to a symbol";
+    }
+
+    /** The closes that would settle what was said; null when no row it is about has a price. */
+    private Need toCheck(Account account, Match said) {
+        List<LocalDate> days = account.moves().stream()
+            .filter(m -> m.movesShares() && m.dollars() != null && account.own(m) == null && said.is(m))
+            .map(Move::day).sorted().toList();
+        return days.isEmpty() ? null
+            : new Need(said.securityId(), said.symbol(), days.getFirst().minusDays(LOOK_BACK), upTo(days.getLast()));
+    }
+
+    /** A day has no close until it is over, and New York's is the one that counts. */
+    private LocalDate upTo(LocalDate day) {
+        LocalDate yesterday = LocalDate.now(clock.withZone(NEW_YORK)).minusDays(1);
+        return day.isAfter(yesterday) ? yesterday : day;
+    }
+
+    static BigDecimal sharesOn(LocalDate day, List<Move> moves, BigDecimal atFile) {
         BigDecimal shares = atFile;
         for (Move m : moves) {
             if (m.day().isAfter(day)) {
@@ -384,8 +525,6 @@ public class HoldingsWalkService {
 
     private List<Need> needs(Map<Long, NavigableMap<LocalDate, BigDecimal>> shares, Map<Long, String> symbols,
                              LocalDate reach, LocalDate fileDay) {
-        // A day has no close until it is over, and New York's is the one that counts.
-        LocalDate yesterday = LocalDate.now(clock.withZone(NEW_YORK)).minusDays(1);
         var needs = new ArrayList<Need>();
         shares.forEach((id, stretches) -> {
             LocalDate first = null;
@@ -400,8 +539,7 @@ public class HoldingsWalkService {
                 }
             }
             if (first != null) {
-                LocalDate to = last.isAfter(yesterday) ? yesterday : last;
-                needs.add(new Need(id, symbols.get(id), first.minusDays(LOOK_BACK), to));
+                needs.add(new Need(id, symbols.get(id), first.minusDays(LOOK_BACK), upTo(last)));
             }
         });
         return needs;
@@ -463,7 +601,7 @@ public class HoldingsWalkService {
             WHERE h.user_id = ? AND h.as_of = (SELECT MIN(f.as_of) FROM holding f WHERE f.account_id = h.account_id)
             """, rs -> {
                 String symbol = rs.getString("symbol");
-                boolean cash = rs.getBoolean("is_cash") || UNSETTLED.equals(symbol) || MONEY_FUND.matcher(symbol).matches();
+                boolean cash = rs.getBoolean("is_cash") || UNSETTLED.equals(symbol) || Symbols.moneyFund(symbol);
                 held.computeIfAbsent(rs.getLong("account_id"), k -> new ArrayList<>()).add(
                     new Held(rs.getLong("security_id"), symbol, rs.getString("name"), cash,
                         rs.getBigDecimal("quantity"), rs.getBigDecimal("market_value"), rs.getBigDecimal("last_price")));
@@ -475,19 +613,46 @@ public class HoldingsWalkService {
         Map<Long, List<Move>> moves = new HashMap<>();
         jdbc.query("""
             SELECT m.account_id, m.trade_date, m.security_id, s.symbol, m.security_name, m.kind,
-                   m.quantity, m.cash, m.readable
+                   m.quantity, m.cash, m.stated_value, m.readable, m.description
             FROM security_movement m LEFT JOIN security s ON s.id = m.security_id
             WHERE m.user_id = ? ORDER BY m.trade_date, m.id
             """, rs -> {
                 moves.computeIfAbsent(rs.getLong("account_id"), k -> new ArrayList<>()).add(
                     new Move(rs.getObject("trade_date", LocalDate.class), rs.getObject("security_id", Long.class),
                         rs.getString("symbol"), rs.getString("security_name"), rs.getString("kind"),
-                        rs.getBigDecimal("quantity"), rs.getBigDecimal("cash"), rs.getBoolean("readable")));
+                        rs.getBigDecimal("quantity"), rs.getBigDecimal("cash"),
+                        rs.getBigDecimal("stated_value"), rs.getBoolean("readable"),
+                        rs.getString("description")));
             }, userId);
         return moves;
     }
 
-    private Map<Long, Prices> prices(Long userId) {
+    private Map<Long, List<Match>> matches(Long userId) {
+        return jdbc.query("""
+            SELECT n.id, n.account_id, n.kind, n.called, n.security_id, s.symbol, s.is_cash, n.status, n.evidence
+            FROM security_name_match n JOIN security s ON s.id = n.security_id
+            WHERE n.user_id = ? ORDER BY n.id
+            """,
+            (rs, i) -> new Match(rs.getLong("id"), rs.getLong("account_id"), "cusip".equals(rs.getString("kind")),
+                rs.getString("called"), rs.getLong("security_id"), rs.getString("symbol"),
+                rs.getBoolean("is_cash") || Symbols.moneyFund(rs.getString("symbol")), rs.getString("status"),
+                rs.getString("evidence")),
+            userId).stream().collect(Collectors.groupingBy(Match::accountId));
+    }
+
+    /**
+     * Accounts whose imported files list money and nothing else. Every brokerage row keeps the
+     * file's word for what it was in {@code source_type}; a date, a description and an amount has none.
+     */
+    private Set<Long> moneyOnly(Long userId) {
+        return new TreeSet<>(jdbc.queryForList("""
+            SELECT account_id FROM transaction
+            WHERE user_id = ? AND source = 'file_import' AND deleted_at IS NULL
+            GROUP BY account_id HAVING bool_and(source_type IS NULL)
+            """, Long.class, userId));
+    }
+
+    Map<Long, Prices> prices(Long userId) {
         Map<Long, NavigableMap<LocalDate, Close>> closes = new HashMap<>();
         jdbc.query("SELECT security_id, close_date, close, split_factor FROM daily_close WHERE user_id = ?", rs -> {
             closes.computeIfAbsent(rs.getLong("security_id"), k -> new TreeMap<>()).put(

@@ -486,7 +486,7 @@ class HoldingsHistoryTest extends PostgresIntegrationTest {
         moved(id, 9, "in_kind", null, "SOME OTHER FUND", "10", "0", true);
         assertThat(walk().from()).isEqualTo(june(9));
         assertThat(walk().because()).isEqualTo(
-            "its trade history moves shares of SOME OTHER FUND on Jun 9, 2025, and no holding here has that name");
+            "the name \"SOME OTHER FUND\" in its trade history is waiting to be matched to a symbol");
     }
 
     @Test

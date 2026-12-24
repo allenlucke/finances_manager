@@ -527,6 +527,31 @@ today's quotes. The graph's request never fetches, and says when prices are stil
 *A line of its own.* One account with no history holds the whole net worth line back, so the
 investment accounts that do go back have a panel too. It leaves out the rest by name, with the reason.
 
+**Addendum: names in a history, and crypto (2026-12-24).** On real files the walk stopped within days,
+because a history does not always say which security a row is about. A plan shortens its funds' names
+and gives no symbol, a fund sold years ago is in no positions file, and a share that left through a
+merger is listed by its CUSIP.
+
+*A match is said and never guessed.* "In this account's history, this name (or this CUSIP) is this
+symbol", with who said it and when, and it can be taken back. A likely looking name is not offered as
+a suggestion: a wrong fund would draw a smooth line that is simply false.
+
+*It is checked before it is used.* Each row says what it paid for a share, which has to lie between
+that day's close and the one before it, give or take three percent, for nine rows in ten. A plan's
+contribution moves shares and no cash, so the dollar figure beside them is kept for this
+(`security_movement.stated_value`) and is in no total. An exchange has no price at all: there the
+shares that left have to be exactly the shares that were held, with the symbol's whole history then
+adding up. What disagrees is refused with the figures. What cannot be settled yet waits and moves
+nothing. Two share classes of one fund are closer together than any fair allowance, so the check
+cannot tell them apart; it states the typical difference, which is about zero for the right one.
+
+*Crypto comes from Alpaca's own endpoint for it.* It trades every day, so every calendar day is one
+that should have a price. The hour its day ends at is not documented, so it is read from each bar,
+kept, and said under the graph.
+
+*A file that lists contributions and no shares* can never be walked, and the account says that instead
+of "no trade history".
+
 ### D-22 — Categorization, wired: history first, rules second, every decision kept
 *Decided 2026-09-26 with Allen. D-15 named the tiers; this is how the first two run.*
 

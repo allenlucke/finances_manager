@@ -95,4 +95,92 @@ Z99990001,Example brokerage,SPAXX**,MONEY MARKET,,,$540.00,,Cash
     await expect(panel.locator('polyline')).toHaveCount(1);
     await expect(panel).not.toContainText('still being filled in');
   });
+
+  /** Rows that name their security in words or by a CUSIP, and a coin that trades at weekends. */
+  const NAMES = `Run Date,Account,Account Number,Action,Symbol,Description,Type,Price,Quantity,Commission,Fees,Accrued Interest,Amount,Settlement Date
+06/10/2026,Example exchange,Z99990002,EXCHANGED MADE UP CORP (99ZZ99108) (Cash),99ZZ99108,MADE UP CORP COM EXCHANGED FOR NEW,Cash,,-10,,,,,
+06/10/2026,Example exchange,Z99990002,EXCHANGED NEW CORP (ZZTEST) (Cash),ZZTEST,NEW CORP,Cash,,10,,,,,
+06/04/2026,Example exchange,Z99990002,YOU BOUGHT MADE UP COIN (ZZC/USD) (Cash),ZZC/USD,MADE UP COIN,Cash,15,2,,,,-30,06/04/2026
+06/03/2026,Example exchange,Z99990002,YOU BOUGHT MADE UP CORP (ZZOLD) (Cash),ZZOLD,MADE UP CORP,Cash,8,10,,,,-80,06/04/2026
+06/02/2026,Example exchange,Z99990002,Electronic Funds Transfer Received (Cash),,No Description,Cash,,,,,,1000,
+06/01/2026,Example exchange,Z99990002,Contributions,,MU GROWTH FD,Cash,,5,,,,5,
+`;
+  // The made-up prices are 15.00 and 15.30, and swing by an eighth.
+  const HELD = `Account number,Account name,Symbol,Description,Quantity,Last price,Current value,Cost basis total,Type
+Z99990002,Example exchange,ZZTEST,NEW CORP,15,$15.00,$225.00,$80.00,Cash
+Z99990002,Example exchange,ZZC/USD,MADE UP COIN,2,$15.30,$30.60,$30.00,Cash
+Z99990002,Example exchange,SPAXX**,MONEY MARKET,,,$890.00,,Cash
+
+"Date downloaded Aug-14-2026 2:14 p.m ET"
+`;
+
+  test('a name is matched only when the history bears it out, and the graph goes back past it', async ({
+    page,
+  }) => {
+    await resetDatabase();
+    await signIn(page);
+    const call = async (method: 'post' | 'delete' | 'get', path: string, options: object = {}) => {
+      const token = (await page.context().cookies()).find((c) => c.name === 'XSRF-TOKEN')?.value;
+      const headers = { 'X-XSRF-TOKEN': token ?? '' };
+      const r = await page.request[method](`/api/v1${path}`, { ...options, headers });
+      return { status: r.status(), body: r.status() === 204 ? null : await r.json() };
+    };
+    const upload = (path: string, body: string) =>
+      call('post', path, {
+        multipart: { file: { name: 'f.csv', mimeType: 'text/csv', buffer: Buffer.from(body) } },
+      });
+
+    const books = (await call('get', '/entities')).body.find(
+      (e: { kind: string }) => e.kind === 'personal',
+    ).id;
+    const missing = (await upload('/imports', NAMES)).body.unlinkedAccounts[0];
+    const account = (
+      await call('post', '/accounts', {
+        data: {
+          name: missing.name,
+          accountType: 'brokerage',
+          ledgerEntityId: books,
+          mask: missing.mask,
+          externalId: missing.key,
+        },
+      })
+    ).body.id;
+    expect((await upload('/imports', NAMES)).status).toBe(201);
+    expect((await upload('/imports/positions', HELD)).status).toBe(201);
+    const say = (data: object) =>
+      call('post', '/security-names/matches', { data: { accountId: account, ...data } });
+
+    const { unmatched } = (await call('get', '/security-names')).body;
+    expect(unmatched.map((u: { cusip: string; name: string }) => u.cusip ?? u.name)).toEqual([
+      '99ZZ99108',
+      'MU GROWTH FD',
+    ]);
+    // Ten shares of ZZOLD were held and ten left, so there is no price to wait for.
+    const exchange = await say({ cusip: '99ZZ99108', symbol: 'ZZOLD' });
+    expect([exchange.status, exchange.body.status]).toEqual([201, 'confirmed']);
+    // A dollar a share is not what ZZTEST cost, which only its closes can say.
+    expect((await say({ name: 'MU GROWTH FD', symbol: 'ZZTEST' })).body.status).toBe('waiting');
+
+    const refreshed = (await call('post', '/market/quotes/refresh', { data: {} })).body;
+    expect(refreshed.warnings.join(' ')).toContain(
+      '"MU GROWTH FD" in Example exchange is unmatched',
+    );
+    await call('post', '/market/quotes/refresh', { data: {} });
+
+    const history = (await call('get', '/reports/net-worth/worked-history')).body;
+    expect(history.fillingIn).toBeNull();
+    expect(history.investments.startsOn).toBe('2026-06-01');
+    expect((await say({ name: 'MU GROWTH FD', symbol: 'ZZTEST' })).status).toBe(422);
+
+    await page.reload();
+    const panel = page.locator('[data-line="investments"]');
+    await expect(panel.locator('polyline')).toHaveCount(1);
+    await expect(panel).toContainText(
+      'the name "MU GROWTH FD" in its trade history is waiting to be matched to a symbol',
+    );
+    await expect(panel).toContainText(
+      "A day's price of ZZC/USD is its last one before 1:00 AM New York time the next day.",
+    );
+    await expect(panel).not.toContainText('99ZZ99108');
+  });
 });

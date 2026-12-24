@@ -799,6 +799,7 @@ def _map_movement(
     note = None
     readable = True
     shares = cash = Decimal(0)
+    stated = None
     try:
         # Rounded to what a share count is kept to, far past what any broker reports.
         shares = (parse_optional_money(row.get(fmt.quantity_column or "")) or Decimal(0)).quantize(
@@ -829,6 +830,7 @@ def _map_movement(
             kind = "split"
         readable = readable and note is None
         if not traded:
+            stated = abs(cash) if cash and kind == "in_kind" and readable else None
             cash = Decimal(0)
     if symbol in CASH_SYMBOLS or _MONEY_FUND.match(symbol):
         # A money market share is a dollar. Buying one with cash changes nothing.
@@ -843,6 +845,7 @@ def _map_movement(
         security_name=name if name and kind != "cash" and name != "No Description" else None,
         quantity=shares if readable else Decimal(0),
         cash=cash if readable else Decimal(0),
+        stated_value=stated if kind == "in_kind" else None,
         kind=kind,
         readable=readable,
         account_mask=number[-4:],

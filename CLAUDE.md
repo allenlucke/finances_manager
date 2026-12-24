@@ -186,6 +186,16 @@ own, and is not part of the compose stack — Claude Code launches it.
   `CloseHistoryService` runs with a quote refresh and shares the second source's hourly allowance
   with `PriceLookupService`. "Not carried", "nothing in those dates", "could not ask" and a day
   missing from an answer are four different things, and only the first two are settled.
+- **What a history calls a security is matched by being told, and checked before it is used.** (V27) A
+  plan names its funds in words and a merger lists a CUSIP. Nothing suggests what one is, not even
+  when a holding's name is nearly the same. Somebody says it (`security_name_match`, with who and
+  when), and `SecurityNameService` holds it against what the history's own rows paid for a share on
+  each day, or, for an exchange with no price in it, against the shares the account held. Prices
+  that disagree refuse it; prices not in yet leave it `waiting`, and a waiting match moves no figure.
+  Every price refresh checks again, and a dropped one says why. `SecurityNameTest`.
+- **Crypto closes every day, at the hour its source says.** Its days are calendar days and never the
+  exchange's. Alpaca does not document when its daily bar begins, so the hour is read from the bar,
+  kept in `daily_close.closes_at`, and said under the graph.
 - **Household money put into a business is a record, never a debt.** (D-24) Allen's decision, with no
   formation date and no tax mapping. Do not word it as owed or reopen it.
 - **A suggestion is applied at 0.90, waits below it, and every decision resolves it.** (D-22)

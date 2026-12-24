@@ -4,12 +4,16 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.Clock;
 import java.time.LocalDate;
+import java.time.OffsetDateTime;
 import java.time.YearMonth;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.SortedSet;
 import java.util.TreeSet;
 import java.util.function.Function;
@@ -41,6 +45,8 @@ public class NetWorthHistoryService {
     static final int DAILY = 90;
 
     private static final int NAMED = 3;
+    private static final ZoneId NEW_YORK = ZoneId.of("America/New_York");
+    private static final DateTimeFormatter HOUR = DateTimeFormatter.ofPattern("h:mm a", Locale.US);
 
     public record Point(LocalDate asOf, BigDecimal amount) {
     }
@@ -57,7 +63,8 @@ public class NetWorthHistoryService {
      * @param investments the investment accounts that are known before their first positions file;
      *     null when no account has a positions file, and then there is nothing to say of it
      * @param fillingIn that closing prices are still to come, and for which accounts; null when not
-     * @param investmentNotes the accounts that line leaves out, and why, in sentences
+     * @param investmentNotes the accounts that line leaves out, and why, names waiting to be matched,
+     *     and the hour a crypto price is from, in sentences
      * @param notes what the lines leave out, in sentences; usually empty
      */
     public record History(Line banks, Line netWorth, Line investments, String fillingIn,
@@ -183,7 +190,7 @@ public class NetWorthHistoryService {
             walked.isEmpty() ? null : investments(investmentsFrom, goBack,
                 points(days, investmentsFrom, Day::investments)),
             fillingIn(all),
-            leftOut(all),
+            investmentNotes(userId, all),
             notes(userId, all, known, points(days, everythingFrom, Day::netWorth), today));
     }
 
@@ -287,9 +294,38 @@ public class NetWorthHistoryService {
             + " Each price refresh adds a few, while market data is on.";
     }
 
+    private List<String> investmentNotes(Long userId, List<Known> all) {
+        var notes = leftOut(all);
+        // What trades around the clock has no closing bell, so its day ends when its source says.
+        Set<Long> inLine = all.stream().filter(Known::goesBack).flatMap(k -> k.walk().needs().stream())
+            .map(Need::securityId).collect(Collectors.toSet());
+        if (!inLine.isEmpty()) {
+            jdbc.query("""
+                SELECT DISTINCT ON (s.symbol) s.symbol, c.close_date, c.closes_at
+                FROM daily_close c JOIN security s ON s.id = c.security_id
+                WHERE c.user_id = ? AND c.closes_at IS NOT NULL AND c.security_id = ANY (?::bigint[])
+                ORDER BY s.symbol, c.close_date DESC
+                """, rs -> {
+                    var ends = rs.getObject("closes_at", OffsetDateTime.class).atZoneSameInstant(NEW_YORK);
+                    boolean sameDay = ends.toLocalDate().equals(rs.getObject("close_date", LocalDate.class));
+                    notes.add("A day's price of " + rs.getString("symbol") + " is its last one before "
+                        + ends.format(HOUR) + " New York time" + (sameDay ? "." : " the next day."));
+                }, userId, array(inLine));
+        }
+        return notes;
+    }
+
     private static List<String> leftOut(List<Known> all) {
         var notes = new ArrayList<String>();
         List<Known> out = all.stream().filter(k -> k.walk() != null && !k.goesBack()).toList();
+        List<Known> moneyOnly = out.stream().filter(k -> k.walk().stop() == Stop.NO_SHARES).toList();
+        if (!moneyOnly.isEmpty()) {
+            notes.add(names(moneyOnly) + (moneyOnly.size() == 1
+                ? " is not in this line. Its history file lists contributions and no shares, so it is known only from its"
+                    + " first positions file."
+                : " are not in this line. Their history files list contributions and no shares, so they are known only"
+                    + " from their first positions files."));
+        }
         List<Known> silent = out.stream().filter(k -> k.walk().stop() == Stop.NO_HISTORY).toList();
         if (!silent.isEmpty()) {
             notes.add(names(silent) + (silent.size() == 1
@@ -307,6 +343,14 @@ public class NetWorthHistoryService {
         for (Known k : all) {
             if (k.goesBack() && k.walk().stop() == Stop.FAULT) {
                 notes.add(k.name() + " is not known before " + Dates.date(k.from()) + ": " + k.walk().because() + ".");
+            }
+        }
+        // Something else stopped the walk first, and a name is in its way after that.
+        for (Known k : all) {
+            int unmatched = k.walk() == null ? 0 : k.walk().unmatched().size();
+            if (unmatched > 0 && !k.walk().because().endsWith("waiting to be matched to a symbol")) {
+                notes.add(k.name() + " has " + (unmatched == 1 ? "a name" : unmatched + " names")
+                    + " in its trade history waiting to be matched to a symbol.");
             }
         }
         return notes;

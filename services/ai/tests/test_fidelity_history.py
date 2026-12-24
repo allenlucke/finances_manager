@@ -210,6 +210,27 @@ def test_shares_that_arrive_with_a_value_and_no_cash_do_not_touch_the_cash():
     assert len(result.transactions) == 3
 
 
+def test_the_dollar_figure_beside_shares_in_kind_is_kept_apart_from_the_cash():
+    head = (
+        "Run Date,Account,Account Number,Action,Symbol,Description,Type,Price,Quantity,"
+        "Commission,Fees,Accrued Interest,Amount,Settlement Date\n"
+    )
+    row = "06/{},Example plan,Z99990002,{},{},{},Cash,{},{},,,,{},\n"
+    result = parse_csv(
+        head
+        + row.format("09/2026", "Contributions", "", "MU GROWTH FD", "", 20, 220)
+        + row.format("08/2026", "DISTRIBUTION SPLIT CORP", "ZZSPL", "SPLIT CORP", "", 18, 180)
+        + row.format("05/2026", "YOU BOUGHT MADE UP", "ZZTEST", "MADE UP", 10, 5, -50)
+        + row.format("04/2026", "TRANSFER OF ASSETS", "ZZTEST", "MADE UP", "", 5, "")
+    )
+    assert [(m.kind, m.cash, m.stated_value) for m in result.movements] == [
+        ("in_kind", 0, 220),
+        ("split", 0, None),
+        ("trade", -50, None),
+        ("in_kind", 0, None),
+    ]
+
+
 def test_shares_with_no_dollar_figure_are_a_movement_and_not_a_failure():
     kept, result = moves("TRANSFERRED FROM ANOTHER BROKER (ZZTEST),ZZTEST,MADE UP CORP,,5,,,,")
     assert kept == [("in_kind", "ZZTEST", 5, 0, True)]

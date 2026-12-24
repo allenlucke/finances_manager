@@ -146,6 +146,24 @@ class MovementImportTest extends PostgresIntegrationTest {
     }
 
     @Test
+    @DisplayName("a row kept before its dollar figure was gets it from the same file, once, and nothing else moves")
+    void theFigureBesideTheShares() {
+        var before = new ParsedMovement(LocalDate.parse("2025-06-05"), "CONTRIBUTION", null, "MU GROWTH FD",
+            BigDecimal.TEN, BigDecimal.ZERO, "in_kind", true, "0001", "key-1", null, "Example");
+        var now = new ParsedMovement(LocalDate.parse("2025-06-05"), "CONTRIBUTION", null, "MU GROWTH FD",
+            BigDecimal.TEN, BigDecimal.ZERO, "in_kind", true, "0001", "key-1", null, "Example", new BigDecimal("100"));
+        importFile(LEDGER, List.of(before));
+        var ledger = everything("transaction");
+
+        assertThat(importFile(LEDGER, List.of(now)).get("warnings")).extracting(JsonNode::asText)
+            .containsExactly("Filled in what the shares were worth on 1 movement already here.");
+        assertThat(jdbc.queryForObject("SELECT stated_value FROM security_movement", BigDecimal.class))
+            .isEqualByComparingTo("100");
+        assertThat(importFile(LEDGER, List.of(now)).get("warnings")).isEmpty();
+        assertThat(everything("transaction")).isEqualTo(ledger);
+    }
+
+    @Test
     @DisplayName("a row read at last replaces the hole it left, and one still unreadable stays")
     void readAtLast() {
         String bad = "YOU BOUGHT MADE UP CORP (ZZTEST)";

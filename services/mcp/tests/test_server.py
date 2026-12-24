@@ -506,6 +506,42 @@ def test_worked_history_is_a_read_that_says_unknown_is_not_zero(api):
     assert "``fillingIn``" in tool.description
 
 
+def test_a_name_is_matched_by_what_the_history_calls_it(api):
+    server.unmatched_security_names()
+    assert (api.last.method, api.last.url.path) == ("GET", "/api/v1/security-names")
+
+    server.match_security_name(7, "ZZGRW", name="MU GROWTH FD")
+    assert (api.last.method, api.last.url.path) == ("POST", "/api/v1/security-names/matches")
+    assert json.loads(api.last.read()) == {
+        "accountId": 7,
+        "name": "MU GROWTH FD",
+        "symbol": "ZZGRW",
+        "saidBy": "assistant",
+    }
+
+
+def test_a_match_the_prices_contradict_comes_back_as_its_sentence(api):
+    why = "This does not look like ZZWRG."
+    api.reply("POST", "/api/v1/security-names/matches", 422, {"detail": why})
+    result = server.match_security_name(7, "ZZWRG", cusip="99ZZ99108")
+    assert result == {"error": why, "status": 422}
+
+
+def test_a_match_can_be_taken_back(api):
+    api.reply("DELETE", "/api/v1/security-names/matches/4", 204)
+    assert server.remove_security_name_match(4) == {"removed_match": 4}
+    api.reply(
+        "DELETE", "/api/v1/security-names/matches/5", 404, {"detail": "There is no such match."}
+    )
+    assert server.remove_security_name_match(5)["error"] == "There is no such match."
+
+    tools = {t.name: t for t in server.mcp._tool_manager.list_tools()}
+    assert tools["unmatched_security_names"].annotations.read_only_hint is True
+    assert tools["match_security_name"].annotations.destructive_hint is False
+    assert tools["remove_security_name_match"].annotations.destructive_hint is True
+    assert "Never guess the symbol" in tools["match_security_name"].description
+
+
 def test_year_in_review_passes_only_what_was_given(api):
     server.year_in_review()
     assert api.last.url.path == "/api/v1/reports/year" and "year" not in api.last.url.params

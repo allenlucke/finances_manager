@@ -36,6 +36,7 @@ from finances_ai.market.provider import (
     MarketDataError,
     Provider,
     clean_symbols,
+    is_crypto,
 )
 from finances_ai.market.trading_days import trading_days
 from finances_ai.models import ClosesResponse, DailyClose, Quote
@@ -301,9 +302,17 @@ def daily_closes(
     nothing but such days. Either way the days are compared with the days the market was open, so
     a partial answer says which are missing and is never taken for a whole one. What the primary
     had is kept whatever happens after it.
+
+    Crypto trades every day, so every day is one it should have. The second source has none at the
+    address used here, and a request that can only be refused is not spent.
     """
     # Today has no close until it is over, so its absence is not a gap.
-    wanted = trading_days(start, min(end, datetime.now(NEW_YORK).date() - timedelta(days=1)))
+    last = min(end, datetime.now(NEW_YORK).date() - timedelta(days=1))
+    if is_crypto(symbol):
+        second = None
+        wanted = [start + timedelta(days=i) for i in range((last - start).days + 1)]
+    else:
+        wanted = trading_days(start, last)
     have: dict[date, DailyClose] = {}
 
     def answer(outcome: str, asked: bool = False, detail: str | None = None) -> ClosesResponse:

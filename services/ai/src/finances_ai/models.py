@@ -123,6 +123,11 @@ class ParsedMovement(BaseModel):
             "each. Zero when shares moved in kind, whatever value the file put on them."
         ),
     )
+    # The dollar figure beside shares that moved with no cash: a plan's contribution, a transfer in
+    # kind. Nobody paid it from this account, so it is not cash, but it says what a share was worth.
+    stated_value: Decimal | None = Field(
+        default=None, gt=0, max_digits=19, decimal_places=4, allow_inf_nan=False
+    )
     kind: Literal["trade", "split", "in_kind", "cash"]
     # False when the row moved something and the file's figures for it make no sense. Kept, because
     # a history with a hole in it must not be mistaken for a whole one.
@@ -260,6 +265,9 @@ class DailyClose(BaseModel):
     # ten-for-one split, 1 on an ordinary day. None when the source did not say.
     split_factor: Decimal | None = Field(default=None, gt=0, allow_inf_nan=False)
     source: str | None = None
+    # When the day ended, for what trades around the clock and has no closing bell. None for the
+    # rest: they close when the exchange does.
+    closes_at: datetime | None = None
 
 
 class ClosesResponse(BaseModel):

@@ -13,7 +13,6 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.locks.ReentrantLock;
-import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import llc.feelingfroggy.finances.ai.AiServiceClient;
 import llc.feelingfroggy.finances.ai.MarketDataClient;
@@ -47,10 +46,9 @@ public class CloseHistoryService {
     private static final Duration LONGEST_RUN = Duration.ofSeconds(15);
 
     private static final Logger log = LoggerFactory.getLogger(CloseHistoryService.class);
-    /** What the closes endpoint takes. A holding in a positions file can be called anything. */
-    private static final Pattern TICKER = Pattern.compile("^[A-Z0-9][A-Z0-9.\\-]{0,15}$");
 
     private final HoldingsWalkService walks;
+    private final SecurityNameService names;
     private final PriceLookupService lookups;
     private final MarketDataClient marketData;
     private final JdbcTemplate jdbc;
@@ -59,9 +57,10 @@ public class CloseHistoryService {
     /** The timer and a person can both start a run, and two at once would ask for the same symbols. */
     private final ReentrantLock running = new ReentrantLock();
 
-    public CloseHistoryService(HoldingsWalkService walks, PriceLookupService lookups, MarketDataClient marketData,
-                               JdbcTemplate jdbc, PlatformTransactionManager transactions, Clock clock) {
+    public CloseHistoryService(HoldingsWalkService walks, SecurityNameService names, PriceLookupService lookups,
+                               MarketDataClient marketData, JdbcTemplate jdbc, PlatformTransactionManager transactions, Clock clock) {
         this.walks = walks;
+        this.names = names;
         this.lookups = lookups;
         this.marketData = marketData;
         this.jdbc = jdbc;
@@ -70,7 +69,10 @@ public class CloseHistoryService {
         this.clock = clock;
     }
 
-    /** @param warnings what could not be asked for, in sentences. A clean no is not one. */
+    /**
+     * @param warnings what could not be asked for, and what the new prices showed to be wrong, in
+     *     sentences. A clean no is not one.
+     */
     public record Filled(int asked, List<String> warnings) {
     }
 
@@ -85,7 +87,11 @@ public class CloseHistoryService {
             return new Filled(0, List.of());
         }
         try {
-            return run(userId);
+            Filled filled = run(userId);
+            // What was said about a name can wait for exactly these prices.
+            var warnings = new ArrayList<>(filled.warnings());
+            warnings.addAll(names.check(userId));
+            return new Filled(filled.asked(), warnings);
         } finally {
             running.unlock();
         }
@@ -98,7 +104,7 @@ public class CloseHistoryService {
         int asked = 0;
         boolean secondRefused = false;
         for (Need need : due(userId, started)) {
-            if (!TICKER.matcher(need.symbol()).matches()) {
+            if (!Symbols.askable(need.symbol())) {
                 each.executeWithoutResult(t -> no(userId, need, "none", null, started));
                 continue;
             }
@@ -155,8 +161,12 @@ public class CloseHistoryService {
                 if (state == null) {
                     return true;
                 }
-                boolean done = "found".equals(state.outcome()) && state.covers(need) && !state.gaps();
-                return !done && !now.isBefore(state.askAgainAt());
+                boolean found = "found".equals(state.outcome());
+                if (found && !state.covers(need)) {
+                    // Days nobody has asked about. The wait was for the gaps in the days that were.
+                    return true;
+                }
+                return !(found && !state.gaps()) && !now.isBefore(state.askAgainAt());
             })
             // Over what is covered already as well, so a new answer never covers less than the last.
             .map(need -> {
@@ -173,13 +183,15 @@ public class CloseHistoryService {
     private void keep(Long userId, Need need, ClosesResponse answer, Instant spent, Instant now) {
         for (var close : answer.closes()) {
             jdbc.update("""
-                INSERT INTO daily_close (user_id, security_id, close_date, close, split_factor, source)
-                VALUES (?, ?, ?, ?, ?, ?)
+                INSERT INTO daily_close (user_id, security_id, close_date, close, split_factor, source, closes_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT (security_id, close_date) DO UPDATE
-                SET close = EXCLUDED.close, split_factor = EXCLUDED.split_factor, source = EXCLUDED.source
-                WHERE (daily_close.close, daily_close.split_factor, daily_close.source)
-                      IS DISTINCT FROM (EXCLUDED.close, EXCLUDED.split_factor, EXCLUDED.source)
-                """, userId, need.securityId(), close.date(), close.close(), close.splitFactor(), close.source());
+                SET close = EXCLUDED.close, split_factor = EXCLUDED.split_factor, source = EXCLUDED.source,
+                    closes_at = EXCLUDED.closes_at
+                WHERE (daily_close.close, daily_close.split_factor, daily_close.source, daily_close.closes_at)
+                      IS DISTINCT FROM (EXCLUDED.close, EXCLUDED.split_factor, EXCLUDED.source, EXCLUDED.closes_at)
+                """, userId, need.securityId(), close.date(), close.close(), close.splitFactor(), close.source(),
+                close.closesAt());
         }
         switch (answer.outcome()) {
             case "found" -> found(userId, need, answer.missing(), spent, now);

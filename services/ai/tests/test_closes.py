@@ -6,7 +6,7 @@ shows; the error shapes are not documented, so several plausible ones are covere
 
 import json
 import threading
-from datetime import date, datetime
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from typing import ClassVar
@@ -627,3 +627,134 @@ def test_the_fake_stack_walks_the_whole_path(monkeypatch):
     assert date.fromisoformat(fund["close_date"]) < datetime.now(NEW_YORK).date()
     assert body["second_source"] == "fake"
     assert body["not_carried"] == ["PLANTRUST"]
+
+
+# ---------- crypto pairs ----------
+
+
+def crypto_alpaca(answer, status=200, seen=None) -> AlpacaProvider:
+    def handler(request: httpx.Request) -> httpx.Response:
+        if seen is not None:
+            seen.append(request)
+        body = answer(request) if callable(answer) else answer
+        return httpx.Response(status, json=body)
+
+    return AlpacaProvider("k", "s", "https://a.test", transport=httpx.MockTransport(handler))
+
+
+def crypto_bar(stamp: str, close: float) -> dict:
+    return {"t": stamp, "o": 1, "h": 9, "l": 1, "c": close, "v": 0.01, "n": 4, "vw": 2.5}
+
+
+SAT, SUN = date(2026, 6, 6), date(2026, 6, 7)
+
+
+def test_crypto_closes_every_day_and_says_at_what_hour():
+    seen = []
+
+    def pages(request):
+        if "page_token" not in request.url.params:
+            return {
+                "bars": {"ZZC/USD": [crypto_bar("2026-06-06T05:00:00Z", 2.125)]},
+                "next_page_token": "more",
+            }
+        return {
+            "bars": {"ZZC/USD": [crypto_bar("2026-06-07T05:00:00Z", 2.25)]},
+            "next_page_token": None,
+        }
+
+    never = tiingo(lambda _: pytest.fail("the second source has no crypto here"))
+    answer = daily_closes(crypto_alpaca(pages, seen=seen), never, "ZZC/USD", SAT, SUN)
+
+    assert (answer.outcome, answer.missing, answer.second_asked) == ("found", [], False)
+    # A weekend, which is no holiday here.
+    assert [(c.date, c.close) for c in answer.closes] == [
+        (SAT, Decimal("2.125")),
+        (SUN, Decimal("2.25")),
+    ]
+    # Midnight in Chicago is one in the morning in New York.
+    assert answer.closes[0].closes_at == datetime(2026, 6, 7, 1, 0, tzinfo=NEW_YORK)
+    assert seen[0].url.path == "/v1beta3/crypto/us/bars"
+    assert dict(seen[0].url.params) == {
+        "symbols": "ZZC/USD",
+        "timeframe": "1Day",
+        "start": "2026-06-06T00:00:00Z",
+        "end": "2026-06-07T23:59:59Z",
+        "limit": "10000",
+        "sort": "asc",
+    }
+    assert seen[1].url.params["page_token"] == "more"
+
+
+@pytest.mark.parametrize(
+    ("stamp", "day", "ends"),
+    [
+        ("2026-01-05T06:00:00Z", date(2026, 1, 5), "2026-01-06T06:00:00+00:00"),  # Chicago
+        ("2026-01-05T05:00:00Z", date(2026, 1, 5), "2026-01-06T05:00:00+00:00"),  # New York
+        ("2026-01-05T00:00:00Z", date(2026, 1, 5), "2026-01-06T00:00:00+00:00"),  # UTC
+        # The clocks go forward this day, so it is 23 hours long.
+        ("2026-03-08T06:00:00Z", date(2026, 3, 8), "2026-03-09T05:00:00+00:00"),
+    ],
+)
+def test_the_hour_a_crypto_day_ends_comes_from_the_bar_itself(stamp, day, ends):
+    provider = crypto_alpaca({"bars": {"ZZC/USD": [crypto_bar(stamp, 2)]}})
+    (close,) = provider.closes("ZZC/USD", day, day)
+    assert close.date == day
+    assert close.closes_at.astimezone(UTC).isoformat() == ends
+
+
+def test_a_missing_crypto_day_is_named_and_a_day_not_over_is_left_out():
+    today = datetime.now(UTC).date()
+    bars = [
+        crypto_bar("2026-06-06T05:00:00Z", 2),
+        crypto_bar("2026-06-08T05:00:00Z", 3),
+        crypto_bar(f"{today}T06:00:00Z", 4),
+    ]
+    provider = crypto_alpaca({"bars": {"ZZC/USD": bars}})
+    assert daily_closes(provider, None, "ZZC/USD", SAT, date(2026, 6, 8)).missing == [SUN]
+    assert today not in {c.date for c in provider.closes("ZZC/USD", SAT, today)}
+
+
+@pytest.mark.parametrize(
+    ("status", "body", "outcome"),
+    [
+        (200, {"bars": {}, "next_page_token": None}, "nothing_in_range"),
+        (200, {"bars": None}, "nothing_in_range"),
+        (400, {"message": "code=400, message=invalid symbol: ZZC/USD"}, "not_carried"),
+        (400, {"message": "invalid symbol: ZZCUSD"}, "not_carried"),
+        (400, {"message": "end should not be before start"}, "could_not_ask"),
+        (403, {"message": "forbidden"}, "could_not_ask"),
+        (429, {"message": "too many requests"}, "could_not_ask"),
+        (500, {"message": "oops"}, "could_not_ask"),
+        # Nothing the documentation describes, so nothing is concluded from any of them.
+        (200, [], "could_not_ask"),
+        (200, {"bars": [crypto_bar("2026-06-06T05:00:00Z", 2)]}, "could_not_ask"),
+        (200, {"bars": {"OTHER/USD": []}}, "could_not_ask"),
+        (200, {"bars": {"ZZC/USD": [{"t": "2026-06-06T05:00:00Z"}]}}, "could_not_ask"),
+        (200, {"bars": {"ZZC/USD": [crypto_bar("soon", 2)]}}, "could_not_ask"),
+        (200, {"bars": {"ZZC/USD": [crypto_bar("2026-06-06T05:00:00Z", 0)]}}, "could_not_ask"),
+        (
+            200,
+            {"bars": {"ZZC/USD": [crypto_bar(f"2026-06-06T0{h}:00:00Z", 2) for h in (5, 6)]}},
+            "could_not_ask",
+        ),
+    ],
+)
+def test_the_three_outcomes_hold_for_crypto(status, body, outcome):
+    answer = daily_closes(crypto_alpaca(body, status), None, "ZZC/USD", SAT, SUN)
+    assert answer.outcome == outcome
+    assert (answer.detail is not None) == (outcome == "could_not_ask")
+
+
+def test_the_closes_endpoint_takes_a_crypto_pair(monkeypatch):
+    monkeypatch.setenv("MARKET_DATA_PROVIDER", "fake")
+    params = {"symbol": "zzc/usd", "start": "2026-06-06", "end": "2026-06-07"}
+    body = client.get("/market/closes", params=params).json()
+    assert (body["symbol"], body["outcome"], len(body["closes"])) == ("ZZC/USD", "found", 2)
+    assert body["closes"][0]["closes_at"] == "2026-06-07T05:00:00Z"
+    share = client.get("/market/closes", params={**params, "symbol": "AAPL", "end": "2026-06-08"})
+    assert share.json()["closes"][0]["closes_at"] is None
+    for nonsense in ("ZZC/", "/USD", "ZZC/USD/X", "../USD"):
+        assert (
+            client.get("/market/closes", params={**params, "symbol": nonsense}).status_code == 422
+        )

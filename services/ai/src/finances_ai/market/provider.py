@@ -44,6 +44,13 @@ CENT = Decimal("0.01")
 # When to stop starting requests for one refresh. With a 10 second timeout on the last of them and
 # 10 more for the second source, a refresh stays inside the 30 seconds the API waits.
 SECONDS_FOR_SNAPSHOTS = 8.0
+# A crypto pair as Alpaca and Fidelity both write one: ZZC/USD. The coin's letters alone can be a
+# fund's ticker.
+_CRYPTO = re.compile(r"^[A-Z0-9]{2,10}/[A-Z]{3,4}$")
+
+
+def is_crypto(symbol: str) -> bool:
+    return _CRYPTO.match(symbol) is not None
 
 
 class MarketDataError(RuntimeError):
@@ -101,6 +108,22 @@ def _day_range(start: date, end: date) -> tuple[datetime, datetime]:
         datetime.combine(start, time.min, NEW_YORK),
         datetime.combine(end, time.max, NEW_YORK),
     )
+
+
+def _day_ends(start: datetime) -> datetime:
+    """When a daily crypto bar that began at ``start`` ends.
+
+    Alpaca documents no hour for it. Its bars have been seen to begin at midnight in Chicago, so
+    whichever of these clocks reads midnight is taken at its word, which keeps the two days a year
+    that are not 24 hours long right as well. Anything else is a day later.
+    """
+    for zone in (ZoneInfo("America/Chicago"), NEW_YORK, UTC):
+        local = start.astimezone(zone)
+        if local.time() == time.min:
+            return datetime.combine(local.date() + timedelta(days=1), time.min, zone).astimezone(
+                UTC
+            )
+    return start + timedelta(days=1)
 
 
 def _as_closes(raw: list[Bar], split_adjusted: list[Bar], source: str) -> list[DailyClose]:
@@ -222,10 +245,12 @@ class FakeProvider:
         fixed price, both from the symbol and the day.
         """
         base = cls.price_of(symbol)[0]
+        crypto = is_crypto(symbol)
+        every = [start + timedelta(days=i) for i in range((end - start).days + 1)]
         phase = random.Random(symbol).uniform(0, 2 * math.pi)
         name, split_on, factor = cls.SPLITS
         out = []
-        for day in trading_days(start, end):
+        for day in every if crypto else trading_days(start, end):
             swell = 0.12 * math.sin(phase + 2 * math.pi * day.toordinal() / 300)
             noise = random.Random(f"{symbol}:{day}").uniform(-0.01, 0.01)
             price = base * Decimal(str(round(1 + swell + noise, 6)))
@@ -237,6 +262,11 @@ class FakeProvider:
                     close=max(CENT, price.quantize(CENT)),
                     split_factor=factor if symbol == name and day == split_on else 1,
                     source=cls.name,
+                    closes_at=_day_ends(
+                        datetime.combine(day, time.min, ZoneInfo("America/Chicago"))
+                    )
+                    if crypto
+                    else None,
                 )
             )
         return out
@@ -408,19 +438,95 @@ class AlpacaProvider:
         if response.status_code != 400:
             return set()
         _, found, named = response.text.partition("invalid symbol")
-        return set(re.findall(r"[A-Z0-9.\-]+", named)) & set(asked) if found else set()
+        return set(re.findall(r"[A-Z0-9.\-/]+", named)) & set(asked) if found else set()
 
     def closes(self, symbol: str, start: date, end: date) -> list[DailyClose] | None:
         # Unadjusted, where a backtest wants splits smoothed over: this is what a share was worth
         # that day, to be multiplied by the shares held that day. IEX's last trade, on the free
         # plan, which can differ by cents from the official close. The adjusted bars are asked for
         # as well, only to see where a split was.
+        if is_crypto(symbol):
+            return self._crypto_closes(symbol, start, end)
         days = _day_range(start, end)
         raw = self._bars(symbol, "1Day", *days, adjustment="raw")
         if not raw:
             return raw
         adjusted = self._bars(symbol, "1Day", *days, adjustment="split")
         return _as_closes(raw, adjusted or [], self.name)
+
+    def _crypto_closes(self, symbol: str, start: date, end: date) -> list[DailyClose] | None:
+        """``GET /v1beta3/crypto/us/bars`` (https://docs.alpaca.markets/reference/cryptobars-1).
+
+        A list of bars per symbol, in ``bars``, a page at a time. The documentation does not say
+        when a daily bar begins, so the hour comes from the bar's own stamp and travels with the
+        price as ``closes_at``. The date in UTC is the right one for a bar that begins at midnight
+        in UTC, New York or Chicago. A day that is not over has a bar too, and it is left out.
+
+        Written from the documentation, not from a live answer. Anything it does not describe is
+        "could not ask" and never a no.
+        """
+        params: dict[str, str | int] = {
+            "symbols": symbol,
+            "timeframe": "1Day",
+            "start": f"{start.isoformat()}T00:00:00Z",
+            "end": f"{end.isoformat()}T23:59:59Z",
+            "limit": 10_000,
+            "sort": "asc",
+        }
+        closes: dict[date, DailyClose] = {}
+        now = datetime.now(UTC)
+        for _ in range(60):
+            try:
+                response = self._client.get("/v1beta3/crypto/us/bars", params=params)
+            except httpx.HTTPError as exc:
+                raise MarketDataError(
+                    f"Alpaca could not be reached ({type(exc).__name__})"
+                ) from exc
+            if self._invalid(response, [symbol, symbol.replace("/", "")]):
+                return None
+            try:
+                body = self._read(response)
+            except ValueError as exc:
+                raise MarketDataError("Alpaca answered something that is not a bar list") from exc
+            for raw in self._crypto_rows(body, symbol):
+                close = self._crypto_close(raw)
+                if close.date in closes:
+                    raise MarketDataError(f"Alpaca sent two daily prices of {symbol} for one day")
+                closes[close.date] = close
+            token = body.get("next_page_token")
+            if not token:
+                return [c for _, c in sorted(closes.items()) if c.closes_at and c.closes_at <= now]
+            params["page_token"] = token
+        raise MarketDataError(f"Alpaca did not stop sending pages of {symbol} prices")
+
+    @staticmethod
+    def _crypto_rows(body: dict, symbol: str) -> list:
+        bars = body.get("bars")
+        if bars is None or bars == {}:
+            return []
+        rows = bars.get(symbol) if isinstance(bars, dict) else None
+        if not isinstance(rows, list):
+            raise MarketDataError(f"Alpaca answered without a list of prices for {symbol}")
+        return rows
+
+    def _crypto_close(self, raw: object) -> DailyClose:
+        malformed = MarketDataError("Alpaca sent a crypto price that could not be read")
+        if not isinstance(raw, dict):
+            raise malformed
+        try:
+            began = datetime.fromisoformat(str(raw.get("t")).replace("Z", "+00:00"))
+        except ValueError as exc:
+            raise malformed from exc
+        price = _decimal(raw.get("c"))
+        if began.tzinfo is None or price is None or not price.is_finite() or price <= 0:
+            raise malformed
+        return DailyClose(
+            date=began.astimezone(UTC).date(),
+            close=price,
+            split_factor=Decimal(1),
+            source=self.name,
+            closes_at=_day_ends(began),
+        )
 
     def bars(self, symbol: str, timeframe: str, start: datetime, end: datetime) -> list[Bar]:
         return self._bars(symbol, timeframe, start, end, adjustment="split") or []

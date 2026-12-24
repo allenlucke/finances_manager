@@ -363,7 +363,9 @@ def quotes() -> Any:
 def refresh_quotes() -> Any:
     """Fetch quotes now rather than waiting for the timer, and evaluate every alert against them.
 
-    Also fills in past closing prices for a few symbols, for ``net_worth_worked_history``.
+    Also fills in past closing prices for a few symbols, for ``net_worth_worked_history``, and
+    checks what ``match_security_name`` was told against them. One that the prices contradict is
+    dropped, and a warning says so.
 
     Returns how many were fetched and stored, the provider's warnings (a symbol it does not know
     is a warning, never a silent gap), and how many alerts fired. A 503 means no market-data
@@ -934,13 +936,67 @@ def net_worth_history(days: int = 90) -> Any:
 
 
 @mcp.tool(annotations=READS)
+def unmatched_security_names() -> Any:
+    """What brokerage histories call securities that nobody has matched to a symbol, and every match
+    that was said. ``net_worth_worked_history`` cannot go back past an unmatched name.
+
+    Each ``unmatched`` entry has the evidence to work out what it is: ``name`` and ``cusip`` as the
+    history writes them, how many rows, the first and last date, shares in and out, and ``prices``,
+    what its own rows paid for a share on each day. ``lastDropped`` says why the last try failed.
+    Only accounts with a positions file are here.
+
+    Each of ``matches`` has its ``status``: ``waiting`` (not checked, so not used yet),
+    ``confirmed`` or ``dropped``, with the check itself in ``evidence``.
+    """
+    return _guard(lambda: client().get("/api/v1/security-names"))
+
+
+@mcp.tool(annotations=WRITES)
+def match_security_name(
+    account_id: int, symbol: str, name: str | None = None, cusip: str | None = None
+) -> Any:
+    """Say that in this account's history, this name (or this CUSIP) is this symbol.
+
+    Give one of ``name`` and ``cusip``, copied from ``unmatched_security_names``. Prefer the CUSIP
+    when there is one. Never guess the symbol from the name alone: find out what the fund or company
+    is, and look at the entry's ``prices``. A fund's share classes trade within a percent of one
+    another, so the check cannot tell them apart; read the typical difference in ``evidence``, which
+    is about zero for the right one.
+
+    It is checked before it is used, against the symbol's closing prices on those days. A 422 says
+    the prices disagree, and nothing was kept. ``waiting`` means the prices are not in: call
+    ``refresh_quotes``, then ``unmatched_security_names`` to see if it was confirmed or dropped.
+    A symbol the app has never seen is fine, and so is one no longer traded.
+    """
+    body = {
+        "accountId": account_id,
+        "name": name,
+        "cusip": cusip,
+        "symbol": symbol,
+        "saidBy": "assistant",
+    }
+    return _guard(lambda: client().post("/api/v1/security-names/matches", body))
+
+
+@mcp.tool(annotations=REMOVES)
+def remove_security_name_match(match_id: int) -> Any:
+    """Take back a match, by its ``id`` in ``unmatched_security_names``. The name is unmatched again
+    and the account's history stops there again. Nothing in the ledger changes."""
+    result = _guard(lambda: client().delete(f"/api/v1/security-names/matches/{match_id}"))
+    if isinstance(result, dict) and "error" in result:
+        return result
+    return {"removed_match": match_id}
+
+
+@mcp.tool(annotations=READS)
 def net_worth_worked_history() -> Any:
     """What was owned on past days, worked out from the ledger as far back as it honestly goes.
 
     Three lines: ``banks`` (bank accounts and cards), ``netWorth`` (every account) and
     ``investments`` (the investment accounts known before their first positions file; null when no
     account has one). ``investments`` is NOT all investments: ``investmentNotes`` names every
-    account it leaves out and why, so say that when quoting it. Each line has its ``points``
+    account it leaves out and why, so say that when quoting it. A name
+    waiting to be matched is one for ``unmatched_security_names``. Each line has its ``points``
     (month ends, then every day for the last 90 days), the day it starts on, ``startReason`` saying
     why it starts there and which account's data starts last, and ``span``.
 

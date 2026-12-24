@@ -39,6 +39,7 @@ public class MovementService {
         private final Set<String> keys = new HashSet<>();
         private final List<Object[]> readNow = new ArrayList<>();
         private int added;
+        private int valued;
 
         private Keeper(Long userId, Long batchId) {
             this.userId = userId;
@@ -58,12 +59,20 @@ public class MovementService {
             keys.add(key);
             int inserted = jdbc.update("""
                 INSERT INTO security_movement (user_id, account_id, security_id, security_name, trade_date, kind,
-                                               quantity, cash, readable, description, import_batch_id, dedupe_key)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                                               quantity, cash, readable, description, import_batch_id, dedupe_key,
+                                               stated_value)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT (account_id, dedupe_key) DO NOTHING
                 """, userId, accountId, security(row), cut(row.securityName()), row.tradeDate(), row.kind(),
-                row.quantity(), row.cash(), row.readable(), row.description(), batchId, key);
+                row.quantity(), row.cash(), row.readable(), row.description(), batchId, key, row.statedValue());
             added += inserted;
+            if (inserted == 0 && row.statedValue() != null) {
+                // Kept before this figure was. It is no part of the identity, so the row is the same row.
+                valued += jdbc.update("""
+                    UPDATE security_movement SET stated_value = ?
+                    WHERE account_id = ? AND dedupe_key = ? AND stated_value IS NULL
+                    """, row.statedValue(), accountId, key);
+            }
             if (inserted > 0 && row.readable()) {
                 readNow.add(new Object[] {accountId, row.tradeDate(), row.description()});
             }
@@ -85,6 +94,11 @@ public class MovementService {
                     .forEach(hole -> jdbc.update("DELETE FROM security_movement WHERE id = ?", hole.getKey()));
             }
             return added;
+        }
+
+        /** How many rows already here were given the dollar figure beside their shares. */
+        public int valued() {
+            return valued;
         }
 
         private Long security(ParsedMovement row) {
