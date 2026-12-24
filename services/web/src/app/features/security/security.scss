@@ -17,7 +17,7 @@ table {
 form {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 16px;
   align-items: flex-start;
 }
 
@@ -40,7 +40,7 @@ form mat-form-field {
 .passphrase-form {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 16px;
   max-width: 420px;
   margin-top: 8px;
 }

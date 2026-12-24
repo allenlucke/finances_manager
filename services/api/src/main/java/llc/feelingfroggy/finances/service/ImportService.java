@@ -8,6 +8,7 @@ import llc.feelingfroggy.finances.ai.ParsedTransaction;
 import llc.feelingfroggy.finances.ai.ParseResult;
 import llc.feelingfroggy.finances.ai.PositionsResult;
 import llc.feelingfroggy.finances.domain.Account;
+import llc.feelingfroggy.finances.domain.Dates;
 import llc.feelingfroggy.finances.domain.Direction;
 import llc.feelingfroggy.finances.domain.DomainRuleViolation;
 import llc.feelingfroggy.finances.domain.Holding;
@@ -601,7 +602,7 @@ public class ImportService {
                 return;
             }
             notes.add("Replaced the checkpoint for " + account.getName() + " for the period ending "
-                + summary.periodEnd() + ": closing balance was " + current.getClosingBalance()
+                + Dates.date(summary.periodEnd()) + ": closing balance was " + current.getClosingBalance()
                 + ", now " + summary.closingBalance() + ". This file's running balances add up; "
                 + "the earlier figure came from a file read the wrong way round.");
             current.setClosingBalance(summary.closingBalance());

@@ -33,7 +33,7 @@ import tools.jackson.databind.JsonNode;
 @DisplayName("Giving, and money taken out of investments")
 class GivingWithdrawalsTest extends PostgresIntegrationTest {
 
-    private static final DateTimeFormatter LONG = DateTimeFormatter.ofPattern("MMMM d, yyyy", Locale.US);
+    private static final DateTimeFormatter LONG = DateTimeFormatter.ofPattern("MMM d, yyyy", Locale.US);
 
     @Autowired private JdbcTemplate jdbc;
     @LocalServerPort private int port;

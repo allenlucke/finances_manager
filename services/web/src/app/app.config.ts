@@ -11,6 +11,7 @@ import {
 } from '@angular/common/http';
 import { provideRouter } from '@angular/router';
 import { provideNativeDateAdapter } from '@angular/material/core';
+import { MAT_FORM_FIELD_DEFAULT_OPTIONS } from '@angular/material/form-field';
 import { authInterceptor } from './core/auth-interceptor';
 import { routes } from './app.routes';
 
@@ -20,6 +21,9 @@ export const appConfig: ApplicationConfig = {
     provideZonelessChangeDetection(),
     provideRouter(routes),
     provideNativeDateAdapter(),
+    // A field takes room for a hint or an error only when it has one. The default holds an empty
+    // line under every field, which set the buttons beside them low and the gaps by accident.
+    { provide: MAT_FORM_FIELD_DEFAULT_OPTIONS, useValue: { subscriptSizing: 'dynamic' } },
     provideHttpClient(
       withFetch(),
       // Matches the server: Spring Security writes XSRF-TOKEN (readable by script on purpose) and

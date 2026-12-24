@@ -81,6 +81,7 @@
                 [attr.viewBox]="'0 0 ' + chartWidth() + ' ' + chartHeight"
                 [attr.width]="chartWidth()"
                 [attr.height]="chartHeight"
+                [style.max-width.px]="chartWidth() * 1.8"
                 role="img"
                 aria-labelledby="trend-chart-title"
               >
@@ -121,44 +122,51 @@
             </div>
           </figure>
         }
-        <div class="table-scroll">
-          <table mat-table [dataSource]="months()">
-            <tr mat-header-row *matHeaderRowDef="columns"></tr>
-            <tr mat-row *matRowDef="let row; columns: columns"></tr>
-            <tr mat-footer-row *matFooterRowDef="columns"></tr>
-            <ng-container matColumnDef="month">
-              <th mat-header-cell *matHeaderCellDef>Month</th>
-              <td mat-cell *matCellDef="let row">
-                {{ monthLabel(row.month) }}
-                @if (!row.complete) {
-                  <span class="muted">so far</span>
-                }
-              </td>
-              <td mat-footer-cell *matFooterCellDef><strong>Average, full months</strong></td>
-            </ng-container>
-            <ng-container matColumnDef="income">
-              <th mat-header-cell *matHeaderCellDef class="amount">Came in</th>
-              <td mat-cell *matCellDef="let row" class="amount">{{ money(row.income) }}</td>
-              <td mat-footer-cell *matFooterCellDef class="amount">
-                <strong>{{ money(r.averageIncome) }}</strong>
-              </td>
-            </ng-container>
-            <ng-container matColumnDef="spending">
-              <th mat-header-cell *matHeaderCellDef class="amount">Went out</th>
-              <td mat-cell *matCellDef="let row" class="amount">{{ money(row.spending) }}</td>
-              <td mat-footer-cell *matFooterCellDef class="amount">
-                <strong>{{ money(r.averageSpending) }}</strong>
-              </td>
-            </ng-container>
-            <ng-container matColumnDef="kept">
-              <th mat-header-cell *matHeaderCellDef class="amount">Kept</th>
-              <td mat-cell *matCellDef="let row" class="amount">{{ money(row.kept) }}</td>
-              <td mat-footer-cell *matFooterCellDef class="amount">
-                <strong>{{ money(r.averageKept) }}</strong>
-              </td>
-            </ng-container>
-          </table>
-        </div>
+        @if (months().length === 0) {
+          <p class="muted">Nothing is on record for these books in these months.</p>
+        } @else {
+          <div class="table-scroll">
+            <table mat-table [dataSource]="months()">
+              <tr mat-header-row *matHeaderRowDef="columns"></tr>
+              <tr mat-row *matRowDef="let row; columns: columns"></tr>
+              <tr mat-footer-row *matFooterRowDef="columns"></tr>
+              <ng-container matColumnDef="month">
+                <th mat-header-cell *matHeaderCellDef>Month</th>
+                <td mat-cell *matCellDef="let row">
+                  {{ monthLabel(row.month) }}
+                  @if (!row.complete) {
+                    <span class="muted">so far</span>
+                  }
+                </td>
+                <td mat-footer-cell *matFooterCellDef><strong>Average, full months</strong></td>
+              </ng-container>
+              <ng-container matColumnDef="income">
+                <th mat-header-cell *matHeaderCellDef class="amount">Came in</th>
+                <td mat-cell *matCellDef="let row" class="amount">{{ money(row.income) }}</td>
+                <td mat-footer-cell *matFooterCellDef class="amount">
+                  <strong>{{ money(r.averageIncome) }}</strong>
+                </td>
+              </ng-container>
+              <ng-container matColumnDef="spending">
+                <th mat-header-cell *matHeaderCellDef class="amount">Went out</th>
+                <td mat-cell *matCellDef="let row" class="amount">{{ money(row.spending) }}</td>
+                <td mat-footer-cell *matFooterCellDef class="amount">
+                  <strong>{{ money(r.averageSpending) }}</strong>
+                </td>
+              </ng-container>
+              <ng-container matColumnDef="kept">
+                <th mat-header-cell *matHeaderCellDef class="amount">Kept</th>
+                <td mat-cell *matCellDef="let row" class="amount">{{ money(row.kept) }}</td>
+                <td mat-footer-cell *matFooterCellDef class="amount">
+                  <strong>{{ money(r.averageKept) }}</strong>
+                </td>
+              </ng-container>
+            </table>
+          </div>
+          @if (unrecorded(); as note) {
+            <p class="muted small unrecorded">{{ note }}</p>
+          }
+        }
       </mat-card-content>
     </mat-card>
 

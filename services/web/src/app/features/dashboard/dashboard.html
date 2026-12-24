@@ -88,7 +88,7 @@
           <div class="alert-row">
             <span>
               <strong>{{ accountName(row.accountId) }}</strong>
-              <span class="muted"> · period ending {{ row.periodEnd }}</span>
+              <span class="muted"> · period ending {{ shortDate(row.periodEnd) }}</span>
               @if (row.baseline === 'full_history') {
                 <!-- Text, not a tooltip: a tooltip on a plain span needs a mouse and a focusable
                      host, and this is the one sentence that stops a correct ledger being read as
@@ -100,7 +100,7 @@
                 </span>
               }
             </span>
-            <span [class]="amountClass(row.difference)">{{ money(row.difference) }}</span>
+            <strong class="amount">{{ money(row.difference) }}</strong>
             <span class="alert-actions">
               <a
                 mat-button
@@ -118,7 +118,7 @@
                   'Remove the checkpoint for ' +
                   accountName(row.accountId) +
                   ' ending ' +
-                  row.periodEnd
+                  shortDate(row.periodEnd)
                 "
               >
                 Remove checkpoint
@@ -152,7 +152,7 @@
                 <td mat-cell *matCellDef="let account">
                   {{ account.name }}
                   @if (account.balanceSource === 'holdings') {
-                    <span class="muted as-of"> as of {{ account.balanceAsOf }}</span>
+                    <div class="muted as-of">as of {{ shortDate(account.balanceAsOf) }}</div>
                   }
                 </td>
               </ng-container>

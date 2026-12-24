@@ -2,7 +2,7 @@
   <h1 class="page-title">Accounts</h1>
 
   <div class="grid">
-    <mat-card>
+    <mat-card class="balances">
       <mat-card-header>
         <mat-card-title><h2 class="card-title">Balances</h2></mat-card-title>
         <mat-card-subtitle>
@@ -24,7 +24,7 @@
           <p class="muted">No accounts yet.</p>
         } @else if (accounts.value()) {
           <div class="table-scroll">
-            <table mat-table [dataSource]="accounts.value()!">
+            <table mat-table class="phone-list" [dataSource]="accounts.value()!">
               <tr mat-header-row *matHeaderRowDef="columns"></tr>
               <tr
                 mat-row
@@ -34,45 +34,46 @@
 
               <ng-container matColumnDef="name">
                 <th mat-header-cell *matHeaderCellDef>Account</th>
-                <td mat-cell *matCellDef="let account">{{ account.name }}</td>
+                <td mat-cell *matCellDef="let account" class="cell-main">{{ account.name }}</td>
               </ng-container>
 
               <ng-container matColumnDef="type">
                 <th mat-header-cell *matHeaderCellDef>Type</th>
-                <td mat-cell *matCellDef="let account" class="muted">
+                <td mat-cell *matCellDef="let account" class="muted cell-left">
                   {{ typeLabel(account.accountType) }}
+                  @if (account.mask) {
+                    <span class="nowrap">••••{{ account.mask }}</span>
+                  }
                 </td>
               </ng-container>
 
               <ng-container matColumnDef="entity">
                 <th mat-header-cell *matHeaderCellDef>Books</th>
-                <td mat-cell *matCellDef="let account" class="muted">
+                <td mat-cell *matCellDef="let account" class="muted cell-wide">
                   {{ entityName(account.ledgerEntityId) }}
-                </td>
-              </ng-container>
-
-              <ng-container matColumnDef="owner">
-                <th mat-header-cell *matHeaderCellDef>Whose</th>
-                <td mat-cell *matCellDef="let account" class="muted">{{ account.owner || '—' }}</td>
-              </ng-container>
-
-              <ng-container matColumnDef="mask">
-                <th mat-header-cell *matHeaderCellDef>Number</th>
-                <td mat-cell *matCellDef="let account" class="muted">
-                  {{ account.mask ? '••••' + account.mask : '—' }}
+                  @if (account.owner) {
+                    <div class="as-of">{{ account.owner }}</div>
+                  }
                 </td>
               </ng-container>
 
               <ng-container matColumnDef="balance">
                 <th mat-header-cell *matHeaderCellDef class="amount">Balance</th>
-                <td mat-cell *matCellDef="let account" [class]="amountClass(account.balance)">
+                <td
+                  mat-cell
+                  *matCellDef="let account"
+                  class="cell-figure"
+                  [class]="amountClass(account.balance)"
+                >
                   {{ money(account.balance) }}
                   @if (account.balanceSource === 'holdings') {
                     <!-- A market value is only as current as the last positions file. Shown,
                          not hidden: a stale figure with a date beats a fresh-looking wrong one. -->
-                    <div class="muted as-of">as of {{ account.balanceAsOf }}</div>
+                    <div class="muted as-of">as of {{ shortDate(account.balanceAsOf) }}</div>
                   } @else if (account.balanceSource === 'checkpoint') {
-                    <div class="muted as-of">from the {{ account.balanceAsOf }} balance</div>
+                    <div class="muted as-of">
+                      from the {{ shortDate(account.balanceAsOf) }} balance
+                    </div>
                   } @else if (account.transactionCount > 0) {
                     <!-- Rows with nothing to start from. Right only if the first one is the day the
                          account opened, and nobody can see that from the figure. -->
@@ -83,7 +84,7 @@
 
               <ng-container matColumnDef="actions">
                 <th mat-header-cell *matHeaderCellDef></th>
-                <td mat-cell *matCellDef="let account">
+                <td mat-cell *matCellDef="let account" class="cell-side">
                   <button
                     mat-button
                     type="button"
@@ -100,189 +101,206 @@
       </mat-card-content>
     </mat-card>
 
-    @if (editing(); as account) {
+    <div class="side">
+      @if (editing(); as account) {
+        <mat-card #editCard class="edit-card">
+          <mat-card-header>
+            <mat-card-title
+              ><h2 class="card-title">Edit {{ account.name }}</h2></mat-card-title
+            >
+          </mat-card-header>
+          <mat-card-content>
+            @if (notice(); as notice) {
+              <p class="state-error-inline" role="alert">{{ notice }}</p>
+            }
+            <form [formGroup]="balanceForm" (ngSubmit)="saveBalance()" class="edit-block">
+              <p class="muted">
+                Set the balance when no file gives one: a card, a 401(k), a house. Transactions
+                after that day are added to it.
+              </p>
+              <mat-form-field appearance="outline">
+                <mat-label>{{ owes(account) ? 'Amount owed' : 'Balance or value' }}</mat-label>
+                <input matInput formControlName="amount" inputmode="decimal" placeholder="0.00" />
+              </mat-form-field>
+              <mat-form-field appearance="outline">
+                <mat-label>At the end of</mat-label>
+                <input matInput type="date" formControlName="asOf" />
+              </mat-form-field>
+              <button mat-flat-button type="submit" [disabled]="balanceForm.invalid || saving()">
+                Set balance
+              </button>
+            </form>
+            <form [formGroup]="editForm" (ngSubmit)="saveEdit()">
+              <mat-form-field appearance="outline">
+                <mat-label>Account name</mat-label>
+                <input matInput formControlName="name" />
+              </mat-form-field>
+              <mat-form-field appearance="outline">
+                <mat-label>Kind of account</mat-label>
+                <mat-select formControlName="accountType">
+                  @for (type of accountTypes; track type.value) {
+                    <mat-option [value]="type.value">{{ type.label }}</mat-option>
+                  }
+                </mat-select>
+              </mat-form-field>
+              <mat-form-field appearance="outline">
+                <mat-label>Set of books</mat-label>
+                <mat-select formControlName="ledgerEntityId">
+                  @for (entity of entities.value() ?? []; track entity.id) {
+                    <mat-option [value]="entity.id">{{ booksLabel(entity) }}</mat-option>
+                  }
+                </mat-select>
+              </mat-form-field>
+              <mat-form-field appearance="outline">
+                <mat-label>Whose account</mat-label>
+                <input matInput formControlName="owner" />
+              </mat-form-field>
+              <mat-form-field appearance="outline">
+                <mat-label>Last four</mat-label>
+                <input matInput formControlName="mask" inputmode="numeric" maxlength="4" />
+              </mat-form-field>
+              <mat-checkbox formControlName="active">Still open</mat-checkbox>
+              <button mat-stroked-button type="submit" [disabled]="editForm.invalid || saving()">
+                Save changes
+              </button>
+              <button mat-button type="button" (click)="editing.set(null)">Cancel</button>
+            </form>
+          </mat-card-content>
+        </mat-card>
+      }
+
       <mat-card>
         <mat-card-header>
-          <mat-card-title
-            ><h2 class="card-title">Edit {{ account.name }}</h2></mat-card-title
-          >
+          <mat-card-title><h2 class="card-title">Add an account</h2></mat-card-title>
         </mat-card-header>
         <mat-card-content>
-          @if (notice(); as notice) {
-            <p class="state-error-inline" role="alert">{{ notice }}</p>
-          }
-          <form [formGroup]="balanceForm" (ngSubmit)="saveBalance()" class="edit-block">
-            <p class="muted">
-              Set the balance when no file gives one: a card, a 401(k), a house. Transactions after
-              that day are added to it.
-            </p>
+          <form [formGroup]="form" (ngSubmit)="submit()">
             <mat-form-field appearance="outline">
-              <mat-label>{{ owes(account) ? 'Amount owed' : 'Balance or value' }}</mat-label>
-              <input matInput formControlName="amount" inputmode="decimal" placeholder="0.00" />
+              <mat-label>Name</mat-label>
+              <input matInput formControlName="name" placeholder="Everyday card" />
             </mat-form-field>
+
             <mat-form-field appearance="outline">
-              <mat-label>At the end of</mat-label>
-              <input matInput type="date" formControlName="asOf" />
-            </mat-form-field>
-            <button mat-flat-button type="submit" [disabled]="balanceForm.invalid || saving()">
-              Set balance
-            </button>
-          </form>
-          <form [formGroup]="editForm" (ngSubmit)="saveEdit()">
-            <mat-form-field appearance="outline">
-              <mat-label>Account name</mat-label>
-              <input matInput formControlName="name" />
-            </mat-form-field>
-            <mat-form-field appearance="outline">
-              <mat-label>Kind of account</mat-label>
+              <mat-label>Type</mat-label>
               <mat-select formControlName="accountType">
                 @for (type of accountTypes; track type.value) {
                   <mat-option [value]="type.value">{{ type.label }}</mat-option>
                 }
               </mat-select>
             </mat-form-field>
+
             <mat-form-field appearance="outline">
-              <mat-label>Set of books</mat-label>
+              <mat-label>Books</mat-label>
               <mat-select formControlName="ledgerEntityId">
                 @for (entity of entities.value() ?? []; track entity.id) {
                   <mat-option [value]="entity.id">{{ booksLabel(entity) }}</mat-option>
                 }
               </mat-select>
             </mat-form-field>
+
             <mat-form-field appearance="outline">
-              <mat-label>Whose account</mat-label>
-              <input matInput formControlName="owner" />
-            </mat-form-field>
-            <mat-form-field appearance="outline">
-              <mat-label>Last four</mat-label>
+              <mat-label>Last four digits</mat-label>
               <input matInput formControlName="mask" inputmode="numeric" maxlength="4" />
+              <mat-hint>Optional. Only the last four are ever stored.</mat-hint>
             </mat-form-field>
-            <mat-checkbox formControlName="active">Still open</mat-checkbox>
-            <button mat-stroked-button type="submit" [disabled]="editForm.invalid || saving()">
-              Save changes
+
+            <mat-form-field appearance="outline">
+              <mat-label>Whose</mat-label>
+              <input matInput formControlName="owner" placeholder="You, your spouse, Joint" />
+            </mat-form-field>
+
+            <button mat-flat-button type="submit" [disabled]="form.invalid || saving()">
+              <mat-icon aria-hidden="true" fontSet="material-symbols-outlined">add</mat-icon>
+              Add account
             </button>
-            <button mat-button type="button" (click)="editing.set(null)">Cancel</button>
           </form>
         </mat-card-content>
       </mat-card>
-    }
+    </div>
 
-    <mat-card>
-      <mat-card-header>
-        <mat-card-title><h2 class="card-title">Add an account</h2></mat-card-title>
-      </mat-card-header>
-      <mat-card-content>
-        <form [formGroup]="form" (ngSubmit)="submit()">
-          <mat-form-field appearance="outline">
-            <mat-label>Name</mat-label>
-            <input matInput formControlName="name" placeholder="Chase Sapphire" />
-          </mat-form-field>
-
-          <mat-form-field appearance="outline">
-            <mat-label>Type</mat-label>
-            <mat-select formControlName="accountType">
-              @for (type of accountTypes; track type.value) {
-                <mat-option [value]="type.value">{{ type.label }}</mat-option>
+    <div class="holdings-column">
+      @if (holdings.error()) {
+        <p class="state-error-inline" role="alert">{{ holdings.error() }}</p>
+      }
+      @for (group of holdingsByAccount(); track group.account.id) {
+        <mat-card class="holdings">
+          <mat-card-header>
+            <mat-card-title>
+              <h2 class="card-title">{{ group.account.name }}</h2>
+            </mat-card-title>
+            <mat-card-subtitle>
+              Holdings as of {{ shortDate(group.asOf) }} · market value
+              <span [class]="amountClass(group.account.balance)">{{
+                money(group.account.balance)
+              }}</span>
+              @if (group.account.costBasis !== null) {
+                <span class="muted"> · cost {{ money(group.account.costBasis) }}</span>
+              } @else {
+                <!-- Text, not a tooltip on a plain span: a tooltip needs a mouse and a focusable host. -->
+                <span class="muted">
+                  · cost not fully known, because not every position reported a basis</span
+                >
               }
-            </mat-select>
-          </mat-form-field>
+            </mat-card-subtitle>
+          </mat-card-header>
+          <mat-card-content>
+            <div class="table-scroll">
+              <table mat-table class="phone-list" [dataSource]="group.rows">
+                <tr mat-header-row *matHeaderRowDef="holdingColumns"></tr>
+                <tr mat-row *matRowDef="let row; columns: holdingColumns"></tr>
 
-          <mat-form-field appearance="outline">
-            <mat-label>Books</mat-label>
-            <mat-select formControlName="ledgerEntityId">
-              @for (entity of entities.value() ?? []; track entity.id) {
-                <mat-option [value]="entity.id">{{ booksLabel(entity) }}</mat-option>
-              }
-            </mat-select>
-          </mat-form-field>
-
-          <mat-form-field appearance="outline">
-            <mat-label>Last four digits</mat-label>
-            <input matInput formControlName="mask" inputmode="numeric" maxlength="4" />
-            <mat-hint>Optional. Only the last four are ever stored.</mat-hint>
-          </mat-form-field>
-
-          <mat-form-field appearance="outline">
-            <mat-label>Whose</mat-label>
-            <input matInput formControlName="owner" placeholder="You, your spouse, Joint" />
-          </mat-form-field>
-
-          <button mat-flat-button type="submit" [disabled]="form.invalid || saving()">
-            <mat-icon aria-hidden="true" fontSet="material-symbols-outlined">add</mat-icon>
-            Add account
-          </button>
-        </form>
-      </mat-card-content>
-    </mat-card>
+                <ng-container matColumnDef="symbol">
+                  <th mat-header-cell *matHeaderCellDef>Holding</th>
+                  <td mat-cell *matCellDef="let row" class="cell-main">
+                    <strong>{{ row.symbol }}</strong>
+                    @if (row.name) {
+                      <span class="muted"> {{ row.name }}</span>
+                    }
+                    @if (row.cash) {
+                      <span class="muted"> · cash</span>
+                    }
+                  </td>
+                </ng-container>
+                <ng-container matColumnDef="quantity">
+                  <th mat-header-cell *matHeaderCellDef class="amount">Quantity</th>
+                  <td
+                    mat-cell
+                    *matCellDef="let row"
+                    class="amount muted cell-left"
+                    data-label="Quantity"
+                  >
+                    {{ row.quantity === null ? '—' : row.quantity }}
+                  </td>
+                </ng-container>
+                <ng-container matColumnDef="price">
+                  <th mat-header-cell *matHeaderCellDef class="amount">Price</th>
+                  <td mat-cell *matCellDef="let row" class="amount muted cell-wide">
+                    {{ row.lastPrice === null ? '—' : money(row.lastPrice) }}
+                  </td>
+                </ng-container>
+                <ng-container matColumnDef="value">
+                  <th mat-header-cell *matHeaderCellDef class="amount">Value</th>
+                  <td mat-cell *matCellDef="let row" class="amount cell-figure">
+                    {{ money(row.marketValue) }}
+                  </td>
+                </ng-container>
+                <ng-container matColumnDef="gain">
+                  <th mat-header-cell *matHeaderCellDef class="amount">Gain</th>
+                  <td
+                    mat-cell
+                    *matCellDef="let row"
+                    class="cell-side"
+                    data-label="Gain"
+                    [class]="amountClass(row.totalGainLoss)"
+                  >
+                    {{ row.totalGainLoss === null ? '—' : money(row.totalGainLoss) }}
+                  </td>
+                </ng-container>
+              </table>
+            </div>
+          </mat-card-content>
+        </mat-card>
+      }
+    </div>
   </div>
-
-  @if (holdings.error()) {
-    <p class="state-error-inline" role="alert">{{ holdings.error() }}</p>
-  }
-  @for (group of holdingsByAccount(); track group.account.id) {
-    <mat-card class="holdings">
-      <mat-card-header>
-        <mat-card-title>
-          <h2 class="card-title">{{ group.account.name }}</h2>
-        </mat-card-title>
-        <mat-card-subtitle>
-          Holdings as of {{ group.asOf }} · market value
-          <span [class]="amountClass(group.account.balance)">{{
-            money(group.account.balance)
-          }}</span>
-          @if (group.account.costBasis !== null) {
-            <span class="muted"> · cost {{ money(group.account.costBasis) }}</span>
-          } @else {
-            <!-- Text, not a tooltip on a plain span: a tooltip needs a mouse and a focusable host. -->
-            <span class="muted">
-              · cost not fully known, because not every position reported a basis</span
-            >
-          }
-        </mat-card-subtitle>
-      </mat-card-header>
-      <mat-card-content>
-        <div class="table-scroll">
-          <table mat-table [dataSource]="group.rows">
-            <tr mat-header-row *matHeaderRowDef="holdingColumns"></tr>
-            <tr mat-row *matRowDef="let row; columns: holdingColumns"></tr>
-
-            <ng-container matColumnDef="symbol">
-              <th mat-header-cell *matHeaderCellDef>Holding</th>
-              <td mat-cell *matCellDef="let row">
-                <strong>{{ row.symbol }}</strong>
-                @if (row.name) {
-                  <span class="muted"> {{ row.name }}</span>
-                }
-                @if (row.cash) {
-                  <span class="muted"> · cash</span>
-                }
-              </td>
-            </ng-container>
-            <ng-container matColumnDef="quantity">
-              <th mat-header-cell *matHeaderCellDef class="amount">Quantity</th>
-              <td mat-cell *matCellDef="let row" class="amount muted">
-                {{ row.quantity === null ? '—' : row.quantity }}
-              </td>
-            </ng-container>
-            <ng-container matColumnDef="price">
-              <th mat-header-cell *matHeaderCellDef class="amount">Price</th>
-              <td mat-cell *matCellDef="let row" class="amount muted">
-                {{ row.lastPrice === null ? '—' : money(row.lastPrice) }}
-              </td>
-            </ng-container>
-            <ng-container matColumnDef="value">
-              <th mat-header-cell *matHeaderCellDef class="amount">Value</th>
-              <td mat-cell *matCellDef="let row" class="amount">{{ money(row.marketValue) }}</td>
-            </ng-container>
-            <ng-container matColumnDef="gain">
-              <th mat-header-cell *matHeaderCellDef class="amount">Gain</th>
-              <td mat-cell *matCellDef="let row" [class]="amountClass(row.totalGainLoss)">
-                {{ row.totalGainLoss === null ? '—' : money(row.totalGainLoss) }}
-              </td>
-            </ng-container>
-          </table>
-        </div>
-      </mat-card-content>
-    </mat-card>
-  }
 </div>

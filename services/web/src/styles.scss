@@ -143,7 +143,7 @@ body {
 
 // Cards stacked straight down a page touched each other. Cards inside a grid get its gap instead.
 .page > mat-card:not(:last-child),
-.page > :not(.grid):not(.page-head) > mat-card:not(:last-child) {
+.page > :not(.grid):not(.headline-row):not(.page-head) > mat-card:not(:last-child) {
   margin-bottom: 16px;
 }
 
@@ -156,6 +156,44 @@ body {
   --mat-table-row-item-container-height: 44px;
   --mat-table-header-container-height: 44px;
   --mat-table-footer-container-height: 44px;
+  // The theme's outline is as dark as text; between rows it made a grid of what is a list.
+  --mat-table-row-item-outline-color: var(--mat-sys-outline-variant);
+}
+
+// Whatever a row can have done to it sits against the right edge, in line from row to row.
+.mat-mdc-table .mat-mdc-cell.mat-column-actions {
+  text-align: right;
+  white-space: nowrap;
+
+  // A switch, a word and an icon each brought a baseline of its own.
+  > .mat-mdc-button-base,
+  > .mat-mdc-slide-toggle {
+    vertical-align: middle;
+  }
+}
+
+// A cell is a cell: laid out as a flex box it lost its height, and its line broke from the row's.
+.mat-mdc-table .mat-mdc-cell.row-actions {
+  display: table-cell;
+}
+
+// Links in running text. The browser's own blue belongs to neither scheme.
+.page a:not(.mdc-button) {
+  color: var(--mat-sys-primary);
+}
+
+.page .state-error a:not(.mdc-button) {
+  color: inherit;
+}
+
+// The first paragraph under a heading already has the heading's space above it.
+.mat-mdc-card .mat-mdc-card-content > p:first-child {
+  margin-top: 0;
+}
+
+// The words ran into the switch.
+.mat-mdc-slide-toggle .mdc-label:not(:empty) {
+  padding-left: 12px;
 }
 
 // An over-budget category must not look like one comfortably under — it is the single signal the
@@ -322,5 +360,164 @@ body {
   .mat-mdc-table .mat-mdc-footer-cell {
     padding: 4px 6px;
     font-size: 0.8125rem;
+  }
+}
+
+// --- Tables that become lists on a phone ----------------------------------------------------------
+// A phone has room for two columns, and a table with six hid its amounts and its buttons behind a
+// sideways scroll nobody would think to try. `phone-list` on the table turns each row into a small
+// block: what it is and its one figure on the first line, two quieter facts beneath, and the rest
+// on lines of their own. A cell whose bare value would be a riddle without its column heading
+// carries `data-label`, which is shown only here.
+//
+//   cell-main     the name of the thing          cell-figure   its one number, or its switch
+//   cell-left     second line, left              cell-side     second line, right
+//   cell-line     a later line's left half       cell-actions  buttons, to the right (and `beside`)
+//   cell-wide     desktop only                   cell-none     an empty value, not worth a line
+@media (max-width: 700px) {
+  table.phone-list {
+    display: block;
+
+    tbody {
+      display: block;
+    }
+
+    .mat-mdc-header-row {
+      // Still read out as column headers; only taken off the screen.
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+    }
+
+    .mat-mdc-row {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      gap: 2px 12px;
+      height: auto;
+      padding: 10px 0;
+      border-bottom: 1px solid var(--mat-sys-outline-variant);
+
+      &:last-child {
+        border-bottom: 0;
+      }
+    }
+
+    .mat-mdc-cell {
+      order: 4;
+      grid-column: 1 / -1;
+      min-width: 0;
+      padding: 0;
+      border: 0;
+      font-size: 0.8125rem;
+      overflow-wrap: anywhere;
+    }
+
+    .cell-main {
+      order: 0;
+      grid-column: 1;
+      font-size: 0.875rem;
+      font-weight: 500;
+
+      > div,
+      > .muted {
+        font-weight: 400;
+      }
+    }
+
+    .cell-figure {
+      order: 1;
+      grid-column: 2;
+      justify-self: end;
+      text-align: right;
+      font-size: 0.875rem;
+    }
+
+    .cell-left,
+    .cell-side {
+      align-self: center;
+    }
+
+    .cell-left {
+      order: 2;
+      grid-column: 1;
+      color: var(--mat-sys-on-surface-variant);
+    }
+
+    .cell-side {
+      order: 3;
+      grid-column: 2;
+      justify-self: end;
+      text-align: right;
+    }
+
+    // Money is right-aligned everywhere else; on a line of its own that left it far from its label.
+    .mat-mdc-cell.amount:not(.cell-figure):not(.cell-side) {
+      text-align: left;
+    }
+
+    .cell-actions {
+      order: 5;
+      justify-self: end;
+    }
+
+    // A last fact and the buttons on one line, where both are short.
+    .cell-line {
+      grid-column: 1;
+      align-self: center;
+    }
+
+    .cell-actions.beside {
+      order: 4;
+      grid-column: 2;
+    }
+
+    // Nothing to say: "Target —" is a riddle that a table's empty column is not.
+    .cell-wide,
+    .cell-none {
+      display: none;
+    }
+
+    [data-label]::before {
+      content: attr(data-label) ' ';
+      color: var(--mat-sys-on-surface-variant);
+      font-weight: 400;
+    }
+  }
+}
+
+// Fields in a row on a desk are two to a line on a phone, all one width; a name or a note takes the
+// whole line. At their desk widths they made a ragged staircase.
+@media (max-width: 700px) {
+  .page form.inline-form {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+    align-items: start;
+  }
+
+  // Twice over, to outrank the width a screen gives the same field on a desk.
+  .page form.inline-form.inline-form > .mat-mdc-form-field.mat-mdc-form-field {
+    width: 100%;
+    min-width: 0;
+
+    &.title,
+    &.note,
+    &.name {
+      grid-column: 1 / -1;
+    }
+  }
+
+  .page form.inline-form > button {
+    justify-self: start;
+    align-self: center;
+  }
+}
+
+// Three figures, two to a line: the last takes the line it is on rather than half of it.
+@media (max-width: 700px) {
+  .page .headline-row > :last-child:nth-child(odd) {
+    grid-column: 1 / -1;
   }
 }

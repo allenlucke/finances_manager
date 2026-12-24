@@ -2,7 +2,6 @@ package llc.feelingfroggy.finances.service;
 
 import java.time.Clock;
 import java.time.LocalDate;
-import java.time.format.DateTimeFormatter;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -10,6 +9,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import llc.feelingfroggy.finances.domain.Dates;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 
@@ -38,7 +38,6 @@ public class RefreshService {
     /** Asked-for ranges reach back past the last check: late postings land there, and repeats are dropped on import. */
     static final int OVERLAP_DAYS = 7;
 
-    private static final DateTimeFormatter LONG_DATE = DateTimeFormatter.ofPattern("MMMM d, uuuu", Locale.US);
 
     /**
      * @param lastChecked the last day anything was brought in for the account; null if never
@@ -130,7 +129,7 @@ public class RefreshService {
 
     private static String since(LocalDate last) {
         return last == null ? "as far back as the site offers"
-            : "from " + last.minusDays(OVERLAP_DAYS).format(LONG_DATE);
+            : "from " + Dates.date(last.minusDays(OVERLAP_DAYS));
     }
 
     private static String ask(String name, String mask, String type, LocalDate last, LocalDate today) {
@@ -215,7 +214,7 @@ public class RefreshService {
 
     private static String prompt(List<AtSite> accounts, LocalDate today) {
         var lines = new ArrayList<String>();
-        lines.add("Please collect new financial files for me. Today is " + today.format(LONG_DATE) + ".");
+        lines.add("Please collect new financial files for me. Today is " + Dates.date(today) + ".");
         lines.add("");
         lines.add("Rules for the whole task:");
         lines.add("- Use the browser where I am already signed in, and open your own new tab for each site.");

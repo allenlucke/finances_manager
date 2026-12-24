@@ -369,9 +369,10 @@ public class ReportController {
         int waiting = 0;
         for (int i = 0; i <= span; i++) {
             boolean complete = i < span;
+            boolean onRecord = recordsFrom != null && !first.plusMonths(i).isBefore(recordsFrom);
             rows.add(new MonthOverTime(first.plusMonths(i), income[i], spending[i], income[i].subtract(spending[i]),
-                uncategorizedOut[i], uncategorizedIn[i], uncategorizedCount[i], complete));
-            if (complete && recordsFrom != null && !first.plusMonths(i).isBefore(recordsFrom)) {
+                uncategorizedOut[i], uncategorizedIn[i], uncategorizedCount[i], complete, onRecord));
+            if (complete && onRecord) {
                 counted++;
                 incomeSum = incomeSum.add(income[i]);
                 spendingSum = spendingSum.add(spending[i]);
@@ -400,10 +401,14 @@ public class ReportController {
         return "$" + String.format(java.util.Locale.US, "%,.2f", amount);
     }
 
-    /** @param complete false for the month under way, which the averages leave out */
+    /**
+     * @param complete false for the month under way, which the averages leave out
+     * @param onRecord false for a month before the first row of these books: its zeros mean "nobody
+     *                 knows", and a screen must not show them as money
+     */
     public record MonthOverTime(LocalDate month, BigDecimal income, BigDecimal spending, BigDecimal kept,
                                 BigDecimal uncategorizedOut, BigDecimal uncategorizedIn,
-                                int uncategorizedCount, boolean complete) {
+                                int uncategorizedCount, boolean complete, boolean onRecord) {
     }
 
     /** @param amounts one figure per month of the window, in order: received for income, spent for an expense */

@@ -90,27 +90,41 @@
             <p class="muted">Nothing has been taken out of investments since the plan started.</p>
           } @else {
             <div class="table-scroll">
-              <table mat-table [dataSource]="withdrawals()">
+              <table mat-table class="phone-list" [dataSource]="withdrawals()">
                 <tr mat-header-row *matHeaderRowDef="withdrawalColumns"></tr>
                 <tr mat-row *matRowDef="let row; columns: withdrawalColumns"></tr>
                 <ng-container matColumnDef="date">
                   <th mat-header-cell *matHeaderCellDef>Date</th>
-                  <td mat-cell *matCellDef="let row">{{ shortDate(row.date) }}</td>
+                  <td mat-cell *matCellDef="let row" class="cell-left">
+                    {{ shortDate(row.date) }}
+                  </td>
                 </ng-container>
                 <ng-container matColumnDef="account">
                   <th mat-header-cell *matHeaderCellDef>Account</th>
-                  <td mat-cell *matCellDef="let row">
+                  <td mat-cell *matCellDef="let row" class="cell-main">
                     {{ row.accountName }}
                     <div class="muted small">{{ row.description }}</div>
                   </td>
                 </ng-container>
                 <ng-container matColumnDef="amount">
                   <th mat-header-cell *matHeaderCellDef class="amount">Taken out</th>
-                  <td mat-cell *matCellDef="let row" class="amount">{{ money(row.amount) }}</td>
+                  <td
+                    mat-cell
+                    *matCellDef="let row"
+                    class="amount cell-side"
+                    data-label="Taken out"
+                  >
+                    {{ money(row.amount) }}
+                  </td>
                 </ng-container>
                 <ng-container matColumnDef="counted">
                   <th mat-header-cell *matHeaderCellDef class="amount">Counted</th>
-                  <td mat-cell *matCellDef="let row" class="amount">
+                  <td
+                    mat-cell
+                    *matCellDef="let row"
+                    class="amount cell-figure"
+                    data-label="Counted"
+                  >
                     {{ row.counted === null ? 'not worked out' : money(row.counted) }}
                   </td>
                 </ng-container>

@@ -1,4 +1,3 @@
-import { DatePipe } from '@angular/common';
 import { Component, computed, inject, signal } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
@@ -9,6 +8,7 @@ import { MatInputModule } from '@angular/material/input';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { MatTableModule } from '@angular/material/table';
 import { ApiClient } from '../../core/api';
+import { shortDate } from '../../core/money';
 import { Passkeys, RegisteredPasskey, passkeyFailureMessage } from '../../core/passkeys';
 import { NotificationSettingsComponent } from './notification-settings';
 import { SystemStatusComponent } from './system-status';
@@ -26,7 +26,6 @@ import { SystemStatusComponent } from './system-status';
   imports: [
     NotificationSettingsComponent,
     SystemStatusComponent,
-    DatePipe,
     ReactiveFormsModule,
     MatCardModule,
     MatTableModule,
@@ -43,6 +42,8 @@ export class SecurityComponent {
   private readonly api = inject(ApiClient);
   private readonly forms = inject(FormBuilder);
   private readonly snackBar = inject(MatSnackBar);
+
+  protected readonly shortDate = shortDate;
 
   /**
    * Null until the list has arrived. Three states, and the template branches on all three: a

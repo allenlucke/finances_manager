@@ -115,12 +115,12 @@ test.describe('Journey', () => {
 
     // Not cosmetic: it mirrors the server rule that a transfer is never categorized, so the user
     // cannot construct a request the API will reject with a 422.
-    await expect(page.getByLabel('Category')).toBeVisible();
+    await expect(page.getByLabel('Category', { exact: true })).toBeVisible();
 
     await page.getByRole('checkbox', { name: 'Transfer' }).check();
 
     await expect(page.getByLabel('Moved to')).toBeVisible();
-    await expect(page.getByLabel('Category')).toBeHidden();
+    await expect(page.getByLabel('Category', { exact: true })).toBeHidden();
   });
 
   test('the import screen offers the review queue', async ({ page }) => {

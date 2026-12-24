@@ -133,6 +133,9 @@ class OverTimeTest extends PostgresIntegrationTest {
         assertThat(money(months.get(2), "spending")).isEqualByComparingTo("80");
         assertThat(months.get(2).get("complete").asBoolean()).isFalse();
 
+        // The first row is before the window, so every month in it is on record.
+        assertThat(months).allSatisfy(m -> assertThat(m.get("onRecord").asBoolean()).isTrue());
+
         // Averages over the two full months: 4,000 in; (2,100 + 2,450) / 2 = 2,275 out; 1,725 kept.
         assertThat(money(all, "averageIncome")).isEqualByComparingTo("4000");
         assertThat(money(all, "averageSpending")).isEqualByComparingTo("2275");
@@ -163,6 +166,7 @@ class OverTimeTest extends PostgresIntegrationTest {
     void overspendingAndEmpty() {
         var empty = api.get("/api/v1/reports/over-time").json();
         assertThat(empty.get("months").size()).isEqualTo(13);
+        assertThat(empty.get("months")).noneSatisfy(m -> assertThat(m.get("onRecord").asBoolean()).isTrue());
         assertThat(empty.get("categories").size()).isZero();
         assertThat(money(empty, "averageKept")).isEqualByComparingTo("0");
         assertThat(empty.get("summary").asText())
@@ -178,6 +182,13 @@ class OverTimeTest extends PostgresIntegrationTest {
         // Asked for a year with one month on record: the eleven months before the first row are
         // months nobody knows about, not months of nothing. 1,000 / 1, never 1,000 / 12 = 83.33.
         var year = api.get("/api/v1/reports/over-time?months=12").json();
+        for (var m : year.get("months")) {
+            assertThat(m.get("onRecord").asBoolean()).as(m.toString())
+                .isEqualTo(!LocalDate.parse(m.get("month").asText()).isBefore(second));
+        }
+        // Nor does a business with nothing in its books have a year of zeros.
+        assertThat(api.get("/api/v1/reports/over-time?months=2&ledgerEntityId=" + business).json().get("months"))
+            .noneSatisfy(m -> assertThat(m.get("onRecord").asBoolean()).isTrue());
         assertThat(money(year, "averageIncome")).isEqualByComparingTo("1000.00");
         assertThat(money(year, "averageSpending")).isEqualByComparingTo("1300.00");
         assertThat(year.get("summary").asText()).isEqualTo("Over the one full month on record, an average of "

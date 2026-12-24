@@ -1,5 +1,4 @@
 import { Component, computed, inject, signal } from '@angular/core';
-import { DatePipe } from '@angular/common';
 import {
   FormBuilder,
   FormControl,
@@ -19,7 +18,7 @@ import { MatSnackBar } from '@angular/material/snack-bar';
 import { MatTableModule } from '@angular/material/table';
 import { ApiClient } from '../../core/api';
 import { LoadState } from '../../core/load-state';
-import { isoDate, money, today } from '../../core/money';
+import { barTime, isoDate, money, shortDate, shortMoment, today } from '../../core/money';
 import {
   BacktestRun,
   MarketStatus,
@@ -44,7 +43,6 @@ type Detail = { status?: number; error?: { detail?: string | null } | null };
   selector: 'app-strategies',
   imports: [
     ReactiveFormsModule,
-    DatePipe,
     MatCardModule,
     MatTableModule,
     MatFormFieldModule,
@@ -78,6 +76,9 @@ export class StrategiesComponent {
   protected readonly saving = signal(false);
 
   protected readonly money = money;
+  protected readonly barTime = barTime;
+  protected readonly shortMoment = shortMoment;
+  protected readonly shortDate = shortDate;
   protected readonly timeframes = TIMEFRAMES;
   protected readonly strategyColumns = ['name', 'rule', 'shares', 'active', 'last', 'actions'];
   protected readonly runColumns = ['when', 'what', 'period', 'return', 'oos', 'trades', 'actions'];
@@ -313,7 +314,7 @@ export class StrategiesComponent {
   protected pctClass(value: number | string | null | undefined): string {
     const n = Number(value);
     if (value === null || value === undefined || Number.isNaN(n) || n === 0) return '';
-    return n > 0 ? 'amount-positive' : 'amount-negative';
+    return n > 0 ? 'amount--positive' : 'amount--negative';
   }
 
   /** A drawdown is shown as the loss it was. */

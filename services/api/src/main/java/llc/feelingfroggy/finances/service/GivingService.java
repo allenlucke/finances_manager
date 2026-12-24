@@ -10,6 +10,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
+import llc.feelingfroggy.finances.domain.Dates;
 import llc.feelingfroggy.finances.domain.DomainRuleViolation;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
@@ -38,7 +39,6 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class GivingService {
 
-    private static final DateTimeFormatter LONG_DATE = DateTimeFormatter.ofPattern("MMMM d, yyyy", Locale.US);
     private static final DateTimeFormatter MONTH_NAME = DateTimeFormatter.ofPattern("MMMM", Locale.US);
 
     public record NamedCategory(Long id, String name) {
@@ -110,7 +110,7 @@ public class GivingService {
         String share = percentText(plan.percent());
         String base = names(plan.incomeCategories());
         if (plan.startsOn().isAfter(today)) {
-            return Report.only(plan, "Giving starts on " + plan.startsOn().format(LONG_DATE) + ": " + share
+            return Report.only(plan, "Giving starts on " + Dates.date(plan.startsOn()) + ": " + share
                 + " of what comes in as " + base + ".");
         }
         LocalDate firstMonth = plan.startsOn().withDayOfMonth(1);
@@ -179,7 +179,7 @@ public class GivingService {
         BigDecimal behind = dueTotal.subtract(givenTotal);
         String standing = behind.signum() > 0 ? dollars(behind) + " short."
             : behind.signum() < 0 ? dollars(behind.negate()) + " ahead." : "Exactly on it.";
-        String summary = "Since " + plan.startsOn().format(LONG_DATE) + ": " + dollars(incomeTotal)
+        String summary = "Since " + Dates.date(plan.startsOn()) + ": " + dollars(incomeTotal)
             + " came in as " + base
             + (withdrawals.isEmpty() ? ", "
                 : ", and " + dollars(gainTotal) + " of gain came out of investments; ")
@@ -277,7 +277,7 @@ public class GivingService {
                 "The gain could not be worked out: no positions have been imported for this account.");
         }
         Positions p = found.get();
-        String on = p.asOf().format(LONG_DATE);
+        String on = Dates.date(p.asOf());
         if (p.worth().signum() <= 0) {
             return new Counted(null, "The gain could not be worked out: the positions on " + on
                 + " say the account was worth nothing.");

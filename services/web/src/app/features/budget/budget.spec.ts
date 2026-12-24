@@ -59,6 +59,36 @@ describe('BudgetComponent', () => {
     expect(text()).not.toContain('$6,000.00');
   });
 
+  it("names the books of a row that is not the household's, and only of that one", () => {
+    // Two sets of books can each have a "Pay", and the list showed the same word twice.
+    backend.expectOne('/api/v1/entities').flush([
+      { id: 1, name: 'Personal', kind: 'personal', active: true },
+      { id: 2, name: 'Example Studio', kind: 'business', active: true },
+    ]);
+    backend.expectOne('/api/v1/categories').flush([]);
+    backend.expectOne('/api/v1/targets').flush([]);
+    const pay = {
+      month: '2026-08-01',
+      categoryName: 'Pay',
+      categoryKind: 'income',
+      targetAmount: null,
+      remaining: null,
+      transactionCount: 1,
+    };
+    backend
+      .expectOne((r) => r.url.startsWith('/api/v1/reports/spend-vs-target'))
+      .flush([
+        { ...pay, categoryId: 2, ledgerEntityId: 1, netAmount: -3000 },
+        { ...pay, categoryId: 9, ledgerEntityId: 2, netAmount: -1200 },
+      ]);
+    fixture.detectChanges();
+
+    const names = [...(fixture.nativeElement as HTMLElement).querySelectorAll('td.cell-main')].map(
+      (cell) => cell.textContent?.replace(/\s+/g, ' ').trim(),
+    );
+    expect(names).toEqual(['Pay', 'Pay · Example Studio']);
+  });
+
   it('with nothing to choose from, Set target is disabled and the empty states say so', () => {
     backend.expectOne('/api/v1/entities').flush([]);
     backend.expectOne('/api/v1/categories').flush([]);

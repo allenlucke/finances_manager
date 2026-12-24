@@ -1,9 +1,11 @@
 package llc.feelingfroggy.finances.service;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.util.List;
 import llc.feelingfroggy.finances.domain.Categorization;
 import llc.feelingfroggy.finances.domain.CategorizationMethod;
+import llc.feelingfroggy.finances.domain.Dates;
 import llc.feelingfroggy.finances.repo.CategorizationRepository;
 import llc.feelingfroggy.finances.repo.TransactionRepository;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -26,7 +28,7 @@ public class TransferMatcher {
 
     private static final BigDecimal PAIR_CONFIDENCE = new BigDecimal("0.8500");
 
-    private record Pair(long known, long other, boolean otherIsTransfer, String accountName, String date) {
+    private record Pair(long known, long other, boolean otherIsTransfer, String accountName, LocalDate date) {
     }
 
     private final JdbcTemplate jdbc;
@@ -66,7 +68,7 @@ public class TransferMatcher {
             suggestion.setUserId(userId);
             suggestion.setSuggestedTransfer(true);
             suggestion.setRationale("Same amount, opposite direction, on " + pair.accountName()
-                + " on " + pair.date());
+                + " on " + Dates.date(pair.date()));
             categorizations.save(suggestion);
         }
     }
@@ -89,7 +91,7 @@ public class TransferMatcher {
             ) p WHERE for_known = 1 AND for_other = 1
             """,
             (rs, i) -> new Pair(rs.getLong("known_id"), rs.getLong("other_id"), rs.getBoolean("is_transfer"),
-                rs.getString("name"), rs.getString("transaction_date")),
+                rs.getString("name"), rs.getObject("transaction_date", LocalDate.class)),
             userId);
     }
 }

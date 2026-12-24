@@ -1,11 +1,10 @@
 import { Component, inject } from '@angular/core';
-import { DatePipe } from '@angular/common';
 import { MatButtonModule } from '@angular/material/button';
 import { MatCardModule } from '@angular/material/card';
 import { MatIconModule } from '@angular/material/icon';
 import { ApiClient } from '../../core/api';
 import { LoadState } from '../../core/load-state';
-import { money } from '../../core/money';
+import { duration, money, shortDate, shortMoment } from '../../core/money';
 import { SystemStatus } from '../../core/models';
 
 /**
@@ -14,7 +13,7 @@ import { SystemStatus } from '../../core/models';
  */
 @Component({
   selector: 'app-system-status',
-  imports: [DatePipe, MatCardModule, MatButtonModule, MatIconModule],
+  imports: [MatCardModule, MatButtonModule, MatIconModule],
   templateUrl: './system-status.html',
   styleUrl: './system-status.scss',
 })
@@ -22,6 +21,7 @@ export class SystemStatusComponent {
   private readonly api = inject(ApiClient);
   protected readonly status = new LoadState<SystemStatus>('Could not ask the API how it is doing.');
   protected readonly money = money;
+  protected readonly shortMoment = shortMoment;
 
   constructor() {
     this.reload();
@@ -45,7 +45,7 @@ export class SystemStatusComponent {
     rows.push({
       label: 'Market data',
       text: s.marketData.available
-        ? `${s.marketData.provider}${s.marketScheduled ? `, polling every ${s.marketRefreshEvery}` : ', not polling on a timer'}`
+        ? `${s.marketData.provider}${s.marketScheduled ? `, polling every ${duration(s.marketRefreshEvery)}` : ', not polling on a timer'}`
         : `off (${s.marketData.detail ?? 'no provider'})`,
       state: s.marketData.available ? (s.marketScheduled ? 'ok' : 'warn') : 'off',
     });
@@ -67,7 +67,7 @@ export class SystemStatusComponent {
       label: 'Daily digest',
       text: s.digestScheduled
         ? s.lastDigest
-          ? `last run ${s.lastDigest.forDate}, ${s.lastDigest.items} item(s), ${s.lastDigest.sent ? 'delivered' : `not delivered: ${s.lastDigest.deliveryError}`}`
+          ? `last run ${shortDate(s.lastDigest.forDate)}, ${s.lastDigest.items} item(s), ${s.lastDigest.sent ? 'delivered' : `not delivered: ${s.lastDigest.deliveryError}`}`
           : 'scheduled, has not run yet'
         : 'not scheduled here',
       state: !s.digestScheduled ? 'off' : s.lastDigest && !s.lastDigest.sent ? 'warn' : 'ok',
@@ -82,14 +82,14 @@ export class SystemStatusComponent {
     rows.push({
       label: 'Net worth snapshot',
       text: s.lastSnapshot
-        ? `last taken ${s.lastSnapshot}`
+        ? `last taken ${shortDate(s.lastSnapshot)}`
         : 'none yet; the first is taken by the housekeeping tick',
       state: s.lastSnapshot ? 'ok' : 'warn',
     });
     rows.push({
       label: 'Strategies',
       text: s.activeStrategies
-        ? `${s.activeStrategies} live, asked every ${s.strategyEvaluateEvery}${s.marketScheduled ? '' : ' (but the market timer is off)'}`
+        ? `${s.activeStrategies} live, asked every ${duration(s.strategyEvaluateEvery)}${s.marketScheduled ? '' : ' (but the market timer is off)'}`
         : 'none live',
       state: s.activeStrategies && !s.marketScheduled ? 'warn' : s.activeStrategies ? 'ok' : 'off',
     });

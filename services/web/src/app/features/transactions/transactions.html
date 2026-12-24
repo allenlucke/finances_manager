@@ -123,38 +123,40 @@
       }
     </mat-card-header>
     <mat-card-content>
-      <form [formGroup]="range" class="range">
-        <mat-form-field appearance="outline">
-          <mat-label>From</mat-label>
-          <input matInput [matDatepicker]="fromPicker" formControlName="from" />
-          <mat-datepicker-toggle matIconSuffix [for]="fromPicker"></mat-datepicker-toggle>
-          <mat-datepicker #fromPicker></mat-datepicker>
-        </mat-form-field>
-        <mat-form-field appearance="outline">
-          <mat-label>To</mat-label>
-          <input matInput [matDatepicker]="toPicker" formControlName="to" />
-          <mat-datepicker-toggle matIconSuffix [for]="toPicker"></mat-datepicker-toggle>
-          <mat-datepicker #toPicker></mat-datepicker>
-        </mat-form-field>
-        @if (rangeError()) {
-          <span class="state-error-inline" role="alert">{{ rangeError() }}</span>
-        }
-      </form>
-      <form [formGroup]="filter" class="range">
-        <mat-form-field appearance="outline" floatLabel="always">
-          <mat-label>Show</mat-label>
-          <mat-select formControlName="accountId" placeholder="Every account">
-            <mat-option [value]="null">Every account</mat-option>
-            @for (account of accountList(); track account.id) {
-              <mat-option [value]="account.id">{{ account.name }}</mat-option>
-            }
-          </mat-select>
-        </mat-form-field>
-        <mat-form-field appearance="outline">
-          <mat-label>Search</mat-label>
-          <input matInput formControlName="q" />
-        </mat-form-field>
-      </form>
+      <div class="filters">
+        <form [formGroup]="range" class="range">
+          <mat-form-field appearance="outline">
+            <mat-label>From</mat-label>
+            <input matInput [matDatepicker]="fromPicker" formControlName="from" />
+            <mat-datepicker-toggle matIconSuffix [for]="fromPicker"></mat-datepicker-toggle>
+            <mat-datepicker #fromPicker></mat-datepicker>
+          </mat-form-field>
+          <mat-form-field appearance="outline">
+            <mat-label>To</mat-label>
+            <input matInput [matDatepicker]="toPicker" formControlName="to" />
+            <mat-datepicker-toggle matIconSuffix [for]="toPicker"></mat-datepicker-toggle>
+            <mat-datepicker #toPicker></mat-datepicker>
+          </mat-form-field>
+          @if (rangeError()) {
+            <span class="state-error-inline" role="alert">{{ rangeError() }}</span>
+          }
+        </form>
+        <form [formGroup]="filter" class="range">
+          <mat-form-field appearance="outline" floatLabel="always">
+            <mat-label>Show</mat-label>
+            <mat-select formControlName="accountId" placeholder="Every account">
+              <mat-option [value]="null">Every account</mat-option>
+              @for (account of accountList(); track account.id) {
+                <mat-option [value]="account.id">{{ account.name }}</mat-option>
+              }
+            </mat-select>
+          </mat-form-field>
+          <mat-form-field appearance="outline">
+            <mat-label>Search</mat-label>
+            <input matInput formControlName="q" />
+          </mat-form-field>
+        </form>
+      </div>
 
       @if (ledger.loading()) {
         <mat-progress-bar mode="indeterminate" aria-label="Loading transactions"></mat-progress-bar>
@@ -166,18 +168,20 @@
         <p class="muted">Nothing in this date range.</p>
       } @else if (ledger.value()) {
         <div class="table-scroll">
-          <table mat-table class="ledger" [dataSource]="rows()">
+          <table mat-table class="ledger phone-list" [dataSource]="rows()">
             <tr mat-header-row *matHeaderRowDef="columns"></tr>
             <tr mat-row *matRowDef="let row; columns: columns"></tr>
 
             <ng-container matColumnDef="date">
               <th mat-header-cell *matHeaderCellDef>Date</th>
-              <td mat-cell *matCellDef="let row" class="nowrap">{{ row.transactionDate }}</td>
+              <td mat-cell *matCellDef="let row" class="nowrap muted cell-left">
+                {{ shortDate(row.transactionDate) }}
+              </td>
             </ng-container>
 
             <ng-container matColumnDef="description">
               <th mat-header-cell *matHeaderCellDef>Description</th>
-              <td mat-cell *matCellDef="let row">
+              <td mat-cell *matCellDef="let row" class="cell-main">
                 {{ row.description }}
                 @if (row.transfer) {
                   <!-- Text, not an icon with a tooltip. The icon was aria-hidden and the tooltip
@@ -187,7 +191,11 @@
                     <mat-icon aria-hidden="true" fontSet="material-symbols-outlined"
                       >swap_horiz</mat-icon
                     >
-                    transfer with {{ accountName(row.transferAccountId) }}
+                    {{
+                      row.transferAccountId === null
+                        ? 'transfer'
+                        : 'transfer with ' + accountName(row.transferAccountId)
+                    }}
                   </span>
                 }
                 @if (row.setAside) {
@@ -377,12 +385,14 @@
 
             <ng-container matColumnDef="account">
               <th mat-header-cell *matHeaderCellDef>Account</th>
-              <td mat-cell *matCellDef="let row" class="muted">{{ accountName(row.accountId) }}</td>
+              <td mat-cell *matCellDef="let row" class="muted cell-side">
+                {{ accountName(row.accountId) }}
+              </td>
             </ng-container>
 
             <ng-container matColumnDef="category">
               <th mat-header-cell *matHeaderCellDef>Category</th>
-              <td mat-cell *matCellDef="let row">
+              <td mat-cell *matCellDef="let row" [class.cell-line]="row.transfer">
                 @if (row.transfer) {
                   <span class="muted">not spending</span>
                   @if (!row.transferGroupId) {
@@ -404,47 +414,51 @@
                     placeholder="Uncategorized"
                     [value]="row.categoryId"
                     (valueChange)="recategorize(row, $event)"
-                    [attr.aria-label]="'Category for ' + row.description"
+                    [aria-label]="'Category for ' + row.description"
                   >
                     <mat-option [value]="null">Uncategorized</mat-option>
                     @for (category of categoryList(); track category.id) {
                       <mat-option [value]="category.id">{{ category.name }}</mat-option>
                     }
                   </mat-select>
-                  @if (entityList().length > 1) {
+                  @if (showsBooks(row)) {
+                    <!-- Only when it says something: a row in its own account's books, which is
+                         nearly every row, does not repeat that on every line. -->
                     <mat-select
                       class="inline-select books"
                       [value]="row.ledgerEntityId"
                       (valueChange)="setBooks(row, $event)"
-                      [attr.aria-label]="'Books for ' + row.description"
+                      [aria-label]="'Books for ' + row.description"
                     >
                       @for (entity of entityList(); track entity.id) {
                         <mat-option [value]="entity.id">{{ booksLabel(entity) }}</mat-option>
                       }
                     </mat-select>
                   }
-                  <button
-                    mat-button
-                    type="button"
-                    (click)="markTransfer(row)"
-                    [attr.aria-label]="'It is a transfer: ' + row.description"
-                  >
-                    It's a transfer
-                  </button>
                 }
               </td>
             </ng-container>
 
             <ng-container matColumnDef="amount">
               <th mat-header-cell *matHeaderCellDef class="amount">Amount</th>
-              <td mat-cell *matCellDef="let row" [class]="amountClass(row.signedAmount)">
+              <td
+                mat-cell
+                *matCellDef="let row"
+                class="cell-figure"
+                [class]="amountClass(row.signedAmount)"
+              >
                 {{ money(row.signedAmount) }}
               </td>
             </ng-container>
 
             <ng-container matColumnDef="actions">
               <th mat-header-cell *matHeaderCellDef></th>
-              <td mat-cell *matCellDef="let row" class="nowrap">
+              <td
+                mat-cell
+                *matCellDef="let row"
+                class="nowrap cell-actions"
+                [class.beside]="row.transfer"
+              >
                 <!-- Here, not beside the description: a button inside that cell becomes part of
                      the cell's name, and "KROGER" stops being findable as "KROGER". -->
                 <button
@@ -470,6 +484,32 @@
                   >
                     <mat-icon aria-hidden="true" fontSet="material-symbols-outlined">edit</mat-icon>
                   </button>
+                }
+                @if (!row.transfer) {
+                  <button
+                    mat-icon-button
+                    type="button"
+                    (click)="markTransfer(row)"
+                    [attr.aria-label]="'It is a transfer: ' + row.description"
+                    matTooltip="It's a transfer, not spending"
+                  >
+                    <mat-icon aria-hidden="true" fontSet="material-symbols-outlined"
+                      >swap_horiz</mat-icon
+                    >
+                  </button>
+                  @if (entityList().length > 1 && !showsBooks(row)) {
+                    <button
+                      mat-icon-button
+                      type="button"
+                      (click)="booksRow.set(row.id)"
+                      [attr.aria-label]="'Count in other books: ' + row.description"
+                      matTooltip="Count it in another set of books"
+                    >
+                      <mat-icon aria-hidden="true" fontSet="material-symbols-outlined"
+                        >menu_book</mat-icon
+                      >
+                    </button>
+                  }
                 }
                 @if (!row.transfer && row.categoryId !== null) {
                   <button
@@ -533,33 +573,40 @@
           <p class="muted">Nothing has been deleted.</p>
         } @else if (deleted.value()) {
           <div class="table-scroll">
-            <table mat-table [dataSource]="deleted.value()!">
+            <table mat-table class="phone-list" [dataSource]="deleted.value()!">
               <tr mat-header-row *matHeaderRowDef="deletedColumns"></tr>
               <tr mat-row *matRowDef="let row; columns: deletedColumns"></tr>
 
               <ng-container matColumnDef="date">
                 <th mat-header-cell *matHeaderCellDef>Date</th>
-                <td mat-cell *matCellDef="let row" class="nowrap">{{ row.transactionDate }}</td>
+                <td mat-cell *matCellDef="let row" class="nowrap cell-left">
+                  {{ shortDate(row.transactionDate) }}
+                </td>
               </ng-container>
               <ng-container matColumnDef="description">
                 <th mat-header-cell *matHeaderCellDef>Description</th>
-                <td mat-cell *matCellDef="let row">{{ row.description }}</td>
+                <td mat-cell *matCellDef="let row" class="cell-main">{{ row.description }}</td>
               </ng-container>
               <ng-container matColumnDef="account">
                 <th mat-header-cell *matHeaderCellDef>Account</th>
-                <td mat-cell *matCellDef="let row" class="muted">
+                <td mat-cell *matCellDef="let row" class="muted cell-side">
                   {{ accountName(row.accountId) }}
                 </td>
               </ng-container>
               <ng-container matColumnDef="amount">
                 <th mat-header-cell *matHeaderCellDef class="amount">Amount</th>
-                <td mat-cell *matCellDef="let row" [class]="amountClass(row.signedAmount)">
+                <td
+                  mat-cell
+                  *matCellDef="let row"
+                  [class]="amountClass(row.signedAmount)"
+                  class="cell-figure"
+                >
                   {{ money(row.signedAmount) }}
                 </td>
               </ng-container>
               <ng-container matColumnDef="restore">
                 <th mat-header-cell *matHeaderCellDef></th>
-                <td mat-cell *matCellDef="let row">
+                <td mat-cell *matCellDef="let row" class="cell-actions">
                   <button mat-stroked-button type="button" (click)="restore(row)">
                     <mat-icon aria-hidden="true" fontSet="material-symbols-outlined">undo</mat-icon>
                     Restore

@@ -94,7 +94,7 @@ export class DashboardComponent {
     const first = points[0];
     const last = points[points.length - 1];
     const change = last.netWorth - first.netWorth;
-    return `${change >= 0 ? '+' : '-'}${money(Math.abs(change))} since ${first.asOf}`;
+    return `${change >= 0 ? '+' : '-'}${money(Math.abs(change))} since ${shortDate(first.asOf)}`;
   });
   protected readonly spend = new LoadState<SpendRow[]>('Could not load spending.');
   protected readonly totals = new LoadState<MonthlyTotalsRow[]>(
@@ -105,6 +105,7 @@ export class DashboardComponent {
   );
 
   protected readonly money = money;
+  protected readonly shortDate = shortDate;
   protected readonly amountClass = amountClass;
 
   protected readonly monthStart = computed(() => firstOfThisMonth(this.now()));

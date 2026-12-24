@@ -4,6 +4,7 @@
     <div class="pickers">
       <a
         mat-stroked-button
+        class="csv"
         [href]="csvHref()"
         download
         aria-label="Download this year as a CSV file"
@@ -63,20 +64,20 @@
       <mat-card>
         <mat-card-content>
           <div class="muted">Income, {{ r.year }}, {{ scope() }}</div>
-          <div class="headline amount-positive">{{ money(r.income) }}</div>
+          <div class="headline amount--positive">{{ money(r.income) }}</div>
         </mat-card-content>
       </mat-card>
       <mat-card>
         <mat-card-content>
           <div class="muted">Spending</div>
-          <div class="headline amount-negative">{{ money(-r.expenses) }}</div>
+          <div class="headline amount--negative">{{ money(-r.expenses) }}</div>
           <div class="muted small">Transfers are not spending and are not here.</div>
         </mat-card-content>
       </mat-card>
       <mat-card>
         <mat-card-content>
           <div class="muted">Net</div>
-          <div class="headline" [class]="r.net < 0 ? 'amount-negative' : 'amount-positive'">
+          <div class="headline" [class]="r.net < 0 ? 'amount--negative' : 'amount--positive'">
             {{ money(r.net) }}
           </div>
         </mat-card-content>

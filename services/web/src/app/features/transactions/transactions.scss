@@ -4,8 +4,8 @@
 
 .entry-form {
   display: grid;
-  grid-template-columns: repeat(12, 1fr);
-  gap: 8px 12px;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: 16px 12px;
   align-items: start;
 }
 
@@ -43,10 +43,25 @@
   }
 }
 
+// All four on one line where there is room: which rows, in the order one narrows them.
+.filters,
 .range {
   display: flex;
   gap: 12px;
   flex-wrap: wrap;
+}
+
+.filters {
+  margin-bottom: 8px;
+
+  .range {
+    flex: 1 1 420px;
+  }
+
+  .mat-mdc-form-field {
+    flex: 1 1 150px;
+    min-width: 0;
+  }
 }
 
 table {
@@ -57,113 +72,105 @@ table {
   white-space: nowrap;
 }
 
-// The category cell is two lines, not three: what it is, then whose books and the way out to
-// "transfer", both quieter. Stacked one per line they made every row of the ledger 90px tall.
+// A row is one line: what it was, where, its category, how much, and quiet buttons. Whose books and
+// "it's a transfer" sat under every category and doubled the height of the ledger to say, nearly
+// every time, nothing new.
 .inline-select {
   display: block;
+  width: 190px;
+  max-width: 100%;
   font: var(--mat-sys-body-medium);
-  max-width: 200px;
 
   &.books {
-    display: inline-block;
-    width: 132px;
-    vertical-align: middle;
+    margin-top: 2px;
     font: var(--mat-sys-body-small);
     color: var(--mat-sys-on-surface-variant);
   }
 }
 
-.mat-column-category {
-  min-width: 210px;
-  padding-top: 6px;
-  padding-bottom: 6px;
+// Closer than elsewhere: six columns, and the description is the one that needs the room.
+.ledger .mat-mdc-cell,
+.ledger .mat-mdc-header-cell {
+  padding-left: 8px;
+  padding-right: 8px;
+}
 
-  button {
-    --mat-button-text-container-height: 28px;
-    --mat-button-text-horizontal-padding: 8px;
-    font: var(--mat-sys-label-medium);
-    vertical-align: middle;
+.ledger .mat-column-account {
+  white-space: nowrap;
+}
+
+.ledger .transfer-marker {
+  display: flex;
+  margin-left: 0;
+  font-weight: 400;
+}
+
+.ledger .mat-column-category {
+  width: 206px;
+}
+
+.ledger .mat-column-actions {
+  // Small and grey until wanted. On a phone they keep a finger's width.
+  .mat-mdc-icon-button {
+    --mat-icon-button-state-layer-size: 32px;
+    width: 32px;
+    height: 32px;
+    padding: 6px;
+    color: var(--mat-sys-on-surface-variant);
+
+    .mat-icon {
+      width: 20px;
+      height: 20px;
+      font-size: 20px;
+    }
   }
 }
 
-.mat-column-description {
+.unmark {
+  --mat-button-text-container-height: 28px;
+  --mat-button-text-horizontal-padding: 8px;
+  font: var(--mat-sys-label-medium);
+}
+
+.ledger .mat-column-description {
   min-width: 180px;
 }
 
-// On a phone the ledger is a list, not a table: what it was and how much on the first line,
-// when and where beneath, then the category. As a table it showed three columns of six and hid
-// the amounts behind a sideways scroll nobody would think to try.
 @media (max-width: 700px) {
-  .ledger {
-    display: block;
+  .ledger .mat-column-category {
+    width: auto;
+    margin-top: 4px;
+  }
 
-    .mat-mdc-header-row {
-      // Still read out as column headers; only taken off the screen.
-      position: absolute;
-      width: 1px;
-      height: 1px;
-      overflow: hidden;
-      clip-path: inset(50%);
+  .ledger .mat-column-actions .mat-mdc-icon-button {
+    --mat-icon-button-state-layer-size: 40px;
+    width: 40px;
+    height: 40px;
+    padding: 10px;
+  }
+
+  // The whole width: at a column's width a finger had to find it.
+  .ledger .inline-select {
+    width: 100%;
+    padding: 6px 0;
+  }
+
+  .aside-choice {
+    flex-basis: 100%;
+  }
+
+  // An editor opens across the row. Beside the amount it had two thirds of a phone, so the date
+  // and the amount move up a line while it is open.
+  .ledger .mat-mdc-row:has(.split-editor, .note-editor) {
+    .cell-left,
+    .cell-figure {
+      order: -1;
     }
 
-    tbody {
-      display: block;
-    }
-
-    .mat-mdc-row {
-      display: grid;
-      grid-template-columns: minmax(0, 1fr) auto;
-      gap: 2px 12px;
-      height: auto;
-      padding: 10px 0;
-      border-bottom: 1px solid var(--mat-sys-outline-variant);
-    }
-
-    .mat-mdc-cell {
-      border: 0;
-      padding: 0;
-      min-width: 0;
-      font-size: 0.875rem;
-    }
-
-    .mat-column-description {
-      grid-area: 1 / 1;
-      font-weight: 500;
-    }
-
-    .mat-column-amount {
-      grid-area: 1 / 2;
-    }
-
-    .mat-column-date {
-      grid-area: 2 / 1;
-      color: var(--mat-sys-on-surface-variant);
-      font-size: 0.8125rem;
-    }
-
-    .mat-column-account {
-      grid-area: 2 / 2;
-      text-align: right;
-      font-size: 0.8125rem;
-    }
-
-    .mat-column-category {
-      grid-area: 3 / 1 / auto / -1;
-    }
-
-    .mat-column-actions {
-      grid-area: 4 / 1 / auto / -1;
-      justify-self: end;
+    .cell-main {
+      grid-column: 1 / -1;
     }
   }
-}
-
-.transfer-icon {
-  font-size: 18px;
-  width: 18px;
-  height: 18px;
-  vertical-align: text-bottom;
-  color: var(--mat-sys-on-surface-variant);
 }
 
 .note {
@@ -240,12 +247,13 @@ table {
     font: var(--mat-sys-body-small);
   }
 
+  // The category has a line; whose books, how much and the way to drop it share the next.
   .split-part {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 8px;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 96px auto;
+    gap: 4px 8px;
     align-items: center;
-    margin: 4px 0;
+    margin: 12px 0;
   }
 
   .note-input {
@@ -258,17 +266,18 @@ table {
   }
 
   .part-category {
-    flex: 1 1 160px;
+    grid-column: 1 / -1;
     min-width: 0;
   }
 
   .part-books {
-    flex: 0 1 150px;
     min-width: 0;
   }
 
   .part-amount {
-    flex: 0 0 96px;
+    // Named, because the books are only offered to someone with more than one set.
+    grid-column: 2;
+    box-sizing: border-box;
     width: 96px;
     text-align: right;
     font-variant-numeric: tabular-nums;

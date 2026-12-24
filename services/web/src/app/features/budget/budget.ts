@@ -14,7 +14,7 @@ import { MatTooltipModule } from '@angular/material/tooltip';
 import { ApiClient } from '../../core/api';
 import { booksLabel } from '../../core/books';
 import { LoadState } from '../../core/load-state';
-import { amountClass, isoDate, money, monthLabel } from '../../core/money';
+import { amountClass, isoDate, money, monthLabel, shortDate } from '../../core/money';
 import { Category, CategoryKind, LedgerEntity, SpendRow, Target } from '../../core/models';
 
 /**
@@ -54,6 +54,7 @@ export class BudgetComponent {
   protected readonly saving = signal(false);
 
   protected readonly money = money;
+  protected readonly shortDate = shortDate;
   protected readonly booksLabel = booksLabel;
   protected readonly amountClass = amountClass;
   protected readonly monthLabel = monthLabel;
@@ -183,6 +184,15 @@ export class BudgetComponent {
 
   protected entityName(id: number): string {
     return this.entities.value()?.find((entity) => entity.id === id)?.name ?? '—';
+  }
+
+  /**
+   * The books a row belongs to, when they are not the household's. Two sets of books can each have
+   * a "Pay", and without this the list shows the same name twice with no way to tell them apart.
+   */
+  protected otherBooks(id: number): string | null {
+    const entity = this.entities.value()?.find((candidate) => candidate.id === id);
+    return entity && entity.kind !== 'personal' ? entity.name : null;
   }
 
   protected cadenceLabel(cadence: string): string {

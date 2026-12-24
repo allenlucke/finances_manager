@@ -12,6 +12,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.regex.Pattern;
+import llc.feelingfroggy.finances.domain.Dates;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 
@@ -281,7 +282,8 @@ public class RecurringService {
             if (a.amount().compareTo(b.amount()) == 0 && ChronoUnit.DAYS.between(a.date(), b.date()) <= 2
                 && a.id() != b.id()) {
                 found.add(new Anomaly("duplicate", "high", "Possible duplicate: " + label(b) + " for "
-                    + dollars(b.amount()) + " on " + a.date() + " and again on " + b.date(), b.date()));
+                    + dollars(b.amount()) + " on " + Dates.date(a.date())
+                    + " and again on " + Dates.date(b.date()), b.date()));
             }
         }
         return found.size() >= HABITUAL_PAIRS ? List.of() : found;
@@ -300,7 +302,7 @@ public class RecurringService {
             return List.of();
         }
         return List.of(new Anomaly("unusual_amount", "medium", label(last) + " was " + dollars(last.amount())
-            + " on " + last.date() + ", usually about " + dollars(typical), last.date()));
+            + " on " + Dates.date(last.date()) + ", usually about " + dollars(typical), last.date()));
     }
 
     public static String cadenceOf(long medianDays) {

@@ -79,7 +79,7 @@
                     <td>
                       {{ when(account.daysSince) }}
                       @if (account.lastChecked) {
-                        <span class="muted">({{ account.lastChecked }})</span>
+                        <span class="muted day">({{ shortDate(account.lastChecked) }})</span>
                       }
                     </td>
                     <td>

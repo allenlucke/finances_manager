@@ -18,7 +18,7 @@ import { debounceTime } from 'rxjs';
 import { ApiClient } from '../../core/api';
 import { booksLabel } from '../../core/books';
 import { LoadState } from '../../core/load-state';
-import { amountClass, isoDate, money } from '../../core/money';
+import { amountClass, isoDate, money, shortDate } from '../../core/money';
 import { Account, Category, Direction, LedgerEntity, Page, Transaction } from '../../core/models';
 
 /** The ledger: browse a date range, add entries, recategorize, delete, and undo a delete. */
@@ -73,6 +73,7 @@ export class TransactionsComponent {
   protected readonly rangeError = signal<string | null>(null);
 
   protected readonly money = money;
+  protected readonly shortDate = shortDate;
   protected readonly booksLabel = booksLabel;
   protected readonly amountClass = amountClass;
 
@@ -85,6 +86,8 @@ export class TransactionsComponent {
   protected readonly noteRow = signal<number | null>(null);
   protected readonly noteDraft = signal('');
   protected readonly asideDraft = signal(false);
+  /** The row whose books are being changed, when it does not already say them. */
+  protected readonly booksRow = signal<number | null>(null);
   /** The row being split, and the parts as typed so far. Amounts stay strings: no rounding. */
   protected readonly splitRow = signal<number | null>(null);
   protected readonly splitDraft = signal<
@@ -554,10 +557,24 @@ export class TransactionsComponent {
     });
   }
 
+  /**
+   * Whether a row says whose books it is in: when they are not its account's own, or when someone
+   * has asked to change them.
+   */
+  protected showsBooks(row: Transaction): boolean {
+    if (this.entityList().length < 2) return false;
+    if (this.booksRow() === row.id) return true;
+    const account = this.accountList().find((a) => a.id === row.accountId);
+    return account !== undefined && account.ledgerEntityId !== row.ledgerEntityId;
+  }
+
   /** Counts the row in another set of books. The account it was paid from does not change. */
   protected setBooks(row: Transaction, ledgerEntityId: number): void {
     this.api.setBooks(row.id, ledgerEntityId).subscribe({
-      next: () => this.reload(),
+      next: () => {
+        this.booksRow.set(null);
+        this.reload();
+      },
       error: (error: { error?: { detail?: string | null } | null }) => {
         this.snackBar.open(error?.error?.detail || 'Could not change the books.', undefined, {
           duration: 5000,

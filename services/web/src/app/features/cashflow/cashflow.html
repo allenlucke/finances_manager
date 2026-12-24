@@ -26,13 +26,13 @@
       <mat-card>
         <mat-card-content>
           <div class="muted">Expected out, next {{ r.days }} days</div>
-          <div class="headline amount-negative">{{ money(-r.expectedOut) }}</div>
+          <div class="headline amount--negative">{{ money(-r.expectedOut) }}</div>
         </mat-card-content>
       </mat-card>
       <mat-card>
         <mat-card-content>
           <div class="muted">Expected in</div>
-          <div class="headline amount-positive">{{ money(r.expectedIn) }}</div>
+          <div class="headline amount--positive">{{ money(r.expectedIn) }}</div>
         </mat-card-content>
       </mat-card>
       <mat-card>
@@ -40,7 +40,7 @@
           <div class="muted">Runway</div>
           <div
             class="headline"
-            [class]="r.runwayWeeks !== null && r.runwayWeeks < 4 ? 'amount-negative' : ''"
+            [class]="r.runwayWeeks !== null && r.runwayWeeks < 4 ? 'amount--negative' : ''"
           >
             {{ r.runwayWeeks === null ? '—' : r.runwayWeeks + ' weeks' }}
           </div>
@@ -50,7 +50,10 @@
       <mat-card>
         <mat-card-content>
           <div class="muted">Net of the two</div>
-          <div class="headline" [class]="(net() ?? 0) < 0 ? 'amount-negative' : 'amount-positive'">
+          <div
+            class="headline"
+            [class]="(net() ?? 0) < 0 ? 'amount--negative' : 'amount--positive'"
+          >
             {{ money(net()) }}
           </div>
           <div class="muted small">From recurring items only; one-off spending is not in it.</div>
@@ -90,28 +93,32 @@
             <p class="muted">Nothing recurring is expected in this window.</p>
           } @else {
             <div class="table-scroll">
-              <table mat-table [dataSource]="r.upcoming">
+              <table mat-table class="phone-list" [dataSource]="r.upcoming">
                 <tr mat-header-row *matHeaderRowDef="upcomingColumns"></tr>
                 <tr mat-row *matRowDef="let row; columns: upcomingColumns"></tr>
                 <ng-container matColumnDef="date">
                   <th mat-header-cell *matHeaderCellDef>Around</th>
-                  <td mat-cell *matCellDef="let row" class="nowrap">{{ row.date }}</td>
+                  <td mat-cell *matCellDef="let row" class="nowrap cell-left" data-label="Around">
+                    {{ shortDate(row.date) }}
+                  </td>
                 </ng-container>
                 <ng-container matColumnDef="what">
                   <th mat-header-cell *matHeaderCellDef>What</th>
-                  <td mat-cell *matCellDef="let row">{{ row.label }}</td>
+                  <td mat-cell *matCellDef="let row" class="cell-main">{{ row.label }}</td>
                 </ng-container>
                 <ng-container matColumnDef="account">
                   <th mat-header-cell *matHeaderCellDef>Account</th>
-                  <td mat-cell *matCellDef="let row" class="muted">{{ row.accountName }}</td>
+                  <td mat-cell *matCellDef="let row" class="muted cell-side">
+                    {{ row.accountName }}
+                  </td>
                 </ng-container>
                 <ng-container matColumnDef="amount">
                   <th mat-header-cell *matHeaderCellDef class="amount">Amount</th>
                   <td
                     mat-cell
                     *matCellDef="let row"
-                    class="amount"
-                    [class]="row.direction === 'debit' ? 'amount-negative' : 'amount-positive'"
+                    class="amount cell-figure"
+                    [class]="row.direction === 'debit' ? 'amount--negative' : 'amount--positive'"
                   >
                     {{ money(signed(row.amount, row.direction)) }}
                   </td>
@@ -140,7 +147,7 @@
             </p>
           } @else {
             <div class="table-scroll">
-              <table mat-table [dataSource]="r.series">
+              <table mat-table class="phone-list" [dataSource]="r.series">
                 <tr mat-header-row *matHeaderRowDef="seriesColumns"></tr>
                 <tr
                   mat-row
@@ -149,7 +156,7 @@
                 ></tr>
                 <ng-container matColumnDef="what">
                   <th mat-header-cell *matHeaderCellDef>What</th>
-                  <td mat-cell *matCellDef="let row">
+                  <td mat-cell *matCellDef="let row" class="cell-main">
                     <strong>{{ row.label }}</strong>
                     <div class="muted small">
                       {{ row.accountName }} · seen {{ row.occurrences }} times
@@ -158,11 +165,16 @@
                 </ng-container>
                 <ng-container matColumnDef="cadence">
                   <th mat-header-cell *matHeaderCellDef>Every</th>
-                  <td mat-cell *matCellDef="let row">{{ row.cadence }}</td>
+                  <td mat-cell *matCellDef="let row" class="cell-left">{{ row.cadence }}</td>
                 </ng-container>
                 <ng-container matColumnDef="typical">
                   <th mat-header-cell *matHeaderCellDef class="amount">Usually</th>
-                  <td mat-cell *matCellDef="let row" class="amount">
+                  <td
+                    mat-cell
+                    *matCellDef="let row"
+                    class="amount cell-figure"
+                    data-label="Usually"
+                  >
                     {{ money(signed(row.typicalAmount, row.direction)) }}
                     @if (row.amountVaries) {
                       <div class="muted small">varies</div>
@@ -171,25 +183,31 @@
                 </ng-container>
                 <ng-container matColumnDef="last">
                   <th mat-header-cell *matHeaderCellDef>Last</th>
-                  <td mat-cell *matCellDef="let row" class="nowrap muted">
-                    {{ row.lastDate }} · {{ money(signed(row.lastAmount, row.direction)) }}
+                  <td mat-cell *matCellDef="let row" class="nowrap muted" data-label="Last">
+                    {{ shortDate(row.lastDate) }} ·
+                    {{ money(signed(row.lastAmount, row.direction)) }}
                   </td>
                 </ng-container>
                 <ng-container matColumnDef="next">
                   <th mat-header-cell *matHeaderCellDef>Next</th>
-                  <td mat-cell *matCellDef="let row" class="nowrap">
-                    {{ row.nextExpected ?? '—' }}
+                  <td mat-cell *matCellDef="let row" class="nowrap cell-side" data-label="Next">
+                    {{ shortDate(row.nextExpected) }}
                   </td>
                 </ng-container>
                 <ng-container matColumnDef="status">
                   <th mat-header-cell *matHeaderCellDef>Status</th>
-                  <td mat-cell *matCellDef="let row" [class.failed]="row.status === 'missing'">
+                  <td
+                    mat-cell
+                    *matCellDef="let row"
+                    class="cell-line"
+                    [class.failed]="row.status === 'missing'"
+                  >
                     {{ statusWords(row) }}
                   </td>
                 </ng-container>
                 <ng-container matColumnDef="actions">
                   <th mat-header-cell *matHeaderCellDef></th>
-                  <td mat-cell *matCellDef="let row">
+                  <td mat-cell *matCellDef="let row" class="cell-actions beside">
                     <button
                       mat-button
                       type="button"

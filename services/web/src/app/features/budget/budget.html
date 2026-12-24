@@ -2,7 +2,7 @@
   <h1 class="page-title">Budget</h1>
 
   <div class="grid">
-    <mat-card>
+    <mat-card class="targets">
       <mat-card-header>
         <mat-card-title><h2 class="card-title">Targets in effect</h2></mat-card-title>
         <mat-card-subtitle>
@@ -16,34 +16,43 @@
           <p class="muted">No targets set. Spending is still tracked without them.</p>
         } @else if (targets.value()) {
           <div class="table-scroll">
-            <table mat-table [dataSource]="activeTargets()">
+            <table mat-table class="phone-list" [dataSource]="activeTargets()">
               <tr mat-header-row *matHeaderRowDef="targetColumns"></tr>
               <tr mat-row *matRowDef="let row; columns: targetColumns"></tr>
 
               <ng-container matColumnDef="category">
                 <th mat-header-cell *matHeaderCellDef>Category</th>
-                <td mat-cell *matCellDef="let row">{{ categoryName(row.categoryId) }}</td>
+                <td mat-cell *matCellDef="let row" class="cell-main">
+                  {{ categoryName(row.categoryId) }}
+                </td>
               </ng-container>
               <ng-container matColumnDef="entity">
                 <th mat-header-cell *matHeaderCellDef>Books</th>
-                <td mat-cell *matCellDef="let row" class="muted">
+                <td mat-cell *matCellDef="let row" class="muted cell-left">
                   {{ entityName(row.ledgerEntityId) }}
                 </td>
               </ng-container>
               <ng-container matColumnDef="amount">
                 <th mat-header-cell *matHeaderCellDef class="amount">Amount</th>
-                <td mat-cell *matCellDef="let row" class="amount">
+                <td mat-cell *matCellDef="let row" class="amount cell-figure">
                   {{ money(row.amount) }}
                   <span class="muted"> {{ cadenceLabel(row.cadence) }}</span>
                 </td>
               </ng-container>
               <ng-container matColumnDef="from">
                 <th mat-header-cell *matHeaderCellDef>Since</th>
-                <td mat-cell *matCellDef="let row" class="muted nowrap">{{ row.effectiveFrom }}</td>
+                <td
+                  mat-cell
+                  *matCellDef="let row"
+                  class="muted nowrap cell-side"
+                  data-label="Since"
+                >
+                  {{ shortDate(row.effectiveFrom) }}
+                </td>
               </ng-container>
               <ng-container matColumnDef="to">
                 <th mat-header-cell *matHeaderCellDef>Until</th>
-                <td mat-cell *matCellDef="let row" class="muted">ongoing</td>
+                <td mat-cell *matCellDef="let row" class="muted cell-wide">ongoing</td>
               </ng-container>
             </table>
           </div>
@@ -53,12 +62,14 @@
           <details class="history">
             <summary class="muted">{{ pastTargets().length }} previous target(s)</summary>
             <div class="table-scroll">
-              <table mat-table [dataSource]="pastTargets()">
+              <table mat-table class="phone-list" [dataSource]="pastTargets()">
                 <tr mat-header-row *matHeaderRowDef="targetColumns"></tr>
                 <tr mat-row *matRowDef="let row; columns: targetColumns"></tr>
                 <ng-container matColumnDef="category">
                   <th mat-header-cell *matHeaderCellDef>Category</th>
-                  <td mat-cell *matCellDef="let row">{{ categoryName(row.categoryId) }}</td>
+                  <td mat-cell *matCellDef="let row" class="cell-main">
+                    {{ categoryName(row.categoryId) }}
+                  </td>
                 </ng-container>
                 <ng-container matColumnDef="entity">
                   <th mat-header-cell *matHeaderCellDef>Books</th>
@@ -68,20 +79,32 @@
                 </ng-container>
                 <ng-container matColumnDef="amount">
                   <th mat-header-cell *matHeaderCellDef class="amount">Amount</th>
-                  <td mat-cell *matCellDef="let row" class="amount">
+                  <td mat-cell *matCellDef="let row" class="amount cell-figure">
                     {{ money(row.amount) }}
                     <span class="muted"> {{ cadenceLabel(row.cadence) }}</span>
                   </td>
                 </ng-container>
                 <ng-container matColumnDef="from">
                   <th mat-header-cell *matHeaderCellDef>From</th>
-                  <td mat-cell *matCellDef="let row" class="muted nowrap">
-                    {{ row.effectiveFrom }}
+                  <td
+                    mat-cell
+                    *matCellDef="let row"
+                    class="muted nowrap cell-left"
+                    data-label="From"
+                  >
+                    {{ shortDate(row.effectiveFrom) }}
                   </td>
                 </ng-container>
                 <ng-container matColumnDef="to">
                   <th mat-header-cell *matHeaderCellDef>Until</th>
-                  <td mat-cell *matCellDef="let row" class="muted nowrap">{{ row.effectiveTo }}</td>
+                  <td
+                    mat-cell
+                    *matCellDef="let row"
+                    class="muted nowrap cell-side"
+                    data-label="until"
+                  >
+                    {{ shortDate(row.effectiveTo) }}
+                  </td>
                 </ng-container>
               </table>
             </div>
@@ -171,112 +194,114 @@
         </mat-card-content>
       </mat-card>
     </div>
-  </div>
 
-  <mat-card class="history-card">
-    <mat-card-header>
-      <mat-card-title><h2 class="card-title">Categories</h2></mat-card-title>
-      <mat-card-subtitle> Most need no target — spending is tracked either way </mat-card-subtitle>
-    </mat-card-header>
-    <mat-card-content>
-      @if (categories.error()) {
-        <p class="state-error-inline" role="alert">{{ categories.error() }}</p>
-      } @else if (categories.isEmpty()) {
-        <p class="muted">No categories yet. Add one to start classifying spending.</p>
-      } @else if (categories.value()) {
-        <div class="table-scroll">
-          <table mat-table [dataSource]="sortedCategories()">
-            <tr mat-header-row *matHeaderRowDef="categoryColumns"></tr>
-            <tr mat-row *matRowDef="let row; columns: categoryColumns"></tr>
+    <mat-card class="categories">
+      <mat-card-header>
+        <mat-card-title><h2 class="card-title">Categories</h2></mat-card-title>
+        <mat-card-subtitle>
+          Most need no target — spending is tracked either way
+        </mat-card-subtitle>
+      </mat-card-header>
+      <mat-card-content>
+        @if (categories.error()) {
+          <p class="state-error-inline" role="alert">{{ categories.error() }}</p>
+        } @else if (categories.isEmpty()) {
+          <p class="muted">No categories yet. Add one to start classifying spending.</p>
+        } @else if (categories.value()) {
+          <div class="table-scroll">
+            <table mat-table [dataSource]="sortedCategories()">
+              <tr mat-header-row *matHeaderRowDef="categoryColumns"></tr>
+              <tr mat-row *matRowDef="let row; columns: categoryColumns"></tr>
 
-            <ng-container matColumnDef="name">
-              <th mat-header-cell *matHeaderCellDef>Category</th>
-              <td mat-cell *matCellDef="let row" [class.child]="row.parentId !== null">
-                {{ row.name }}
-                @if (row.parentId !== null) {
-                  <!-- The indent says this to the eye and to nobody else. -->
-                  <span class="visually-hidden">under {{ categoryName(row.parentId) }}</span>
-                }
-                @if (editing() === row.id) {
-                  <div class="category-editor">
-                    <input
-                      #draftName
-                      class="plain-input"
-                      maxlength="160"
-                      [value]="categoryDraft().name"
-                      (input)="setCategoryDraft({ name: draftName.value })"
-                      [attr.aria-label]="'New name for ' + row.name"
-                    />
-                    @if (hasChildren(row)) {
-                      <p class="muted">
-                        It has categories under it, so it stays at the top level. Categories nest
-                        one level deep.
-                      </p>
-                    } @else {
-                      <select
-                        #draftParent
+              <ng-container matColumnDef="name">
+                <th mat-header-cell *matHeaderCellDef>Category</th>
+                <td mat-cell *matCellDef="let row" [class.child]="row.parentId !== null">
+                  {{ row.name }}
+                  @if (row.parentId !== null) {
+                    <!-- The indent says this to the eye and to nobody else. -->
+                    <span class="visually-hidden">under {{ categoryName(row.parentId) }}</span>
+                  }
+                  @if (editing() === row.id) {
+                    <div class="category-editor">
+                      <input
+                        #draftName
                         class="plain-input"
-                        [attr.aria-label]="'Put ' + row.name + ' under'"
-                        (change)="
-                          setCategoryDraft({
-                            parentId: draftParent.value ? +draftParent.value : null,
-                          })
-                        "
-                      >
-                        <option value="" [selected]="categoryDraft().parentId === null">
-                          Top level
-                        </option>
-                        @for (parent of possibleParents(row); track parent.id) {
-                          <option
-                            [value]="parent.id"
-                            [selected]="parent.id === categoryDraft().parentId"
-                          >
-                            Under {{ parent.name }}
+                        maxlength="160"
+                        [value]="categoryDraft().name"
+                        (input)="setCategoryDraft({ name: draftName.value })"
+                        [attr.aria-label]="'New name for ' + row.name"
+                      />
+                      @if (hasChildren(row)) {
+                        <p class="muted">
+                          It has categories under it, so it stays at the top level. Categories nest
+                          one level deep.
+                        </p>
+                      } @else {
+                        <select
+                          #draftParent
+                          class="plain-input"
+                          [attr.aria-label]="'Put ' + row.name + ' under'"
+                          (change)="
+                            setCategoryDraft({
+                              parentId: draftParent.value ? +draftParent.value : null,
+                            })
+                          "
+                        >
+                          <option value="" [selected]="categoryDraft().parentId === null">
+                            Top level
                           </option>
-                        }
-                      </select>
-                    }
-                    @if (!categoryDraft().name.trim()) {
-                      <p class="state-error-inline" role="alert">A category needs a name.</p>
-                    }
-                    <button
-                      mat-stroked-button
-                      type="button"
-                      [disabled]="!categoryDraft().name.trim() || saving()"
-                      (click)="saveCategory(row)"
-                    >
-                      Save category
-                    </button>
-                    <button mat-button type="button" (click)="editing.set(null)">Cancel</button>
-                  </div>
-                }
-              </td>
-            </ng-container>
-            <ng-container matColumnDef="kind">
-              <th mat-header-cell *matHeaderCellDef>Kind</th>
-              <td mat-cell *matCellDef="let row" class="muted">{{ row.kind }}</td>
-            </ng-container>
-            <ng-container matColumnDef="actions">
-              <th mat-header-cell *matHeaderCellDef></th>
-              <td mat-cell *matCellDef="let row" class="nowrap">
-                <!-- "Edit", not "Rename": a label containing "name" is found by anything looking
+                          @for (parent of possibleParents(row); track parent.id) {
+                            <option
+                              [value]="parent.id"
+                              [selected]="parent.id === categoryDraft().parentId"
+                            >
+                              Under {{ parent.name }}
+                            </option>
+                          }
+                        </select>
+                      }
+                      @if (!categoryDraft().name.trim()) {
+                        <p class="state-error-inline" role="alert">A category needs a name.</p>
+                      }
+                      <button
+                        mat-stroked-button
+                        type="button"
+                        [disabled]="!categoryDraft().name.trim() || saving()"
+                        (click)="saveCategory(row)"
+                      >
+                        Save category
+                      </button>
+                      <button mat-button type="button" (click)="editing.set(null)">Cancel</button>
+                    </div>
+                  }
+                </td>
+              </ng-container>
+              <ng-container matColumnDef="kind">
+                <th mat-header-cell *matHeaderCellDef>Kind</th>
+                <td mat-cell *matCellDef="let row" class="muted">{{ row.kind }}</td>
+              </ng-container>
+              <ng-container matColumnDef="actions">
+                <th mat-header-cell *matHeaderCellDef></th>
+                <td mat-cell *matCellDef="let row" class="nowrap">
+                  <!-- "Edit", not "Rename": a label containing "name" is found by anything looking
                      for the Name field of the form above. -->
-                <button
-                  mat-icon-button
-                  type="button"
-                  (click)="editCategory(row)"
-                  [attr.aria-label]="'Edit ' + row.name"
-                  matTooltip="Rename it, or put it under another category"
-                >
-                  <mat-icon aria-hidden="true" fontSet="material-symbols-outlined">edit</mat-icon>
-                </button>
-              </td>
-            </ng-container>
-          </table>
-        </div>
-      }
-    </mat-card-content>
-  </mat-card>
+                  <button
+                    mat-icon-button
+                    type="button"
+                    (click)="editCategory(row)"
+                    [attr.aria-label]="'Edit ' + row.name"
+                    matTooltip="Rename it, or put it under another category"
+                  >
+                    <mat-icon aria-hidden="true" fontSet="material-symbols-outlined">edit</mat-icon>
+                  </button>
+                </td>
+              </ng-container>
+            </table>
+          </div>
+        }
+      </mat-card-content>
+    </mat-card>
+  </div>
 
   <mat-card class="history-card">
     <mat-card-header>
@@ -305,31 +330,47 @@
           </p>
         }
         <div class="table-scroll" [hidden]="monthSpend().length === 0">
-          <table mat-table [dataSource]="monthSpend()">
+          <table mat-table class="phone-list" [dataSource]="monthSpend()">
             <tr mat-header-row *matHeaderRowDef="historyColumns"></tr>
             <tr mat-row *matRowDef="let row; columns: historyColumns"></tr>
 
-            <ng-container matColumnDef="month">
-              <th mat-header-cell *matHeaderCellDef>Month</th>
-              <td mat-cell *matCellDef="let row" class="nowrap">{{ monthLabel(row.month) }}</td>
-            </ng-container>
             <ng-container matColumnDef="category">
               <th mat-header-cell *matHeaderCellDef>Category</th>
-              <td mat-cell *matCellDef="let row">{{ row.categoryName }}</td>
+              <td mat-cell *matCellDef="let row" class="cell-main">
+                {{ row.categoryName }}
+                @if (otherBooks(row.ledgerEntityId); as books) {
+                  <span class="muted"> · {{ books }}</span>
+                }
+              </td>
             </ng-container>
             <ng-container matColumnDef="spent">
               <th mat-header-cell *matHeaderCellDef class="amount">Spent</th>
-              <td mat-cell *matCellDef="let row" class="amount">{{ money(row.netAmount) }}</td>
+              <td mat-cell *matCellDef="let row" class="amount cell-figure" data-label="Spent">
+                {{ money(row.netAmount) }}
+              </td>
             </ng-container>
             <ng-container matColumnDef="target">
               <th mat-header-cell *matHeaderCellDef class="amount">Target / month</th>
-              <td mat-cell *matCellDef="let row" class="amount muted">
+              <td
+                mat-cell
+                *matCellDef="let row"
+                class="amount muted cell-left"
+                data-label="Target"
+                [class.cell-none]="row.targetAmount === null"
+              >
                 {{ row.targetAmount === null ? '—' : money(row.targetAmount) }}
               </td>
             </ng-container>
             <ng-container matColumnDef="remaining">
               <th mat-header-cell *matHeaderCellDef class="amount">Remaining</th>
-              <td mat-cell *matCellDef="let row" [class]="amountClass(row.remaining)">
+              <td
+                mat-cell
+                *matCellDef="let row"
+                class="cell-side"
+                data-label="Left"
+                [class.cell-none]="row.remaining === null"
+                [class]="amountClass(row.remaining)"
+              >
                 {{ row.remaining === null ? '—' : money(row.remaining) }}
               </td>
             </ng-container>
@@ -350,27 +391,36 @@
       </mat-card-header>
       <mat-card-content>
         <div class="table-scroll">
-          <table mat-table [dataSource]="monthIncome()">
+          <table mat-table class="phone-list" [dataSource]="monthIncome()">
             <tr mat-header-row *matHeaderRowDef="incomeColumns"></tr>
             <tr mat-row *matRowDef="let row; columns: incomeColumns"></tr>
 
-            <ng-container matColumnDef="month">
-              <th mat-header-cell *matHeaderCellDef>Month</th>
-              <td mat-cell *matCellDef="let row" class="nowrap">{{ monthLabel(row.month) }}</td>
-            </ng-container>
             <ng-container matColumnDef="category">
               <th mat-header-cell *matHeaderCellDef>Category</th>
-              <td mat-cell *matCellDef="let row">{{ row.categoryName }}</td>
+              <td mat-cell *matCellDef="let row" class="cell-main">
+                {{ row.categoryName }}
+                @if (otherBooks(row.ledgerEntityId); as books) {
+                  <span class="muted"> · {{ books }}</span>
+                }
+              </td>
             </ng-container>
             <ng-container matColumnDef="received">
               <th mat-header-cell *matHeaderCellDef class="amount">Received</th>
               <!-- The view flips sign so that "spent" is positive; income therefore arrives
                    negative. Shown as the positive figure it is. -->
-              <td mat-cell *matCellDef="let row" class="amount">{{ money(-row.netAmount) }}</td>
+              <td mat-cell *matCellDef="let row" class="amount cell-figure" data-label="Received">
+                {{ money(-row.netAmount) }}
+              </td>
             </ng-container>
             <ng-container matColumnDef="expected">
               <th mat-header-cell *matHeaderCellDef class="amount">Expected / month</th>
-              <td mat-cell *matCellDef="let row" class="amount muted">
+              <td
+                mat-cell
+                *matCellDef="let row"
+                class="amount muted cell-left"
+                data-label="Expected"
+                [class.cell-none]="row.targetAmount === null"
+              >
                 {{ row.targetAmount === null ? '—' : money(row.targetAmount) }}
               </td>
             </ng-container>

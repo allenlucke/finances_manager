@@ -8,7 +8,9 @@ import static org.mockito.Mockito.when;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import llc.feelingfroggy.finances.service.Notifier;
 import llc.feelingfroggy.finances.support.ApiClient;
@@ -27,6 +29,9 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @DisplayName("Reminders and the digest")
 class DigestTest extends PostgresIntegrationTest {
+
+    /** Written out here, not borrowed from the code under test: "Dec 29, 2026". */
+    private static final DateTimeFormatter SAID = DateTimeFormatter.ofPattern("MMM d, uuuu", Locale.US);
 
     @Autowired private JdbcTemplate jdbc;
     @MockitoBean private Notifier notifier;
@@ -83,7 +88,7 @@ class DigestTest extends PostgresIntegrationTest {
 
         assertThat(items).extracting(i -> i.get("text").asText()).containsExactly(
             "Pay the card: overdue by 3 days",
-            "Estimated taxes ($1,200.00): due in 2 days (" + today.plusDays(2) + ")");
+            "Estimated taxes ($1,200.00): due in 2 days (" + today.plusDays(2).format(SAID) + ")");
         assertThat(items.get(0).get("severity").asText()).isEqualTo("high");
         assertThat(items.get(1).get("link").asText()).isEqualTo("/dashboard");
 
@@ -117,9 +122,9 @@ class DigestTest extends PostgresIntegrationTest {
         var items = api.get("/api/v1/digest/preview").json();
 
         assertThat(items).extracting(i -> i.get("text").asText()).containsExactly(
-            "Everyday checking: the statement ending " + today.minusDays(50) + " disagrees with the ledger by $150.00",
+            "Everyday checking: the statement ending " + today.minusDays(50).format(SAID) + " disagrees with the ledger by $150.00",
             "Groceries is $60.00 over its $100.00 target this month",
-            "Everyday checking: nothing imported since " + today.minusDays(50) + " (50 days)");
+            "Everyday checking: nothing imported since " + today.minusDays(50).format(SAID) + " (50 days)");
         assertThat(items).extracting(i -> i.get("link").asText()).containsExactly("/dashboard", "/budget", "/import");
 
         // The push says the same things, and the run remembers them.

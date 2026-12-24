@@ -1,6 +1,5 @@
 import { Component, computed, inject, signal } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
-import { DatePipe } from '@angular/common';
 import { MatButtonModule } from '@angular/material/button';
 import { MatCardModule } from '@angular/material/card';
 import { MatFormFieldModule } from '@angular/material/form-field';
@@ -24,7 +23,7 @@ import {
   Suggestion,
   Transaction,
 } from '../../core/models';
-import { amountClass, money } from '../../core/money';
+import { amountClass, money, shortDate, shortMoment } from '../../core/money';
 
 /**
  * Statement import, positions import, and the queue of rows the importer could not categorize.
@@ -37,7 +36,6 @@ import { amountClass, money } from '../../core/money';
   selector: 'app-import',
   imports: [
     ReactiveFormsModule,
-    DatePipe,
     RouterLink,
     MatCardModule,
     MatTableModule,
@@ -103,6 +101,8 @@ export class ImportComponent {
   private positionsInput: HTMLInputElement | null = null;
 
   protected readonly money = money;
+  protected readonly shortMoment = shortMoment;
+  protected readonly shortDate = shortDate;
   protected readonly amountClass = amountClass;
 
   protected readonly batchColumns = ['started', 'filename', 'status', 'applied', 'duplicates'];

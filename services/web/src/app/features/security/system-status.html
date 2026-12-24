@@ -10,8 +10,8 @@
       <p class="state-error-inline" role="alert">{{ status.error() }}</p>
     } @else if (status.value(); as s) {
       <p class="muted small">
-        As of {{ s.now | date: 'medium' }}, zone {{ s.zone }}.
-        <button mat-button type="button" (click)="reload()" aria-label="Check again">
+        As of {{ shortMoment(s.now) }}, zone {{ s.zone }}.
+        <button mat-button class="again" type="button" (click)="reload()" aria-label="Check again">
           Check again
         </button>
       </p>

@@ -85,6 +85,7 @@ export class ReportsComponent {
 
   protected scope(): string {
     const r = this.review.value();
-    return r?.entityName ?? 'all sets of books';
+    const held = (this.entities.value() ?? []).some((entity) => entity.kind === 'held');
+    return r?.entityName ?? (held ? 'all but held for others' : 'all sets of books');
   }
 }

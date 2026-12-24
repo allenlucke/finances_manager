@@ -6,6 +6,7 @@
   font: var(--mat-sys-display-small);
   font-variant-numeric: tabular-nums;
   margin: 4px 0 12px;
+  text-align: left;
 }
 
 .entity-split {
@@ -19,6 +20,10 @@
   flex-direction: column;
   gap: 2px;
   font: var(--mat-sys-body-medium);
+
+  .amount {
+    text-align: left;
+  }
 }
 
 .grid {
@@ -48,9 +53,23 @@ table {
 }
 
 .alert-row {
-  display: flex;
-  justify-content: space-between;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  gap: 4px 16px;
+  align-items: center;
   padding: 4px 0;
+}
+
+@media (max-width: 700px) {
+  .alert-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: start;
+  }
+
+  .alert-actions {
+    grid-column: 1 / -1;
+    margin-left: -12px;
+  }
 }
 
 .spend-row {

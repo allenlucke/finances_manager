@@ -13,6 +13,7 @@ import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import llc.feelingfroggy.finances.domain.Dates;
 import llc.feelingfroggy.finances.domain.DomainRuleViolation;
 import llc.feelingfroggy.finances.domain.Reminder;
 import llc.feelingfroggy.finances.repo.ReminderRepository;
@@ -157,8 +158,8 @@ public class DigestService {
         for (var s : report.series()) {
             if ("missing".equals(s.status())) {
                 items.add(new Item("missing_charge", "medium", s.label() + " (" + dollars(s.typicalAmount()) + " "
-                    + s.cadence() + ") has not appeared since " + s.lastDate() + "; expected around "
-                    + s.nextExpected(), "/cashflow"));
+                    + s.cadence() + ") has not appeared since " + Dates.date(s.lastDate()) + "; expected around "
+                    + Dates.date(s.nextExpected()), "/cashflow"));
             }
         }
         if (report.runwayWeeks() != null && report.runwayWeeks().compareTo(new BigDecimal("4")) < 0) {
@@ -185,7 +186,7 @@ public class DigestService {
             ORDER BY r.period_end DESC
             """,
             (rs, i) -> new Item("reconciliation", "high",
-                rs.getString("name") + ": the statement ending " + rs.getObject("period_end", LocalDate.class)
+                rs.getString("name") + ": the statement ending " + Dates.date(rs.getObject("period_end", LocalDate.class))
                     + " disagrees with the ledger by " + dollars(rs.getBigDecimal("difference")),
                 "/dashboard"),
             userId);
@@ -277,7 +278,7 @@ public class DigestService {
                     return null;
                 }
                 return new Item("stale", "low", rs.getString("name") + ": nothing imported since "
-                    + lastSeen + " (" + days + " days)", "/import");
+                    + Dates.date(lastSeen) + " (" + days + " days)", "/import");
             },
             clock.getZone().getId(), clock.getZone().getId(), userId)
             .stream().filter(java.util.Objects::nonNull).toList();

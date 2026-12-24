@@ -80,11 +80,63 @@ export function today(now: Date = new Date()): string {
   return isoDate(now)!;
 }
 
-/** "Aug 27, 2026" from an ISO date, or the raw string when it is not one. Dates only, no time. */
-export function shortDate(iso: string): string {
-  const parsed = new Date(`${iso}T00:00:00`);
+/**
+ * The one way this app writes a date: "Dec 23, 2026". A date on its own is a calendar day and is
+ * never moved by a time zone; a timestamp is the day it was here. Missing is a dash, and anything
+ * that is not a date comes back as it was rather than as "Invalid Date".
+ *
+ * <p>Always US English, not the browser's language: the server writes the same form in its own
+ * sentences (`Dates.java`), and a digest line and the screen it links to must agree.
+ */
+export function shortDate(iso: string | null | undefined, timeZone?: string): string {
+  return written(iso, { year: 'numeric', month: 'short', day: 'numeric', timeZone });
+}
+
+/** "Dec 23, 2026, 6:19 PM", on this browser's clock. */
+export function shortMoment(iso: string | null | undefined): string {
+  return written(iso, {
+    year: 'numeric',
+    month: 'short',
+    day: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+  });
+}
+
+/**
+ * When a price bar was. A daily bar is a trading day, stamped at midnight in New York, so read on
+ * a clock further west it is the evening before: it is given as New York's date and no time.
+ */
+export function barTime(iso: string | null | undefined, timeframe: string): string {
+  return timeframe === '1Day' ? shortDate(iso, 'America/New_York') : shortMoment(iso);
+}
+
+function written(iso: string | null | undefined, how: Intl.DateTimeFormatOptions): string {
+  if (!iso) {
+    return '—';
+  }
+  const dateOnly = /^\d{4}-\d{2}-\d{2}$/.test(iso);
+  const parsed = new Date(dateOnly ? `${iso}T00:00:00` : iso);
   if (Number.isNaN(parsed.getTime())) {
     return iso;
   }
-  return parsed.toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
+  // Some engines put a narrow no-break space before AM and PM, which neither a search nor a test
+  // for "6:19 PM" finds.
+  return parsed
+    .toLocaleString('en-US', dateOnly ? { ...how, timeZone: undefined } : how)
+    .replace(/\u202f/g, ' ');
+}
+
+/** "5 minutes" from the server's "PT5M", or the text as it came when it is not a duration. */
+export function duration(iso: string): string {
+  const match = /^PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?$/.exec(iso ?? '');
+  if (!match) {
+    return iso;
+  }
+  const units = ['hour', 'minute', 'second'];
+  const parts = units
+    .map((unit, i) => ({ unit, n: Number(match[i + 1] ?? 0) }))
+    .filter((part) => part.n > 0)
+    .map((part) => `${part.n} ${part.unit}${part.n === 1 ? '' : 's'}`);
+  return parts.join(' ') || iso;
 }

@@ -1,7 +1,8 @@
 .pickers {
   display: flex;
-  gap: 8px;
+  gap: 12px;
   flex-wrap: wrap;
+  align-items: center;
 
   .pick {
     width: 120px;
@@ -13,7 +14,7 @@
 
 .headline-row {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(160px, 100%), 1fr));
   gap: 16px;
   margin-bottom: 16px;
 }
@@ -39,4 +40,23 @@ table {
 
 .paid {
   margin-top: 16px;
+}
+
+// Which year and whose books fit one line on a phone; the download follows them.
+@media (max-width: 700px) {
+  .pickers {
+    width: 100%;
+
+    .pick {
+      width: 104px;
+    }
+
+    .wide {
+      flex: 1 1 200px;
+    }
+
+    .csv {
+      order: 1;
+    }
+  }
 }

@@ -2,6 +2,7 @@ package llc.feelingfroggy.finances.api;
 
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.transaction.annotation.Transactional;
+import llc.feelingfroggy.finances.domain.Dates;
 import llc.feelingfroggy.finances.repo.StatementRepository;
 import llc.feelingfroggy.finances.domain.Statement;
 import llc.feelingfroggy.finances.domain.DomainRuleViolation;
@@ -139,7 +140,7 @@ public class AccountController {
         var existing = statements.findByAccountIdAndPeriodEnd(id, asOf);
         if (existing.isPresent() && !"manual".equals(existing.get().getSource())) {
             throw new DomainRuleViolation("An imported statement already gives this account's balance on "
-                + asOf + ". Remove that checkpoint first if it is wrong.");
+                + Dates.date(asOf) + ". Remove that checkpoint first if it is wrong.");
         }
         existing.ifPresentOrElse(current -> {
             current.setClosingBalance(request.balance());

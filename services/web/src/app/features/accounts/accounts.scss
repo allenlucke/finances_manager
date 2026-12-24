@@ -1,15 +1,49 @@
 .grid {
   display: grid;
   grid-template-columns: minmax(0, 2fr) minmax(320px, 1fr);
+  // The holdings run on under the balances, beside the forms: below both, they left a hole as tall
+  // as whichever form was open.
+  grid-template-areas:
+    'balances side'
+    'holdings side';
+  grid-template-rows: auto 1fr;
   gap: 16px;
   align-items: start;
+}
+
+.balances {
+  grid-area: balances;
+}
+
+.holdings-column {
+  grid-area: holdings;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+
+  &:empty {
+    display: none;
+  }
 }
 
 @media (max-width: 900px) {
   .grid {
     // minmax(0, …): a bare 1fr grows to its widest table and pushed the page sideways on a phone.
     grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: 'balances' 'side' 'holdings';
+    grid-template-rows: none;
   }
+}
+
+// The forms are one column of their own. As cards in the grid, opening the editor pushed "Add an
+// account" under the balances and left a hole the height of the editor beside it.
+.side {
+  grid-area: side;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
 }
 
 table {
@@ -19,7 +53,11 @@ table {
 form {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 16px;
+}
+
+.nowrap {
+  white-space: nowrap;
 }
 
 .inactive {
@@ -28,16 +66,4 @@ form {
 
 .edit-block {
   margin-bottom: 24px;
-}
-
-// A phone shows what an account is and what is in it. Books, whose and the last four are one tap
-// away under Edit; kept as columns they pushed the balance, the reason for the table, off-screen.
-@media (max-width: 700px) {
-  .mat-column-entity,
-  .mat-column-owner,
-  .mat-column-mask,
-  .mat-column-quantity,
-  .mat-column-price {
-    display: none;
-  }
 }

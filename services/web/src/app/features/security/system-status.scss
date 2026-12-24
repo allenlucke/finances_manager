@@ -10,7 +10,7 @@
 
 .fact {
   display: grid;
-  grid-template-columns: minmax(150px, 220px) 1fr;
+  grid-template-columns: minmax(120px, 220px) minmax(0, 1fr);
   gap: 8px;
   align-items: baseline;
 
@@ -22,6 +22,12 @@
   }
   dd {
     margin: 0;
+  }
+}
+
+@media (max-width: 700px) {
+  .fact {
+    grid-template-columns: 130px minmax(0, 1fr);
   }
 }
 
@@ -37,8 +43,9 @@
   background: var(--mat-sys-primary);
 }
 
+// Worth knowing, not broken: a stack with no timer is set up that way.
 .state-warn .dot {
-  background: var(--mat-sys-error);
+  background: var(--app-warn);
 }
 
 .sr-only {
@@ -52,4 +59,11 @@
 
 .small {
   font: var(--mat-sys-body-small);
+}
+
+// Falls to a line of its own on a phone, where its padding read as an indent.
+@media (max-width: 700px) {
+  .again {
+    margin-left: -12px;
+  }
 }

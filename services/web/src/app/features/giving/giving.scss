@@ -25,7 +25,7 @@ table {
   form {
     display: flex;
     flex-wrap: wrap;
-    gap: 8px 12px;
+    gap: 16px 12px;
     align-items: start;
   }
 
@@ -41,7 +41,17 @@ table {
     width: 100%;
 
     p {
-      margin: 0 0 8px 12px;
+      margin: 0 0 8px 40px;
+    }
+  }
+
+  @media (max-width: 700px) {
+    mat-form-field {
+      width: 100%;
+    }
+
+    .narrow {
+      width: calc(50% - 6px);
     }
   }
 

@@ -51,6 +51,10 @@ mat-card {
     border-bottom: 1px solid var(--mat-sys-outline-variant);
   }
 
+  tbody tr:last-child > * {
+    border-bottom: 0;
+  }
+
   thead th {
     color: var(--mat-sys-on-surface-variant);
     font: var(--mat-sys-label-large);
@@ -63,4 +67,15 @@ mat-card {
   background: var(--app-warn-container);
   color: var(--app-on-warn-container);
   font: var(--mat-sys-label-medium);
+}
+
+// A date is one word. On a phone it takes the line under how long ago that was.
+.day {
+  white-space: nowrap;
+}
+
+@media (max-width: 700px) {
+  .day {
+    display: block;
+  }
 }

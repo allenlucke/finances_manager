@@ -1,4 +1,15 @@
-import { amountClass, firstOfThisMonth, isoDate, money, monthLabel, today } from './money';
+import {
+  amountClass,
+  barTime,
+  duration,
+  firstOfThisMonth,
+  isoDate,
+  money,
+  monthLabel,
+  shortDate,
+  shortMoment,
+  today,
+} from './money';
 
 describe('money formatting', () => {
   it('always shows the sign, so colour is never the only cue', () => {
@@ -62,5 +73,37 @@ describe('money formatting', () => {
     const september = new Date(2026, 8, 3);
     expect(firstOfThisMonth(september)).toBe('2026-09-01');
     expect(today(september)).toBe('2026-09-03');
+  });
+
+  it('writes a date one way, and never moves a calendar day across a time zone', () => {
+    expect(shortDate('2026-12-23')).toBe('Dec 23, 2026');
+    expect(shortDate('2026-01-01')).toBe('Jan 1, 2026');
+    expect(shortDate(null)).toBe('—');
+    expect(shortDate(undefined)).toBe('—');
+    expect(shortDate('ongoing')).toBe('ongoing');
+  });
+
+  it('writes a moment as the date and the clock time, in plain characters', () => {
+    // Built from local parts, so the answer is the same wherever the test runs.
+    const evening = new Date(2026, 11, 23, 18, 19).toISOString();
+    expect(shortMoment(evening)).toBe('Dec 23, 2026, 6:19 PM');
+    expect(shortDate(evening)).toBe('Dec 23, 2026');
+    expect(shortMoment(null)).toBe('—');
+    expect(shortMoment('soon')).toBe('soon');
+  });
+
+  it("gives a daily bar the trading day it belongs to, not the evening before on this browser's clock", () => {
+    // Midnight in New York, which is 11 PM the day before in Chicago.
+    expect(barTime('2026-09-25T04:00:00Z', '1Day')).toBe('Sep 25, 2026');
+    expect(barTime(new Date(2026, 8, 25, 9, 45).toISOString(), '15Min')).toBe(
+      'Sep 25, 2026, 9:45 AM',
+    );
+  });
+
+  it('says a duration in words', () => {
+    expect(duration('PT5M')).toBe('5 minutes');
+    expect(duration('PT1H')).toBe('1 hour');
+    expect(duration('PT1H30M')).toBe('1 hour 30 minutes');
+    expect(duration('whenever')).toBe('whenever');
   });
 });

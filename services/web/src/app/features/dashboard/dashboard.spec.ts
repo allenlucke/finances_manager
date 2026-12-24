@@ -309,7 +309,7 @@ describe('DashboardComponent', () => {
     });
     fixture.detectChanges();
 
-    expect(text()).toContain('+$500.00 since 2026-06-28');
+    expect(text()).toContain('+$500.00 since Jun 28, 2026');
     expect((fixture.nativeElement as HTMLElement).querySelector('.trend polyline')).not.toBeNull();
   });
 

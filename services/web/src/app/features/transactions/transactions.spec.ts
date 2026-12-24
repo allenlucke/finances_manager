@@ -455,6 +455,48 @@ describe('TransactionsComponent', () => {
       .flush({ content: [], totalElements: 0, totalPages: 0, number: 0, size: 200 });
   });
 
+  it("says whose books a row is in only when they are not its account's, until asked to change them", () => {
+    component['accounts'].value.set([{ id: 1, name: 'Everyday checking', ledgerEntityId: 1 }]);
+    component['entities'].value.set([
+      { id: 1, name: 'Personal', kind: 'personal' },
+      { id: 2, name: 'The Shop', kind: 'business' },
+    ]);
+    showRows([
+      { ...waiting, id: 7, accountId: 1, description: 'Fuel', ledgerEntityId: 1 },
+      { ...waiting, id: 8, accountId: 1, description: 'Labels', ledgerEntityId: 2 },
+    ]);
+    // Each row's picker is named for its row: Material drops a name given as a plain attribute.
+    expect(labelledAny('Category for Fuel')?.getAttribute('role')).toBe('combobox');
+    expect(labelledAny('Books for Fuel')).toBeFalsy();
+    expect(labelledAny('Books for Labels')).toBeTruthy();
+    // Nothing to ask for when it is already showing.
+    expect(labelled('Count in other books: Labels')).toBeFalsy();
+
+    labelled('Count in other books: Fuel')?.click();
+    fixture.detectChanges();
+    expect(labelledAny('Books for Fuel')).toBeTruthy();
+
+    component['setBooks'](component['rows']()[0], 2);
+    const request = backend.expectOne('/api/v1/transactions/7/books');
+    expect(request.request.body).toEqual({ ledgerEntityId: 2 });
+    request.flush({});
+    expect(component['booksRow']()).toBeNull();
+    backend
+      .expectOne((r) => r.url.startsWith('/api/v1/transactions'))
+      .flush({ content: [], totalElements: 0, totalPages: 0, number: 0, size: 200 });
+  });
+
+  it('marks a row as a transfer from its own button', () => {
+    showRows([{ ...waiting, id: 7, description: 'To savings' }]);
+    labelled('It is a transfer: To savings')?.click();
+    const request = backend.expectOne('/api/v1/transactions/7/transfer');
+    expect(request.request.body).toEqual({ transfer: true });
+    request.flush({});
+    backend
+      .expectOne((r) => r.url.startsWith('/api/v1/transactions'))
+      .flush({ content: [], totalElements: 0, totalPages: 0, number: 0, size: 200 });
+  });
+
   const typed = { ...waiting, description: 'Lunch', source: 'manual', amount: 48.3 };
   const type = (label: string, value: string) => {
     const input = labelledAny(label) as HTMLInputElement;

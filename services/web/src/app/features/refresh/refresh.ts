@@ -6,6 +6,7 @@ import { MatProgressBarModule } from '@angular/material/progress-bar';
 import { RouterLink } from '@angular/router';
 import { ApiClient } from '../../core/api';
 import { LoadState } from '../../core/load-state';
+import { shortDate } from '../../core/money';
 import { RefreshPlan } from '../../core/models';
 
 /**
@@ -22,6 +23,7 @@ export class RefreshComponent {
   private readonly api = inject(ApiClient);
 
   protected readonly plan = new LoadState<RefreshPlan>('Could not work out what is due.');
+  protected readonly shortDate = shortDate;
   protected readonly accounts = computed(() => this.plan.value()?.accounts ?? []);
   /** What the copy button last did, in words; null before it is pressed. */
   protected readonly copied = signal<string | null>(null);

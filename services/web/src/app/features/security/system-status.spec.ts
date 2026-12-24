@@ -98,12 +98,12 @@ describe('SystemStatusComponent', () => {
     fixture.detectChanges();
 
     expect(text()).toContain('answering');
-    expect(text()).toContain('alpaca, polling every PT5M');
+    expect(text()).toContain('alpaca, polling every 5 minutes');
     expect(text()).toContain('4 quotes from alpaca');
     expect(text()).toContain('alpaca_paper (paper), trading on, cap $1,000.00 a day');
-    expect(text()).toContain('last run 2026-09-26, 2 item(s), not delivered: ntfy answered 502');
-    expect(text()).toContain('last taken 2026-09-26');
-    expect(text()).toContain('2 live, asked every PT1M');
+    expect(text()).toContain('last run Sep 26, 2026, 2 item(s), not delivered: ntfy answered 502');
+    expect(text()).toContain('last taken Sep 26, 2026');
+    expect(text()).toContain('2 live, asked every 1 minute');
   });
 
   it('a failed check is a sentence', () => {

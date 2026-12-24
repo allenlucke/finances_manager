@@ -99,7 +99,7 @@ describe('CashflowComponent', () => {
       {
         kind: 'unusual_amount',
         severity: 'medium',
-        text: 'CITY POWER was $310.00 on 2026-09-20, usually about $120.00',
+        text: 'CITY POWER was $310.00 on Sep 20, 2026, usually about $120.00',
         date: '2026-09-20',
       },
     ],
@@ -132,14 +132,17 @@ describe('CashflowComponent', () => {
     expect(text()).toContain('NETFLIX.COM');
     expect(text()).toContain('seen 6 times');
     expect(text()).toContain('-$15.49');
-    expect(text()).toContain('expected 2026-10-15');
-    expect(text()).toContain('missing — expected around 2026-07-03, not seen since 2026-06-03');
+    expect(text()).toContain('due soon');
+    expect(text()).toContain('Oct 15, 2026');
+    // One way of writing a date: no ISO date is left anywhere on the screen.
+    expect(text()).not.toMatch(/\d{4}-\d{2}-\d{2}/);
+    expect(text()).toContain('missing — expected around Jul 3, 2026, not seen since Jun 3, 2026');
     expect(text()).toContain('varies');
-    expect(text()).toContain('CITY POWER was $310.00 on 2026-09-20, usually about $120.00');
+    expect(text()).toContain('CITY POWER was $310.00 on Sep 20, 2026, usually about $120.00');
     expect(text()).toContain('-$135.49');
     expect(text()).toContain('1 missing');
     // A charge that stopped is said to have stopped, and is not counted as missing.
-    expect(text()).toContain('stopped — last seen 2026-03-10');
+    expect(text()).toContain('stopped — last seen Mar 10, 2026');
     expect(text()).not.toContain('2 missing');
     expect(text()).toContain('2.7 weeks');
     expect(text()).toContain(

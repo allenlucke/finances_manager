@@ -8,11 +8,17 @@
   display: flex;
   flex-wrap: wrap;
   gap: 12px;
-  align-items: center;
+  align-items: start;
+
+  // In line with the field, not with the field and its hint.
+  .file-picker,
+  > button {
+    margin-top: 8px;
+  }
 }
 
 .upload mat-form-field {
-  min-width: 220px;
+  flex: 0 1 360px;
 }
 
 .file-picker {
@@ -51,6 +57,28 @@ table {
 .inline-select {
   max-width: 180px;
   font: var(--mat-sys-body-medium);
+}
+
+// On a phone the picker has the row to itself and the two ways out of it sit beneath.
+@media (max-width: 700px) {
+  .upload mat-form-field {
+    flex: 1 1 100%;
+  }
+
+  .mat-column-category {
+    margin-top: 4px;
+
+    .inline-select {
+      display: block;
+      width: 100%;
+      max-width: none;
+      padding: 6px 0;
+    }
+
+    > .mat-mdc-button:first-of-type {
+      margin-left: -12px;
+    }
+  }
 }
 
 .failed {

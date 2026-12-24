@@ -5,17 +5,23 @@
 .stack {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 16px;
   margin-top: 8px;
 }
 
 .inline-form {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px 12px;
+  gap: 16px 12px;
 
   .short {
     width: 210px;
+  }
+
+  @media (max-width: 700px) {
+    .short {
+      width: 100%;
+    }
   }
 }
 

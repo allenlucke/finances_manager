@@ -107,7 +107,7 @@ public class Reminder extends UserOwned {
         String when = days < 0 ? "overdue by " + (-days) + " day" + (days == -1 ? "" : "s")
             : days == 0 ? "due today"
             : days == 1 ? "due tomorrow"
-            : "due in " + days + " days (" + dueOn + ")";
+            : "due in " + days + " days (" + Dates.date(dueOn) + ")";
         return title + (amount == null ? "" : " ($" + String.format(java.util.Locale.US, "%,.2f", amount) + ")") + ": " + when;
     }
 

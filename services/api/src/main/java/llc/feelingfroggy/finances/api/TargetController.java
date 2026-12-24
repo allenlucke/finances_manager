@@ -7,6 +7,7 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
 import llc.feelingfroggy.finances.domain.Cadence;
+import llc.feelingfroggy.finances.domain.Dates;
 import llc.feelingfroggy.finances.domain.Target;
 import llc.feelingfroggy.finances.repo.CategoryRepository;
 import llc.feelingfroggy.finances.repo.LedgerEntityRepository;
@@ -77,7 +78,7 @@ public class TargetController {
         targets.findOpen(userId, category.getId(), entity.getId()).ifPresent(open -> {
             if (!open.getEffectiveFrom().isBefore(from)) {
                 throw new ResponseStatusException(HttpStatus.CONFLICT,
-                    "A target for this category already starts on or after " + from);
+                    "A target for this category already starts on or after " + Dates.date(from));
             }
             open.closeOn(from);
             targets.save(open);

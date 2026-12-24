@@ -70,7 +70,7 @@ describe('RefreshComponent', () => {
     const prompt = (fixture.nativeElement as HTMLElement).querySelector('textarea');
     expect(prompt?.value).toBe(plan.prompt);
     expect(row('Everyday Checking')).toContain('ending 1234');
-    expect(row('Everyday Checking')).toContain('10 days ago (2026-12-01)');
+    expect(row('Everyday Checking')).toContain('10 days ago (Dec 1, 2026)');
     expect(row('Everyday Checking')).toContain('due');
     expect(row('Home Loan')).toContain('today');
     expect(row('Home Loan')).toContain('up to date');

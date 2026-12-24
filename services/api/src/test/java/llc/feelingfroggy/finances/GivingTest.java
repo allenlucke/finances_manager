@@ -150,7 +150,7 @@ class GivingTest extends PostgresIntegrationTest {
         assertThat(money(report, "given")).isEqualByComparingTo("1150.00");
         assertThat(money(report, "behind")).isEqualByComparingTo("427.74");
         assertThat(report.get("summary").asText()).isEqualTo("Since "
-            + start.format(DateTimeFormatter.ofPattern("MMMM d, yyyy", Locale.US))
+            + start.format(DateTimeFormatter.ofPattern("MMM d, yyyy", Locale.US))
             + ": $15,777.32 came in as Paycheck and Returned to Household, 10% of that is $1,577.74,"
             + " and $1,150.00 was given. $427.74 short.");
 
@@ -185,7 +185,7 @@ class GivingTest extends PostgresIntegrationTest {
         assertThat(saved.status()).as(saved.body()).isEqualTo(200);
         assertThat(saved.json().get("months").size()).isZero();
         assertThat(saved.json().get("summary").asText()).isEqualTo("Giving starts on "
-            + later.format(DateTimeFormatter.ofPattern("MMMM d, yyyy", Locale.US))
+            + later.format(DateTimeFormatter.ofPattern("MMM d, yyyy", Locale.US))
             + ": 10% of what comes in as Paycheck.");
 
         assertThat(api.delete("/api/v1/giving").status()).isEqualTo(204);

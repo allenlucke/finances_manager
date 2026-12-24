@@ -1,5 +1,4 @@
 import { Component, computed, inject, signal } from '@angular/core';
-import { DatePipe } from '@angular/common';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
 import { MatCardModule } from '@angular/material/card';
@@ -13,7 +12,7 @@ import { MatSnackBar } from '@angular/material/snack-bar';
 import { MatTableModule } from '@angular/material/table';
 import { ApiClient } from '../../core/api';
 import { LoadState } from '../../core/load-state';
-import { amountClass, money } from '../../core/money';
+import { amountClass, duration, money, shortDate, shortMoment } from '../../core/money';
 import { OrdersCardComponent } from './orders-card';
 import {
   AlertEvent,
@@ -37,7 +36,6 @@ import {
   selector: 'app-markets',
   imports: [
     ReactiveFormsModule,
-    DatePipe,
     MatCardModule,
     MatTableModule,
     MatFormFieldModule,
@@ -69,6 +67,9 @@ export class MarketsComponent {
   protected readonly saving = signal(false);
 
   protected readonly money = money;
+  protected readonly duration = duration;
+  protected readonly shortMoment = shortMoment;
+  protected readonly shortDate = shortDate;
   protected readonly amountClass = amountClass;
 
   protected readonly rules: { value: AlertRule; label: string; unit: string }[] = [

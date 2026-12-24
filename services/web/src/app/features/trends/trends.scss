@@ -17,7 +17,8 @@
 
   // Inside .pickers so it outranks .pick: at 120px the label read "Set of bo".
   .wide {
-    width: min(240px, 100%);
+    width: 240px;
+    max-width: 100%;
   }
 }
 
@@ -55,7 +56,8 @@
 @media (min-width: 900px) {
   .chart-scroll svg {
     width: 100%;
-    max-width: 860px;
+    // The template caps it at 1.8 times: six months stretched to fill the card had headline-sized
+    // month names.
     height: auto;
   }
 }
@@ -121,4 +123,8 @@ table {
 
 .one {
   margin-top: 16px;
+}
+
+.unrecorded {
+  margin: 12px 0 0;
 }

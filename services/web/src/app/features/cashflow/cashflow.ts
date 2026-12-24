@@ -6,7 +6,7 @@ import { MatIconModule } from '@angular/material/icon';
 import { MatTableModule } from '@angular/material/table';
 import { ApiClient } from '../../core/api';
 import { LoadState } from '../../core/load-state';
-import { money } from '../../core/money';
+import { money, shortDate } from '../../core/money';
 import { CashflowReport, RecurringSeries } from '../../core/models';
 
 /**
@@ -28,6 +28,7 @@ export class CashflowComponent {
   );
   protected readonly days = signal(30);
   protected readonly money = money;
+  protected readonly shortDate = shortDate;
 
   protected readonly upcomingColumns = ['date', 'what', 'account', 'amount'];
   protected readonly seriesColumns = [
@@ -84,13 +85,13 @@ export class CashflowComponent {
   protected statusWords(s: RecurringSeries): string {
     switch (s.status) {
       case 'missing':
-        return `missing — expected around ${s.nextExpected}, not seen since ${s.lastDate}`;
+        return `missing — expected around ${shortDate(s.nextExpected)}, not seen since ${shortDate(s.lastDate)}`;
       case 'ended':
-        return `stopped — last seen ${s.lastDate}`;
+        return `stopped — last seen ${shortDate(s.lastDate)}`;
       case 'upcoming':
-        return `expected ${s.nextExpected}`;
+        return 'due soon';
       default:
-        return `on track, next ${s.nextExpected}`;
+        return 'on track';
     }
   }
 }

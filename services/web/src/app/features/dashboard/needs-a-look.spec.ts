@@ -67,7 +67,7 @@ describe('NeedsALookComponent', () => {
           {
             kind: 'reconciliation',
             severity: 'high',
-            text: 'Everyday checking: the statement ending 2026-08-07 disagrees with the ledger by $150.00',
+            text: 'Everyday checking: the statement ending Aug 7, 2026 disagrees with the ledger by $150.00',
             link: '/dashboard',
           },
           {
@@ -190,7 +190,7 @@ describe('NeedsALookComponent', () => {
     });
     fixture.detectChanges();
 
-    expect(text()).toContain('Pay the card — done on 2026-09-26');
+    expect(text()).toContain('Pay the card — done on Sep 26, 2026');
     expect(button('Done')).toBeUndefined();
   });
 });

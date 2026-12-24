@@ -172,7 +172,9 @@ describe('MarketsComponent', () => {
     fixture.detectChanges();
 
     expect(text()).toContain('$2,000.00');
-    expect(text()).toContain('as of 2026-08-27');
+    expect(text()).toContain('as of Aug 27, 2026');
+    expect(text()).toContain('refreshing every 5 minutes');
+    expect(text()).not.toContain('PT5M');
     expect(text()).toContain('$2,014.40');
     expect(text()).toContain('Balances and net worth use the first');
   });

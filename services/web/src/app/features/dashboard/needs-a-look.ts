@@ -10,7 +10,7 @@ import { MatSnackBar } from '@angular/material/snack-bar';
 import { RouterLink } from '@angular/router';
 import { ApiClient } from '../../core/api';
 import { LoadState } from '../../core/load-state';
-import { money, today } from '../../core/money';
+import { money, shortDate, today } from '../../core/money';
 import { DigestItem, Reminder, ReminderCadence } from '../../core/models';
 
 type Detail = { error?: { detail?: string | null } | null };
@@ -48,6 +48,7 @@ export class NeedsALookComponent {
   protected readonly busy = signal(false);
   protected readonly notice = signal<string | null>(null);
   protected readonly money = money;
+  protected readonly shortDate = shortDate;
 
   protected readonly cadences: { value: ReminderCadence; label: string }[] = [
     { value: 'once', label: 'once' },
@@ -139,7 +140,9 @@ export class NeedsALookComponent {
       next: (after) => {
         this.reload();
         this.snackBar.open(
-          after.active ? `Done. Next: ${after.dueOn}.` : `Done. "${after.title}" is finished.`,
+          after.active
+            ? `Done. Next: ${shortDate(after.dueOn)}.`
+            : `Done. "${after.title}" is finished.`,
           undefined,
           { duration: 4000 },
         );
@@ -165,6 +168,8 @@ export class NeedsALookComponent {
       '/cashflow': 'Cash flow',
       '/strategies': 'Strategies',
       '/transactions': 'Transactions',
+      '/giving': 'Giving',
+      '/new-files': 'New files',
     };
     return names[link] ?? link;
   }

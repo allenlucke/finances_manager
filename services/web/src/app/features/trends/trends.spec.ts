@@ -17,7 +17,13 @@ describe('TrendsComponent', () => {
     { id: 1, name: 'Personal', kind: 'personal', active: true },
     { id: 2, name: 'Shop LLC', kind: 'business', active: true },
   ];
-  const month = (m: string, income: number, spending: number, complete = true) => ({
+  const month = (
+    m: string,
+    income: number,
+    spending: number,
+    complete = true,
+    onRecord = true,
+  ) => ({
     month: m,
     income,
     spending,
@@ -26,6 +32,7 @@ describe('TrendsComponent', () => {
     uncategorizedIn: 0,
     uncategorizedCount: 0,
     complete,
+    onRecord,
   });
   const report = {
     ledgerEntityId: 1,
@@ -85,6 +92,7 @@ describe('TrendsComponent', () => {
     expect(table.indexOf('$2,150.00')).toBeLessThan(table.indexOf('$2,100.00'));
     expect(table.match(/so far/g)).toHaveLength(1);
     expect(body).not.toContain('still uncategorized');
+    expect(body).not.toContain('Nothing is on record');
   });
 
   it('draws a pair of bars for each month with money in it, each with its figure as a title', () => {
@@ -103,6 +111,47 @@ describe('TrendsComponent', () => {
     expect(titles.some((t) => t?.includes('$80.00 went out so far'))).toBe(true);
     // The tallest bar reaches the top of the plot; nothing is drawn above it.
     expect(text()).toContain('$4,000');
+  });
+
+  it('leaves out the months before the first record and says so, instead of showing them as $0.00', () => {
+    backend.expectOne('/api/v1/entities').flush(entities);
+    expectReport().flush({
+      ...report,
+      months: [
+        month('2026-08-01', 0, 0, true, false),
+        month('2026-09-01', 0, 0, true, false),
+        ...report.months,
+      ],
+      categories: [
+        { categoryId: 5, name: 'Groceries', kind: 'expense', amounts: [0, 0, 600, 650, 80] },
+      ],
+    });
+    component['categoryId'].set(5);
+    fixture.detectChanges();
+
+    expect(text()).toContain(
+      'Nothing is on record before October 2026, so the 2 months before it are not shown.',
+    );
+    expect(text()).not.toContain('September 2026');
+    expect(text()).not.toContain('August 2026');
+    // The average is over months somebody knows about: (600 + 650) / 2, never / 4.
+    expect(text()).toContain('Groceries averages $625.00 a month');
+    const svg = (fixture.nativeElement as HTMLElement).querySelector('figure.chart svg')!;
+    expect(svg.querySelectorAll('text.month')).toHaveLength(3);
+  });
+
+  it('says so when nothing at all is on record, and draws no empty chart', () => {
+    backend.expectOne('/api/v1/entities').flush(entities);
+    expectReport().flush({
+      ...report,
+      months: [month('2026-11-01', 0, 0, true, false), month('2026-12-01', 0, 0, false, false)],
+      categories: [],
+    });
+    fixture.detectChanges();
+
+    expect(text()).toContain('Nothing is on record for these books in these months.');
+    expect(text()).not.toContain('$0.00');
+    expect((fixture.nativeElement as HTMLElement).querySelector('figure.chart')).toBeNull();
   });
 
   it('names what is still uncategorized before anything else', () => {

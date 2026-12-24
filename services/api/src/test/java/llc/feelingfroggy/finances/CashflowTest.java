@@ -4,7 +4,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
 import java.time.ZoneId;
+import java.util.Locale;
 import java.util.Map;
 import llc.feelingfroggy.finances.service.Notifier;
 import llc.feelingfroggy.finances.service.RecurringService;
@@ -23,6 +25,9 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @DisplayName("Cash flow, recurring charges and net worth history")
 class CashflowTest extends PostgresIntegrationTest {
+
+    /** Written out here, not borrowed from the code under test: "Dec 29, 2026". */
+    private static final DateTimeFormatter SAID = DateTimeFormatter.ofPattern("MMM d, uuuu", Locale.US);
 
     @Autowired private JdbcTemplate jdbc;
     @MockitoBean private Notifier notifier;
@@ -127,11 +132,13 @@ class CashflowTest extends PostgresIntegrationTest {
 
         var anomalies = report.get("anomalies");
         assertThat(anomalies).extracting(a -> a.get("kind").asText()).contains("duplicate", "unusual_amount");
-        assertThat(anomalies.toString()).contains("Possible duplicate: CORNER COFFEE 118 for $6.25");
+        assertThat(anomalies.toString()).contains("Possible duplicate: CORNER COFFEE 118 for $6.25 on "
+            + today.minusDays(2).format(SAID) + " and again on " + today.minusDays(1).format(SAID));
         // How a payee always bills is not a mistake; an old double charge is still on this screen.
         assertThat(anomalies.toString()).doesNotContain("TEE SHIRT STALL");
         assertThat(anomalies.toString()).contains("Possible duplicate: OLD BAKERY for $8.00");
-        assertThat(anomalies.toString()).contains("CITY POWER & LIGHT was $310.00").contains("usually about $120.00");
+        assertThat(anomalies.toString()).contains("CITY POWER & LIGHT was $310.00 on " + power.format(SAID)
+            + ", usually about $120.00");
 
         // The forecast carries Netflix (and power) into the next 30 days; the missing gym is left out.
         var upcoming = report.get("upcoming");
@@ -142,7 +149,9 @@ class CashflowTest extends PostgresIntegrationTest {
 
         // The digest says the same things, and summarises the week ahead only when something is due in it.
         var digest = api.get("/api/v1/digest/preview").json().toString();
-        assertThat(digest).contains("PLANET FITNESS CLUB 0412 ($40.00 monthly) has not appeared since");
+        assertThat(digest).contains("PLANET FITNESS CLUB 0412 ($40.00 monthly) has not appeared since "
+            + LocalDate.parse(gymSeries.get("lastDate").asText()).format(SAID) + "; expected around "
+            + LocalDate.parse(gymSeries.get("nextExpected").asText()).format(SAID));
         assertThat(digest).contains("Possible duplicate: CORNER COFFEE 118");
         // What needs a look is what can still be acted on: not a charge that stopped months ago,
         // not a three-month-old double charge, not a stall's ordinary week.

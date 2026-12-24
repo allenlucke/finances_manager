@@ -4,6 +4,7 @@ import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -12,6 +13,7 @@ import java.util.Set;
 import llc.feelingfroggy.finances.ai.AiServiceClient;
 import llc.feelingfroggy.finances.ai.BacktestClient;
 import llc.feelingfroggy.finances.domain.BacktestRun;
+import llc.feelingfroggy.finances.domain.Dates;
 import llc.feelingfroggy.finances.domain.DomainRuleViolation;
 import llc.feelingfroggy.finances.domain.Security;
 import llc.feelingfroggy.finances.domain.Strategy;
@@ -41,6 +43,7 @@ public class StrategyService {
     private static final Logger log = LoggerFactory.getLogger(StrategyService.class);
     private static final ObjectMapper JSON = new ObjectMapper();
     private static final TypeReference<Map<String, String>> PARAMS = new TypeReference<>() { };
+    private static final ZoneId NEW_YORK = ZoneId.of("America/New_York");
     private static final Set<String> PENDING = Set.of("draft", "confirmed", "submitted", "accepted", "partially_filled");
     private static final Set<String> DONE = Set.of("filled", "placed_manually");
 
@@ -215,7 +218,7 @@ public class StrategyService {
                 continue;
             }
             String rationale = "Strategy \"" + strategy.getName() + "\": " + result.reason()
-                + (result.asOf() == null ? "" : " (bar " + result.asOf() + ")")
+                + (result.asOf() == null ? "" : " (bar of " + barTime(result.asOf(), strategy.getTimeframe()) + ")")
                 + (result.safeWarnings().isEmpty() ? "" : ". " + String.join(" ", result.safeWarnings()));
             TradeOrder order = orderService.propose(userId, new OrderService.Proposal(symbol, "paper",
                 result.action(), strategy.getQuantity(), "market", null, "day", "assistant", rationale,
@@ -228,6 +231,15 @@ public class StrategyService {
         }
         strategies.saveAll(strategies.findActiveForUser(userId));
         return outcomes;
+    }
+
+    /**
+     * A daily bar is a trading day, stamped at midnight in New York: read on a clock further west it
+     * is the evening before, so it is given as New York's date and no time.
+     */
+    private String barTime(Instant asOf, String timeframe) {
+        return "1Day".equals(timeframe) ? Dates.date(asOf.atZone(NEW_YORK).toLocalDate())
+            : Dates.moment(asOf, clock.getZone());
     }
 
     private void notify(Strategy strategy, TradeOrder order, BacktestClient.WireEvaluateResult result) {

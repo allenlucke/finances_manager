@@ -1,5 +1,4 @@
 import { Component, inject, signal } from '@angular/core';
-import { DatePipe } from '@angular/common';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
 import { MatCardModule } from '@angular/material/card';
@@ -11,7 +10,7 @@ import { MatSnackBar } from '@angular/material/snack-bar';
 import { MatTableModule } from '@angular/material/table';
 import { ApiClient } from '../../core/api';
 import { LoadState } from '../../core/load-state';
-import { money } from '../../core/money';
+import { money, shortMoment } from '../../core/money';
 import {
   OrderEvent,
   OrderSide,
@@ -36,7 +35,6 @@ type Detail = { status?: number; error?: { detail?: string | null } | null };
   selector: 'app-orders-card',
   imports: [
     ReactiveFormsModule,
-    DatePipe,
     MatCardModule,
     MatTableModule,
     MatFormFieldModule,
@@ -65,6 +63,7 @@ export class OrdersCardComponent {
   protected readonly historyFor = signal<TradeOrder | null>(null);
 
   protected readonly money = money;
+  protected readonly shortMoment = shortMoment;
   protected readonly columns = ['when', 'order', 'notional', 'status', 'actions'];
 
   protected readonly proposeForm = this.forms.nonNullable.group({

@@ -20,6 +20,7 @@ from dataclasses import dataclass, field
 from decimal import ROUND_HALF_UP, Decimal
 
 from finances_ai.market.strategies import (
+    NEW_YORK,
     Position,
     Signal,
     Strategy,
@@ -106,8 +107,10 @@ def _simulate(strategy: Strategy, bars: list[Bar], request: BacktestRequest) -> 
                 affordable = int((cash - commission) / price) if price > 0 else 0
                 if affordable <= 0:
                     if not said_too_small:
+                        day = bar.ts.astimezone(NEW_YORK)
                         notes.append(
-                            f"Cash could not buy one share at {price} on {bar.ts.date()}; the "
+                            f"Cash could not buy one share at {price} on "
+                            f"{day:%b} {day.day}, {day.year}; the "
                             "signal was skipped."
                         )
                         said_too_small = True

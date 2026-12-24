@@ -1,18 +1,34 @@
 .grid {
   display: grid;
   grid-template-columns: minmax(0, 2fr) minmax(300px, 1fr);
+  // The categories sit under the targets, beside the forms, which are the taller column.
+  grid-template-areas:
+    'targets forms'
+    'categories forms';
+  grid-template-rows: auto 1fr;
   gap: 16px;
   align-items: start;
+}
+
+.targets {
+  grid-area: targets;
+}
+
+.categories {
+  grid-area: categories;
 }
 
 @media (max-width: 960px) {
   .grid {
     // minmax(0, …): a bare 1fr grows to its widest table and pushed the page sideways on a phone.
     grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: 'targets' 'forms' 'categories';
+    grid-template-rows: none;
   }
 }
 
 .forms {
+  grid-area: forms;
   display: flex;
   flex-direction: column;
   gap: 16px;
@@ -21,7 +37,7 @@
 form {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 16px;
 }
 
 table {
@@ -44,7 +60,7 @@ table {
   margin-top: 16px;
 }
 
-.child {
+.mat-mdc-cell.child {
   padding-left: 40px;
 }
 
@@ -74,4 +90,17 @@ table {
 .month-pick {
   width: min(240px, 100%);
   margin-bottom: 8px;
+}
+
+// Held still: sized by their contents, the kinds slid across the card when a category was opened.
+@media (min-width: 701px) {
+  .categories {
+    .mat-column-name {
+      width: 64%;
+    }
+
+    .mat-column-kind {
+      width: 22%;
+    }
+  }
 }

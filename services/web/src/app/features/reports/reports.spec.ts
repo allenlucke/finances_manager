@@ -109,6 +109,18 @@ describe('ReportsComponent', () => {
     expect(text()).toContain(`No categorized spending in ${year - 1}`);
   });
 
+  it('does not call the total every set of books when some are held for others', () => {
+    backend.expectOne('/api/v1/entities').flush([
+      { id: 1, name: 'Personal', kind: 'personal', active: true },
+      { id: 2, name: 'Held', kind: 'held', active: true },
+    ]);
+    flushYear({ ...review, entityName: null });
+    fixture.detectChanges();
+
+    expect(text()).toContain('all but held for others');
+    expect(text()).not.toContain('all sets of books');
+  });
+
   it('a failed request is a sentence, not a year of zeros', () => {
     flushEntities();
     flushYear(null, 500);

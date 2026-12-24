@@ -23,7 +23,7 @@ import tools.jackson.databind.JsonNode;
 @DisplayName("What to fetch next")
 class RefreshTest extends PostgresIntegrationTest {
 
-    private static final DateTimeFormatter LONG = DateTimeFormatter.ofPattern("MMMM d, uuuu", Locale.US);
+    private static final DateTimeFormatter LONG = DateTimeFormatter.ofPattern("MMM d, uuuu", Locale.US);
 
     @Autowired private JdbcTemplate jdbc;
     @LocalServerPort private int port;

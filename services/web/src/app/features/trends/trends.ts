@@ -69,15 +69,29 @@ export class TrendsComponent {
   protected readonly categoryColumns = ['month', 'amount'];
   protected readonly chartHeight = BASE + 20;
 
+  /**
+   * The months there are records for, oldest first. A month before the first row is one nobody
+   * knows about; drawn as $0.00 it read as a month nothing was earned or spent.
+   */
+  private readonly recorded = computed(() =>
+    (this.report.value()?.months ?? []).filter((m) => m.onRecord),
+  );
   /** Newest month first in the tables: the one under way is the one being looked at. */
-  protected readonly months = computed(() => [...(this.report.value()?.months ?? [])].reverse());
-  protected readonly chartWidth = computed(() => (this.report.value()?.months.length ?? 0) * SLOT);
+  protected readonly months = computed(() => [...this.recorded()].reverse());
+  /** What was left out and why, or null when the whole window is on record. */
+  protected readonly unrecorded = computed(() => {
+    const recorded = this.recorded();
+    const missing = (this.report.value()?.months.length ?? 0) - recorded.length;
+    if (missing === 0 || recorded.length === 0) return null;
+    return `Nothing is on record before ${monthLabel(recorded[0].month)}, so ${missing === 1 ? 'the month' : `the ${missing} months`} before it ${missing === 1 ? 'is' : 'are'} not shown.`;
+  });
+  protected readonly chartWidth = computed(() => this.recorded().length * SLOT);
   protected readonly peak = computed(() =>
-    Math.max(0, ...(this.report.value()?.months ?? []).flatMap((m) => [m.income, m.spending])),
+    Math.max(0, ...this.recorded().flatMap((m) => [m.income, m.spending])),
   );
 
   protected readonly bars = computed<Bars[]>(() => {
-    const months = this.report.value()?.months ?? [];
+    const months = this.recorded();
     const peak = this.peak();
     const everyOther = months.length > 13;
     return months.map((m, i) => {
@@ -105,8 +119,10 @@ export class TrendsComponent {
     const months = this.report.value()?.months ?? [];
     const series = this.category();
     if (!series) return [];
+    // The amounts line up with every month of the window, so they are paired before any is dropped.
     return months
-      .map((m, i) => ({ month: m.month, complete: m.complete, amount: series.amounts[i] ?? 0 }))
+      .map((m, i) => ({ ...m, amount: series.amounts[i] ?? 0 }))
+      .filter((m) => m.onRecord)
       .reverse();
   });
   protected readonly categoryAverage = computed(() => {

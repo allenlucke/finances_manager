@@ -92,7 +92,7 @@
                   <span class="muted"> · {{ money(r.amount) }}</span>
                 }
                 <div class="muted small" [class]="dueClass(r)">
-                  {{ when(r) }} ({{ r.dueOn }}) · {{ cadenceLabel(r.cadence) }}
+                  {{ when(r) }} ({{ shortDate(r.dueOn) }}) · {{ cadenceLabel(r.cadence) }}
                 </div>
               </div>
               <button
@@ -118,7 +118,7 @@
               <div class="main muted">
                 {{ r.title }} — done
                 @if (r.lastDoneOn) {
-                  on {{ r.lastDoneOn }}
+                  on {{ shortDate(r.lastDoneOn) }}
                 }
               </div>
               <button

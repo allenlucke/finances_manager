@@ -845,6 +845,8 @@ export interface MonthOverTime {
   uncategorizedCount: number;
   /** False for the month under way, which the averages leave out. */
   complete: boolean;
+  /** False before the first row of these books: its zeros mean "nobody knows", never $0.00. */
+  onRecord: boolean;
 }
 
 export interface CategorySeries {

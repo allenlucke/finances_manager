@@ -156,7 +156,7 @@ class StrategyTest extends PostgresIntegrationTest {
 
         var switchedOn = api.putJson("/api/v1/strategies/" + strategyId + "/active", Map.of("active", true));
         assertThat(switchedOn.status()).as(switchedOn.body()).isEqualTo(200);
-        Instant bar = Instant.parse("2026-09-25T20:00:00Z");
+        Instant bar = Instant.parse("2026-09-25T04:00:00Z");
         when(backtests.evaluate(any())).thenReturn(new WireEvaluateResult("fake", "AAPL", 300, bar,
             new BigDecimal("189.30"), "buy", "SMA5 crossed above SMA20", List.of("Fake bars: this signal says nothing about any market.")));
 
@@ -169,7 +169,8 @@ class StrategyTest extends PostgresIntegrationTest {
         assertThat(order.get("id").asLong()).isEqualTo(orderId);
         assertThat(order.get("status").asText()).isEqualTo("draft");
         assertThat(order.get("proposedBy").asText()).isEqualTo("assistant");
-        assertThat(order.get("rationale").asText()).contains("Fast cross").contains("crossed above");
+        assertThat(order.get("rationale").asText()).contains("Fast cross").contains("crossed above")
+            .contains("(bar of Sep 25, 2026)");
         assertThat(order.get("description").asText()).isEqualTo("buy 3 AAPL at market (paper)");
         // Sized by the bar the signal came from: no stored quote is needed.
         assertThat(new BigDecimal(order.get("notionalEstimate").asText())).isEqualByComparingTo("567.90");

@@ -1,4 +1,13 @@
-import { Component, computed, inject, signal } from '@angular/core';
+import {
+  Component,
+  ElementRef,
+  Injector,
+  afterNextRender,
+  computed,
+  inject,
+  signal,
+  viewChild,
+} from '@angular/core';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
 import { MatCardModule } from '@angular/material/card';
@@ -15,7 +24,7 @@ import { Observable } from 'rxjs';
 import { ApiClient } from '../../core/api';
 import { booksLabel } from '../../core/books';
 import { LoadState } from '../../core/load-state';
-import { amountClass, money, today } from '../../core/money';
+import { amountClass, money, shortDate, today } from '../../core/money';
 import { Account, Holding, LedgerEntity, NetWorthRow } from '../../core/models';
 
 /** Accounts and their balances, what each brokerage holds, and the form to add an account. */
@@ -41,6 +50,8 @@ export class AccountsComponent {
   private readonly api = inject(ApiClient);
   private readonly forms = inject(FormBuilder);
   private readonly snackBar = inject(MatSnackBar);
+  private readonly injector = inject(Injector);
+  private readonly editCard = viewChild('editCard', { read: ElementRef<HTMLElement> });
 
   protected readonly accounts = new LoadState<Account[]>('Could not load accounts.');
   protected readonly entities = new LoadState<LedgerEntity[]>('Could not load the sets of books.');
@@ -48,6 +59,7 @@ export class AccountsComponent {
   protected readonly holdings = new LoadState<Holding[]>('Could not load holdings.');
   protected readonly saving = signal(false);
   protected readonly money = money;
+  protected readonly shortDate = shortDate;
   protected readonly booksLabel = booksLabel;
   protected readonly amountClass = amountClass;
 
@@ -68,7 +80,7 @@ export class AccountsComponent {
     { value: 'cash', label: 'Cash' },
   ];
 
-  protected readonly columns = ['name', 'type', 'entity', 'owner', 'mask', 'balance', 'actions'];
+  protected readonly columns = ['name', 'type', 'entity', 'balance', 'actions'];
   protected readonly holdingColumns = ['symbol', 'quantity', 'price', 'value', 'gain'];
 
   protected readonly form = this.forms.nonNullable.group({
@@ -120,6 +132,11 @@ export class AccountsComponent {
       active: account.active,
     });
     this.balanceForm.reset({ amount: '', asOf: today() });
+    // On a phone the editor opens below the whole list, so without this pressing Edit looked like
+    // nothing had happened.
+    afterNextRender(() => this.editCard()?.nativeElement.scrollIntoView?.({ block: 'nearest' }), {
+      injector: this.injector,
+    });
   }
 
   protected saveEdit(): void {
