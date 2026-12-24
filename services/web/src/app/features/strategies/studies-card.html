@@ -1,0 +1,204 @@
+<mat-card class="section">
+  <mat-card-header>
+    <mat-card-title><h2 class="card-title">Study a rule over years</h2></mat-card-title>
+    <mat-card-subtitle
+      >Before and after hours included, one symbol or the whole list</mat-card-subtitle
+    >
+  </mat-card-header>
+  <mat-card-content>
+    <form [formGroup]="form" (ngSubmit)="start()" class="stack">
+      <mat-form-field appearance="outline" subscriptSizing="dynamic">
+        <mat-label>Rule</mat-label>
+        <mat-select formControlName="kind">
+          @for (r of rules(); track r.kind) {
+            <mat-option [value]="r.kind">{{ r.label }}</mat-option>
+          }
+        </mat-select>
+      </mat-form-field>
+      @if (current(); as info) {
+        <p class="muted small">{{ info.description }}</p>
+        <div class="pair" [formGroup]="params">
+          @for (p of info.params; track p.name) {
+            <mat-form-field appearance="outline" subscriptSizing="dynamic">
+              <mat-label>{{ p.label }}</mat-label>
+              @if (p.options?.length) {
+                <mat-select [formControlName]="p.name">
+                  @for (o of p.options; track o.value) {
+                    <mat-option [value]="o.value">{{ o.label }}</mat-option>
+                  }
+                </mat-select>
+              } @else {
+                <input matInput [formControlName]="p.name" inputmode="decimal" />
+              }
+              <mat-hint>{{ p.description }}</mat-hint>
+            </mat-form-field>
+          }
+        </div>
+      }
+      <div class="fields">
+        <mat-form-field appearance="outline" subscriptSizing="dynamic">
+          <mat-label>Run on</mat-label>
+          <mat-select formControlName="scope">
+            <mat-option value="all">The whole list</mat-option>
+            <mat-option value="one">One symbol</mat-option>
+          </mat-select>
+        </mat-form-field>
+        @if (form.controls.scope.value === 'one') {
+          <mat-form-field appearance="outline" subscriptSizing="dynamic">
+            <mat-label>Symbol</mat-label>
+            <input matInput formControlName="symbol" autocapitalize="characters" />
+          </mat-form-field>
+        }
+        <mat-form-field appearance="outline" subscriptSizing="dynamic">
+          <mat-label>From</mat-label>
+          <input matInput type="date" formControlName="start" />
+        </mat-form-field>
+        <mat-form-field appearance="outline" subscriptSizing="dynamic">
+          <mat-label>To</mat-label>
+          <input matInput type="date" formControlName="end" />
+        </mat-form-field>
+        <mat-form-field appearance="outline" subscriptSizing="dynamic">
+          <mat-label>Starting cash</mat-label>
+          <input matInput formControlName="initialCash" inputmode="decimal" />
+        </mat-form-field>
+        <mat-form-field appearance="outline" subscriptSizing="dynamic">
+          <mat-label>Slippage (bps)</mat-label>
+          <input matInput formControlName="slippageBps" inputmode="decimal" />
+        </mat-form-field>
+        <mat-form-field appearance="outline" subscriptSizing="dynamic">
+          <mat-label>Commission</mat-label>
+          <input matInput formControlName="commission" inputmode="decimal" />
+        </mat-form-field>
+        <mat-form-field appearance="outline" subscriptSizing="dynamic">
+          <mat-label>Held out</mat-label>
+          <input matInput formControlName="outOfSampleFraction" inputmode="decimal" />
+          <mat-hint>fraction of the period</mat-hint>
+        </mat-form-field>
+      </div>
+      @if (universe.error()) {
+        <p class="state-error-inline" role="alert">{{ universe.error() }}</p>
+      } @else if (universe.value(); as list) {
+        <details class="muted small">
+          <summary>
+            The list: {{ list.symbols.length }} symbols, fixed on {{ shortDate(list.chosen_on) }}
+          </summary>
+          <p>{{ list.how }} {{ list.caution }}</p>
+          <p>{{ list.symbols.join(', ') }}</p>
+        </details>
+      }
+      <div class="buttons">
+        <button mat-flat-button type="submit" [disabled]="blocked()">Start study</button>
+        @if (running()) {
+          <button mat-stroked-button type="button" (click)="stop()">Stop</button>
+        }
+      </div>
+    </form>
+
+    @if (notice(); as notice) {
+      <p class="state-error-inline" role="alert">{{ notice }}</p>
+    }
+    @if (progress.error()) {
+      <p class="state-error-inline" role="alert">{{ progress.error() }}</p>
+    }
+    @if (progress.value(); as p) {
+      <div class="panel" role="status" aria-label="Study progress">
+        <p>{{ progressText(p) }}</p>
+        @if (p.state === 'running') {
+          <mat-progress-bar
+            mode="determinate"
+            [value]="(100 * finishedCount(p)) / p.total"
+            aria-label="Symbols finished"
+          ></mat-progress-bar>
+          <p class="muted small">It runs in the background. You can leave this screen.</p>
+        }
+        @if (p.note) {
+          <p>{{ p.note }}</p>
+        }
+        @if (p.failed.length) {
+          <p>{{ counted(p.failed.length, 'symbol') }} could not be read:</p>
+          <ul>
+            @for (f of p.failed; track f.symbol) {
+              <li>{{ f.symbol }}: {{ f.reason }}</li>
+            }
+          </ul>
+        }
+      </div>
+    }
+
+    @if (summary.error()) {
+      <p class="state-error-inline" role="alert">{{ summary.error() }}</p>
+    } @else if (summary.value(); as s) {
+      <h3>{{ counted(s.symbols.length, 'symbol') }} together</h3>
+      <p class="muted">{{ s.rule }}</p>
+      @if (s.warnings.length) {
+        <div class="state-error doubt" role="status" aria-label="What to doubt about the study">
+          <mat-icon aria-hidden="true" fontSet="material-symbols-outlined">fact_check</mat-icon>
+          <div>
+            <strong>Read these before the numbers.</strong>
+            <ul>
+              @for (w of s.warnings; track $index) {
+                <li>{{ w }}</li>
+              }
+            </ul>
+          </div>
+        </div>
+      }
+      <p>
+        Made money on {{ s.whole.madeMoney }} of {{ counted(s.whole.symbols, 'symbol') }}. Beat buy
+        and hold on {{ s.whole.beatHold }}.
+        @if (s.whole.beatEveryDay !== null) {
+          Beat buying every morning, per trade, on {{ s.whole.beatEveryDay }}.
+        }
+      </p>
+      <app-slice-table heading="Average trade" [rows]="parts()" />
+      <h3>By year</h3>
+      <app-slice-table heading="Year" [rows]="years()" />
+      @if (readings().length) {
+        <h3>The readings of the rule</h3>
+        <app-slice-table heading="Reading" [rows]="readings()" />
+      }
+      <h3>Symbol by symbol</h3>
+      <div class="table-scroll">
+        <table class="symbols">
+          <thead>
+            <tr>
+              <th>Symbol</th>
+              <th class="amount">Trades</th>
+              <th class="amount wide">Move</th>
+              <th class="amount wide">Cost</th>
+              <th class="amount">After costs</th>
+              <th class="amount">Held out</th>
+              <th class="amount">Total</th>
+              <th class="amount">Hold</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (row of s.symbols; track row.symbol) {
+              <tr>
+                <td>
+                  <button
+                    mat-button
+                    type="button"
+                    (click)="opened.emit(row.runId)"
+                    [attr.aria-label]="'Show the study of ' + row.symbol"
+                  >
+                    {{ row.symbol }}
+                  </button>
+                </td>
+                <td class="amount">{{ row.trades }}</td>
+                <td class="amount wide">{{ finePct(row.avgGrossPct) }}</td>
+                <td class="amount wide">
+                  {{ row.avgCostPct === null ? '—' : finePct(-row.avgCostPct) }}
+                </td>
+                <td class="amount">{{ finePct(row.avgNetPct) }}</td>
+                <td class="amount">{{ finePct(row.heldOutAvgNetPct) }}</td>
+                <td class="amount">{{ row.totalReturnPct.toFixed(1) }}%</td>
+                <td class="amount">{{ row.benchmarkReturnPct.toFixed(1) }}%</td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    }
+  </mat-card-content>
+</mat-card>

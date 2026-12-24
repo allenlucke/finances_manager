@@ -421,6 +421,38 @@ def test_a_backtest_request_sends_strings_and_fills_defaults(api):
     assert isinstance(body["initialCash"], str)
 
 
+def test_a_study_of_the_whole_list_sends_no_symbols_and_reads_quarter_hours(api):
+    import json
+
+    server.start_study(
+        "close_overnight_agree", "2016-01-04", "2026-12-23", params={"after_hours": "2"}
+    )
+
+    body = json.loads(api.last.content)
+    assert api.last.url.path == "/api/v1/studies" and api.last.method == "POST"
+    assert "symbols" not in body
+    assert body["timeframe"] == "15Min" and body["params"] == {"after_hours": "2"}
+    assert body["slippageBps"] == "5" and body["again"] is False
+
+    server.start_study("ibs_dip", "2016-01-04", "2026-12-23", symbols=["SPY"], again=True)
+    body = json.loads(api.last.content)
+    assert body["symbols"] == ["SPY"] and body["again"] is True
+
+
+def test_the_other_study_tools_ask_where_the_api_answers(api):
+    server.study_progress()
+    assert (api.last.method, api.last.url.path) == ("GET", "/api/v1/studies/current")
+    server.stop_study()
+    assert (api.last.method, api.last.url.path) == ("DELETE", "/api/v1/studies/current")
+    server.study_summary(11)
+    assert api.last.url.path == "/api/v1/studies/summary/11"
+    server.study_universe()
+    assert api.last.url.path == "/api/v1/studies/universe"
+    tools = {t.name: t for t in server.mcp._tool_manager.list_tools()}
+    assert "warnings" in tools["study_summary"].description
+    assert "Nothing here proposes" in tools["start_study"].description
+
+
 def test_switching_a_strategy_on_is_a_put_and_deleting_is_marked_destructive(api):
     import json
 

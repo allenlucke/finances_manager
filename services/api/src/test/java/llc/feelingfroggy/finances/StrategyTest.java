@@ -81,9 +81,9 @@ class StrategyTest extends PostgresIntegrationTest {
             "displayName", "Owner", "password", "a-long-enough-passphrase"));
         api.login("owner@finances.invalid", "a-long-enough-passphrase");
         when(backtests.catalog()).thenReturn(List.of(new WireStrategyInfo("sma_cross",
-            "Moving-average crossover", "Long while fast is above slow.", false, List.of(
-                new WireStrategyParam("fast", "Fast average", "int", "Bars", "10", "2", "500"),
-                new WireStrategyParam("slow", "Slow average", "int", "Bars", "30", "3", "1000")))));
+            "Moving-average crossover", "Long while fast is above slow.", false, false, List.of(
+                new WireStrategyParam("fast", "Fast average", "int", "Bars", "10", "2", "500", List.of()),
+                new WireStrategyParam("slow", "Slow average", "int", "Bars", "30", "3", "1000", List.of())))));
         when(notifier.configured()).thenReturn(true);
     }
 

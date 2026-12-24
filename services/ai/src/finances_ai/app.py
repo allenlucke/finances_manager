@@ -41,6 +41,7 @@ from finances_ai.market import (
     evaluate,
     provider_from_env,
     quotes_with_fallback,
+    refuse_a_study,
     resolve_params,
     run_backtest,
     second_source_from_env,
@@ -62,6 +63,7 @@ from finances_ai.models import (
     QuotesResponse,
     StrategyInfo,
 )
+from finances_ai.studies_api import router as studies_router
 
 logger = logging.getLogger(__name__)
 
@@ -82,6 +84,9 @@ app = FastAPI(
     description="Statement parsing and categorization for finances_manager",
     lifespan=_require_secrets,
 )
+
+
+app.include_router(studies_router)
 
 
 def _unavailable_without_secret(exc: AccountKeySecretMissing) -> HTTPException:
@@ -389,6 +394,7 @@ def backtest_endpoint(request: BacktestRequest) -> BacktestResult:
         raise HTTPException(status_code=422, detail="The end date is before the start date")
     try:
         resolve_params(request.strategy, request.params)
+        refuse_a_study(request.strategy)
         info = catalog_entry(request.strategy)
     except StrategyError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
@@ -425,6 +431,7 @@ def evaluate_endpoint(request: EvaluateRequest) -> EvaluateResult:
     for a person to confirm; nothing here trades."""
     try:
         resolve_params(request.strategy, request.params)
+        refuse_a_study(request.strategy)
     except StrategyError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     provider = _provider_or_refuse()

@@ -29,6 +29,7 @@ public class BacktestClient {
     private static final ObjectMapper JSON = new ObjectMapper();
 
     private final RestClient restClient;
+    private final RestClient studyClient;
 
     public BacktestClient(AiServiceProperties properties, RestClient.Builder builder) {
         var httpClient = java.net.http.HttpClient.newBuilder()
@@ -38,7 +39,12 @@ public class BacktestClient {
         var requestFactory = new JdkClientHttpRequestFactory(httpClient);
         // A year of minute bars takes the service a few seconds; longer than a parse.
         requestFactory.setReadTimeout(java.time.Duration.ofSeconds(120));
-        this.restClient = builder.baseUrl(properties.baseUrl()).requestFactory(requestFactory).build();
+        this.restClient = builder.clone().baseUrl(properties.baseUrl()).requestFactory(requestFactory).build();
+        // One symbol of a study is years of bars, page by page. The service gives up by itself at
+        // eight minutes, with a sentence; this waits long enough to hear it.
+        var patient = new JdkClientHttpRequestFactory(httpClient);
+        patient.setReadTimeout(java.time.Duration.ofMinutes(10));
+        this.studyClient = builder.clone().baseUrl(properties.baseUrl()).requestFactory(patient).build();
     }
 
     public List<WireStrategyInfo> catalog() {
@@ -50,6 +56,20 @@ public class BacktestClient {
     public Backtest run(WireBacktestRequest request) {
         String raw = call(() -> restClient.post().uri("/backtests").body(request).retrieve().body(String.class));
         return Backtest.of(raw);
+    }
+
+    /**
+     * Runs a day study on one symbol. This can take minutes, so it is called from
+     * {@code StudyService}'s own thread and never from a request.
+     */
+    public Backtest study(WireBacktestRequest request) {
+        String raw = call(() -> studyClient.post().uri("/studies").body(request).retrieve().body(String.class));
+        return Backtest.of(raw);
+    }
+
+    /** The fixed list of symbols a whole-list study runs on. */
+    public WireUniverse universe() {
+        return call(() -> restClient.get().uri("/studies/universe").retrieve().body(WireUniverse.class));
     }
 
     public WireEvaluateResult evaluate(WireEvaluateRequest request) {
@@ -78,12 +98,23 @@ public class BacktestClient {
         }
     }
 
-    public record WireStrategyParam(String name, String label, String type, String description,
-                                    @JsonProperty("default") String defaultValue, String min, String max) {
+    /** One thing a "choice" parameter may be. */
+    public record WireStrategyOption(String value, String label) {
     }
 
+    public record WireStrategyParam(String name, String label, String type, String description,
+                                    @JsonProperty("default") String defaultValue, String min, String max,
+                                    List<WireStrategyOption> options) {
+    }
+
+    /** {@code study}: runs in the background over years of extended-hours bars, and never live. */
     public record WireStrategyInfo(String kind, String label, String description, boolean intraday,
-                                   List<WireStrategyParam> params) {
+                                   boolean study, List<WireStrategyParam> params) {
+    }
+
+    /** Mirrors {@code finances_ai.study_models.StudyUniverse}. */
+    public record WireUniverse(String name, @JsonProperty("chosen_on") LocalDate chosenOn, String how,
+                               String caution, List<String> symbols) {
     }
 
     /** Mirrors {@code finances_ai.models.BacktestRequest}. Decimals go as strings. */

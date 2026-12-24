@@ -1,0 +1,293 @@
+package llc.feelingfroggy.finances.service;
+
+import jakarta.annotation.PreDestroy;
+import java.math.BigDecimal;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.TreeMap;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import llc.feelingfroggy.finances.ai.AiServiceClient;
+import llc.feelingfroggy.finances.ai.BacktestClient;
+import llc.feelingfroggy.finances.ai.MarketDataClient;
+import llc.feelingfroggy.finances.domain.BacktestRun;
+import llc.feelingfroggy.finances.domain.DomainRuleViolation;
+import llc.feelingfroggy.finances.repo.BacktestRunRepository;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.stereotype.Service;
+import tools.jackson.databind.ObjectMapper;
+
+/**
+ * Runs a day study over many symbols, one at a time, off the request (D-19).
+ *
+ * <p>One symbol is years of extended-hours bars and can take minutes, and fifty of them can take
+ * an hour, so no request waits for one. Starting a study answers at once; a single background
+ * thread asks the Python service for one symbol after another and keeps each result as an ordinary
+ * {@link BacktestRun} the moment it arrives. A study therefore needs no table of its own: it is
+ * the runs that asked the same question of different symbols.
+ *
+ * <p>Only the progress lives in memory. A restart loses that and nothing else, and starting the
+ * same study again asks only for the symbols it does not have yet.
+ */
+@Service
+public class StudyService {
+
+    private static final Logger log = LoggerFactory.getLogger(StudyService.class);
+    private static final ObjectMapper JSON = new ObjectMapper();
+    private static final Set<String> TIMEFRAMES = Set.of("1Min", "5Min", "15Min");
+    static final int MOST_SYMBOLS = 60;
+    /** This many symbols failing in a row is the source or the settings, not the symbols. */
+    static final int FAILURES_IN_A_ROW = 3;
+
+    private final BacktestClient client;
+    private final BacktestRunRepository runs;
+    private final MarketService market;
+    private final Clock clock;
+    private final ExecutorService worker = Executors.newSingleThreadExecutor(task -> {
+        var thread = new Thread(task, "study");
+        thread.setDaemon(true);
+        return thread;
+    });
+
+    private Job job;
+
+    public StudyService(BacktestClient client, BacktestRunRepository runs, MarketService market, Clock clock) {
+        this.client = client;
+        this.runs = runs;
+        this.market = market;
+        this.clock = clock;
+    }
+
+    /** {@code symbols} null or empty means the whole fixed list. {@code again} asks even for what is kept. */
+    public record StartRequest(String kind, Map<String, String> params, List<String> symbols, String timeframe,
+                               LocalDate start, LocalDate end, BigDecimal initialCash, BigDecimal slippageBps,
+                               BigDecimal commission, BigDecimal outOfSampleFraction, boolean again) {
+    }
+
+    /** {@code kept}: this symbol had already been answered, so it was not asked for again. */
+    public record Done(String symbol, Long runId, boolean kept) {
+    }
+
+    public record Failed(String symbol, String reason) {
+    }
+
+    /** {@code state}: running, finished, stopped (it gave up, see {@code note}) or cancelled. */
+    public record Progress(String state, String kind, Map<String, String> params, String timeframe,
+                           LocalDate start, LocalDate end, int total, String current, List<Done> done,
+                           List<Failed> failed, String note, Instant startedAt, Instant finishedAt) {
+    }
+
+    private static final class Job {
+        private final Long userId;
+        private final StartRequest request;
+        private final Instant startedAt;
+        private final List<Done> done = new ArrayList<>();
+        private final List<Failed> failed = new ArrayList<>();
+        private String state = "running";
+        private String current;
+        private String note;
+        private boolean cancelled;
+        private Instant finishedAt;
+
+        private Job(Long userId, StartRequest request, Instant startedAt) {
+            this.userId = userId;
+            this.request = request;
+            this.startedAt = startedAt;
+        }
+    }
+
+    public BacktestClient.WireUniverse universe() {
+        try {
+            return client.universe();
+        } catch (AiServiceClient.AiServiceException e) {
+            throw new DomainRuleViolation(e.getMessage());
+        }
+    }
+
+    public Progress start(Long userId, StartRequest asked) {
+        StartRequest request = checked(asked);
+        synchronized (this) {
+            if (job != null && "running".equals(job.state)) {
+                throw new DomainRuleViolation("A study is already running. Wait for it, or stop it first.");
+            }
+            job = new Job(userId, request, Instant.now(clock));
+            var mine = job;
+            worker.submit(() -> run(mine));
+            return progress(mine);
+        }
+    }
+
+    /** The study under way or the last one since the app started, or null. */
+    public synchronized Progress current(Long userId) {
+        return job == null || !job.userId.equals(userId) ? null : progress(job);
+    }
+
+    /** Stops after the symbol being read. What was already kept stays. */
+    public synchronized Progress cancel(Long userId) {
+        if (job == null || !job.userId.equals(userId) || !"running".equals(job.state)) {
+            throw new DomainRuleViolation("No study is running.");
+        }
+        job.cancelled = true;
+        job.note = "Stopping after the symbol being read.";
+        return progress(job);
+    }
+
+    /** Everything kept for the question this run answered: the newest run of each symbol. */
+    public StudySummary summary(Long userId, Long runId) {
+        BacktestRun like = runs.findForUser(runId, userId)
+            .orElseThrow(() -> new DomainRuleViolation("No such backtest"));
+        return StudySummary.of(runs.findSameQuestion(userId, like));
+    }
+
+    @PreDestroy
+    void shutDown() {
+        worker.shutdownNow();
+    }
+
+    /** Defaults filled in and written one way, so the same question is always the same text. */
+    private StartRequest checked(StartRequest r) {
+        var info = catalog().stream().filter(c -> c.kind().equals(r.kind())).findFirst()
+            .orElseThrow(() -> new DomainRuleViolation("No strategy called '" + r.kind() + "'"));
+        if (!info.study()) {
+            throw new DomainRuleViolation(info.label() + " runs as a backtest, not a study.");
+        }
+        String timeframe = r.timeframe() == null ? "15Min" : r.timeframe();
+        if (!TIMEFRAMES.contains(timeframe)) {
+            throw new DomainRuleViolation("A study reads 1Min, 5Min or 15Min bars. 15Min gives the same "
+                + "prices as 1Min with far fewer requests.");
+        }
+        if (r.start() == null || r.end() == null || r.end().isBefore(r.start())) {
+            throw new DomainRuleViolation("The end date is before the start date");
+        }
+        var params = new TreeMap<String, String>();
+        info.params().forEach(p -> params.put(p.name(), plain(p.name(), p.defaultValue())));
+        if (r.params() != null) {
+            r.params().forEach((name, value) -> {
+                if (!params.containsKey(name)) {
+                    throw new DomainRuleViolation(r.kind() + " has no parameter '" + name + "'");
+                }
+                params.put(name, plain(name, value));
+            });
+        }
+        var asked = r.symbols() == null || r.symbols().isEmpty() ? universe().symbols() : r.symbols();
+        var symbols = new LinkedHashSet<String>();
+        asked.forEach(symbol -> symbols.add(MarketService.normalizeSymbol(symbol)));
+        if (symbols.size() > MOST_SYMBOLS) {
+            throw new DomainRuleViolation("A study takes at most " + MOST_SYMBOLS + " symbols.");
+        }
+        return new StartRequest(r.kind(), params, List.copyOf(symbols), timeframe, r.start(), r.end(),
+            r.initialCash() == null ? new BigDecimal("10000") : r.initialCash(),
+            r.slippageBps() == null ? new BigDecimal("5") : r.slippageBps(),
+            r.commission() == null ? BigDecimal.ZERO : r.commission(),
+            r.outOfSampleFraction() == null ? new BigDecimal("0.30") : r.outOfSampleFraction(), r.again());
+    }
+
+    private List<BacktestClient.WireStrategyInfo> catalog() {
+        try {
+            return client.catalog();
+        } catch (AiServiceClient.AiServiceException e) {
+            throw new DomainRuleViolation(e.getMessage());
+        }
+    }
+
+    private static String plain(String name, String value) {
+        try {
+            return new BigDecimal(value.strip()).stripTrailingZeros().toPlainString();
+        } catch (NumberFormatException | NullPointerException e) {
+            throw new DomainRuleViolation(name + " must be a number");
+        }
+    }
+
+    private void run(Job mine) {
+        int inARow = 0;
+        try {
+            for (String symbol : mine.request.symbols()) {
+                synchronized (this) {
+                    if (mine.cancelled) {
+                        finish(mine, "cancelled", "Stopped by you. What was finished is kept.");
+                        return;
+                    }
+                    mine.current = symbol;
+                }
+                String reason;
+                try {
+                    Done done = one(mine, symbol);
+                    synchronized (this) {
+                        mine.done.add(done);
+                    }
+                    inARow = 0;
+                    continue;
+                } catch (MarketDataClient.MarketDataOff off) {
+                    finish(mine, "stopped", off.getMessage());
+                    return;
+                } catch (AiServiceClient.AiServiceException | DomainRuleViolation refused) {
+                    reason = refused.getMessage();
+                } catch (RuntimeException broken) {
+                    log.error("study: a symbol could not be finished", broken);
+                    reason = "The result could not be kept.";
+                }
+                synchronized (this) {
+                    mine.failed.add(new Failed(symbol, reason));
+                }
+                if (++inARow == FAILURES_IN_A_ROW) {
+                    finish(mine, "stopped", "Stopped because " + FAILURES_IN_A_ROW + " symbols in a row "
+                        + "failed. Start the same study again to carry on from here.");
+                    return;
+                }
+            }
+            finish(mine, "finished", null);
+        } catch (RuntimeException | Error broken) {
+            // A study left saying "running" would refuse every study after it.
+            finish(mine, "stopped", "The study broke off. Start it again to carry on from here.");
+            throw broken;
+        }
+    }
+
+    private Done one(Job mine, String symbol) {
+        var r = mine.request;
+        String params = JSON.writeValueAsString(r.params());
+        if (!r.again()) {
+            var like = new BacktestRun(mine.userId, null, r.kind(), params, null, r.timeframe(), r.start(),
+                r.end(), r.initialCash(), r.slippageBps(), r.commission(), r.outOfSampleFraction());
+            var kept = runs.findAnswer(mine.userId, symbol, like, PageRequest.of(0, 1));
+            if (!kept.isEmpty()) {
+                return new Done(symbol, kept.getFirst(), true);
+            }
+        }
+        var result = client.study(new BacktestClient.WireBacktestRequest(r.kind(), r.params(), symbol,
+            r.timeframe(), r.start(), r.end(), r.initialCash().toPlainString(), r.slippageBps().toPlainString(),
+            r.commission().toPlainString(), r.outOfSampleFraction().toPlainString()));
+        var run = new BacktestRun(mine.userId, null, r.kind(), params, market.securityFor(mine.userId, symbol),
+            r.timeframe(), r.start(), r.end(), r.initialCash(), r.slippageBps(), r.commission(),
+            r.outOfSampleFraction());
+        run.recordResult(result.provider(), result.bars(), result.trades(), result.dayTrades(),
+            result.totalReturnPct(), result.benchmarkReturnPct(), result.maxDrawdownPct(), result.sharpe(),
+            result.finalEquity(), result.inSampleReturnPct(), result.outOfSampleReturnPct(),
+            String.join("\n", result.warnings()), result.raw());
+        return new Done(symbol, runs.save(run).getId(), false);
+    }
+
+    private synchronized void finish(Job mine, String state, String note) {
+        mine.state = state;
+        mine.note = note;
+        mine.current = null;
+        mine.finishedAt = Instant.now(clock);
+        log.info("study {} kind={} done={} failed={}", state, mine.request.kind(), mine.done.size(),
+            mine.failed.size());
+    }
+
+    private static Progress progress(Job j) {
+        var r = j.request;
+        return new Progress(j.state, r.kind(), r.params(), r.timeframe(), r.start(), r.end(),
+            r.symbols().size(), j.current, List.copyOf(j.done), List.copyOf(j.failed), j.note, j.startedAt,
+            j.finishedAt);
+    }
+}

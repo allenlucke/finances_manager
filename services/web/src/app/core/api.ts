@@ -56,6 +56,7 @@ import {
   WorkedHistory,
   YearReview,
 } from './models';
+import { StartStudy, StudyProgress, StudySummary, StudyUniverse } from './study-models';
 
 /**
  * The single place this app talks to the backend.
@@ -518,6 +519,29 @@ export class ApiClient {
 
   deleteBacktest(id: number): Observable<void> {
     return this.http.delete<void>(`${this.base}/backtests/${id}`);
+  }
+
+  // --- day studies (D-19): started here, run in the background, kept as backtests ---
+
+  studyUniverse(): Observable<StudyUniverse> {
+    return this.http.get<StudyUniverse>(`${this.base}/studies/universe`);
+  }
+
+  startStudy(body: StartStudy): Observable<StudyProgress> {
+    return this.http.post<StudyProgress>(`${this.base}/studies`, body);
+  }
+
+  /** Null when none has run since the app started. */
+  studyProgress(): Observable<StudyProgress | null> {
+    return this.http.get<StudyProgress | null>(`${this.base}/studies/current`);
+  }
+
+  stopStudy(): Observable<StudyProgress> {
+    return this.http.delete<StudyProgress>(`${this.base}/studies/current`);
+  }
+
+  studySummary(backtestId: number): Observable<StudySummary> {
+    return this.http.get<StudySummary>(`${this.base}/studies/summary/${backtestId}`);
   }
 
   // --- the app speaks up (M8, D-20) ---

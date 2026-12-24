@@ -422,6 +422,23 @@ should be, and when it is, it will be a bounded change to this one step.
 **What it is not.** Not tick data (the free feed is IEX volume), not a portfolio optimiser, not a
 promise. Its most valuable output is expected to be "this does not work", said with numbers.
 
+**Addendum: two studies of the whole day (2026-12-24).** *Close and overnight agree* is the owner's
+own rule: up into the close and up after hours, buy the 9:30 open, sell at 9:45, never short. *Buy
+the dip* is a rule from a public post, moved to 3:45 pm because nobody can trade the close on the
+close. Both are judged as every backtest is, and three things are added.
+
+*The same trade with no signal.* The overnight rule is shown beside buying every morning. It is the
+average trade after costs that is compared, because a rule that trades less also pays less, and
+would win on the total without knowing anything.
+
+*The move beside its cost, to a thousandth of a percent.* An edge this size is invisible at two
+decimals, and whether it is bigger than its cost is the whole question.
+
+*A list written down first.* Fifty symbols, dated, chosen before either rule was run. Dropping one
+after seeing how it did would be choosing the result.
+
+They cannot be switched on live: the live feed has almost no trading outside regular hours.
+
 ### D-20 — The app speaks up: one list, said once a day
 *Decided 2026-09-26 with Allen, who asked whether there were reminders. There were not.*
 

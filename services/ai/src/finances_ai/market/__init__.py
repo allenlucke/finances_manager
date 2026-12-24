@@ -29,6 +29,7 @@ from finances_ai.market.strategies import (
     StrategyError,
     build_strategy,
     catalog_entry,
+    refuse_a_study,
     resolve_params,
 )
 
@@ -56,6 +57,7 @@ __all__ = [
     "evaluate",
     "provider_from_env",
     "quotes_with_fallback",
+    "refuse_a_study",
     "resolve_params",
     "run_backtest",
     "second_source_from_env",

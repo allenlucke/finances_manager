@@ -17,6 +17,7 @@ from __future__ import annotations
 import math
 import statistics
 from dataclasses import dataclass, field
+from datetime import datetime
 from decimal import ROUND_HALF_UP, Decimal
 
 from finances_ai.market.strategies import (
@@ -26,6 +27,7 @@ from finances_ai.market.strategies import (
     Strategy,
     build_strategy,
     catalog_entry,
+    refuse_a_study,
     resolve_params,
     session_days,
 )
@@ -240,20 +242,58 @@ def _metrics(run: _Run, request: BacktestRequest) -> BacktestMetrics:
     )
 
 
-def _thin(bars: list[Bar], equity: list[Decimal]) -> list[EquityPoint]:
+def _thin(stamps: list[datetime], equity: list[Decimal]) -> list[EquityPoint]:
     step = max(1, math.ceil(len(equity) / MAX_POINTS))
     points = [
-        EquityPoint(ts=bars[i].ts, equity=equity[i].quantize(PCT, ROUND_HALF_UP))
+        EquityPoint(ts=stamps[i], equity=equity[i].quantize(PCT, ROUND_HALF_UP))
         for i in range(0, len(equity), step)
     ]
     if equity and (len(equity) - 1) % step != 0:
-        points.append(EquityPoint(ts=bars[-1].ts, equity=equity[-1].quantize(PCT, ROUND_HALF_UP)))
+        points.append(EquityPoint(ts=stamps[-1], equity=equity[-1].quantize(PCT, ROUND_HALF_UP)))
     return points
+
+
+def standing_doubts(
+    metrics: BacktestMetrics,
+    in_sample: BacktestMetrics | None,
+    out_of_sample: BacktestMetrics | None,
+    request: BacktestRequest,
+) -> list[str]:
+    """The warnings every backtest owes, whatever ran it. A day study says them in these words
+    too, so the two can never disagree about what counts as too few trades."""
+    warnings: list[str] = []
+    if metrics.trades < FEW_TRADES:
+        warnings.append(
+            f"Only {_count(metrics.trades, 'closed trade')}: the statistics are mostly noise."
+        )
+    if metrics.benchmark_return_pct >= metrics.total_return_pct:
+        warnings.append(
+            f"Buy and hold returned {metrics.benchmark_return_pct}% over the same bars; the "
+            f"strategy returned {metrics.total_return_pct}%."
+        )
+    if (
+        in_sample is not None
+        and out_of_sample is not None
+        and in_sample.total_return_pct > 0
+        and out_of_sample.total_return_pct < in_sample.total_return_pct / 2
+    ):
+        held = pct(request.out_of_sample_fraction)
+        warnings.append(
+            f"In-sample {in_sample.total_return_pct}% but out-of-sample "
+            f"{out_of_sample.total_return_pct}%: what worked on the first {100 - held}% of the "
+            f"period did not carry to the last {held}%. Overfitting is the usual reason."
+        )
+    if metrics.day_trades > 0:
+        warnings.append(PDT_NOTE.format(n=_count(metrics.day_trades, "round trip")))
+    if request.slippage_bps == 0:
+        warnings.append("Zero slippage assumed; real fills are worse.")
+    return warnings
 
 
 def run_backtest(request: BacktestRequest, bars: list[Bar], provider: str) -> BacktestResult:
     params = resolve_params(request.strategy, request.params)
     info = catalog_entry(request.strategy)
+    refuse_a_study(request.strategy)
     if info.intraday and request.timeframe == "1Day":
         raise BacktestError(
             f"{info.label} is an intraday strategy; choose a timeframe under a day."
@@ -294,31 +334,7 @@ def run_backtest(request: BacktestRequest, bars: list[Bar], provider: str) -> Ba
             "Bars are from the IEX feed only, a fraction of consolidated volume; quiet symbols "
             "look quieter than they are, and fills at these prices are optimistic."
         )
-    if metrics.trades < FEW_TRADES:
-        warnings.append(
-            f"Only {_count(metrics.trades, 'closed trade')}: the statistics are mostly noise."
-        )
-    if metrics.benchmark_return_pct >= metrics.total_return_pct:
-        warnings.append(
-            f"Buy and hold returned {metrics.benchmark_return_pct}% over the same bars; the "
-            f"strategy returned {metrics.total_return_pct}%."
-        )
-    if (
-        in_sample is not None
-        and out_of_sample is not None
-        and in_sample.total_return_pct > 0
-        and out_of_sample.total_return_pct < in_sample.total_return_pct / 2
-    ):
-        held = pct(request.out_of_sample_fraction)
-        warnings.append(
-            f"In-sample {in_sample.total_return_pct}% but out-of-sample "
-            f"{out_of_sample.total_return_pct}%: what worked on the first {100 - held}% of the "
-            f"period did not carry to the last {held}%. Overfitting is the usual reason."
-        )
-    if metrics.day_trades > 0:
-        warnings.append(PDT_NOTE.format(n=_count(metrics.day_trades, "round trip")))
-    if request.slippage_bps == 0:
-        warnings.append("Zero slippage assumed; real fills are worse.")
+    warnings.extend(standing_doubts(metrics, in_sample, out_of_sample, request))
     if full.open_at_end:
         warnings.append("The last position was still open and is marked at the final close.")
     if len(full.trades) > MAX_TRADES:
@@ -335,7 +351,7 @@ def run_backtest(request: BacktestRequest, bars: list[Bar], provider: str) -> Ba
         metrics=metrics,
         in_sample=in_sample,
         out_of_sample=out_of_sample,
-        equity_curve=_thin(bars, full.equity),
+        equity_curve=_thin([bar.ts for bar in bars], full.equity),
         trades=full.trades[-MAX_TRADES:],
         warnings=warnings,
     )
@@ -344,6 +360,7 @@ def run_backtest(request: BacktestRequest, bars: list[Bar], provider: str) -> Ba
 def evaluate(request: EvaluateRequest, bars: list[Bar], provider: str) -> EvaluateResult:
     """The strategy's opinion on the newest bars: a signal from one of the last three, if any."""
     params = resolve_params(request.strategy, request.params)
+    refuse_a_study(request.strategy)
     strategy = build_strategy(request.strategy, params)
     warnings: list[str] = []
     if provider == "fake":

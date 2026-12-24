@@ -560,7 +560,8 @@ def order_events(order_id: int) -> Any:
 @mcp.tool(annotations=READS)
 def strategy_catalog() -> Any:
     """The strategies the system knows — kind, what it does, whether it needs intraday bars, and
-    each parameter with its default and bounds. Read this before running a backtest."""
+    each parameter with its default and bounds. Read this before running a backtest. A kind with
+    ``study: true`` is run with ``start_study``, not ``run_backtest``."""
     return _guard(lambda: client().get("/api/v1/strategies/catalog"))
 
 
@@ -628,6 +629,90 @@ def backtest_detail(backtest_id: int) -> Any:
 def delete_backtest(backtest_id: int) -> Any:
     """Remove a kept backtest."""
     return _guard(lambda: client().delete(f"/api/v1/backtests/{backtest_id}"))
+
+
+# --- Day studies (D-19): a rule over years of extended-hours bars, run in the background ---------
+
+
+@mcp.tool(annotations=READS)
+def study_universe() -> Any:
+    """The fixed list of symbols a whole-list study runs on, the day it was written down, how it
+    was chosen, and what to be careful of. It is never changed to suit a result."""
+    return _guard(lambda: client().get("/api/v1/studies/universe"))
+
+
+@mcp.tool(annotations=WRITES)
+def start_study(
+    kind: str,
+    start: str,
+    end: str,
+    symbols: list[str] | None = None,
+    params: dict[str, str] | None = None,
+    timeframe: str = "15Min",
+    initial_cash: str = "10000",
+    slippage_bps: str = "5",
+    commission: str = "0",
+    out_of_sample_fraction: str = "0.3",
+    again: bool = False,
+) -> Any:
+    """Start a study: a strategy_catalog kind with ``study: true``, over years of bars that
+    include trading before and after hours. Answers at once; ask ``study_progress`` how it is going.
+
+    Args:
+        kind: ``close_overnight_agree`` or ``ibs_dip``.
+        start: first day, YYYY-MM-DD. Alpaca's history begins in 2016.
+        end: last day, YYYY-MM-DD. A day still under way is left out.
+        symbols: tickers, or leave out for the whole fixed list.
+        params: parameter name → value as a string; for a choice, the option's value.
+        timeframe: leave at 15Min. Every price these rules read falls on a quarter hour, so 1Min
+            gives the same prices for many more requests.
+        slippage_bps: basis points paid on every fill. The open is the worst moment of the day.
+        again: ask again for symbols already kept. Otherwise the same study carries on where it
+            stopped and asks only for what is missing.
+
+    One study runs at a time. Each symbol is kept as an ordinary backtest when it finishes.
+    Nothing here proposes or sends an order.
+    """
+    body = {
+        "kind": kind,
+        "symbols": symbols,
+        "params": params or {},
+        "timeframe": timeframe,
+        "start": start,
+        "end": end,
+        "initialCash": initial_cash,
+        "slippageBps": slippage_bps,
+        "commission": commission,
+        "outOfSampleFraction": out_of_sample_fraction,
+        "again": again,
+    }
+    return _guard(lambda: client().post("/api/v1/studies", body))
+
+
+@mcp.tool(annotations=READS)
+def study_progress() -> Any:
+    """How the study is going: its state, which symbols are done (with the id of each kept
+    backtest), which failed and why, and which is being read. Null when none has run since the app
+    started; kept results are still in ``list_backtests``."""
+    return _guard(lambda: client().get("/api/v1/studies/current"))
+
+
+@mcp.tool(annotations=READS)
+def study_summary(backtest_id: int) -> Any:
+    """One study's symbols side by side and put together, given the id of any one of them: the
+    average move per trade beside its cost, by year, in sample and held out, against buying every
+    morning with no signal, and each symbol's return beside buy and hold.
+
+    Read ``warnings`` first and repeat them to the person. Do not pick the best symbol, year or
+    reading out of the tables and present it as the result.
+    """
+    return _guard(lambda: client().get(f"/api/v1/studies/summary/{backtest_id}"))
+
+
+@mcp.tool(annotations=WRITES)
+def stop_study() -> Any:
+    """Stop the running study after the symbol being read. What is finished is kept."""
+    return _guard(lambda: client().delete("/api/v1/studies/current"))
 
 
 @mcp.tool(annotations=READS)
