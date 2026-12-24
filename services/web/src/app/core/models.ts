@@ -7,6 +7,8 @@
  * client-side, it must not be done with `+` on these values.
  */
 
+import type { StudyReport } from './study-models';
+
 export type Direction = 'debit' | 'credit';
 export type CategoryKind = 'expense' | 'income';
 /** `held` is someone else's money: its own row everywhere, in no combined total. */
@@ -532,12 +534,14 @@ export const TIMEFRAMES: Timeframe[] = ['1Min', '5Min', '15Min', '1Hour', '1Day'
 export interface StrategyParamSpec {
   name: string;
   label: string;
-  type: 'int' | 'decimal';
+  type: 'int' | 'decimal' | 'choice';
   description: string;
   /** Decimals as strings, as everywhere. */
   default: string;
   min: string | null;
   max: string | null;
+  /** What a "choice" may be. */
+  options?: { value: string; label: string }[];
 }
 
 export interface StrategyInfo {
@@ -546,6 +550,8 @@ export interface StrategyInfo {
   description: string;
   /** Needs intraday bars; refuses a daily timeframe. */
   intraday: boolean;
+  /** Runs as a background study, never as a plain backtest or live. */
+  study?: boolean;
   params: StrategyParamSpec[];
 }
 
@@ -621,6 +627,8 @@ export interface BacktestResultBody {
   trades: BacktestTradeRow[];
   /** The honesty notes. Shown before any number. */
   warnings: string[];
+  /** Only from a day study. */
+  study?: StudyReport | null;
 }
 
 export interface BacktestRun {

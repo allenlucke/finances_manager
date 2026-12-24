@@ -13,6 +13,8 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
+from finances_ai.study_models import StudyReport
+
 
 class TransactionDirection(StrEnum):
     DEBIT = "debit"
@@ -376,14 +378,21 @@ class Bar(BaseModel):
     volume: int = 0
 
 
+class StrategyOption(BaseModel):
+    value: Decimal
+    label: str
+
+
 class StrategyParam(BaseModel):
     name: str
     label: str
-    type: str = Field(pattern=r"^(int|decimal)$")
+    type: str = Field(pattern=r"^(int|decimal|choice)$")
     default: Decimal
     min: Decimal | None = None
     max: Decimal | None = None
     description: str
+    # What a "choice" may be. Empty for a number.
+    options: list[StrategyOption] = Field(default_factory=list)
 
 
 class StrategyInfo(BaseModel):
@@ -392,6 +401,9 @@ class StrategyInfo(BaseModel):
     description: str
     # True when the strategy only makes sense on intraday bars (it is flat by each close).
     intraday: bool
+    # True when it runs as a study (POST /studies): years of extended-hours bars, one symbol at a
+    # time, in the background. It cannot be run by POST /backtests or switched on live.
+    study: bool = False
     params: list[StrategyParam]
 
 
@@ -466,6 +478,8 @@ class BacktestResult(BaseModel):
     # The honesty notes: fake bars, too few trades, buy-and-hold won, in-sample beat out-of-sample,
     # the pattern day trader rule. Never empty when any of them applies.
     warnings: list[str] = Field(default_factory=list)
+    # Only from a day study: the edge beside its cost, and by calendar year.
+    study: StudyReport | None = None
 
 
 class EvaluateRequest(BaseModel):

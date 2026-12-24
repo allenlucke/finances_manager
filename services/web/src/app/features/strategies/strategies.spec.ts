@@ -368,4 +368,41 @@ describe('StrategiesComponent', () => {
     expect(text()).toContain('Could not load past backtests');
     expect(text()).not.toContain('No backtests yet');
   });
+
+  it('a study runs from its own card, reads as one line in the past, and cannot be saved to run live', () => {
+    const rule = {
+      kind: 'ibs_dip',
+      label: 'Buy the dip',
+      description: 'Late in the day.',
+      intraday: true,
+      study: true,
+      params: [],
+    };
+    const studied = { ...run, id: 9, kind: 'ibs_dip', params: {}, timeframe: '15Min' };
+    const other = { ...studied, id: 8, symbol: 'MSFT' };
+    answerAll({
+      '/api/v1/strategies/catalog': { body: [...catalog, rule] },
+      '/api/v1/backtests': { body: [studied, other, run] },
+    });
+    fixture.detectChanges();
+    backend.expectOne('/api/v1/studies/universe').flush(null);
+    backend.expectOne('/api/v1/studies/current').flush(null);
+    backend.expectOne('/api/v1/studies/summary/9').flush(null);
+    fixture.detectChanges();
+
+    expect(component['quick']().map((c: { kind: string }) => c.kind)).not.toContain('ibs_dip');
+    expect(text()).toContain('Study a rule over years');
+    expect(text()).toContain('AAPL and 1 other symbol');
+    expect(component['past']()).toHaveLength(2);
+
+    component['shown'].set(studied);
+    fixture.detectChanges();
+    expect(text()).toContain('can be studied but not switched on');
+    expect(button('Save strategy')).toBeUndefined();
+
+    component['shown'].set(run);
+    fixture.detectChanges();
+    expect(text()).not.toContain('can be studied but not switched on');
+    expect(button('Save strategy')).toBeDefined();
+  });
 });

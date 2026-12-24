@@ -123,6 +123,19 @@ The Python service owns the arithmetic; the API owns the record and the only sid
   `OrderService.propose` — proposed by the assistant, sized by the signal's bar, rationale from
   the strategy — and an ntfy note goes out. From there it is an M7b order: echo, switch, cap.
 
+**Day studies** are the strategies that read years of bars from before and after hours (catalog
+entries with `study: true`). They do not fit one request or one list of bars, so they run apart:
+
+- `market/history.py` reads Alpaca's `sip` feed a page at a time, whatever `ALPACA_FEED` says, with
+  prices adjusted for splits, dividends and spin-offs. `market/sessions.py` reduces each New York
+  day to about ten prices and drops the bars. `market/studies.py` holds the rules and the report.
+- `POST /studies` in the Python service does one symbol. `StudyService` in the API drives it from
+  one background thread, a symbol at a time, and keeps each answer as an ordinary `backtest_run`.
+- There is no study table. A study is the runs that asked the same question of different symbols:
+  same rule, settings, bars, dates and costs. Progress is in memory; after a restart, starting the
+  same study again asks only for what is missing. `GET /studies/summary/{backtestId}` pools them.
+- `market/universe.py` is the fixed list of symbols, dated, and written before any result.
+
 ## The app speaks up (M8, D-20)
 
 `DigestService.compose(userId)` reads the views and tables the system already has —

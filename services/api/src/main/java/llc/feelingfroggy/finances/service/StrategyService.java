@@ -139,6 +139,10 @@ public class StrategyService {
         Map<String, String> params = s.params() == null ? Map.of() : s.params();
         var info = catalog().stream().filter(c -> c.kind().equals(s.kind())).findFirst()
             .orElseThrow(() -> new DomainRuleViolation("No strategy called '" + s.kind() + "'"));
+        if (info.study()) {
+            throw new DomainRuleViolation(info.label() + " can be studied but not switched on: it needs "
+                + "extended-hours prices the live feed does not have.");
+        }
         var known = info.params().stream().map(BacktestClient.WireStrategyParam::name).toList();
         for (String name : params.keySet()) {
             if (!known.contains(name)) {

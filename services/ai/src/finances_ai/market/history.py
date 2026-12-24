@@ -1,0 +1,228 @@
+"""Extended-hours history for a day study, a page at a time (D-19).
+
+``provider.bars`` returns a list, on whichever feed live quotes use. Neither suits a study. Years
+of bars should not sit in memory, and the free plan's IEX feed has almost no trades outside regular
+hours, so a rule about after-hours trading would find nothing and look like a rule that never
+fires. This asks Alpaca for the consolidated ``sip`` feed whatever ``ALPACA_FEED`` says. The free
+plan has it for everything but the last 15 minutes.
+
+Bars come adjusted for splits, dividends and spin-offs (``adjustment=all``). An overnight move
+across a split is then a move and not a halving, and a holding is paid its dividends, on both
+sides of every comparison.
+"""
+
+from __future__ import annotations
+
+import random
+import time as clock
+from collections.abc import Callable, Iterator
+from datetime import UTC, date, datetime, time, timedelta
+from decimal import Decimal
+from typing import Protocol
+
+import httpx
+
+from finances_ai.market.provider import AlpacaProvider, FakeProvider, MarketDataError, Provider
+from finances_ai.market.sessions import CLOSE_MINUTE, OPEN_MINUTE, close_minute, moment
+from finances_ai.market.strategies import NEW_YORK
+from finances_ai.models import Bar
+
+SPACING = {"1Min": 1, "5Min": 5, "15Min": 15}
+PRE_MARKET_MINUTE = 4 * 60
+EVENING_MINUTES = 4 * 60
+CENT = Decimal("0.01")
+# One symbol's budget. The API waits ten minutes for a study, so this gives up first, with a
+# sentence, instead of being cut off without one.
+SECONDS_PER_SYMBOL = 480.0
+LONGEST_WAIT = 60.0
+TRIES = 4
+
+
+class History(Protocol):
+    name: str
+    requests: int
+
+    def pages(self, symbol: str, timeframe: str, start: date, end: date) -> Iterator[list[Bar]]:
+        """Bars from 4:00 am to 8:00 pm New York time, oldest first, a page at a time."""
+
+
+def last_finished_day(now: datetime) -> date:
+    """The newest day whose evening is over, and old enough for the free plan to serve."""
+    local = now.astimezone(NEW_YORK)
+    over = local.time() >= time(20, 16)
+    return local.date() if over else local.date() - timedelta(days=1)
+
+
+class FakeHistory:
+    """A deterministic walk with extended hours, for tests and a stack with no vendor.
+
+    Walked by the minute and gathered into the length asked for, so 1-minute and 15-minute bars
+    of the same days agree. A day's moves depend on the symbol and the date alone. Holidays are
+    not known here, as in the provider this stands beside; half days are.
+    """
+
+    def __init__(self, provider: FakeProvider) -> None:
+        self.name = provider.name
+        self.requests = 0
+        self._provider = provider
+
+    def pages(self, symbol: str, timeframe: str, start: date, end: date) -> Iterator[list[Bar]]:
+        price = float(self._provider.price_of(symbol)[0])
+        spacing = SPACING[timeframe]
+        day = start
+        while day <= end:
+            if day.weekday() < 5:
+                bars, price = self._day(symbol, day, spacing, price)
+                yield bars
+            day += timedelta(days=1)
+
+    @staticmethod
+    def _day(symbol: str, day: date, spacing: int, price: float) -> tuple[list[Bar], float]:
+        rng = random.Random(f"{symbol}:{day.isoformat()}:extended")
+        closes_at = close_minute(day)
+        out: list[Bar] = []
+        for start in range(PRE_MARKET_MINUTE, closes_at + EVENING_MINUTES, spacing):
+            opened = high = low = price
+            for minute in range(start, start + spacing):
+                regular = OPEN_MINUTE <= minute < closes_at
+                price = max(0.5, price * (1 + rng.gauss(0, 0.0009 if regular else 0.0003)))
+                high, low = max(high, price), min(low, price)
+            o, h, lo, c = (
+                Decimal(str(round(v, 2))).quantize(CENT) for v in (opened, high, low, price)
+            )
+            # Not drawn from the walk: a draw per bar would make its path depend on their length.
+            volume = 1_000 * spacing
+            stamp = moment(day, start).astimezone(UTC)
+            out.append(Bar(ts=stamp, open=o, high=h, low=lo, close=c, volume=volume))
+        return out, price
+
+
+class AlpacaHistory:
+    """``GET /v2/stocks/{symbol}/bars`` on the ``sip`` feed, one page held at a time.
+
+    A rate limit is waited out, and a page that fails is asked for again a few times. When it
+    still fails the message says how far the study got, because "Alpaca answered 503" on the
+    fourteenth page of twenty is a different thing from a wrong key.
+    """
+
+    def __init__(
+        self,
+        provider: AlpacaProvider,
+        sleep: Callable[[float], None] = clock.sleep,
+        elapsed: Callable[[], float] = clock.monotonic,
+        now: Callable[[], datetime] = lambda: datetime.now(UTC),
+    ) -> None:
+        self.name = provider.name
+        self.requests = 0
+        self._provider = provider
+        self._sleep = sleep
+        self._elapsed = elapsed
+        self._now = now
+
+    def pages(self, symbol: str, timeframe: str, start: date, end: date) -> Iterator[list[Bar]]:
+        end = min(end, last_finished_day(self._now()))
+        if end < start:
+            return
+        params: dict[str, str | int] = {
+            "timeframe": timeframe,
+            "start": self._wire(datetime.combine(start, time.min, NEW_YORK)),
+            "end": self._wire(moment(end, CLOSE_MINUTE + EVENING_MINUTES)),
+            "limit": 10_000,
+            "adjustment": "all",
+            "feed": "sip",
+            "sort": "asc",
+        }
+        deadline = self._elapsed() + SECONDS_PER_SYMBOL
+        reached: datetime | None = None
+        while True:
+            body = self._page(symbol, params, deadline, reached)
+            bars = [b for raw in body.get("bars") or [] if (b := AlpacaProvider._bar(raw))]
+            if bars:
+                reached = bars[-1].ts
+                yield bars
+            token = body.get("next_page_token")
+            if not token:
+                return
+            if token == params.get("page_token"):
+                raise MarketDataError(f"Alpaca kept sending the same page{self._far(reached)}")
+            params["page_token"] = token
+
+    def _page(self, symbol: str, params: dict, deadline: float, reached: datetime | None) -> dict:
+        failures = 0
+        while True:
+            if self._elapsed() > deadline:
+                raise MarketDataError(
+                    f"Reading the bars took longer than {SECONDS_PER_SYMBOL / 60:.0f} minutes, so "
+                    f"it was stopped{self._far(reached)}. Ask for fewer years, or for 15Min bars"
+                )
+            self.requests += 1
+            wait = 2.0
+            try:
+                response = self._provider._client.get(
+                    f"/v2/stocks/{symbol}/bars", params=params, timeout=30.0
+                )
+            except httpx.HTTPError as exc:
+                trouble = f"Alpaca could not be reached ({type(exc).__name__})"
+            else:
+                if response.status_code == 200:
+                    return self._read(response, reached)
+                if response.status_code == 429:
+                    # Not a failure: the plan allows so many requests a minute, and the minute
+                    # passes. The deadline is what bounds this.
+                    self._sleep(self._until_reset(response))
+                    continue
+                if AlpacaProvider._invalid(response, [symbol]):
+                    return {}
+                trouble = f"Alpaca answered {response.status_code}{self._said(response)}"
+                if response.status_code < 500:
+                    raise MarketDataError(f"{trouble}{self._far(reached)}")
+            failures += 1
+            if failures >= TRIES:
+                raise MarketDataError(f"{trouble}, {TRIES} times running{self._far(reached)}")
+            self._sleep(wait * failures)
+
+    def _read(self, response: httpx.Response, reached: datetime | None) -> dict:
+        try:
+            body = response.json()
+        except ValueError:
+            body = None
+        if not isinstance(body, dict):
+            raise MarketDataError(
+                f"Alpaca answered something that is not a bar list{self._far(reached)}"
+            )
+        return body
+
+    def _until_reset(self, response: httpx.Response) -> float:
+        try:
+            reset = float(response.headers.get("X-RateLimit-Reset", ""))
+        except ValueError:
+            return 15.0
+        return min(max(reset - self._now().timestamp(), 1.0), LONGEST_WAIT)
+
+    @staticmethod
+    def _said(response: httpx.Response) -> str:
+        """The vendor's own reason, when it gave one: a plan's limits are explained there."""
+        try:
+            message = response.json().get("message")
+        except (ValueError, AttributeError):
+            message = None
+        return f" ({message[:200]})" if isinstance(message, str) and message else ""
+
+    @staticmethod
+    def _far(reached: datetime | None) -> str:
+        if reached is None:
+            return " before any bars came"
+        day = reached.astimezone(NEW_YORK)
+        return f" after reading as far as {day:%b} {day.day}, {day.year}"
+
+    @staticmethod
+    def _wire(at: datetime) -> str:
+        return at.astimezone(UTC).isoformat().replace("+00:00", "Z")
+
+
+def history_for(provider: Provider) -> History:
+    if isinstance(provider, AlpacaProvider):
+        return AlpacaHistory(provider)
+    if isinstance(provider, FakeProvider):
+        return FakeHistory(provider)
+    raise MarketDataError(f"The {provider.name} provider has no extended-hours history")

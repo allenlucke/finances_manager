@@ -1,0 +1,113 @@
+import { Component, computed, input } from '@angular/core';
+
+/** One line of a study table: average move per trade, what it cost, and what was left. */
+export interface SliceRow {
+  label: string;
+  trades: number;
+  gross: number | string | null;
+  cost: number | string | null;
+  net: number | string | null;
+  everyDay: number | string | null;
+  /** Both or neither: a return is never shown without buy and hold beside it. */
+  returns: { total: number | string; hold: number | string } | null;
+}
+
+/** To a thousandth of a percent: an edge this size cannot be seen at two decimals. */
+export function finePct(value: number | string | null | undefined): string {
+  if (value === null || value === undefined || value === '') return '—';
+  const n = Number(value);
+  if (Number.isNaN(n)) return '—';
+  return `${n > 0 ? '+' : ''}${n.toFixed(3)}%`;
+}
+
+function wholePct(value: number | string): string {
+  const n = Number(value);
+  return `${n > 0 ? '+' : ''}${n.toFixed(2)}%`;
+}
+
+function tone(value: number | string | null): string {
+  const n = Number(value);
+  if (value === null || Number.isNaN(n) || n === 0) return '';
+  return n > 0 ? 'amount--positive' : 'amount--negative';
+}
+
+@Component({
+  selector: 'app-slice-table',
+  template: `
+    <div class="table-scroll">
+      <table class="plain">
+        <thead>
+          <tr>
+            <th>{{ heading() }}</th>
+            <th class="amount">Trades</th>
+            <th class="amount">Move</th>
+            <th class="amount">Cost</th>
+            <th class="amount">After costs</th>
+            @if (hasEveryDay()) {
+              <th class="amount">Every morning</th>
+            }
+            @if (hasReturns()) {
+              <th class="amount wide">Total</th>
+              <th class="amount wide">Buy and hold</th>
+            }
+          </tr>
+        </thead>
+        <tbody>
+          @for (row of rows(); track row.label) {
+            <tr>
+              <td>{{ row.label }}</td>
+              <td class="amount">{{ row.trades }}</td>
+              <td class="amount">{{ finePct(row.gross) }}</td>
+              <td class="amount">{{ row.cost === null ? '—' : finePct(-row.cost) }}</td>
+              <td class="amount" [class]="tone(row.net)">{{ finePct(row.net) }}</td>
+              @if (hasEveryDay()) {
+                <td class="amount">{{ finePct(row.everyDay) }}</td>
+              }
+              @if (hasReturns()) {
+                <td class="amount wide">{{ row.returns ? wholePct(row.returns.total) : '—' }}</td>
+                <td class="amount wide">{{ row.returns ? wholePct(row.returns.hold) : '—' }}</td>
+              }
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  `,
+  styles: `
+    table {
+      width: 100%;
+      border-collapse: collapse;
+    }
+    th,
+    td {
+      padding: 6px 8px;
+      border-bottom: 1px solid var(--mat-sys-outline-variant);
+      text-align: left;
+      vertical-align: bottom;
+    }
+    .amount {
+      text-align: right;
+    }
+    @media (max-width: 700px) {
+      table {
+        font-size: 0.75rem;
+      }
+      th,
+      td {
+        padding: 6px 2px;
+      }
+      .wide {
+        display: none;
+      }
+    }
+  `,
+})
+export class SliceTableComponent {
+  readonly heading = input('');
+  readonly rows = input.required<SliceRow[]>();
+  protected readonly hasEveryDay = computed(() => this.rows().some((r) => r.everyDay !== null));
+  protected readonly hasReturns = computed(() => this.rows().some((r) => r.returns !== null));
+  protected readonly finePct = finePct;
+  protected readonly wholePct = wholePct;
+  protected readonly tone = tone;
+}

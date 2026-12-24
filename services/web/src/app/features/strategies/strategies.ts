@@ -20,6 +20,8 @@ import { ApiClient } from '../../core/api';
 import { counted } from '../../core/words';
 import { LoadState, RELOAD } from '../../core/load-state';
 import { barTime, isoDate, money, shortDate, shortMoment, today } from '../../core/money';
+import { StudiesCardComponent } from './studies-card';
+import { StudyReportComponent } from './study-report';
 import {
   BacktestRun,
   MarketStatus,
@@ -53,6 +55,8 @@ type Detail = { status?: number; error?: { detail?: string | null } | null };
     MatIconModule,
     MatProgressBarModule,
     MatSlideToggleModule,
+    StudiesCardComponent,
+    StudyReportComponent,
   ],
   templateUrl: './strategies.html',
   styleUrl: './strategies.scss',
@@ -109,6 +113,48 @@ export class StrategiesComponent {
   protected readonly current = computed(() =>
     (this.catalog.value() ?? []).find((c) => c.kind === this.kind()),
   );
+  /** A study runs from its own card, in the background; the rest run here and now. */
+  protected readonly quick = computed(() => (this.catalog.value() ?? []).filter((c) => !c.study));
+  protected readonly studies = computed(() => (this.catalog.value() ?? []).filter((c) => c.study));
+  /**
+   * Past runs, with a study as one line: it is fifty runs that asked one question, and fifty lines
+   * would bury everything else. The card above lists its symbols.
+   */
+  protected readonly past = computed(() => {
+    const seen = new Map<string, { run: BacktestRun; symbols: Set<string> }>();
+    const lines: { run: BacktestRun; symbols: Set<string> }[] = [];
+    for (const run of this.runs.value() ?? []) {
+      const question = this.isStudy(run)
+        ? JSON.stringify([
+            run.provider,
+            run.kind,
+            Object.entries(run.params).sort(),
+            run.timeframe,
+            run.start,
+            run.end,
+            run.initialCash,
+            run.slippageBps,
+            run.commission,
+            run.outOfSampleFraction,
+          ])
+        : `run ${run.id}`;
+      const line = seen.get(question);
+      if (line) {
+        line.symbols.add(run.symbol);
+      } else {
+        const fresh = { run, symbols: new Set([run.symbol]) };
+        seen.set(question, fresh);
+        lines.push(fresh);
+      }
+    }
+    return lines.map(({ run, symbols }) => ({ ...run, others: symbols.size - 1 }));
+  });
+  /** What the studies card compares: the study on display, or the newest one kept. */
+  protected readonly comparedRun = computed(() => {
+    const shown = this.shown();
+    if (shown && this.isStudy(shown)) return shown.id;
+    return (this.runs.value() ?? []).find((r) => this.isStudy(r))?.id ?? null;
+  });
   protected readonly allowedTimeframes = computed(() =>
     this.current()?.intraday ? this.timeframes.filter((t) => t !== '1Day') : this.timeframes,
   );
@@ -129,7 +175,7 @@ export class StrategiesComponent {
       this.chooseKind(this.form.controls.kind.value),
     );
     this.strategies.run(this.api.strategies());
-    this.runs.run(this.api.backtests(50));
+    this.reloadRuns();
   }
 
   protected chooseKind(kind: string): void {
@@ -184,7 +230,7 @@ export class StrategiesComponent {
           this.notice.set(null);
           this.shown.set(run);
           this.saveForm.patchValue({ name: `${this.current()?.label ?? v.kind} on ${run.symbol}` });
-          this.runs.run(this.api.backtests(50));
+          this.reloadRuns();
         },
         error: (error: Detail) => {
           this.running.set(false);
@@ -196,7 +242,11 @@ export class StrategiesComponent {
       });
   }
 
-  protected show(run: BacktestRun): void {
+  protected isStudy(run: BacktestRun): boolean {
+    return this.studies().some((c) => c.kind === run.kind);
+  }
+
+  protected show(run: Pick<BacktestRun, 'id'>): void {
     this.api.backtest(run.id).subscribe({
       next: (full) => {
         this.shown.set(full);
@@ -206,11 +256,16 @@ export class StrategiesComponent {
     });
   }
 
+  protected reloadRuns(): void {
+    // Enough for a few studies of fifty symbols and the backtests between them.
+    this.runs.run(this.api.backtests(200));
+  }
+
   protected deleteRun(run: BacktestRun): void {
     this.api.deleteBacktest(run.id).subscribe({
       next: () => {
         if (this.shown()?.id === run.id) this.shown.set(null);
-        this.runs.run(this.api.backtests(50));
+        this.reloadRuns();
       },
       error: () => this.notice.set('Could not remove that backtest.'),
     });
@@ -294,8 +349,16 @@ export class StrategiesComponent {
   protected describeRule(kind: string, params: Record<string, string>): string {
     const entries = Object.entries(params ?? {});
     return entries.length
-      ? `${this.labelOf(kind)} (${entries.map(([k, v]) => `${k} ${v}`).join(', ')})`
+      ? `${this.labelOf(kind)} (${entries.map(([k, v]) => this.describeParam(kind, k, v)).join(', ')})`
       : this.labelOf(kind);
+  }
+
+  /** "fast 5", or a choice in its own words: "1" says nothing. */
+  private describeParam(kind: string, name: string, value: string): string {
+    const spec = (this.catalog.value() ?? [])
+      .find((c) => c.kind === kind)
+      ?.params.find((p) => p.name === name);
+    return spec?.options?.find((o) => o.value === value)?.label ?? `${name} ${value}`;
   }
 
   protected outcomeText(o: StrategyOutcome): string {

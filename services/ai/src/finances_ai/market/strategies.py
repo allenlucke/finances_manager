@@ -18,7 +18,7 @@ from decimal import Decimal
 from typing import Protocol
 from zoneinfo import ZoneInfo
 
-from finances_ai.models import Bar, StrategyInfo, StrategyParam
+from finances_ai.models import Bar, StrategyInfo, StrategyOption, StrategyParam
 
 NEW_YORK = ZoneInfo("America/New_York")
 SESSION_OPEN = time(9, 30)
@@ -298,6 +298,22 @@ def _param(name, label, type_, default, description, min_=None, max_=None) -> St
     )
 
 
+def _choice(name, label, description, *options: str) -> StrategyParam:
+    """A parameter picked from a list. Its value is the option's number, counted from 1."""
+    return StrategyParam(
+        name=name,
+        label=label,
+        type="choice",
+        default=Decimal(1),
+        min=Decimal(1),
+        max=Decimal(len(options)),
+        description=description,
+        options=[
+            StrategyOption(value=Decimal(i), label=text) for i, text in enumerate(options, start=1)
+        ],
+    )
+
+
 CATALOG: list[StrategyInfo] = [
     StrategyInfo(
         kind="buy_and_hold",
@@ -356,6 +372,53 @@ CATALOG: list[StrategyInfo] = [
             ),
         ],
     ),
+    StrategyInfo(
+        kind="close_overnight_agree",
+        label="Close and overnight agree",
+        description=(
+            "When a stock rose into the close and rose again after hours, buy the next open and "
+            "sell at 9:45 am. When both fell, or they did not agree, do nothing. Never short."
+        ),
+        intraday=True,
+        study=True,
+        params=[
+            _choice(
+                "close_reading",
+                "Direction at the close",
+                "Where the move into the close is measured from",
+                "Whole session, from the 9:30 am open",
+                "Last hour, from 3:00 pm",
+            ),
+            _choice(
+                "after_hours",
+                "After hours",
+                "How far past the close to look",
+                "Through the next morning, up to 9:30 am",
+                "That evening only, up to 8:00 pm",
+            ),
+        ],
+    ),
+    StrategyInfo(
+        kind="ibs_dip",
+        label="Buy the dip (internal bar strength)",
+        description=(
+            "At 3:45 pm, see where the price sits between the day's low (0) and high (1). Below "
+            "the threshold, buy, hold one day, and sell at 3:45 pm the next session."
+        ),
+        intraday=True,
+        study=True,
+        params=[
+            _param(
+                "threshold",
+                "Buy below",
+                "decimal",
+                "0.2",
+                "Internal bar strength, 0 to 1",
+                "0.01",
+                1,
+            ),
+        ],
+    ),
 ]
 
 _BUILDERS = {
@@ -385,7 +448,7 @@ def resolve_params(kind: str, given: dict[str, Decimal]) -> dict[str, Decimal]:
     resolved: dict[str, Decimal] = {}
     for name, spec in known.items():
         value = Decimal(str(given.get(name, spec.default)))
-        if spec.type == "int" and value != value.to_integral_value():
+        if spec.type in ("int", "choice") and value != value.to_integral_value():
             raise StrategyError(f"{kind}: {name} must be a whole number")
         if spec.min is not None and value < spec.min:
             raise StrategyError(f"{kind}: {name} must be at least {spec.min}")
@@ -393,6 +456,16 @@ def resolve_params(kind: str, given: dict[str, Decimal]) -> dict[str, Decimal]:
             raise StrategyError(f"{kind}: {name} must be at most {spec.max}")
         resolved[name] = value
     return resolved
+
+
+def refuse_a_study(kind: str) -> None:
+    """A study reads years of extended-hours bars, so it runs in the background and never live."""
+    info = catalog_entry(kind)
+    if info.study:
+        raise StrategyError(
+            f"{info.label} reads years of extended-hours bars, which takes minutes. Start it as a "
+            "study. It cannot run live."
+        )
 
 
 def build_strategy(kind: str, params: dict[str, Decimal]) -> Strategy:
