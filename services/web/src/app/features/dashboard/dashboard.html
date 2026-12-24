@@ -44,36 +44,8 @@
         }
         @if (history.error()) {
           <p class="as-of state-error-inline" role="alert">{{ history.error() }}</p>
-        } @else if (history.value()) {
-          @if (chart(); as c) {
-            <figure class="trend">
-              <div class="scale">{{ c.flat ? 'Every day' : 'High' }} {{ money(c.high) }}</div>
-              <svg
-                viewBox="0 0 100 40"
-                preserveAspectRatio="none"
-                role="img"
-                aria-labelledby="trend-title"
-              >
-                <title id="trend-title">Net worth, {{ c.span }}. {{ c.change }}</title>
-                <line class="grid" x1="0" x2="100" y1="2" y2="2" />
-                <line class="grid" x1="0" x2="100" y1="38" y2="38" />
-                <polyline [attr.points]="c.points" />
-              </svg>
-              @if (!c.flat) {
-                <div class="scale">Low {{ money(c.low) }}</div>
-              }
-              <div class="ends">
-                <span>{{ shortDate(c.from) }}</span>
-                <span>{{ shortDate(c.to) }}</span>
-              </div>
-              <figcaption class="muted">{{ c.span }}. {{ c.change }}</figcaption>
-            </figure>
-          } @else {
-            <p class="as-of muted">{{ tooFew() }}</p>
-          }
-          @if (leftOut(); as note) {
-            <p class="as-of muted">{{ note }}</p>
-          }
+        } @else if (history.value(); as worked) {
+          <app-net-worth-history [history]="worked" />
         }
         <div class="entity-split">
           @for (entity of perEntity(); track entity.name) {

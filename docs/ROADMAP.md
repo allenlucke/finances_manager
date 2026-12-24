@@ -703,6 +703,15 @@ excluded, refunds reducing their category, and the uncategorized amount named be
 against the monthly rate of what recurs, in weeks, with a digest item under four — and "not
 recurring", remembered by series key (`recurring_mute`, V16) and undoable.
 
+**Built 2026-12-24: net worth on past days.** The dashboard's graph is worked out from the ledger,
+not from the daily snapshots, which knew only the days the app was running. A balance on a day is
+the checkpoint before it with the rows since added, or the first checkpoint after it with the rows
+between taken off. An investment account is worth its newest positions file on or before the day.
+Two lines, bank accounts and cards and net worth, each starting on the first day all of its
+accounts are known and saying which one starts last. Property is in net worth only. Not built:
+shares held on a day times that day's closing price, which replaces one query fragment
+(`NetWorthHistoryService.HOLDINGS_WORTH`) and lets the net worth line go back further.
+
 **Next:** a tax-year export (CSV) from the year review once the LLC's categories are settled;
 inflow series named as paydays in the forecast.
 

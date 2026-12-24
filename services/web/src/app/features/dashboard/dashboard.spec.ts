@@ -31,6 +31,22 @@ describe('DashboardComponent', () => {
 
   afterEach(() => backend.verify());
 
+  const nothingYet = {
+    banks: {
+      startsOn: null,
+      startReason: 'No bank account or card has anything on record yet.',
+      span: null,
+      points: [],
+    },
+    netWorth: {
+      startsOn: null,
+      startReason: 'No account has anything on record yet.',
+      span: null,
+      points: [],
+    },
+    notes: [],
+  };
+
   type Answer = { body: unknown; status?: number };
   const ok = (body: unknown): Answer => ({ body });
   const failed = (): Answer => ({ body: null, status: 500 });
@@ -46,7 +62,7 @@ describe('DashboardComponent', () => {
       '/api/v1/reminders': ok([]),
       '/api/v1/entities': ok([]),
       '/api/v1/reports/net-worth': ok([]),
-      '/api/v1/reports/net-worth/history': ok([]),
+      '/api/v1/reports/net-worth/worked-history': ok(nothingYet),
       '/api/v1/reports/reconciliation': ok([]),
       '/api/v1/reports/spend-vs-target': ok([]),
       '/api/v1/reports/monthly-totals': ok([]),
@@ -302,100 +318,115 @@ describe('DashboardComponent', () => {
     answerAll();
   });
 
-  /** Combined and per-books rows for one day, as the API sends them. */
-  const day = (asOf: string, netWorth: number, snapshotAccounts = 0) => [
-    { asOf, ledgerEntityId: null, netWorth, snapshotAccounts },
-    { asOf, ledgerEntityId: 1, netWorth, snapshotAccounts },
-  ];
+  const worked = {
+    banks: {
+      startsOn: '2026-12-01',
+      startReason: 'Starts on Dec 1, 2026, the first day every bank account and card is known.',
+      span: 'Dec 1, 2026 to Dec 11, 2026, one point a day. Up $500.00 from first to last.',
+      points: [
+        { asOf: '2026-12-01', amount: 1000 },
+        { asOf: '2026-12-02', amount: 900 },
+        { asOf: '2026-12-11', amount: 1500 },
+      ],
+    },
+    netWorth: {
+      startsOn: '2026-12-06',
+      startReason:
+        'Starts on Dec 6, 2026, the first day every account is known. Example brokerage starts last.',
+      span: 'Dec 6, 2026 to Dec 11, 2026, one point a day. Down $250.00 from first to last.',
+      points: [
+        { asOf: '2026-12-06', amount: 9250 },
+        { asOf: '2026-12-11', amount: 9000 },
+      ],
+    },
+    notes: ['Unused savings has nothing on record yet and is in neither line.'],
+  };
+  const host = () => fixture.nativeElement as HTMLElement;
   const trendText = () =>
-    ((fixture.nativeElement as HTMLElement).querySelector('.net-worth')?.textContent ?? '').replace(
-      /\s+/g,
-      ' ',
-    );
-  const line = () => (fixture.nativeElement as HTMLElement).querySelector('.trend polyline');
+    (host().querySelector('.net-worth')?.textContent ?? '').replace(/\s+/g, ' ');
+  const line = (key: string) => host().querySelector(`[data-line="${key}"] polyline`);
 
-  it('draws a week or more, and says over what time, from where to where, and how high and low', () => {
-    answerAll({
-      '/api/v1/reports/net-worth/history': ok([
-        ...day('2026-12-01', 1000),
-        ...day('2026-12-02', 1200),
-        ...day('2026-12-03', 900),
-        ...day('2026-12-04', 1300),
-        ...day('2026-12-05', 1350),
-        ...day('2026-12-06', 1400),
-        // The 7th to the 10th are missing: the app was off.
-        ...day('2026-12-11', 1500),
-      ]),
-    });
+  it('draws both lines on one time axis, and says from when each is known and why', () => {
+    answerAll({ '/api/v1/reports/net-worth/worked-history': ok(worked) });
     fixture.detectChanges();
 
+    // By date over the ten days both share: the net worth line begins halfway along.
+    expect(line('banks')?.getAttribute('points')).toBe('0.00,32.00 10.00,38.00 100.00,2.00');
+    expect(line('net-worth')?.getAttribute('points')).toBe('50.00,2.00 100.00,38.00');
     expect(trendText()).toContain(
-      'Dec 1, 2026 to Dec 11, 2026, one point a day, 4 days not on record. Up $500.00 from first to last.',
+      'Dec 1, 2026 to Dec 11, 2026, one point a day. Up $500.00 from first to last.',
+    );
+    expect(trendText()).toContain(
+      'Starts on Dec 6, 2026, the first day every account is known. Example brokerage starts last.',
     );
     expect(trendText()).toContain('High $1,500.00');
     expect(trendText()).toContain('Low $900.00');
-    const ends = [
-      ...(fixture.nativeElement as HTMLElement).querySelectorAll('.trend .ends span'),
-    ].map((e) => e.textContent);
-    expect(ends).toEqual(['Dec 1, 2026', 'Dec 11, 2026']);
-    // By date: ten days across, so each is a tenth; 900 is the bottom and 1,500 the top.
-    expect(line()?.getAttribute('points')).toBe(
-      '0.00,32.00 10.00,20.00 20.00,38.00 30.00,14.00 40.00,11.00 50.00,8.00 100.00,2.00',
-    );
-    expect(trendText()).not.toContain('A line appears here');
-    expect(trendText()).not.toContain('left out');
+    expect(trendText()).toContain('High $9,250.00');
+    expect(trendText()).toContain('Each line has its own scale.');
+    expect(trendText()).toContain('Unused savings has nothing on record yet');
+    // Hovering names the day and the figure.
+    const titles = [...host().querySelectorAll('[data-line="banks"] rect title')];
+    expect(titles.map((t) => t.textContent)).toEqual([
+      'Dec 1, 2026: $1,000.00',
+      'Dec 2, 2026: $900.00',
+      'Dec 11, 2026: $1,500.00',
+    ]);
+    expect(trendText()).not.toContain('Could not load');
   });
 
-  it('with less than a week it says how many days there are and draws nothing', () => {
-    answerAll({
-      '/api/v1/reports/net-worth/history': ok([
-        ...day('2026-12-22', 1000),
-        ...day('2026-12-23', 1500),
-      ]),
-    });
+  it('has the same figures in a table, newest first, with a dash where a line is not known', () => {
+    answerAll({ '/api/v1/reports/net-worth/worked-history': ok(worked) });
+    fixture.detectChanges();
+
+    const rows = [...host().querySelectorAll('.figures tbody tr')].map((r) =>
+      [...r.querySelectorAll('td')].map((c) => c.textContent),
+    );
+    expect(rows).toEqual([
+      ['Dec 11, 2026', '$9,000.00', '$1,500.00'],
+      ['Dec 6, 2026', '$9,250.00', '—'],
+      ['Dec 2, 2026', '—', '$900.00'],
+      ['Dec 1, 2026', '—', '$1,000.00'],
+    ]);
+  });
+
+  it('draws a single day as a dot, and a flat line without a low', () => {
+    const one = {
+      ...worked,
+      netWorth: {
+        ...worked.netWorth,
+        span: 'Dec 11, 2026 only, so there is no line yet.',
+        points: [{ asOf: '2026-12-11', amount: 800 }],
+      },
+    };
+    answerAll({ '/api/v1/reports/net-worth/worked-history': ok(one) });
+    fixture.detectChanges();
+
+    expect(line('net-worth')?.getAttribute('points')).toBe('100.00,20.00 100.00,20.00');
+    expect(line('net-worth')?.classList.contains('dot')).toBe(true);
+    expect(line('banks')?.classList.contains('dot')).toBe(false);
+    const panel = host().querySelector('[data-line="net-worth"]')?.textContent;
+    expect(panel).toContain('Every day $800.00');
+    expect(panel).not.toContain('Low');
+    expect(panel).toContain('Dec 11, 2026 only, so there is no line yet.');
+  });
+
+  it('a history that cannot be loaded is a sentence, not an empty graph', () => {
+    answerAll({ '/api/v1/reports/net-worth/worked-history': failed() });
     fixture.detectChanges();
 
     expect(trendText()).toContain(
-      '2 days of net worth are on record, Dec 22, 2026 to Dec 23, 2026. A line appears here after a week.',
+      'Could not load the net worth history. Reload the page to try again.',
     );
-    expect(line()).toBeNull();
-    expect(trendText()).not.toContain('left out');
+    expect(host().querySelector('.trend')).toBeNull();
+    expect(trendText()).not.toContain('on record yet');
   });
 
-  it('leaves out the days before any account had a balance, and says so', () => {
-    answerAll({
-      '/api/v1/reports/net-worth/history': ok([
-        ...day('2026-12-22', 0),
-        ...day('2026-12-23', 1500, 2),
-      ]),
-    });
-    fixture.detectChanges();
-
-    expect(trendText()).toContain('1 day of net worth is on record, Dec 23, 2026.');
-    expect(trendText()).toContain(
-      '1 earlier day is left out, because no account had a balance yet.',
-    );
-  });
-
-  it('keeps a household with no brokerage: no holdings is not no balance', () => {
-    // snapshotAccounts counts accounts valued from a positions file. Leaving out every zero there
-    // would have left a family of checking accounts with no history at all.
-    const days = Array.from({ length: 7 }, (_, i) => day(`2026-12-0${i + 1}`, 800)).flat();
-    answerAll({ '/api/v1/reports/net-worth/history': ok(days) });
-    fixture.detectChanges();
-
-    expect(line()).not.toBeNull();
-    expect(trendText()).toContain('Every day $800.00');
-    expect(trendText()).toContain('No change from first to last.');
-    expect(trendText()).not.toContain('left out');
-    expect(trendText()).not.toContain('Low');
-  });
-
-  it('with no history yet, says when there will be some rather than drawing nothing', () => {
+  it('with nothing on record says that, and draws nothing', () => {
     answerAll();
     fixture.detectChanges();
 
-    expect(trendText()).toContain('No history yet. Net worth is kept once a day');
-    expect(line()).toBeNull();
+    expect(trendText()).toContain('No account has anything on record yet.');
+    expect(host().querySelector('.trend')).toBeNull();
+    expect(trendText()).not.toContain('Could not load');
   });
 });

@@ -11,6 +11,7 @@ import { ApiClient } from '../../core/api';
 import { LoadState, RELOAD } from '../../core/load-state';
 import { counted } from '../../core/words';
 import { NeedsALookComponent } from './needs-a-look';
+import { NetWorthHistoryComponent } from './net-worth-history';
 import {
   amountClass,
   firstOfThisMonth,
@@ -24,19 +25,11 @@ import {
   Account,
   LedgerEntity,
   MonthlyTotalsRow,
-  NetWorthPoint,
   NetWorthRow,
   ReconciliationRow,
   SpendRow,
+  WorkedHistory,
 } from '../../core/models';
-
-/** Fewer days than this and there is no line. */
-const WEEK = 7;
-
-/** Whole days between two ISO dates. UTC, so a clock change is never a day short. */
-function daysBetween(from: string, to: string): number {
-  return Math.round((Date.parse(to) - Date.parse(from)) / 86_400_000);
-}
 
 /**
  * Net worth, account balances, this month's spending, and anything that fails to reconcile.
@@ -50,6 +43,7 @@ function daysBetween(from: string, to: string): number {
   selector: 'app-dashboard',
   imports: [
     NeedsALookComponent,
+    NetWorthHistoryComponent,
     MatCardModule,
     MatTableModule,
     MatIconModule,
@@ -76,75 +70,9 @@ export class DashboardComponent {
   protected readonly accounts = new LoadState<Account[]>('Could not load accounts.');
   protected readonly entities = new LoadState<LedgerEntity[]>('Could not load the sets of books.');
   protected readonly netWorth = new LoadState<NetWorthRow[]>('Could not load net worth.');
-  protected readonly history = new LoadState<NetWorthPoint[]>(
+  protected readonly history = new LoadState<WorkedHistory>(
     'Could not load the net worth history.',
   );
-  /** The combined series as it was kept, oldest first, one point a day. */
-  private readonly kept = computed(() =>
-    (this.history.value() ?? []).filter((p) => p.ledgerEntityId === null),
-  );
-  /**
-   * The days at the start when no account had a balance yet. Nothing marks such a row, so it is
-   * known by its figures: exactly zero, with no holdings in it, before the first day that had
-   * anything. Drawn, it was a line from nothing to everything on the day the accounts were loaded.
-   */
-  private readonly empties = computed(() => {
-    const first = this.kept().findIndex((p) => p.netWorth !== 0 || p.snapshotAccounts > 0);
-    return first === -1 ? this.kept().length : first;
-  });
-  protected readonly trend = computed(() => this.kept().slice(this.empties()));
-  protected readonly leftOut = computed(() => {
-    const n = this.empties();
-    if (n === 0) return null;
-    return n === 1
-      ? '1 earlier day is left out, because no account had a balance yet.'
-      : `${n} earlier days are left out, because no account had a balance yet.`;
-  });
-  /** Said instead of a line while there is less than a week of days: two points are not a trend. */
-  protected readonly tooFew = computed(() => {
-    const points = this.trend();
-    if (points.length === 0) {
-      return 'No history yet. Net worth is kept once a day, and a line appears here after a week.';
-    }
-    const first = shortDate(points[0].asOf);
-    return points.length === 1
-      ? `1 day of net worth is on record, ${first}. A line appears here after a week.`
-      : `${points.length} days of net worth are on record, ${first} to ${shortDate(points[points.length - 1].asOf)}. A line appears here after a week.`;
-  });
-  protected readonly chart = computed(() => {
-    const points = this.trend();
-    if (points.length < WEEK) return null;
-    const first = points[0];
-    const last = points[points.length - 1];
-    const values = points.map((p) => p.netWorth);
-    const low = Math.min(...values);
-    const high = Math.max(...values);
-    const flat = high === low;
-    // Placed by date, not by position: days the app was off are a gap, not a shorter month.
-    const days = daysBetween(first.asOf, last.asOf);
-    const at = (p: NetWorthPoint) => {
-      const x = (daysBetween(first.asOf, p.asOf) / days) * 100;
-      const y = flat ? 20 : 38 - ((p.netWorth - low) / (high - low)) * 36;
-      return `${x.toFixed(2)},${y.toFixed(2)}`;
-    };
-    const change = last.netWorth - first.netWorth;
-    const missing = days + 1 - points.length;
-    return {
-      points: points.map(at).join(' '),
-      low,
-      high,
-      flat,
-      from: first.asOf,
-      to: last.asOf,
-      span:
-        `${shortDate(first.asOf)} to ${shortDate(last.asOf)}, one point a day` +
-        (missing > 0 ? `, ${counted(missing, 'day')} not on record` : ''),
-      change:
-        change === 0
-          ? 'No change from first to last.'
-          : `${change > 0 ? 'Up' : 'Down'} ${money(Math.abs(change))} from first to last.`,
-    };
-  });
   protected readonly spend = new LoadState<SpendRow[]>('Could not load spending.');
   protected readonly totals = new LoadState<MonthlyTotalsRow[]>(
     "Could not load the month's totals.",
@@ -269,7 +197,7 @@ export class DashboardComponent {
     // dashboard should not take five round trips to appear.
     this.entities.run(this.api.entities());
     this.netWorth.run(this.api.netWorth());
-    this.history.run(this.api.netWorthHistory(90));
+    this.history.run(this.api.workedNetWorthHistory());
     this.reconciliation.run(this.api.reconciliation());
     this.spend.run(this.api.spendVsTarget(this.monthStart(), today(this.now())));
     this.totals.run(this.api.monthlyTotals(this.monthStart(), today(this.now())));

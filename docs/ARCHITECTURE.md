@@ -147,8 +147,10 @@ merchant key, and turns steady groups into series with their evidence and status
 them over the window into expected charges with totals, and lists anomalies. `GET /api/v1/cashflow`
 serves the Cash flow screen and the MCP `recurring_charges` tool; `DigestService` reads the same
 report for the needs-a-look list. `SnapshotService` writes `net_worth_snapshot` once a day from
-the `DigestScheduler` tick (and on request), and `GET /api/v1/reports/net-worth/history` feeds the
-dashboard's trend.
+the `DigestScheduler` tick (and on request), read by `GET /api/v1/reports/net-worth/history`. The
+dashboard's graph is `NetWorthHistoryService` instead: past days worked out from the ledger on
+request (`GET /api/v1/reports/net-worth/worked-history`), so it is not limited to the days the app
+was running.
 
 ## Categorization (M3a, D-22)
 

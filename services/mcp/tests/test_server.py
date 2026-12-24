@@ -460,6 +460,17 @@ def test_recurring_charges_ask_for_a_window_and_history_for_days(api):
     assert api.last.url.params["days"] == "30"
 
 
+def test_worked_history_is_a_read_that_says_unknown_is_not_zero(api):
+    server.net_worth_worked_history()
+    assert api.last.method == "GET"
+    assert api.last.url.path == "/api/v1/reports/net-worth/worked-history"
+
+    tool = {t.name: t for t in server.mcp._tool_manager.list_tools()}["net_worth_worked_history"]
+    assert tool.annotations.read_only_hint is True
+    assert "missing data, not zero" in tool.description
+    assert "first positions" in tool.description
+
+
 def test_year_in_review_passes_only_what_was_given(api):
     server.year_in_review()
     assert api.last.url.path == "/api/v1/reports/year" and "year" not in api.last.url.params

@@ -53,6 +53,7 @@ import {
   SpendRow,
   Target,
   Transaction,
+  WorkedHistory,
   YearReview,
 } from './models';
 
@@ -570,9 +571,8 @@ export class ApiClient {
     return this.http.put<CashflowReport>(`${this.base}/cashflow/mute`, { key, label, muted });
   }
 
-  netWorthHistory(days = 90): Observable<NetWorthPoint[]> {
-    const params = new HttpParams().set('days', days);
-    return this.http.get<NetWorthPoint[]>(`${this.base}/reports/net-worth/history`, { params });
+  workedNetWorthHistory(): Observable<WorkedHistory> {
+    return this.http.get<WorkedHistory>(`${this.base}/reports/net-worth/worked-history`);
   }
 
   snapshotNetWorth(): Observable<NetWorthPoint[]> {

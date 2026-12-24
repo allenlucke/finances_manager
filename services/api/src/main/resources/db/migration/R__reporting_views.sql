@@ -599,3 +599,47 @@ JOIN (
 ) x ON x.import_batch_id = b.id
 WHERE b.status = 'applied'
 GROUP BY b.user_id, x.account_id, b.id, b.original_filename, b.completed_at;
+
+
+-- ---------------------------------------------------------------------------------------------
+-- What was owned on a past day
+-- ---------------------------------------------------------------------------------------------
+
+-- The first day each account can be spoken for, and which history lines it belongs to.
+-- NetWorthHistoryService works out the figures; this says from when it may.
+--
+-- An account is UNKNOWN before that day, which is not the same as zero: taken as zero, the line
+-- jumps on the day an account's data happens to begin.
+--
+--   * Valued from holdings: from its first snapshot. Rows older than that are cash that went in,
+--     not what it was worth, and a value is never carried backwards.
+--   * An investment account with only stated balances: from the first one, for the same reason.
+--   * Everything else: from its first row or first checkpoint, whichever is earlier. The ledger
+--     says how to walk back from a checkpoint to a row before it.
+--   * Nothing on record at all: NULL. It adds zero to v_net_worth and holds nothing back.
+--
+-- `counts` is the choice v_net_worth's total row makes: every type of account, no held books.
+-- `is_bank` leaves out investments, and property, which is neither a bank account nor a card.
+CREATE OR REPLACE VIEW v_account_known_since AS
+SELECT a.user_id,
+       a.id                                                          AS account_id,
+       a.name                                                        AS account_name,
+       e.kind <> 'held'                                              AS counts,
+       x.investment                                                  AS investment,
+       NOT x.investment AND a.account_type <> 'property'             AS is_bank,
+       held.first_day IS NOT NULL                                    AS from_holdings,
+       CASE WHEN held.first_day IS NOT NULL THEN held.first_day
+            WHEN x.investment AND cp.first_day IS NOT NULL THEN cp.first_day
+            ELSE LEAST(cp.first_day, moved.first_day) END            AS known_from
+FROM account a
+JOIN ledger_entity e ON e.id = a.ledger_entity_id
+LEFT JOIN (SELECT account_id, MIN(as_of) AS first_day FROM holding GROUP BY account_id) held
+       ON held.account_id = a.id
+LEFT JOIN (SELECT account_id, MIN(period_end) AS first_day FROM statement GROUP BY account_id) cp
+       ON cp.account_id = a.id
+LEFT JOIN (SELECT account_id, MIN(COALESCE(posted_date, transaction_date)) AS first_day
+           FROM v_transaction_resolved GROUP BY account_id) moved
+       ON moved.account_id = a.id
+CROSS JOIN LATERAL (
+    SELECT a.account_type IN ('brokerage', 'retirement') OR held.first_day IS NOT NULL AS investment
+) x;

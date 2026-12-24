@@ -1,0 +1,120 @@
+// Marks as on the Over time screen: the same blue, the same dotted lines at the ends of the scale.
+// The words are outside the drawing, because the drawing stretches to its card and they must not.
+// One colour for both: each panel is named in words, so the colour has nothing to tell apart.
+.trend {
+  // Side by side where there is room for two, as the cards below are; one under the other on a
+  // phone. The ends of the time axis are the same in both, and written under each.
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(440px, 100%), 1fr));
+  gap: 20px 32px;
+  margin: 12px 0 8px;
+
+  svg {
+    display: block;
+    width: 100%;
+    height: 96px;
+    margin: 2px 0;
+    // A line at the last day, or a dot there, is half outside the drawing.
+    overflow: visible;
+  }
+
+  polyline {
+    fill: none;
+    stroke: var(--series-in);
+    stroke-width: 2px;
+    stroke-linejoin: round;
+    vector-effect: non-scaling-stroke;
+
+    &.dot {
+      stroke-width: 8px;
+      stroke-linecap: round;
+    }
+  }
+
+  .grid {
+    stroke: var(--mat-sys-outline-variant);
+    stroke-dasharray: 2 4;
+    vector-effect: non-scaling-stroke;
+  }
+
+  .strip {
+    fill: transparent;
+
+    &:hover {
+      fill: color-mix(in srgb, var(--mat-sys-on-surface) 8%, transparent);
+    }
+  }
+
+  .scale,
+  .ends {
+    font: var(--mat-sys-label-small);
+    font-variant-numeric: tabular-nums;
+    color: var(--mat-sys-on-surface-variant);
+  }
+
+  .ends {
+    display: flex;
+    justify-content: space-between;
+    margin-top: 4px;
+  }
+
+  figcaption {
+    grid-column: 1 / -1;
+    font: var(--mat-sys-body-small);
+  }
+}
+
+.panel {
+  min-width: 0;
+}
+
+.name {
+  margin: 0 0 4px;
+  font: var(--mat-sys-title-small);
+}
+
+.says {
+  margin: 6px 0 0;
+  font: var(--mat-sys-body-small);
+}
+
+.figures {
+  max-width: 560px;
+  margin: 0 0 16px;
+
+  summary {
+    cursor: pointer;
+    padding: 8px 0;
+  }
+
+  // A hundred or so days: they scroll in their own box, not down the whole dashboard.
+  .rows {
+    max-height: 320px;
+    overflow-y: auto;
+  }
+
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    font: var(--mat-sys-body-small);
+  }
+
+  th {
+    position: sticky;
+    top: 0;
+    background: var(--mat-sys-surface-container-low);
+    text-align: left;
+    vertical-align: bottom;
+
+    &.amount {
+      text-align: right;
+      white-space: normal;
+    }
+  }
+
+  th,
+  td {
+    padding: 6px 8px 6px 0;
+    border-bottom: 1px solid var(--mat-sys-outline-variant);
+  }
+}

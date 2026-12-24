@@ -732,6 +732,22 @@ export interface NetWorthPoint {
   snapshotAccounts: number;
 }
 
+/** One line of past net worth, worked out from the ledger. The sentences are the server's. */
+export interface WorkedLine {
+  /** Null when nothing in the line is on record; `startReason` then says so. */
+  startsOn: string | null;
+  startReason: string;
+  /** From when to when, how the points are spaced and how the line moved. Null with no points. */
+  span: string | null;
+  points: { asOf: string; amount: number }[];
+}
+
+export interface WorkedHistory {
+  banks: WorkedLine;
+  netWorth: WorkedLine;
+  notes: string[];
+}
+
 export type RecurringStatus = 'upcoming' | 'on track' | 'missing' | 'ended';
 
 /** A recurring charge found in the ledger, with its evidence. */

@@ -827,8 +827,26 @@ def mute_recurring(key: str, muted: bool = True, label: str | None = None) -> An
 def net_worth_history(days: int = 90) -> Any:
     """What net worth was on each day a snapshot exists, combined (ledgerEntityId null) and per set
     of books. Snapshots are taken once a day by the housekeeping tick; history starts when that
-    started, not before."""
+    started, not before. For anything earlier use ``net_worth_worked_history``."""
     return _guard(lambda: client().get("/api/v1/reports/net-worth/history", days=days))
+
+
+@mcp.tool(annotations=READS)
+def net_worth_worked_history() -> Any:
+    """What was owned on past days, worked out from the ledger as far back as it honestly goes.
+
+    Two lines: ``banks`` (bank accounts, cards and loans) and ``netWorth`` (every account). Each
+    has its ``points`` (month ends, then every day for the last 90 days), the day it starts on,
+    ``startReason`` saying why it starts there and which account's data starts last, and ``span``.
+
+    KNOWN: a bank or card balance on any day since its first row or balance, from the nearest
+    checkpoint and the transactions between. An investment account only from its first positions
+    file, at the value in the newest file on or before that day, so between files it is stale.
+    NOT KNOWN: anything before a line starts. That is missing data, not zero; never say the
+    household had nothing then, and never estimate it. Prices between positions files are not used.
+
+    Books held for someone else are in neither line. ``notes`` says what else is left out."""
+    return _guard(lambda: client().get("/api/v1/reports/net-worth/worked-history"))
 
 
 @mcp.tool(annotations=WRITES)

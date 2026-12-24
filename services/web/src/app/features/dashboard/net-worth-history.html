@@ -1,0 +1,67 @@
+@if (axis(); as a) {
+  <figure class="trend">
+    @for (p of panels(); track p.key) {
+      <section class="panel" [attr.data-line]="p.key">
+        <h2 class="name">{{ p.name }}</h2>
+        @if (p.points) {
+          <div class="scale">{{ p.flat ? 'Every day' : 'High' }} {{ money(p.high) }}</div>
+          <svg
+            viewBox="0 0 100 40"
+            preserveAspectRatio="none"
+            role="img"
+            [attr.aria-label]="p.name + '. ' + p.line.span"
+          >
+            <line class="grid" x1="0" x2="100" y1="2" y2="2" />
+            <line class="grid" x1="0" x2="100" y1="38" y2="38" />
+            <polyline [class.dot]="p.line.points.length === 1" [attr.points]="p.points" />
+            @for (s of p.strips; track $index) {
+              <rect class="strip" [attr.x]="s.x" y="0" [attr.width]="s.width" height="40">
+                <title>{{ s.title }}</title>
+              </rect>
+            }
+          </svg>
+          @if (!p.flat) {
+            <div class="scale">Low {{ money(p.low) }}</div>
+          }
+          <div class="ends">
+            <span>{{ shortDate(a.from) }}</span>
+            <span>{{ shortDate(a.to) }}</span>
+          </div>
+          <p class="says muted">{{ p.line.span }}</p>
+        }
+        <p class="says muted">{{ p.line.startReason }}</p>
+      </section>
+    }
+    <figcaption class="muted">
+      Worked out from the ledger. Each line has its own scale.
+      @for (note of history().notes; track note) {
+        {{ note }}
+      }
+    </figcaption>
+  </figure>
+  <details class="figures">
+    <summary class="muted">Show the figures</summary>
+    <div class="rows">
+      <table>
+        <thead>
+          <tr>
+            <th scope="col">Day</th>
+            <th scope="col" class="amount">Net worth</th>
+            <th scope="col" class="amount">Bank accounts and cards</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (row of rows(); track row.asOf) {
+            <tr>
+              <td>{{ shortDate(row.asOf) }}</td>
+              <td class="amount">{{ money(row.netWorth) }}</td>
+              <td class="amount">{{ money(row.banks) }}</td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  </details>
+} @else {
+  <p class="says muted">{{ history().netWorth.startReason }}</p>
+}

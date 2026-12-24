@@ -3,6 +3,7 @@ package llc.feelingfroggy.finances.api;
 import java.time.LocalDate;
 import java.util.List;
 import llc.feelingfroggy.finances.domain.Dates;
+import llc.feelingfroggy.finances.service.NetWorthHistoryService;
 import llc.feelingfroggy.finances.service.RecurringService;
 import llc.feelingfroggy.finances.service.SnapshotService;
 import org.springframework.format.annotation.DateTimeFormat;
@@ -23,11 +24,14 @@ public class CashflowController {
 
     private final RecurringService recurring;
     private final SnapshotService snapshots;
+    private final NetWorthHistoryService worked;
     private final CurrentUser currentUser;
 
-    public CashflowController(RecurringService recurring, SnapshotService snapshots, CurrentUser currentUser) {
+    public CashflowController(RecurringService recurring, SnapshotService snapshots,
+                              NetWorthHistoryService worked, CurrentUser currentUser) {
         this.recurring = recurring;
         this.snapshots = snapshots;
+        this.worked = worked;
         this.currentUser = currentUser;
     }
 
@@ -50,6 +54,15 @@ public class CashflowController {
     @GetMapping("/reports/net-worth/history")
     public List<SnapshotService.Point> netWorthHistory(@RequestParam(defaultValue = "90") int days) {
         return snapshots.history(currentUser.id(), days);
+    }
+
+    /**
+     * What the bank accounts and cards, and everything together, came to on past days: worked out
+     * from the ledger rather than recorded, so it goes back as far as the data does.
+     */
+    @GetMapping("/reports/net-worth/worked-history")
+    public NetWorthHistoryService.History workedHistory() {
+        return worked.history(currentUser.id());
     }
 
     /** Take today's snapshot now rather than waiting for the housekeeping tick. */

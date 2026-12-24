@@ -161,6 +161,14 @@ own, and is not part of the compose stack — Claude Code launches it.
 - **A balance is the newest checkpoint plus what came after, never a sum from zero.** (D-23) A
   checkpoint is a statement or a balance a person stated. `v_account_balance` is the only place this
   is computed.
+- **Past net worth is worked out from the ledger, and an account is unknown before its data begins,
+  never zero.** A balance on a past day is the checkpoint before it plus the rows since, or the
+  first one after it with the rows between taken off; an investment account is its newest positions
+  file on or before the day, never carried backwards and never at a quote. The daily snapshots knew
+  only the days the app was running, and drew two points. The net worth line starts on the first day
+  every account is known and says which starts last: an account taken as zero until its file begins
+  is a jump that nobody earned. `v_account_known_since` says from when and `NetWorthHistoryService`
+  is the only place the figures are computed; today's equals the headline. `NetWorthHistoryTest`.
 - **Household money put into a business is a record, never a debt.** (D-24) Allen's decision, with no
   formation date and no tax mapping. Do not word it as owed or reopen it.
 - **A suggestion is applied at 0.90, waits below it, and every decision resolves it.** (D-22)
