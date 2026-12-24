@@ -61,11 +61,13 @@ services:
       ACCOUNT_KEY_SECRET: ${ACCOUNT_KEY_SECRET:?ACCOUNT_KEY_SECRET is not set - run `make up`, which generates it into .env}
       # Market data (M7a, D-18). `none` by default: the service answers 503 and the API says
       # "market data is off" rather than serving anything invented. `alpaca` needs the two keys;
-      # this container is the one place they live, and the one outbound connection it makes.
+      # this container is the one place they live.
       MARKET_DATA_PROVIDER: ${MARKET_DATA_PROVIDER:-none}
       ALPACA_API_KEY: ${ALPACA_API_KEY:-}
       ALPACA_API_SECRET: ${ALPACA_API_SECRET:-}
       ALPACA_FEED: ${ALPACA_FEED:-iex}
+      # The second price source, for mutual funds. Like the keys above, it goes to no other container.
+      TIINGO_API_TOKEN: ${TIINGO_API_TOKEN:-}
       # Order execution (M7b). `none` by default; `alpaca_paper` is the only broker this release
       # knows — the live endpoint is not a configuration option — and `fake` fills everything for
       # a stack with no broker.

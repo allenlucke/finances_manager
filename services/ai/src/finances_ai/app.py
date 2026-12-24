@@ -7,8 +7,9 @@ the Java API is the only client. See docs/ARCHITECTURE.md and docs/SECURITY.md.
 from __future__ import annotations
 
 import logging
+import os
 from contextlib import asynccontextmanager
-from datetime import UTC, datetime, time, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 
 from fastapi import FastAPI, File, HTTPException, Query, UploadFile
 
@@ -35,10 +36,14 @@ from finances_ai.market import (
     StrategyError,
     broker_from_env,
     catalog_entry,
+    closes_with_fallback,
+    describe_second_source,
     evaluate,
     provider_from_env,
+    quotes_with_fallback,
     resolve_params,
     run_backtest,
+    second_source_from_env,
 )
 from finances_ai.models import (
     BacktestRequest,
@@ -47,6 +52,7 @@ from finances_ai.models import (
     BrokerStatus,
     CategorizeRequest,
     CategorizeResponse,
+    ClosesResponse,
     EvaluateRequest,
     EvaluateResult,
     MarketStatus,
@@ -195,43 +201,98 @@ async def parse_positions_endpoint(file: UploadFile = File(...)) -> PositionsRes
 
 @app.get("/market/status", response_model=MarketStatus)
 def market_status() -> MarketStatus:
-    """Which market-data provider is configured, if any. Shown on the Markets screen."""
+    """Which market-data provider is configured, if any, and where mutual funds are priced.
+    Shown on the Markets screen."""
     try:
-        provider = provider_from_env()
+        name, detail = provider_from_env().name, None
     except MarketDataUnavailable as exc:
-        return MarketStatus(provider="none", available=False, detail=str(exc))
+        name, detail = "none", str(exc)
     except MarketDataError as exc:
-        return MarketStatus(provider="misconfigured", available=False, detail=str(exc))
-    return MarketStatus(provider=provider.name, available=True)
+        name, detail = "misconfigured", str(exc)
+    second = second_source_from_env(os.environ)
+    return MarketStatus(
+        provider=name,
+        available=detail is None,
+        detail=detail,
+        fund_source=second.name if second else None,
+        fund_source_detail=describe_second_source(second, primary_on=detail is None),
+    )
 
 
 @app.get("/market/quotes", response_model=QuotesResponse)
 def market_quotes(
     symbols: str = Query(description="Comma-separated tickers, e.g. AAPL,MSFT"),
+    second: str = Query(
+        default="",
+        description="Those that go to the second source if the provider has nothing, or are "
+        "reported as not carried if there is no second source. "
+        "The API decides: it remembers who answered last time, and this service remembers nothing.",
+    ),
 ) -> QuotesResponse:
     """Latest price and previous close for each symbol (M7).
 
     503 with a sentence when no provider is configured — the API reads that as "market data is
     off", not as a fault — and 502 when the vendor refused or could not be reached. Symbols the
-    vendor does not know come back as warnings, never as silent gaps.
+    vendor does not know come back as warnings, never as silent gaps. Trouble at the second source
+    is a warning too, and the provider's prices still arrive.
     """
     wanted = [s for s in symbols.split(",") if s.strip()]
     if not wanted:
         raise HTTPException(status_code=422, detail="No symbols given")
     if len(wanted) > 200:
         raise HTTPException(status_code=422, detail="At most 200 symbols per request")
+    provider = _provider_or_refuse()
+    fallback = second_source_from_env(os.environ)
     try:
-        provider = provider_from_env()
-        quotes, warnings = provider.quotes(wanted)
-    except MarketDataUnavailable as exc:
-        raise HTTPException(status_code=503, detail=str(exc)) from exc
+        quotes, warnings, not_carried = quotes_with_fallback(
+            provider, fallback, wanted, second.split(",")
+        )
     except MarketDataError as exc:
         logger.warning("market data: %s", exc)
         raise HTTPException(status_code=502, detail=str(exc)) from exc
 
     # Counts only, never symbols or prices: a watchlist says what someone is thinking of buying.
-    logger.info("quotes provider=%s asked=%d answered=%d", provider.name, len(wanted), len(quotes))
-    return QuotesResponse(provider=provider.name, quotes=quotes, warnings=warnings)
+    logger.info(
+        "quotes provider=%s asked=%d answered=%d closes=%d not_carried=%d",
+        provider.name,
+        len(wanted),
+        len(quotes),
+        sum(q.close_date is not None for q in quotes),
+        len(not_carried),
+    )
+    return QuotesResponse(
+        provider=provider.name,
+        quotes=quotes,
+        warnings=warnings,
+        second_source=fallback.name if fallback else None,
+        not_carried=not_carried,
+    )
+
+
+@app.get("/market/closes", response_model=ClosesResponse)
+def market_closes(
+    symbol: str = Query(pattern=r"^[A-Za-z0-9][A-Za-z0-9.\-]{0,15}$"),
+    start: date = Query(description="First day, inclusive"),
+    end: date = Query(description="Last day, inclusive"),
+) -> ClosesResponse:
+    """What one share closed at on each trading day in a range, unadjusted, oldest first.
+
+    Nothing calls this yet: it is here for a later release to price past holdings with. An empty
+    list with no source means nobody carries the symbol.
+    """
+    if end < start:
+        raise HTTPException(status_code=422, detail="The end date is before the start date")
+    provider = _provider_or_refuse()
+    symbol = symbol.upper()
+    try:
+        source, closes = closes_with_fallback(
+            provider, second_source_from_env(os.environ), symbol, start, end
+        )
+    except MarketDataError as exc:
+        logger.warning("closes: %s", exc)
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+    logger.info("closes source=%s days=%d", source, len(closes))
+    return ClosesResponse(symbol=symbol, source=source, closes=closes)
 
 
 def _broker():

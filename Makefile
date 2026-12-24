@@ -35,6 +35,7 @@ doctor: ## Check the toolchain, the secrets, and which stacks are running
 	if grep -qE '^LOCAL_API_TOKEN=.+' .env 2>/dev/null; then ok "LOCAL_API_TOKEN set (Claude Code can drive the API)"; else printf '  \033[33m--\033[0m    LOCAL_API_TOKEN blank: the MCP server is off (make mcp-token)\n'; fi; \
 	setting() { v=$$(grep -E "^$$1=" .env 2>/dev/null | head -1 | cut -d= -f2-); printf '  \033[36m%-6s\033[0m %s=%s %s\n' "$$3" "$$1" "$${v:-$$2}" "$$4"; }; \
 	setting MARKET_DATA_PROVIDER none "$$(grep -qE '^MARKET_DATA_PROVIDER=(alpaca|fake)' .env 2>/dev/null && echo on || echo off)" "(quotes, alerts, backtests need alpaca or fake)"; \
+	if grep -qE '^TIINGO_API_TOKEN=.+' .env 2>/dev/null; then ok "TIINGO_API_TOKEN set (mutual funds are priced at the close)"; else printf '  \033[33m--\033[0m    TIINGO_API_TOKEN blank: mutual funds are not priced\n'; fi; \
 	setting TRADING_BROKER none "$$(grep -qE '^TRADING_BROKER=(alpaca_paper|fake)' .env 2>/dev/null && echo on || echo off)" "(paper orders need alpaca_paper)"; \
 	setting TRADING_ENABLED false "$$(grep -qE '^TRADING_ENABLED=true' .env 2>/dev/null && echo ON || echo off)" "(the kill switch; off keeps confirmations and sends nothing)"; \
 	setting NTFY_URL '' "$$(grep -qE '^NTFY_URL=.+' .env 2>/dev/null && echo on || echo off)" "(alerts and the digest are recorded but not pushed without it)"; \

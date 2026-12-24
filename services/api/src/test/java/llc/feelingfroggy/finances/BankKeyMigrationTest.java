@@ -30,7 +30,9 @@ class BankKeyMigrationTest extends PostgresIntegrationTest {
         try {
             var source = new DriverManagerDataSource(
                 url.replaceFirst("(//[^/]+/)[^?]+", "$1before_v24"), username, password);
-            var flyway = Flyway.configure().dataSource(source).locations("classpath:db/migration");
+            // Tables only. The views file is always today's, and it reads tables from after V24.
+            var flyway = Flyway.configure().dataSource(source).locations("classpath:db/migration")
+                .repeatableSqlMigrationPrefix("no-views");
             flyway.target("23").load().migrate();
             var jdbc = new JdbcTemplate(source);
             assertThat(jdbc.queryForObject("SELECT to_regclass('transaction_bank_key') IS NULL", Boolean.class)).isTrue();

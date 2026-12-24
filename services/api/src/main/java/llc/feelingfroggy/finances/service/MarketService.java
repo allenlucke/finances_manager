@@ -29,7 +29,8 @@ import org.springframework.transaction.annotation.Transactional;
  * Watching the market (M7a): the watchlist, the quote refresh, and the alerts it evaluates.
  *
  * <p>A refresh asks the Python service for every symbol on the watchlist plus every non-cash
- * position in the latest holdings snapshots, stores each quote once per vendor timestamp, and then
+ * position in the latest holdings snapshots (less what {@link PriceLookupService} says to leave
+ * alone for now), stores each quote once per vendor timestamp, and then
  * feeds the newest quote for each active alert through its edge detector. An alert that fires
  * becomes an {@link AlertEvent}, which is pushed to the notifier and records whether that worked.
  *
@@ -48,6 +49,7 @@ public class MarketService {
     private final PriceAlertRepository alerts;
     private final AlertEventRepository events;
     private final Notifier notifier;
+    private final PriceLookupService lookups;
     private final JdbcTemplate jdbc;
     private final Clock clock;
 
@@ -57,7 +59,7 @@ public class MarketService {
     public MarketService(MarketDataClient marketData, SecurityRepository securities,
                          WatchlistRepository watchlist, QuoteRepository quotes,
                          PriceAlertRepository alerts, AlertEventRepository events,
-                         Notifier notifier, JdbcTemplate jdbc, Clock clock) {
+                         Notifier notifier, PriceLookupService lookups, JdbcTemplate jdbc, Clock clock) {
         this.marketData = marketData;
         this.securities = securities;
         this.watchlist = watchlist;
@@ -65,6 +67,7 @@ public class MarketService {
         this.alerts = alerts;
         this.events = events;
         this.notifier = notifier;
+        this.lookups = lookups;
         this.jdbc = jdbc;
         this.clock = clock;
     }
@@ -136,7 +139,16 @@ public class MarketService {
         if (symbols.isEmpty()) {
             return new RefreshResult("none", 0, 0, List.of("Nothing to refresh: watch a symbol first."), 0);
         }
-        var response = marketData.quotes(symbols);
+        lookups.recordUnaskable(userId, symbols);
+        var plan = lookups.plan(userId, symbols);
+        if (plan.ask().isEmpty()) {
+            lastRefreshAt = Instant.now(clock);
+            lastRefreshOutcome = "nothing was due";
+            return new RefreshResult("none", 0, 0,
+                List.of("Nothing to ask for. Closing prices are asked for again every few hours."), 0);
+        }
+        var response = marketData.quotes(plan.ask(), plan.second());
+        lookups.record(userId, plan, response);
         int stored = 0;
         var warnings = new ArrayList<>(response.safeWarnings());
         for (var wire : response.quotes()) {
@@ -148,21 +160,34 @@ public class MarketService {
                 warnings.add(wire.symbol() + ": the provider sent no usable price");
                 continue;
             }
-            if (quotes.existsBySecurityIdAndAsOf(security.get().getId(), wire.asOf())) {
+            var known = quotes.findBySecurityIdAndAsOf(security.get().getId(), wire.asOf());
+            if (known.isPresent()) {
+                if (wire.closeDate() != null && wire.price().compareTo(known.get().getPrice()) != 0) {
+                    known.get().correct(wire.price(), wire.previousClose(), wire.source());
+                }
                 continue;
             }
             quotes.save(new Quote(userId, security.get(), wire.asOf(), wire.price(),
-                wire.previousClose(), wire.source()));
+                wire.previousClose(), wire.closeDate(), wire.source()));
             stored++;
         }
         int fired = evaluateAlerts(userId);
         lastRefreshAt = Instant.now(clock);
-        lastRefreshOutcome = response.quotes().size() + " quotes from " + response.provider()
+        String from = sources(response);
+        lastRefreshOutcome = response.quotes().size() + " quotes from " + from
             + (fired > 0 ? ", " + fired + (fired == 1 ? " alert fired" : " alerts fired") : "");
         // Counts only: a watchlist says what someone is thinking of buying.
         log.info("market refresh provider={} asked={} answered={} stored={} fired={}",
             response.provider(), symbols.size(), response.quotes().size(), stored, fired);
-        return new RefreshResult(response.provider(), response.quotes().size(), stored, warnings, fired);
+        return new RefreshResult(from, response.quotes().size(), stored, warnings, fired);
+    }
+
+    /** "alpaca", or "alpaca and tiingo" when the second source supplied some of them. */
+    private static String sources(MarketDataClient.QuotesResponse response) {
+        var names = new LinkedHashSet<String>();
+        names.add(response.provider());
+        response.quotes().forEach(q -> names.add(q.source()));
+        return String.join(" and ", names);
     }
 
     /** Feeds every active alert its security's newest quote. Returns how many fired. */

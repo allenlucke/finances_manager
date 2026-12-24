@@ -21,14 +21,16 @@ from __future__ import annotations
 import math
 import os
 import random
+import re
 from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal, InvalidOperation
+from time import monotonic
 from typing import Protocol
 from zoneinfo import ZoneInfo
 
 import httpx
 
-from finances_ai.models import Bar, Quote
+from finances_ai.models import Bar, DailyClose, Quote
 
 PROVIDER_VARIABLE = "MARKET_DATA_PROVIDER"
 ALPACA_DATA_URL = "https://data.alpaca.markets"
@@ -37,6 +39,9 @@ TIMEFRAME_MINUTES = {"1Min": 1, "5Min": 5, "15Min": 15, "1Hour": 60, "1Day": Non
 SESSION_OPEN = time(9, 30)
 SESSION_CLOSE = time(16, 0)
 CENT = Decimal("0.01")
+# When to stop starting requests for one refresh. With a 10 second timeout on the last of them and
+# 10 more for the second source, a refresh stays inside the 30 seconds the API waits.
+SECONDS_FOR_SNAPSHOTS = 8.0
 
 
 class MarketDataError(RuntimeError):
@@ -62,6 +67,9 @@ class Provider(Protocol):
     def bars(self, symbol: str, timeframe: str, start: datetime, end: datetime) -> list[Bar]:
         """OHLCV history for one symbol, oldest first (M7c). Empty when the vendor has none."""
 
+    def closes(self, symbol: str, start: date, end: date) -> list[DailyClose]:
+        """What one share closed at on each day, unadjusted, oldest first. Empty when none."""
+
 
 def session_bars(day: date, timeframe: str) -> list[datetime]:
     """The bar timestamps of one regular New York session, in UTC.
@@ -84,6 +92,20 @@ def session_bars(day: date, timeframe: str) -> list[datetime]:
     return stamps
 
 
+def _day_range(start: date, end: date) -> tuple[datetime, datetime]:
+    """Two New York calendar days as the moments they begin and end."""
+    return (
+        datetime.combine(start, time.min, NEW_YORK),
+        datetime.combine(end, time.max, NEW_YORK),
+    )
+
+
+def _as_closes(bars: list[Bar]) -> list[DailyClose]:
+    # A daily bar is stamped at midnight in New York (Alpaca) or at the close (fake). Either way
+    # its trading day is the date there, and in UTC only one of the two would be right.
+    return [DailyClose(date=b.ts.astimezone(NEW_YORK).date(), close=b.close) for b in bars]
+
+
 def _decimal(value: object) -> Decimal | None:
     if value is None:
         return None
@@ -93,7 +115,7 @@ def _decimal(value: object) -> Decimal | None:
         return None
 
 
-def _clean(symbols: list[str]) -> list[str]:
+def clean_symbols(symbols: list[str]) -> list[str]:
     seen: list[str] = []
     for symbol in symbols:
         upper = symbol.strip().upper()
@@ -108,9 +130,14 @@ class FakeProvider:
     A fixed table for a handful of symbols, and a price derived from the letters for anything else,
     so a test can watch any symbol it likes and get the same number every time. ``source`` on every
     quote is ``fake``; the API carries that through, and the screen shows it.
+
+    Like the vendor it stands in for, it has no mutual funds (five letters ending in X): those
+    come from the fake closes, so the fallback runs on a vendorless stack too. ``UNPRICED`` is
+    what neither has, the stand-in for a plan's own trust fund.
     """
 
     name = "fake"
+    UNPRICED = frozenset({"PLANTRUST"})
 
     _TABLE: dict[str, tuple[str, str]] = {
         "AAPL": ("189.30", "187.10"),
@@ -122,18 +149,37 @@ class FakeProvider:
     def quotes(self, symbols: list[str]) -> tuple[list[Quote], list[str]]:
         now = datetime.now(UTC)
         quotes = []
-        for symbol in _clean(symbols):
-            price, previous = self._TABLE.get(symbol, self._derived(symbol))
+        warnings = []
+        for symbol in clean_symbols(symbols):
+            if self._lacks(symbol):
+                warnings.append(f"{symbol}: no quote from the fake provider")
+                continue
+            price, previous = self.price_of(symbol)
             quotes.append(
                 Quote(
                     symbol=symbol,
-                    price=Decimal(price),
-                    previous_close=Decimal(previous),
+                    price=price,
+                    previous_close=previous,
                     as_of=now,
                     source=self.name,
                 )
             )
-        return quotes, []
+        return quotes, warnings
+
+    @classmethod
+    def _lacks(cls, symbol: str) -> bool:
+        return symbol in cls.UNPRICED or re.fullmatch(r"[A-Z]{4}X", symbol) is not None
+
+    @classmethod
+    def price_of(cls, symbol: str) -> tuple[Decimal, Decimal]:
+        price, previous = cls._TABLE.get(symbol, cls._derived(symbol))
+        return Decimal(price), Decimal(previous)
+
+    def closes(self, symbol: str, start: date, end: date) -> list[DailyClose]:
+        return [] if self._lacks(symbol) else self.walk(symbol, start, end)
+
+    def walk(self, symbol: str, start: date, end: date) -> list[DailyClose]:
+        return _as_closes(self.bars(symbol, "1Day", *_day_range(start, end)))
 
     @staticmethod
     def _derived(symbol: str) -> tuple[str, str]:
@@ -192,7 +238,9 @@ class AlpacaProvider:
     default decide.
 
     Symbols the vendor does not know come back absent from the response rather than as an error,
-    so each one becomes a warning — never a silent gap.
+    so each one becomes a warning — never a silent gap. A symbol it calls *invalid* is different:
+    one of those refuses the whole request, so a plan's made-up fund code in a positions file
+    would take every other price down with it. It is dropped and the rest are asked for again.
     """
 
     name = "alpaca"
@@ -216,25 +264,10 @@ class AlpacaProvider:
         )
 
     def quotes(self, symbols: list[str]) -> tuple[list[Quote], list[str]]:
-        wanted = _clean(symbols)
+        wanted = clean_symbols(symbols)
         if not wanted:
             return [], []
-        try:
-            response = self._client.get(
-                "/v2/stocks/snapshots", params={"symbols": ",".join(wanted), "feed": self._feed}
-            )
-        except httpx.HTTPError as exc:
-            raise MarketDataError(f"Alpaca could not be reached ({type(exc).__name__})") from exc
-        if response.status_code in (401, 403):
-            raise MarketDataError("Alpaca refused the API key")
-        if response.status_code == 429:
-            raise MarketDataError("Alpaca rate limit reached; the next refresh will try again")
-        if response.status_code >= 400:
-            raise MarketDataError(f"Alpaca answered {response.status_code}")
-
-        body = response.json()
-        if not isinstance(body, dict):
-            raise MarketDataError("Alpaca answered something that is not a snapshot map")
+        body = self._snapshots(wanted)
 
         quotes: list[Quote] = []
         warnings: list[str] = []
@@ -242,15 +275,94 @@ class AlpacaProvider:
             snapshot = body.get(symbol)
             quote = self._from_snapshot(symbol, snapshot) if isinstance(snapshot, dict) else None
             if quote is None:
-                warnings.append(
-                    f"{symbol}: no quote from Alpaca (unknown symbol, or no trades yet)"
-                )
+                warnings.append(self._no_quote(symbol))
             else:
                 quotes.append(quote)
         return quotes, warnings
 
+    def _snapshots(self, wanted: list[str]) -> dict:
+        """The snapshot map for every symbol Alpaca will take.
+
+        Seen live on 2026-12-24: 22 symbols, one of them with digits in it, and the whole answer
+        was a 400 with ``{"message": "code=400, message=invalid symbol: MG7282"}``. No rule for
+        what counts as valid is documented, so none is guessed at here. Whatever it names is
+        dropped and the rest are asked for again; each round drops at least one, so it ends. A
+        400 that names nothing is answered by asking one symbol at a time, once.
+        """
+        started = monotonic()
+        asked = list(wanted)
+        while asked:
+            response = self._ask(asked, started)
+            if response.status_code != 400:
+                return self._read(response)
+            invalid = self._invalid(response, asked)
+            if not invalid:
+                return self._one_by_one(asked, started)
+            asked = [s for s in asked if s not in invalid]
+        return {}
+
+    def _one_by_one(self, asked: list[str], started: float) -> dict:
+        found: dict = {}
+        refused = 0
+        for symbol in asked:
+            response = self._ask([symbol], started)
+            if response.status_code == 400:
+                refused += 1
+            else:
+                found.update(self._read(response))
+        if refused == len(asked):
+            # Not one symbol's fault, so it must not be read as "Alpaca has none of these".
+            raise MarketDataError("Alpaca answered 400")
+        return found
+
+    def _ask(self, symbols: list[str], started: float) -> httpx.Response:
+        if monotonic() - started > SECONDS_FOR_SNAPSHOTS:
+            raise MarketDataError("Alpaca took too long; the next refresh will try again")
+        try:
+            return self._client.get(
+                "/v2/stocks/snapshots", params={"symbols": ",".join(symbols), "feed": self._feed}
+            )
+        except httpx.HTTPError as exc:
+            raise MarketDataError(f"Alpaca could not be reached ({type(exc).__name__})") from exc
+
+    @staticmethod
+    def _read(response: httpx.Response) -> dict:
+        if response.status_code in (401, 403):
+            raise MarketDataError("Alpaca refused the API key")
+        if response.status_code == 429:
+            raise MarketDataError("Alpaca rate limit reached; the next refresh will try again")
+        if response.status_code >= 400:
+            raise MarketDataError(f"Alpaca answered {response.status_code}")
+        body = response.json()
+        if not isinstance(body, dict):
+            raise MarketDataError("Alpaca answered something that is not a snapshot map")
+        return body
+
+    @staticmethod
+    def _no_quote(symbol: str) -> str:
+        return f"{symbol}: no quote from Alpaca (unknown symbol, or no trades yet)"
+
+    @staticmethod
+    def _invalid(response: httpx.Response, asked: list[str]) -> set[str]:
+        """The symbols a 400 names as invalid: ``{"message": "… invalid symbol: MG7282"}``."""
+        if response.status_code != 400:
+            return set()
+        _, found, named = response.text.partition("invalid symbol")
+        return set(re.findall(r"[A-Z0-9.\-]+", named)) & set(asked) if found else set()
+
+    def closes(self, symbol: str, start: date, end: date) -> list[DailyClose]:
+        # Unadjusted, where a backtest wants splits smoothed over: this is what a share was worth
+        # that day, to be multiplied by the shares held that day. IEX's last trade, on the free
+        # plan, which can differ by cents from the official close.
+        return _as_closes(self._bars(symbol, "1Day", *_day_range(start, end), adjustment="raw"))
+
     def bars(self, symbol: str, timeframe: str, start: datetime, end: datetime) -> list[Bar]:
-        """``GET /v2/stocks/{symbol}/bars``, paged, split-adjusted, on the configured feed.
+        return self._bars(symbol, timeframe, start, end, adjustment="split")
+
+    def _bars(
+        self, symbol: str, timeframe: str, start: datetime, end: datetime, adjustment: str
+    ) -> list[Bar]:
+        """``GET /v2/stocks/{symbol}/bars``, paged, on the configured feed.
 
         The free tier serves IEX bars: real prices, a fraction of the volume. Pages are followed
         until the vendor stops handing out a token or a hard cap is reached — a year of minute
@@ -262,7 +374,7 @@ class AlpacaProvider:
             "start": start.astimezone(UTC).isoformat().replace("+00:00", "Z"),
             "end": end.astimezone(UTC).isoformat().replace("+00:00", "Z"),
             "limit": 10_000,
-            "adjustment": "split",
+            "adjustment": adjustment,
             "feed": self._feed,
             "sort": "asc",
         }
@@ -278,6 +390,8 @@ class AlpacaProvider:
                 raise MarketDataError("Alpaca refused the API key")
             if response.status_code == 429:
                 raise MarketDataError("Alpaca rate limit reached; try again in a minute")
+            if self._invalid(response, [symbol]):
+                return []
             if response.status_code >= 400:
                 raise MarketDataError(f"Alpaca answered {response.status_code} for {symbol} bars")
             body = response.json()

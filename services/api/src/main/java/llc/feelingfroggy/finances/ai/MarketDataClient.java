@@ -3,6 +3,7 @@ package llc.feelingfroggy.finances.ai;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.List;
 import llc.feelingfroggy.finances.config.AiServiceProperties;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
@@ -36,11 +37,16 @@ public class MarketDataClient {
         this.restClient = builder.baseUrl(properties.baseUrl()).requestFactory(requestFactory).build();
     }
 
-    public QuotesResponse quotes(List<String> symbols) {
+    /**
+     * @param second those of the symbols the second price source may be asked for when the first
+     *     has nothing. Decided here, because the service remembers nothing between requests.
+     */
+    public QuotesResponse quotes(List<String> symbols, List<String> second) {
         try {
             var response = restClient.get()
                 .uri(uriBuilder -> uriBuilder.path("/market/quotes")
                     .queryParam("symbols", String.join(",", symbols))
+                    .queryParam("second", String.join(",", second))
                     .build())
                 .retrieve()
                 .body(QuotesResponse.class);
@@ -78,19 +84,45 @@ public class MarketDataClient {
         }
     }
 
-    public record QuotesResponse(String provider, List<WireQuote> quotes, List<String> warnings) {
+    /**
+     * @param secondSource who is asked for what the provider lacks; null when nobody is
+     * @param notCarried symbols every source there is answered about and none has
+     */
+    public record QuotesResponse(String provider, List<WireQuote> quotes, List<String> warnings,
+                                 @JsonProperty("second_source") String secondSource,
+                                 @JsonProperty("not_carried") List<String> notCarried) {
+        public List<String> safeNotCarried() {
+            return notCarried == null ? List.of() : notCarried;
+        }
+
         public List<String> safeWarnings() {
             return warnings == null ? List.of() : warnings;
         }
     }
 
-    /** Mirrors {@code finances_ai.models.Quote} field for field. */
+    /**
+     * Mirrors {@code finances_ai.models.Quote} field for field.
+     *
+     * @param closeDate the trading day this is the closing price of; null for a trade
+     */
     public record WireQuote(String symbol, BigDecimal price,
                             @JsonProperty("previous_close") BigDecimal previousClose,
-                            @JsonProperty("as_of") Instant asOf, String source) {
+                            @JsonProperty("as_of") Instant asOf,
+                            @JsonProperty("close_date") LocalDate closeDate, String source) {
     }
 
-    /** Mirrors {@code finances_ai.models.MarketStatus}. */
-    public record MarketStatus(String provider, boolean available, String detail) {
+    /**
+     * Mirrors {@code finances_ai.models.MarketStatus}.
+     *
+     * @param fundSource who prices mutual funds; null when nobody does
+     * @param fundSourceDetail that in a sentence, or the setting that would change it
+     */
+    public record MarketStatus(String provider, boolean available, String detail,
+                               @JsonProperty("fund_source") String fundSource,
+                               @JsonProperty("fund_source_detail") String fundSourceDetail) {
+
+        public MarketStatus(String provider, boolean available, String detail) {
+            this(provider, available, detail, null, null);
+        }
     }
 }

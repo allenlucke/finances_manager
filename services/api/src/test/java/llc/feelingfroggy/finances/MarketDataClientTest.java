@@ -43,7 +43,7 @@ class MarketDataClientTest {
              "as_of":"2026-09-25T19:59:58Z","source":"alpaca"}],"warnings":["NOPE: no quote from Alpaca"]}
             """);
 
-        var response = client.quotes(List.of("AAPL", "NOPE"));
+        var response = client.quotes(List.of("AAPL", "NOPE"), List.of());
 
         assertThat(response.provider()).isEqualTo("alpaca");
         assertThat(response.quotes()).hasSize(1);
@@ -57,7 +57,7 @@ class MarketDataClientTest {
     void offIsAState() throws IOException {
         var client = clientFor(503, "{\"detail\":\"MARKET_DATA_PROVIDER is 'none'. Set it to 'alpaca' …\"}");
 
-        assertThatThrownBy(() -> client.quotes(List.of("AAPL")))
+        assertThatThrownBy(() -> client.quotes(List.of("AAPL"), List.of()))
             .isInstanceOf(MarketDataClient.MarketDataOff.class)
             .hasMessageContaining("MARKET_DATA_PROVIDER");
     }
@@ -67,8 +67,30 @@ class MarketDataClientTest {
     void refusalIsAFault() throws IOException {
         var client = clientFor(502, "{\"detail\":\"Alpaca refused the API key\"}");
 
-        assertThatThrownBy(() -> client.quotes(List.of("AAPL")))
+        assertThatThrownBy(() -> client.quotes(List.of("AAPL"), List.of()))
             .isInstanceOf(llc.feelingfroggy.finances.ai.AiServiceClient.AiServiceException.class)
             .hasMessage("Alpaca refused the API key");
+    }
+
+    @Test
+    @DisplayName("a closing price, what nobody carries, and the fund source all cross the wire")
+    void parsesTheSecondSource() throws IOException {
+        var response = clientFor(200, """
+            {"provider":"alpaca","quotes":[{"symbol":"VFINX","price":"141.92","previous_close":"141.07",
+             "as_of":"2026-12-23T21:00:00Z","close_date":"2026-12-23","source":"tiingo"}],"warnings":[],
+             "second_source":"tiingo","not_carried":["PLANTRUST"]}
+            """).quotes(List.of("VFINX", "PLANTRUST"), List.of("VFINX", "PLANTRUST"));
+
+        assertThat(response.quotes().getFirst().closeDate()).isEqualTo("2026-12-23");
+        assertThat(response.quotes().getFirst().source()).isEqualTo("tiingo");
+        assertThat(response.secondSource()).isEqualTo("tiingo");
+        assertThat(response.safeNotCarried()).containsExactly("PLANTRUST");
+
+        var status = clientFor(200, """
+            {"provider":"alpaca","available":true,"detail":null,"fund_source":"tiingo",
+             "fund_source_detail":"Mutual funds are priced by Tiingo, once a day at the close."}
+            """).status();
+        assertThat(status.fundSource()).isEqualTo("tiingo");
+        assertThat(status.fundSourceDetail()).startsWith("Mutual funds are priced by Tiingo");
     }
 }

@@ -187,8 +187,11 @@ class Quote(BaseModel):
     price: Decimal = Field(gt=0, allow_inf_nan=False)
     previous_close: Decimal | None = Field(default=None, allow_inf_nan=False)
     as_of: datetime
-    # "alpaca", "fake". Carried through to the row and the screen so a fake price can never be
-    # mistaken for a real one.
+    # Set when this is a day's closing price and not a trade: a mutual fund has nothing else. The
+    # screen then says "close of" that day, so it can never pass for a live price.
+    close_date: date | None = None
+    # "alpaca", "tiingo", "fake". Carried through to the row and the screen so a fake price can
+    # never be mistaken for a real one.
     source: str
 
 
@@ -197,12 +200,32 @@ class QuotesResponse(BaseModel):
     quotes: list[Quote]
     # One per symbol the provider could not price. A missing quote is never silent.
     warnings: list[str] = Field(default_factory=list)
+    # The source asked for what the provider lacks, when there is one.
+    second_source: str | None = None
+    # Every source there is answered, and none has these. One that could not answer is a warning.
+    not_carried: list[str] = Field(default_factory=list)
+
+
+class DailyClose(BaseModel):
+    """What one share closed at on one trading day, unadjusted."""
+
+    date: date
+    close: Decimal = Field(gt=0, allow_inf_nan=False)
+
+
+class ClosesResponse(BaseModel):
+    symbol: str
+    source: str | None = Field(description="Who had them. None when no source carries the symbol")
+    closes: list[DailyClose]
 
 
 class MarketStatus(BaseModel):
     provider: str
     available: bool
     detail: str | None = None
+    # Where mutual funds are priced, and a sentence saying so or naming the setting that would.
+    fund_source: str | None = None
+    fund_source_detail: str | None = None
 
 
 class OrderRequest(BaseModel):

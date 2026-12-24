@@ -99,6 +99,21 @@ public class ApiExceptionHandler {
         return problem;
     }
 
+    /**
+     * The Python service, or a vendor behind it, refused or could not be reached. Its sentences
+     * are written for a person ("Alpaca refused the API key") and are the only clue to what to
+     * fix. Unhandled, this was a bare 500: a manual price refresh failed without a word.
+     */
+    @ExceptionHandler(llc.feelingfroggy.finances.ai.AiServiceClient.AiServiceException.class)
+    ProblemDetail onServiceRefusal(llc.feelingfroggy.finances.ai.AiServiceClient.AiServiceException refused) {
+        log.warn("Refused downstream: {}", refused.getMessage());
+        var problem = ProblemDetail.forStatus(HttpStatus.BAD_GATEWAY);
+        problem.setTitle("Another service could not do that");
+        problem.setDetail(refused.getMessage());
+        problem.setProperty("timestamp", Instant.now());
+        return problem;
+    }
+
     @ExceptionHandler(ResponseStatusException.class)
     ProblemDetail onRefusal(ResponseStatusException exception) {
         var problem = ProblemDetail.forStatus(exception.getStatusCode());

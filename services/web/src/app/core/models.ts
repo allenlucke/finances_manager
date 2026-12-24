@@ -281,6 +281,10 @@ export interface MarketStatus {
   notifierConfigured: boolean;
   lastRefreshAt: string | null;
   lastRefreshOutcome: string | null;
+  /** Who prices mutual funds, or null when nobody does. */
+  fundSource: string | null;
+  /** That in a sentence, naming the setting when there is none. */
+  fundSourceDetail: string | null;
 }
 
 export interface WatchlistEntry {
@@ -301,8 +305,12 @@ export interface QuoteRow {
   /** Today's move against the previous close, in percent. Null when unknown. */
   changePct: number | null;
   asOf: string | null;
-  /** "alpaca", "fake". A fake quote is a stand-in and is labelled as such on screen. */
+  /** The day this is the closing price of. Null for a trade, which is the only thing with a time. */
+  closeDate: string | null;
+  /** "alpaca", "tiingo", "fake". A fake quote is a stand-in and is labelled as such on screen. */
   source: string | null;
+  /** Why there is no price, once every source has said it has none. */
+  noPriceNote: string | null;
   watched: boolean;
   held: boolean;
 }
@@ -329,9 +337,13 @@ export interface HoldingAtMarket {
   snapshotValue: number;
   livePrice: number | null;
   quoteAsOf: string | null;
+  /** The day the quote is the closing price of. Null for a trade. */
+  quoteCloseDate: string | null;
   quoteSource: string | null;
   /** quantity × latest quote; a moment, never the balance. Null without a quote or a quantity. */
   liveValue: number | null;
+  /** Why there is no quote, once every source has said it has none. */
+  noPriceNote: string | null;
 }
 
 export type AlertRule = 'above' | 'below' | 'pct_move';

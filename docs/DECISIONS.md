@@ -355,6 +355,34 @@ twice. The Python service knows `alpaca_paper` and refuses any base URL that is 
 destructive hint so the client asks before calling it, and its description says the person confirms,
 not the assistant, unless told to in so many words.
 
+**Addendum: a second source for what the first does not carry (2026-12-24, chosen with the owner).**
+Alpaca prices US stocks and ETFs and has no mutual funds, which are about half of what is held.
+Tiingo's free plan has them through its end-of-day endpoint, so `TIINGO_API_TOKEN` adds it as a
+fallback: the first source is asked for everything, and only what it has nothing for goes to the
+second. It is not a replacement, because a fund has one price a day and a stock should not.
+
+*A daily close is labelled as one.* `quote.close_date` is set for it and never for a trade, and the
+screens, the alerts and the MCP tools say "close of Dec 23, 2026" and name the source. The figure is
+the unadjusted close, a fund's net asset value: `adjClose` rewrites old prices for later dividends
+and is a price nobody could have traded at.
+
+*Who was asked is remembered here, not in the AI service,* which stays stateless (`price_lookup`,
+V25). A fund is asked for again after six hours, so six funds are 24 requests a day against the free
+plan's 1,000 and at most 6 in an hour against its 50. A cap of 40 an hour holds however many are
+held. What neither source has (a plan's own trust fund, private shares) is left alone for a day,
+then a week, then a month at a time. Its holding shows the value from the last positions file and
+says that no source carries it. That is a fact about the holding and is not in "needs a look". A
+source that could not be asked is a warning, never a no.
+
+*One bad symbol no longer costs the rest.* Alpaca refuses a whole snapshot request when one symbol
+is invalid to it, and names the symbol. A plan's fund code with digits in it meant no quote was
+stored at all. The named symbol is dropped, the rest are asked for again, and what was dropped goes
+the same way as anything else the first source lacks. With no second source, its no is the answer
+until one is added.
+
+*Daily closes for a range* (`GET /market/closes` in the AI service) are there for a later release to
+price past holdings with. Nothing calls it yet.
+
 ### D-19 — Strategies and backtests: a backtest is a claim, and a strategy proposes
 *Decided 2026-09-26 with Allen ("go to town on all your ideas"), building on D-18.*
 

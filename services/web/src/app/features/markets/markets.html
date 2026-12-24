@@ -48,6 +48,9 @@
         @if (!status.notifierConfigured) {
           · <strong>alerts are recorded but not pushed anywhere</strong> (set NTFY_URL)
         }
+        @if (status.fundSourceDetail) {
+          <span class="fund-source">{{ status.fundSourceDetail }}</span>
+        }
       </p>
     }
     @if (fakeData()) {
@@ -69,7 +72,7 @@
       <mat-card-header>
         <mat-card-title><h2 class="card-title">Watchlist</h2></mat-card-title>
         <mat-card-subtitle
-          >Latest quote and today's move. Held symbols are quoted too.</mat-card-subtitle
+          >Latest quote and the day's move. Held symbols are quoted too.</mat-card-subtitle
         >
       </mat-card-header>
       <mat-card-content>
@@ -128,9 +131,6 @@
                 <th mat-header-cell *matHeaderCellDef class="amount">Last</th>
                 <td mat-cell *matCellDef="let row" class="amount cell-figure">
                   {{ row.price === null ? '—' : money(row.price) }}
-                  @if (row.source === 'fake') {
-                    <span class="muted"> fake</span>
-                  }
                 </td>
               </ng-container>
               <ng-container matColumnDef="change">
@@ -140,15 +140,23 @@
                   *matCellDef="let row"
                   [class]="pctClass(row.changePct)"
                   class="cell-side"
-                  data-label="Today"
+                  [class.cell-none]="row.noPriceNote"
+                  [attr.data-label]="row.closeDate ? null : 'Today'"
                 >
                   {{ pct(row.changePct) }}
+                  @if (row.closeDate && row.changePct !== null) {
+                    <span class="muted">that day</span>
+                  }
                 </td>
               </ng-container>
               <ng-container matColumnDef="asOf">
                 <th mat-header-cell *matHeaderCellDef>As of</th>
-                <td mat-cell *matCellDef="let row" class="muted nowrap cell-left">
-                  {{ row.asOf ? shortMoment(row.asOf) : 'no quote yet' }}
+                <td mat-cell *matCellDef="let row" class="muted cell-left">
+                  @if (row.asOf) {
+                    {{ quoted(row.asOf, row.closeDate, row.source) }}
+                  } @else {
+                    {{ row.noPriceNote ?? 'no quote yet' }}
+                  }
                 </td>
               </ng-container>
               <ng-container matColumnDef="actions">
@@ -347,18 +355,31 @@
                 mat-cell
                 *matCellDef="let row"
                 class="amount cell-side"
-                data-label="At last quote"
+                [attr.data-label]="row.noPriceNote ? 'From the file' : 'At last quote'"
               >
-                {{ row.liveValue === null ? '—' : money(row.liveValue) }}
-                @if (row.quoteSource === 'fake') {
-                  <span class="muted"> fake</span>
+                @if (row.noPriceNote) {
+                  <!-- The file's own figure. The note beside it says that is what it is. -->
+                  <span class="muted">{{ money(row.snapshotValue) }}</span>
+                } @else {
+                  {{ row.liveValue === null ? '—' : money(row.liveValue) }}
                 }
               </td>
             </ng-container>
             <ng-container matColumnDef="quoteAsOf">
               <th mat-header-cell *matHeaderCellDef>Quote as of</th>
-              <td mat-cell *matCellDef="let row" class="muted nowrap" data-label="Quoted">
-                {{ row.quoteAsOf ? shortMoment(row.quoteAsOf) : row.cash ? 'n/a' : 'no quote yet' }}
+              <td
+                mat-cell
+                *matCellDef="let row"
+                class="muted"
+                [attr.data-label]="row.noPriceNote ? null : 'Quoted'"
+              >
+                @if (row.cash) {
+                  n/a
+                } @else if (row.quoteAsOf) {
+                  {{ quoted(row.quoteAsOf, row.quoteCloseDate, row.quoteSource) }}
+                } @else {
+                  {{ row.noPriceNote ?? 'no quote yet' }}
+                }
               </td>
             </ng-container>
           </table>

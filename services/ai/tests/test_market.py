@@ -107,6 +107,7 @@ def test_provider_selection_defaults_to_none_and_refuses_the_unknown():
 
 def test_the_endpoint_says_market_data_is_off_when_no_provider_is_configured(monkeypatch):
     monkeypatch.delenv("MARKET_DATA_PROVIDER", raising=False)
+    monkeypatch.delenv("TIINGO_API_TOKEN", raising=False)
 
     response = client.get("/market/quotes", params={"symbols": "AAPL"})
     status = client.get("/market/status")
@@ -117,6 +118,9 @@ def test_the_endpoint_says_market_data_is_off_when_no_provider_is_configured(mon
         "provider": "none",
         "available": False,
         "detail": response.json()["detail"],
+        "fund_source": None,
+        "fund_source_detail": "Mutual funds are not priced. "
+        "Set TIINGO_API_TOKEN to price them at each day's close.",
     }
 
 

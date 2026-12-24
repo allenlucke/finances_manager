@@ -504,7 +504,9 @@ SELECT DISTINCT ON (security_id)
        source,
        CASE WHEN previous_close IS NULL OR previous_close = 0 THEN NULL
             ELSE ((price - previous_close) / previous_close * 100)::NUMERIC(9,4)
-       END AS change_pct
+       END AS change_pct,
+       -- Set when the price is a day's close and not a trade (V25).
+       close_date
 FROM quote
 ORDER BY security_id, as_of DESC, id DESC;
 
@@ -531,12 +533,16 @@ SELECT h.user_id,
        CASE WHEN s.is_cash THEN h.market_value
             WHEN h.quantity IS NOT NULL AND q.price IS NOT NULL THEN (h.quantity * q.price)::NUMERIC(19,4)
             ELSE NULL
-       END             AS live_value
+       END             AS live_value,
+       q.close_date    AS quote_close_date,
+       -- Every source was asked and none has it (V25). An old quote still counts as having one.
+       (NOT s.is_cash AND q.price IS NULL AND COALESCE(p.outcome = 'none', FALSE)) AS not_carried
 FROM holding h
 JOIN v_latest_holding_snapshot ls ON ls.account_id = h.account_id AND ls.as_of = h.as_of
 JOIN account a ON a.id = h.account_id
 JOIN security s ON s.id = h.security_id
-LEFT JOIN v_latest_quote q ON q.security_id = h.security_id;
+LEFT JOIN v_latest_quote q ON q.security_id = h.security_id
+LEFT JOIN price_lookup p ON p.security_id = h.security_id;
 
 
 -- ---------------------------------------------------------------------------------------------

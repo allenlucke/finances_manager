@@ -96,9 +96,11 @@ a wrong secret.
 ## The AI service specifically
 
 - It gets transaction data, not credentials for anything of Allen's. It has no database access.
-  Its outbound connections are exactly three kinds, all named here: the market-data vendor
+  Its outbound connections are exactly four kinds, all named here: the market-data vendor
   (`data.alpaca.markets`, with `ALPACA_API_KEY`/`ALPACA_API_SECRET`, which live in this container
-  and nowhere else), the paper broker (`paper-api.alpaca.markets`, only when
+  and nowhere else), the mutual-fund price source (`api.tiingo.com`, only when
+  `TIINGO_API_TOKEN` is set, which also lives only here; it is sent a ticker and a date range, never
+  a share count), the paper broker (`paper-api.alpaca.markets`, only when
   `TRADING_BROKER=alpaca_paper`; the code refuses any other Alpaca host, and the live endpoint is
   not a configuration value in this release) and, later, the inference endpoint. Compose gives it no egress control yet, so
   "nothing else" is a rule rather than an enforced property; an internal-only network with a proxy

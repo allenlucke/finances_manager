@@ -308,7 +308,11 @@ def list_deleted_transactions(page: int = 0, size: int = 100) -> Any:
 @mcp.tool(annotations=READS)
 def market_status() -> Any:
     """Whether quotes can be had at all: which provider is configured, whether the API polls on a
-    timer, whether a notification channel is set, and when quotes were last fetched."""
+    timer, whether a notification channel is set, and when quotes were last fetched.
+
+    ``fundSourceDetail`` says in a sentence whether mutual funds are priced, and by whom. Most
+    price sources carry only stocks and ETFs; funds come from a second one, once a day. When
+    ``fundSource`` is null the sentence names the setting that would turn it on."""
     return _guard(lambda: client().get("/api/v1/market/status"))
 
 
@@ -346,6 +350,11 @@ def quotes() -> Any:
     ``changePct`` is against the previous close. ``source`` says where the price came from; a
     quote from the ``fake`` provider is a stand-in for a stack with no vendor and must never be
     presented as a market price. ``asOf`` is the vendor's timestamp for the trade.
+
+    When ``closeDate`` is set the price is that day's close and not a live price: a mutual fund
+    has only one price a day. Say "at the close of" that date, and that ``changePct`` is that
+    day's move, not today's. ``noPriceNote`` is set when no source carries the symbol. That is a
+    fact about the symbol, not a failure.
     """
     return _guard(lambda: client().get("/api/v1/market/quotes"))
 
@@ -356,7 +365,8 @@ def refresh_quotes() -> Any:
 
     Returns how many were fetched and stored, the provider's warnings (a symbol it does not know
     is a warning, never a silent gap), and how many alerts fired. A 503 means no market-data
-    provider is configured — a state, not a fault.
+    provider is configured — a state, not a fault. A 502 is the provider refusing, in its own
+    sentence.
     """
     return _guard(lambda: client().post("/api/v1/market/quotes/refresh", {}))
 
@@ -368,6 +378,11 @@ def holdings_at_market() -> Any:
 
     The second is a moment; the first is what the broker asserted. Account balances and net worth
     use the snapshot and never the quote — say so if asked why the two differ.
+
+    ``quoteCloseDate`` is set when the quote is a day's closing price (a mutual fund) and not a
+    live one: name the date. ``quoteSource`` says who gave it. When ``noPriceNote`` is set nobody
+    prices the holding, a plan's own trust fund for example: ``liveValue`` is null and the
+    snapshot value is the only one there is. Repeat the note and do not call it an error.
     """
     return _guard(lambda: client().get("/api/v1/market/holdings"))
 

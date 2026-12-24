@@ -57,9 +57,9 @@ class TradingTest extends PostgresIntegrationTest {
             new BigDecimal("100000"), new BigDecimal("100000"), null));
         // A quote for AAPL at 190, so a market order can be sized.
         api.postJson("/api/v1/market/watchlist", Map.of("symbol", "AAPL"));
-        when(marketData.quotes(any())).thenReturn(new QuotesResponse("fake", List.of(
+        when(marketData.quotes(any(), any())).thenReturn(new QuotesResponse("fake", List.of(
             new WireQuote("AAPL", new BigDecimal("190.00"), new BigDecimal("188.00"),
-                Instant.parse("2026-09-26T15:00:00Z"), "fake")), List.of()));
+                Instant.parse("2026-09-26T15:00:00Z"), null, "fake")), List.of(), null, List.of()));
         api.postJson("/api/v1/market/quotes/refresh", Map.of());
     }
 

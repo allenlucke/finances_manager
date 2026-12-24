@@ -249,6 +249,12 @@ own, and is not part of the compose stack — Claude Code launches it.
   provider says so on every row. An alert on a symbol implies quoting that symbol: the first
   refresh asked only for watched and held symbols, and an alert on anything else could never fire.
   `MarketTest` pins all of it.
+- **"Could not ask" is never "does not have it".** Mutual funds come from a second price source, a
+  free plan with an hourly limit. A clean no from both sources backs a symbol off for days and the
+  holding says nobody prices it; a refusal, a timeout or an unreadable answer is a warning and is
+  tried again in an hour. Mix the two and one bad afternoon marks every fund unpriceable. Who
+  answered is kept in `price_lookup` (V25) by `PriceLookupService`, never in the AI service. A
+  daily close has a `close_date`, and is always shown as "close of" that day.
 - **What the parser says reaches the person.** Row warnings ("line 3: unrecognized date …") and
   the 422 verdicts ("No parser matches this file …") were counted into a log line and replaced
   with one fixed sentence, so an import that lost rows looked identical to one that did not, and

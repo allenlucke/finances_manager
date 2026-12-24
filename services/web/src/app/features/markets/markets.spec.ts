@@ -25,6 +25,8 @@ describe('MarketsComponent', () => {
     notifierConfigured: false,
     lastRefreshAt: '2026-09-25T20:00:00Z',
     lastRefreshOutcome: '2 quotes from alpaca',
+    fundSource: 'tiingo',
+    fundSourceDetail: 'Mutual funds are priced by Tiingo, once a day at the close.',
   };
 
   const aapl = {
@@ -35,7 +37,9 @@ describe('MarketsComponent', () => {
     previousClose: 187.1,
     changePct: 1.1758,
     asOf: '2026-09-25T19:59:58Z',
+    closeDate: null as string | null,
     source: 'alpaca',
+    noPriceNote: null as string | null,
     watched: true,
     held: false,
   };
@@ -163,8 +167,10 @@ describe('MarketsComponent', () => {
             snapshotValue: 2000,
             livePrice: 201.44,
             quoteAsOf: '2026-09-25T20:00:00Z',
+            quoteCloseDate: null,
             quoteSource: 'alpaca',
             liveValue: 2014.4,
+            noPriceNote: null,
           },
         ],
       },
@@ -177,6 +183,145 @@ describe('MarketsComponent', () => {
     expect(text()).not.toContain('PT5M');
     expect(text()).toContain('$2,014.40');
     expect(text()).toContain('Balances and net worth use the first');
+  });
+
+  const NOBODY = 'No price source carries this. Its value comes from the last positions file.';
+  const stock = {
+    accountId: 1,
+    accountName: 'Brokerage',
+    securityId: 1,
+    symbol: 'AAPL',
+    securityName: 'Apple',
+    cash: false,
+    snapshotAsOf: '2026-12-01',
+    quantity: 1,
+    snapshotPrice: 180,
+    snapshotValue: 180,
+    livePrice: 189.3,
+    quoteAsOf: '2026-09-25T19:59:58Z',
+    quoteCloseDate: null as string | null,
+    quoteSource: 'alpaca' as string | null,
+    liveValue: 189.3 as number | null,
+    noPriceNote: null as string | null,
+  };
+  /** The cells of one row in the holdings table, which is the one with a "Quote as of" heading. */
+  const holdingRow = (symbol: string) => {
+    const root = fixture.nativeElement as HTMLElement;
+    const table = [...root.querySelectorAll('table')].find((t) =>
+      t.textContent?.includes('Quote as of'),
+    );
+    const row = [...(table?.querySelectorAll('tbody tr') ?? [])].find((r) =>
+      r.textContent?.includes(symbol),
+    );
+    return (row?.textContent ?? '').replace(/\s+/g, ' ');
+  };
+
+  it('writes a closing price as the close of its day, and a trade as a moment', () => {
+    answerAll({
+      '/api/v1/market/quotes': {
+        body: [
+          aapl,
+          {
+            ...aapl,
+            securityId: 2,
+            symbol: 'VFINX',
+            price: 141.92,
+            asOf: '2026-12-23T21:00:00Z',
+            closeDate: '2026-12-23',
+            source: 'tiingo',
+          },
+        ],
+      },
+    });
+    fixture.detectChanges();
+
+    const rows = [...(fixture.nativeElement as HTMLElement).querySelectorAll('tbody tr')].map((r) =>
+      (r.textContent ?? '').replace(/\s+/g, ' '),
+    );
+    const trade = rows.find((r) => r.includes('AAPL'))!;
+    const close = rows.find((r) => r.includes('VFINX'))!;
+    expect(close).toContain('close of Dec 23, 2026 · Tiingo');
+    expect(close).toContain('+1.18% that day');
+    expect(close).not.toMatch(/\d (AM|PM)/);
+    expect(trade).toMatch(/Sep 25, 2026, \d+:59 (AM|PM) · Alpaca/);
+    expect(trade).not.toContain('close of');
+    expect(trade).not.toContain('that day');
+  });
+
+  it('labels a holding at a closing price, and one at a trade, each with its source', () => {
+    answerAll({
+      '/api/v1/market/holdings': {
+        body: [
+          stock,
+          {
+            ...stock,
+            symbol: 'VFINX',
+            quoteAsOf: '2026-12-23T21:00:00Z',
+            quoteCloseDate: '2026-12-23',
+            quoteSource: 'tiingo',
+          },
+        ],
+      },
+    });
+    fixture.detectChanges();
+
+    expect(holdingRow('VFINX')).toContain('close of Dec 23, 2026 · Tiingo');
+    expect(holdingRow('AAPL')).toContain('· Alpaca');
+    expect(holdingRow('AAPL')).not.toContain('close of');
+    expect(text()).not.toContain('No price source carries this');
+  });
+
+  it("says why a holding has no price and shows the file's value, only where that is so", () => {
+    const unpriced = {
+      ...stock,
+      livePrice: null,
+      quoteAsOf: null,
+      quoteSource: null,
+      liveValue: null,
+    };
+    answerAll({
+      '/api/v1/market/holdings': {
+        body: [
+          { ...unpriced, symbol: 'PLANTRUST', snapshotValue: 300, noPriceNote: NOBODY },
+          { ...unpriced, symbol: 'NEWONE' },
+          stock,
+        ],
+      },
+    });
+    fixture.detectChanges();
+
+    expect(holdingRow('PLANTRUST')).toContain(NOBODY);
+    expect(holdingRow('PLANTRUST').match(/\$300\.00/g)).toHaveLength(2);
+    expect(holdingRow('PLANTRUST')).not.toContain('no quote yet');
+    const labels = [
+      ...(fixture.nativeElement as HTMLElement).querySelectorAll('[data-label="From the file"]'),
+    ].map((cell) => cell.textContent?.trim());
+    expect(labels).toEqual(['$300.00']);
+    expect(holdingRow('NEWONE')).toContain('no quote yet');
+    expect(holdingRow('NEWONE')).not.toContain('No price source');
+    expect(holdingRow('AAPL')).not.toContain('No price source');
+  });
+
+  it('says where mutual funds are priced, or which setting would price them', () => {
+    answerAll();
+    fixture.detectChanges();
+    expect(text()).toContain('Mutual funds are priced by Tiingo, once a day at the close.');
+    expect(text()).not.toContain('TIINGO_API_TOKEN');
+
+    component['reload']();
+    answerAll({
+      '/api/v1/market/status': {
+        body: {
+          ...liveStatus,
+          fundSource: null,
+          fundSourceDetail:
+            "Mutual funds are not priced. Set TIINGO_API_TOKEN to price them at each day's close.",
+        },
+      },
+    });
+    fixture.detectChanges();
+    expect(text()).toContain('Set TIINGO_API_TOKEN');
+    expect(text()).not.toContain('priced by Tiingo');
   });
 
   it('sends the alert threshold as a string and the symbol uppercased', () => {

@@ -2,6 +2,10 @@ package llc.feelingfroggy.finances;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.clearInvocations;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.math.BigDecimal;
@@ -67,11 +71,11 @@ class MarketTest extends PostgresIntegrationTest {
 
     private static WireQuote quote(String symbol, String price, String previousClose, String asOf) {
         return new WireQuote(symbol, new BigDecimal(price),
-            previousClose == null ? null : new BigDecimal(previousClose), Instant.parse(asOf), "fake");
+            previousClose == null ? null : new BigDecimal(previousClose), Instant.parse(asOf), null, "fake");
     }
 
     private void vendorAnswers(WireQuote... quotes) {
-        when(marketData.quotes(any())).thenReturn(new QuotesResponse("fake", List.of(quotes), List.of()));
+        when(marketData.quotes(any(), any())).thenReturn(new QuotesResponse("fake", List.of(quotes), List.of(), null, List.of()));
     }
 
     private ApiClient.Response refresh() {
@@ -92,7 +96,7 @@ class MarketTest extends PostgresIntegrationTest {
         assertThat(first.json().get("fetched").asInt()).isEqualTo(1);
         assertThat(first.json().get("stored").asInt()).isEqualTo(1);
         var captor = ArgumentCaptor.forClass(List.class);
-        org.mockito.Mockito.verify(marketData).quotes(captor.capture());
+        org.mockito.Mockito.verify(marketData).quotes(captor.capture(), any());
         assertThat(captor.getValue()).containsExactly("AAPL");
 
         var rows = api.get("/api/v1/market/quotes").json();
@@ -126,7 +130,7 @@ class MarketTest extends PostgresIntegrationTest {
 
         refresh();
         var captor = ArgumentCaptor.forClass(List.class);
-        org.mockito.Mockito.verify(marketData).quotes(captor.capture());
+        org.mockito.Mockito.verify(marketData).quotes(captor.capture(), any());
         // The fund is asked for; the cash sweep is not — a dollar is worth a dollar.
         assertThat(captor.getValue()).containsExactly("FXAIX");
 
@@ -215,7 +219,7 @@ class MarketTest extends PostgresIntegrationTest {
     @DisplayName("market data being off is a 503 with the sentence, not a fault")
     void marketDataOffIsAState() {
         api.postJson("/api/v1/market/watchlist", Map.of("symbol", "AAPL"));
-        when(marketData.quotes(any())).thenThrow(
+        when(marketData.quotes(any(), any())).thenThrow(
             new MarketDataClient.MarketDataOff("MARKET_DATA_PROVIDER is 'none'. Set it to 'alpaca' …"));
         when(marketData.status()).thenReturn(new MarketStatus("none", false, "MARKET_DATA_PROVIDER is 'none'."));
 
@@ -249,6 +253,275 @@ class MarketTest extends PostgresIntegrationTest {
 
         assertThat(response.status()).isEqualTo(200);
         assertThat(response.json().get("fetched").asInt()).isZero();
-        org.mockito.Mockito.verify(marketData, org.mockito.Mockito.never()).quotes(any());
+        org.mockito.Mockito.verify(marketData, org.mockito.Mockito.never()).quotes(any(), any());
+    }
+
+    // ---------- the second price source (D-18) ----------
+
+    /** What the service sends back when the first source has {@code trades} and the second the rest. */
+    private void bothSourcesAnswer(List<WireQuote> quotes, List<String> notCarried, String... warnings) {
+        // Like the real service, it answers only about what it was asked, by whom it may ask.
+        // doAnswer, because re-stubbing with when() would run the earlier answer with no arguments.
+        doAnswer(call -> {
+            List<String> ask = call.getArgument(0);
+            List<String> second = call.getArgument(1);
+            return new QuotesResponse("alpaca",
+                quotes.stream().filter(q -> (q.closeDate() == null ? ask : second).contains(q.symbol())).toList(),
+                List.of(warnings), "tiingo", notCarried.stream().filter(second::contains).toList());
+        }).when(marketData).quotes(any(), any());
+    }
+
+    private static WireQuote trade(String symbol, String price) {
+        return new WireQuote(symbol, new BigDecimal(price), null,
+            Instant.parse("2026-12-24T15:00:00Z"), null, "alpaca");
+    }
+
+    private static WireQuote close(String symbol, String price, String previous, LocalDate day) {
+        return new WireQuote(symbol, new BigDecimal(price), new BigDecimal(previous),
+            day.atTime(21, 0).toInstant(java.time.ZoneOffset.UTC), day, "tiingo");
+    }
+
+    private void hold(String symbol, String quantity, String value) {
+        var security = securities.save(new Security(userId, symbol, symbol + " fund", "mutual_fund", false));
+        var position = new Holding(userId, accounts.findById(brokerageId).orElseThrow(), security,
+            LocalDate.of(2026, 12, 1), new BigDecimal(value));
+        position.setQuantity(new BigDecimal(quantity));
+        holdings.save(position);
+    }
+
+    @SuppressWarnings("unchecked")
+    private List<List<String>> lastAsked() {
+        var ask = ArgumentCaptor.forClass(List.class);
+        var second = ArgumentCaptor.forClass(List.class);
+        verify(marketData).quotes(ask.capture(), second.capture());
+        clearInvocations(marketData);
+        return List.of(ask.getValue(), second.getValue());
+    }
+
+    private void hoursPass(int hours) {
+        jdbc.update("""
+            UPDATE price_lookup SET ask_again_at = ask_again_at - make_interval(hours => ?),
+                                    second_asked_at = second_asked_at - make_interval(hours => ?)
+            """, hours, hours);
+    }
+
+    private tools.jackson.databind.JsonNode row(String path, String symbol) {
+        for (var row : api.get(path).json()) {
+            if (row.get("symbol").asText().equals(symbol)) {
+                return row;
+            }
+        }
+        throw new AssertionError(symbol + " is not in " + path);
+    }
+
+    @Test
+    @DisplayName("a closing price carries its day and its source, and a trade carries no day")
+    void closesAreLabelled() {
+        hold("VFINX", "10", "1400.00");
+        hold("AAPL", "2", "20.00");
+        bothSourcesAnswer(List.of(trade("AAPL", "10.50"),
+            close("VFINX", "141.92", "141.07", LocalDate.of(2026, 12, 23))), List.of());
+
+        assertThat(refresh().json().get("provider").asText()).isEqualTo("alpaca and tiingo");
+
+        var fund = row("/api/v1/market/holdings", "VFINX");
+        assertThat(fund.get("quoteCloseDate").asText()).isEqualTo("2026-12-23");
+        assertThat(fund.get("quoteSource").asText()).isEqualTo("tiingo");
+        assertThat(new BigDecimal(fund.get("liveValue").asText())).isEqualByComparingTo("1419.20");
+        assertThat(fund.get("noPriceNote").isNull()).isTrue();
+        var stock = row("/api/v1/market/holdings", "AAPL");
+        assertThat(stock.get("quoteCloseDate").isNull()).isTrue();
+        assertThat(stock.get("quoteSource").asText()).isEqualTo("alpaca");
+        assertThat(row("/api/v1/market/quotes", "VFINX").get("closeDate").asText()).isEqualTo("2026-12-23");
+        assertThat(row("/api/v1/market/quotes", "AAPL").get("closeDate").isNull()).isTrue();
+        // Still not money: the balance is what the file said.
+        assertThat(jdbc.queryForObject("SELECT balance FROM v_account_balance WHERE account_id = ?",
+            BigDecimal.class, brokerageId)).isEqualByComparingTo("1420.00");
+    }
+
+    @Test
+    @DisplayName("a fund is asked for a few times a day and a stock every time, without the second source")
+    void eachSymbolGoesToTheSourceThatHasIt() {
+        hold("VFINX", "10", "1400.00");
+        hold("AAPL", "2", "20.00");
+        bothSourcesAnswer(List.of(trade("AAPL", "10.50"),
+            close("VFINX", "141.92", "141.07", LocalDate.of(2026, 12, 23))), List.of());
+
+        refresh();
+        // Nothing is known yet, so either may turn out to need the second source.
+        assertThat(lastAsked()).containsExactly(List.of("AAPL", "VFINX"), List.of("AAPL", "VFINX"));
+
+        refresh();
+        assertThat(lastAsked()).containsExactly(List.of("AAPL"), List.of());
+        hoursPass(5);
+        refresh();
+        assertThat(lastAsked()).containsExactly(List.of("AAPL"), List.of());
+        hoursPass(1);
+        refresh();
+        assertThat(lastAsked()).containsExactly(List.of("AAPL", "VFINX"), List.of("VFINX"));
+    }
+
+    @Test
+    @DisplayName("what nobody prices says so, keeps its value from the file, is left alone, and is no failure")
+    void nobodyPricesIt() {
+        hold("PLANTRUST", "3", "300.00");
+        bothSourcesAnswer(List.of(), List.of("PLANTRUST"), "PLANTRUST: no price source carries this");
+        // Before anyone has been asked there is no quote yet, which is a different thing.
+        assertThat(row("/api/v1/market/holdings", "PLANTRUST").get("noPriceNote").isNull()).isTrue();
+
+        assertThat(refresh().json().get("warnings").get(0).asText())
+            .isEqualTo("PLANTRUST: no price source carries this");
+        assertThat(lastAsked().get(1)).containsExactly("PLANTRUST");
+
+        var holding = row("/api/v1/market/holdings", "PLANTRUST");
+        assertThat(holding.get("noPriceNote").asText())
+            .isEqualTo("No price source carries this. Its value comes from the last positions file.");
+        assertThat(new BigDecimal(holding.get("snapshotValue").asText())).isEqualByComparingTo("300.00");
+        assertThat(holding.get("liveValue").isNull()).isTrue();
+        assertThat(row("/api/v1/market/quotes", "PLANTRUST").get("noPriceNote").asText())
+            .startsWith("No price source carries this.");
+        assertThat(api.get("/api/v1/digest/preview").body()).doesNotContain("PLANTRUST").doesNotContain("price");
+
+        // Left alone: a day after the first no, a week after the second, then a month.
+        for (int days : new int[] {1, 7, 30}) {
+            hoursPass(days * 24 - 1);
+            assertThat(refresh().json().get("warnings").get(0).asText()).startsWith("Nothing to ask for.");
+            verify(marketData, never()).quotes(any(), any());
+            hoursPass(1);
+            refresh();
+            assertThat(lastAsked().get(1)).as("after %d days", days).containsExactly("PLANTRUST");
+        }
+    }
+
+    @Test
+    @DisplayName("a watched symbol nobody prices does not claim a value from a file")
+    void watchedOnlySaysOnlyThat() {
+        api.postJson("/api/v1/market/watchlist", Map.of("symbol", "NOPEX"));
+        bothSourcesAnswer(List.of(), List.of("NOPEX"));
+        refresh();
+        assertThat(row("/api/v1/market/quotes", "NOPEX").get("noPriceNote").asText())
+            .isEqualTo("No price source carries this.");
+    }
+
+    @Test
+    @DisplayName("a source that could not be asked is not a no, and is tried again in an hour")
+    void aRefusalIsNotANo() {
+        hold("VFINX", "10", "1400.00");
+        bothSourcesAnswer(List.of(), List.of(), "Tiingo's request limit is used up for now, so VFINX will be asked again later");
+        refresh();
+        assertThat(lastAsked().get(1)).containsExactly("VFINX");
+        assertThat(row("/api/v1/market/holdings", "VFINX").get("noPriceNote").isNull()).isTrue();
+
+        refresh();
+        assertThat(lastAsked().get(1)).isEmpty();
+        hoursPass(1);
+        refresh();
+        assertThat(lastAsked().get(1)).containsExactly("VFINX");
+    }
+
+    @Test
+    @DisplayName("with one source its no is the answer, until a second is added, which takes effect at once")
+    void noSecondSource() {
+        hold("VFINX", "10", "1400.00");
+        when(marketData.quotes(any(), any())).thenReturn(new QuotesResponse("alpaca", List.of(),
+            List.of("VFINX: no price source carries this"), null, List.of("VFINX")));
+        refresh();
+        clearInvocations(marketData);
+        assertThat(row("/api/v1/market/holdings", "VFINX").get("noPriceNote").asText())
+            .startsWith("No price source carries this.");
+        refresh();
+        verify(marketData, never()).quotes(any(), any());
+
+        when(marketData.status()).thenReturn(new MarketStatus("alpaca", true, null, "tiingo", "Priced by Tiingo."));
+        bothSourcesAnswer(List.of(close("VFINX", "141.92", "141.07", LocalDate.of(2026, 12, 23))), List.of());
+        refresh();
+        assertThat(lastAsked().get(1)).containsExactly("VFINX");
+        var priced = row("/api/v1/market/holdings", "VFINX");
+        assertThat(priced.get("noPriceNote").isNull()).isTrue();
+        assertThat(priced.get("quoteSource").asText()).isEqualTo("tiingo");
+    }
+
+    @Test
+    @DisplayName("a provider that refuses is a sentence for the person, not a bare 500")
+    void aProviderFailureIsWorded() {
+        api.postJson("/api/v1/market/watchlist", Map.of("symbol", "AAPL"));
+        when(marketData.quotes(any(), any())).thenThrow(
+            new llc.feelingfroggy.finances.ai.AiServiceClient.AiServiceException("Alpaca refused the API key"));
+
+        var response = refresh();
+
+        assertThat(response.status()).isEqualTo(502);
+        assertThat(response.json().get("detail").asText()).isEqualTo("Alpaca refused the API key");
+    }
+
+    @Test
+    @DisplayName("a large new account stays under the free plan's hourly limit")
+    void theHourlyLimitHolds() {
+        for (int i = 10; i < 70; i++) {
+            hold("F" + i + "X", "1", "1.00");
+        }
+        when(marketData.quotes(any(), any())).thenAnswer(call -> {
+            List<String> second = call.getArgument(1);
+            return new QuotesResponse("alpaca", second.stream()
+                .map(s -> close(s, "1.10", "1.00", LocalDate.of(2026, 12, 23))).toList(), List.of(), "tiingo", List.of());
+        });
+        int asked = 0;
+        for (int i = 0; i < 12; i++) {
+            refresh();
+            int now = lastAsked().get(1).size();
+            assertThat(now).isLessThanOrEqualTo(10);
+            asked += now;
+        }
+        assertThat(asked).as("twelve refreshes are an hour").isEqualTo(40);
+        hoursPass(1);
+        refresh();
+        assertThat(lastAsked().get(1)).hasSize(10);
+    }
+
+    @Test
+    @DisplayName("a holding named with something that is no ticker never reaches a vendor")
+    void unaskableNames() {
+        hold("PLAN FUND, CLASS 2", "3", "300.00");
+        refresh();
+        verify(marketData, never()).quotes(any(), any());
+        assertThat(row("/api/v1/market/holdings", "PLAN FUND, CLASS 2").get("noPriceNote").asText())
+            .startsWith("No price source carries this.");
+    }
+
+    @Test
+    @DisplayName("a corrected close replaces the one published first")
+    void correctedClose() {
+        hold("VFINX", "10", "1400.00");
+        var day = LocalDate.of(2026, 12, 23);
+        bothSourcesAnswer(List.of(close("VFINX", "141.92", "141.07", day)), List.of());
+        refresh();
+        bothSourcesAnswer(List.of(close("VFINX", "141.95", "141.07", day)), List.of());
+        hoursPass(6);
+        refresh();
+        assertThat(jdbc.queryForList("SELECT price FROM quote", BigDecimal.class))
+            .singleElement().satisfies(p -> assertThat(p).isEqualByComparingTo("141.95"));
+    }
+
+    @Test
+    @DisplayName("an alert on a closing price says which day closed there")
+    void alertOnAClose() {
+        api.postJson("/api/v1/market/alerts", Map.of("symbol", "VFINX", "rule", "above", "threshold", "140"));
+        bothSourcesAnswer(List.of(close("VFINX", "141.92", "141.07", LocalDate.of(2026, 12, 23))), List.of());
+        assertThat(refresh().json().get("alertsFired").asInt()).isEqualTo(1);
+        assertThat(api.get("/api/v1/market/alerts/events").json().get(0).get("message").asText())
+            .isEqualTo("VFINX is above 140: 141.92 (close of Dec 23, 2026)");
+    }
+
+    @Test
+    @DisplayName("the status says whether mutual funds are priced, and what setting would price them")
+    void statusNamesTheFundSource() {
+        String sentence = "Mutual funds are not priced. Set TIINGO_API_TOKEN to price them at each day's close.";
+        when(marketData.status()).thenReturn(new MarketStatus("alpaca", true, null, null, sentence));
+        var off = api.get("/api/v1/market/status").json();
+        assertThat(off.get("fundSource").isNull()).isTrue();
+        assertThat(off.get("fundSourceDetail").asText()).isEqualTo(sentence);
+
+        when(marketData.status()).thenReturn(new MarketStatus("alpaca", true, null, "tiingo", "Priced by Tiingo."));
+        assertThat(api.get("/api/v1/market/status").json().get("fundSource").asText()).isEqualTo("tiingo");
     }
 }

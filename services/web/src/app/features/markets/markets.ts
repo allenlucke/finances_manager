@@ -145,7 +145,10 @@ export class MarketsComponent {
         const fired = result.alertsFired ? `, ${counted(result.alertsFired, 'alert')} fired` : '';
         const warned = result.warnings.length ? `. ${result.warnings[0]}` : '';
         this.snackBar.open(
-          `${counted(result.fetched, 'quote')} from ${result.provider}${fired}${warned}`,
+          // Nothing was asked, so there is no provider to name: the reason is the whole message.
+          result.provider === 'none' && result.warnings.length
+            ? result.warnings[0]
+            : `${counted(result.fetched, 'quote')} from ${result.provider}${fired}${warned}`,
           undefined,
           { duration: 6000 },
         );
@@ -258,6 +261,19 @@ export class MarketsComponent {
     const rule = this.rules.find((r) => r.value === alert.rule);
     const threshold = alert.rule === 'pct_move' ? `${alert.threshold}%` : money(alert.threshold);
     return `${rule?.label ?? alert.rule} ${threshold}`;
+  }
+
+  /**
+   * When a price is for, and who said so. A day's closing price is never given a time: "close of
+   * Dec 23, 2026" cannot be read as what it is trading at now.
+   */
+  protected quoted(asOf: string, closeDate: string | null, source: string | null): string {
+    const when = closeDate ? `close of ${shortDate(closeDate)}` : shortMoment(asOf);
+    return source ? `${when} · ${this.sourceName(source)}` : when;
+  }
+
+  private sourceName(source: string): string {
+    return { alpaca: 'Alpaca', tiingo: 'Tiingo' }[source] ?? source;
   }
 
   /** Percent with its sign, so colour is never the only cue. */

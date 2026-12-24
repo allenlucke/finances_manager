@@ -79,7 +79,8 @@ public class MarketController {
         var upstream = marketData.status();
         return new StatusView(upstream.provider(), upstream.available(), upstream.detail(),
             properties.scheduled(), properties.refreshEvery().toString(), notifier.configured(),
-            market.lastRefreshAt(), market.lastRefreshOutcome());
+            market.lastRefreshAt(), market.lastRefreshOutcome(), upstream.fundSource(),
+            upstream.fundSourceDetail());
     }
 
     // ---------- watchlist ----------
@@ -112,11 +113,13 @@ public class MarketController {
         return jdbc.query("""
             SELECT s.id AS security_id, s.symbol, s.name,
                    q.price, q.previous_close, q.change_pct, q.as_of, q.source,
+                   q.close_date, (q.price IS NULL AND p.outcome = 'none')          AS not_carried,
                    EXISTS (SELECT 1 FROM watchlist w WHERE w.security_id = s.id) AS watched,
                    EXISTS (SELECT 1 FROM v_holding_live_value h
                            WHERE h.security_id = s.id AND NOT h.is_cash)         AS held
             FROM security s
             LEFT JOIN v_latest_quote q ON q.security_id = s.id
+            LEFT JOIN price_lookup p ON p.security_id = s.id
             WHERE s.user_id = ?
               AND (EXISTS (SELECT 1 FROM watchlist w WHERE w.security_id = s.id)
                    OR EXISTS (SELECT 1 FROM v_holding_live_value h
@@ -126,7 +129,9 @@ public class MarketController {
             (rs, row) -> new QuoteView(rs.getLong("security_id"), rs.getString("symbol"),
                 rs.getString("name"), rs.getBigDecimal("price"), rs.getBigDecimal("previous_close"),
                 rs.getBigDecimal("change_pct"), instant(rs.getObject("as_of", OffsetDateTime.class)),
-                rs.getString("source"), rs.getBoolean("watched"), rs.getBoolean("held")),
+                rs.getObject("close_date", LocalDate.class), rs.getString("source"),
+                whyNoPrice(rs.getBoolean("not_carried"), rs.getBoolean("held")),
+                rs.getBoolean("watched"), rs.getBoolean("held")),
             currentUser.id());
     }
 
@@ -150,7 +155,8 @@ public class MarketController {
         return jdbc.query("""
             SELECT account_id, account_name, security_id, symbol, security_name, is_cash,
                    snapshot_as_of, quantity, snapshot_price, snapshot_value,
-                   live_price, quote_as_of, quote_source, live_value
+                   live_price, quote_as_of, quote_close_date, quote_source, live_value,
+                   not_carried
             FROM v_holding_live_value WHERE user_id = ?
             ORDER BY account_name, snapshot_value DESC
             """,
@@ -159,9 +165,20 @@ public class MarketController {
                 rs.getBoolean("is_cash"), rs.getObject("snapshot_as_of", LocalDate.class),
                 rs.getBigDecimal("quantity"), rs.getBigDecimal("snapshot_price"),
                 rs.getBigDecimal("snapshot_value"), rs.getBigDecimal("live_price"),
-                instant(rs.getObject("quote_as_of", OffsetDateTime.class)), rs.getString("quote_source"),
-                rs.getBigDecimal("live_value")),
+                instant(rs.getObject("quote_as_of", OffsetDateTime.class)),
+                rs.getObject("quote_close_date", LocalDate.class), rs.getString("quote_source"),
+                rs.getBigDecimal("live_value"), whyNoPrice(rs.getBoolean("not_carried"), true)),
             currentUser.id());
+    }
+
+    /** What to say where a price would be, once every source has said no. Not an error: a plan's
+     * own trust fund and private shares have no public price. */
+    private static String whyNoPrice(boolean notCarried, boolean held) {
+        if (!notCarried) {
+            return null;
+        }
+        return held ? "No price source carries this. Its value comes from the last positions file."
+            : "No price source carries this.";
     }
 
     // ---------- alerts ----------
@@ -221,7 +238,8 @@ public class MarketController {
 
     public record StatusView(String provider, boolean available, String detail, boolean scheduled,
                              String refreshEvery, boolean notifierConfigured, Instant lastRefreshAt,
-                             String lastRefreshOutcome) {
+                             String lastRefreshOutcome, String fundSource,
+                             String fundSourceDetail) {
     }
 
     public record WatchlistView(Long id, Long securityId, String symbol, String name, String note,
@@ -232,23 +250,30 @@ public class MarketController {
         }
     }
 
-    /** @param changePct today's move against the previous close, in percent; null when unknown */
+    /**
+     * @param changePct the move against the previous close, in percent; null when unknown
+     * @param closeDate the day this is the closing price of; null when it is a trade
+     * @param noPriceNote why there is no price, once no source carries the symbol; otherwise null
+     */
     public record QuoteView(Long securityId, String symbol, String name, BigDecimal price,
                             BigDecimal previousClose, BigDecimal changePct, Instant asOf,
-                            String source, boolean watched, boolean held) {
+                            LocalDate closeDate, String source, String noPriceNote, boolean watched, boolean held) {
     }
 
     /**
      * @param snapshotValue what the positions file said the position was worth on snapshotAsOf
      * @param liveValue quantity × latest quote; null when there is no quote or no quantity. Cash
      *     keeps its snapshot value: a dollar is worth a dollar.
+     * @param quoteCloseDate the day the quote is the closing price of; null when it is a trade
+     * @param noPriceNote why there is no quote, once no source carries the symbol; otherwise null
      */
     public record HoldingAtMarketView(Long accountId, String accountName, Long securityId,
                                       String symbol, String securityName, boolean cash,
                                       LocalDate snapshotAsOf, BigDecimal quantity,
                                       BigDecimal snapshotPrice, BigDecimal snapshotValue,
-                                      BigDecimal livePrice, Instant quoteAsOf, String quoteSource,
-                                      BigDecimal liveValue) {
+                                      BigDecimal livePrice, Instant quoteAsOf,
+                                      LocalDate quoteCloseDate, String quoteSource,
+                                      BigDecimal liveValue, String noPriceNote) {
     }
 
     public record AlertView(Long id, Long securityId, String symbol, String rule,
