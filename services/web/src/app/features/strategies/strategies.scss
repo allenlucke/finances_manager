@@ -19,27 +19,20 @@
   gap: 4px;
 }
 
-.inline-form {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  align-items: flex-start;
-  margin-bottom: 8px;
+.stack {
+  gap: 12px;
+}
 
-  .param,
-  .symbol,
-  .timeframe,
-  .small-field {
-    width: 150px;
-  }
-  .date {
-    width: 170px;
-  }
-  .cash {
-    width: 160px;
-  }
+// A grid of equal fields with hints that take their own room. Fixed 150px fields in a wrapping
+// row left two-line hints nowhere to go but over the field beneath.
+.inline-form {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(150px, 100%), 1fr));
+  gap: 12px;
+  align-items: start;
+
   .name {
-    flex: 1 1 220px;
+    grid-column: span 2;
   }
 }
 
@@ -132,5 +125,5 @@ table.plain {
 
 .state-error.fake,
 .state-error.doubt {
-  border-left-color: var(--mat-sys-tertiary);
+  border-left-color: var(--app-warn);
 }

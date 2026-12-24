@@ -24,6 +24,15 @@ html {
   );
 }
 
+// Attention that is not an error. The theme's tertiary is green, and green on "overdue" or on
+// "this import left notes" says the opposite of what is meant; amber reads as "look at this" in
+// both schemes without borrowing the red that belongs to failures.
+:root {
+  --app-warn: light-dark(#8a5300, #ffb95c);
+  --app-warn-container: light-dark(#fff1d6, #3d2e12);
+  --app-on-warn-container: light-dark(#4a2c00, #ffddb0);
+}
+
 * {
   box-sizing: border-box;
 }
@@ -75,9 +84,78 @@ body {
 }
 
 // Wide tables scroll inside their own container rather than making the page scroll sideways.
+// The right edge fades when there is more to the right, because a table cut off cleanly at a
+// column boundary looks complete: on a phone the ledger showed no amounts and no hint of any.
 .table-scroll {
   overflow-x: auto;
   width: 100%;
+  background:
+    linear-gradient(to right, var(--mat-sys-surface-container-low) 30%, transparent) left center,
+    linear-gradient(to left, var(--mat-sys-surface-container-low) 30%, transparent) right center,
+    linear-gradient(
+        to right,
+        color-mix(in srgb, var(--mat-sys-shadow) 22%, transparent),
+        transparent
+      )
+      left center,
+    linear-gradient(
+        to left,
+        color-mix(in srgb, var(--mat-sys-shadow) 22%, transparent),
+        transparent
+      )
+      right center;
+  background-repeat: no-repeat;
+  background-size:
+    32px 100%,
+    32px 100%,
+    12px 100%,
+    12px 100%;
+  background-attachment: local, local, scroll, scroll;
+
+  // The table must be see-through for the edge shadows behind it to show.
+  .mat-mdc-table {
+    background: transparent;
+  }
+}
+
+// --- Material, corrected app-wide ---------------------------------------------------------------
+// These belong to Material's own views, so component-scoped rules never reach them.
+
+// Material left-aligns every cell with more specificity than `.amount` has alone, so money columns
+// were ragged on the left in every table in the app.
+.mat-mdc-table .mat-mdc-header-cell.amount,
+.mat-mdc-table .mat-mdc-cell.amount,
+.mat-mdc-table .mat-mdc-footer-cell.amount {
+  text-align: right;
+}
+
+// A card's heading sat directly on its first field, so floating labels ran into the subtitle.
+// (Two classes: Material's own rule has one and is loaded later.)
+.mat-mdc-card .mat-mdc-card-header {
+  padding-bottom: 12px;
+}
+
+// A subtitle explains the title; at the title's weight the two competed.
+.mat-mdc-card .mat-mdc-card-subtitle {
+  font: var(--mat-sys-body-medium);
+  color: var(--mat-sys-on-surface-variant);
+}
+
+// Cards stacked straight down a page touched each other. Cards inside a grid get its gap instead.
+.page > mat-card:not(:last-child),
+.page > :not(.grid):not(.page-head) > mat-card:not(:last-child) {
+  margin-bottom: 16px;
+}
+
+.page > .grid:not(:last-child) {
+  margin-bottom: 16px;
+}
+
+// Dense tables: Material's 52px rows made a month of transactions several screens long.
+.mat-mdc-table {
+  --mat-table-row-item-container-height: 44px;
+  --mat-table-header-container-height: 44px;
+  --mat-table-footer-container-height: 44px;
 }
 
 // An over-budget category must not look like one comfortably under — it is the single signal the
@@ -105,9 +183,11 @@ body {
 
 .page-head {
   display: flex;
+  // Wraps: on a phone a title squeezed beside two pickers broke onto two lines of one word each.
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 1rem;
+  gap: 0.5rem 1rem;
   margin-bottom: 1rem;
 
   .page-title {
@@ -124,15 +204,36 @@ body {
 // --- States -----------------------------------------------------------------------------------
 // A failed request is not an empty ledger. These are what a screen shows when it could not load,
 // as opposed to the muted "nothing here yet" copy for a genuine empty state.
+//
+// Most of these banners are cautions (role="status": fake prices, rows not yet categorized), and a
+// solid red block for "4 transactions are uncategorized" taught the eye to skip red. A caution is
+// amber; only a banner that announces a failure (role="alert") keeps the error colours.
 .state-error {
   display: flex;
   gap: 0.75rem;
   align-items: flex-start;
   padding: 0.75rem 1rem;
   margin-bottom: 1rem;
-  border-radius: 4px;
-  background: var(--mat-sys-error-container, #fde7e7);
-  color: var(--mat-sys-on-error-container, #7f1d1d);
+  border-radius: 8px;
+  border-left: 4px solid var(--app-warn);
+  background: var(--app-warn-container);
+  color: var(--app-on-warn-container);
+
+  // An icon beside wrapping text was squeezed to a sliver on a phone.
+  > mat-icon {
+    flex: 0 0 auto;
+  }
+
+  a {
+    color: inherit;
+    font-weight: 500;
+  }
+
+  &[role='alert'] {
+    border-left-color: var(--mat-sys-error);
+    background: var(--mat-sys-error-container, #fde7e7);
+    color: var(--mat-sys-on-error-container, #7f1d1d);
+  }
 }
 
 .state-error-inline {
@@ -189,4 +290,37 @@ body {
   overflow: hidden;
   clip: rect(0 0 0 0);
   white-space: nowrap;
+}
+
+// The page you are on, in the narrow-screen pages menu. Here because a menu panel is rendered in
+// an overlay, outside the shell component's own scope.
+.mat-mdc-menu-item.menu-active {
+  font-weight: 500;
+  background: var(--mat-sys-secondary-container);
+}
+
+// --- Narrow screens -----------------------------------------------------------------------------
+// A phone has about 360px to give a table. Material's 16px cell padding spent a third of it on
+// air, which is what pushed the last money column of every report off the edge.
+@media (max-width: 600px) {
+  .page {
+    padding: 16px 8px 48px;
+  }
+
+  .mat-mdc-card .mat-mdc-card-header {
+    padding-left: 12px;
+    padding-right: 12px;
+  }
+
+  .mat-mdc-card .mat-mdc-card-content {
+    padding-left: 12px;
+    padding-right: 12px;
+  }
+
+  .mat-mdc-table .mat-mdc-header-cell,
+  .mat-mdc-table .mat-mdc-cell,
+  .mat-mdc-table .mat-mdc-footer-cell {
+    padding: 4px 6px;
+    font-size: 0.8125rem;
+  }
 }

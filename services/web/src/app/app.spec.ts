@@ -24,4 +24,29 @@ describe('App', () => {
     // Without this the very first POST — including login — would be rejected for want of a token.
     httpMock.expectOne('/api/v1/auth/csrf');
   });
+
+  it('offers every page in the narrow-screen menu that the wide strip has', () => {
+    // On a phone the strip showed three overlapping links of twelve. The menu and the strip are
+    // drawn from one list, and this is what holds them to it.
+    const fixture = TestBed.createComponent(App);
+    const httpMock = TestBed.inject(HttpTestingController);
+    httpMock.expectOne('/api/v1/auth/csrf').flush({});
+    httpMock
+      .expectOne('/api/v1/auth/me')
+      .flush({ id: 1, email: 'owner@finances.invalid', displayName: 'Owner' });
+    fixture.detectChanges();
+    const root = fixture.nativeElement as HTMLElement;
+
+    const strip = [...root.querySelectorAll('nav.nav a')].map((a) => a.textContent?.trim());
+    expect(strip).toContain('Dashboard');
+    expect(strip).toContain('New files');
+    expect(strip.length).toBe(12);
+
+    (root.querySelector('button.nav-menu') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    const menu = [...document.querySelectorAll('.mat-mdc-menu-panel a')].map((a) =>
+      a.textContent?.trim(),
+    );
+    expect(menu).toEqual(strip);
+  });
 });

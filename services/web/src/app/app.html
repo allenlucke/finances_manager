@@ -5,20 +5,26 @@
     <mat-toolbar color="primary" class="app-bar">
       <span class="brand">finances</span>
 
-      <nav class="nav">
-        <a mat-button routerLink="/dashboard" routerLinkActive="active">Dashboard</a>
-        <a mat-button routerLink="/transactions" routerLinkActive="active">Transactions</a>
-        <a mat-button routerLink="/accounts" routerLinkActive="active">Accounts</a>
-        <a mat-button routerLink="/budget" routerLinkActive="active">Budget</a>
-        <a mat-button routerLink="/giving" routerLinkActive="active">Giving</a>
-        <a mat-button routerLink="/cashflow" routerLinkActive="active">Cash flow</a>
-        <a mat-button routerLink="/reports" routerLinkActive="active">Year</a>
-        <a mat-button routerLink="/trends" routerLinkActive="active">Over time</a>
-        <a mat-button routerLink="/markets" routerLinkActive="active">Markets</a>
-        <a mat-button routerLink="/strategies" routerLinkActive="active">Strategies</a>
-        <a mat-button routerLink="/new-files" routerLinkActive="active">New files</a>
-        <a mat-button routerLink="/import" routerLinkActive="active">Import</a>
+      <nav class="nav" aria-label="Pages">
+        @for (link of links; track link.path) {
+          <a mat-button [routerLink]="link.path" routerLinkActive="active">{{ link.label }}</a>
+        }
       </nav>
+
+      <!-- On a narrow screen twelve links do not fit a strip: three showed, overlapping, and the
+           page you were on was usually off the edge. One button names where you are and opens
+           the whole list. -->
+      <button mat-button class="nav-menu" [matMenuTriggerFor]="pages" aria-label="Pages menu">
+        <mat-icon aria-hidden="true" fontSet="material-symbols-outlined">menu</mat-icon>
+        <span>{{ currentLabel() }}</span>
+      </button>
+      <mat-menu #pages="matMenu">
+        @for (link of links; track link.path) {
+          <a mat-menu-item [routerLink]="link.path" routerLinkActive="menu-active">{{
+            link.label
+          }}</a>
+        }
+      </mat-menu>
 
       <span class="spacer"></span>
 

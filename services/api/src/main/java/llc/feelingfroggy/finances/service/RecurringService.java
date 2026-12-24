@@ -355,7 +355,9 @@ public class RecurringService {
     }
 
     private static String dollars(BigDecimal amount) {
-        return "$" + amount.setScale(2, RoundingMode.HALF_UP).toPlainString();
+        // With the thousands separator, as every screen writes money: "$1800.00" beside "$1,800.00"
+        // on the same page read as two different habits.
+        return "$" + String.format(java.util.Locale.US, "%,.2f", amount);
     }
 
     static BigDecimal cents(BigDecimal value) {

@@ -7,7 +7,8 @@
 
 @media (max-width: 900px) {
   .grid {
-    grid-template-columns: 1fr;
+    // minmax(0, …): a bare 1fr grows to its widest table and pushed the page sideways on a phone.
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 
@@ -27,4 +28,16 @@ form {
 
 .edit-block {
   margin-bottom: 24px;
+}
+
+// A phone shows what an account is and what is in it. Books, whose and the last four are one tap
+// away under Edit; kept as columns they pushed the balance, the reason for the table, off-screen.
+@media (max-width: 700px) {
+  .mat-column-entity,
+  .mat-column-owner,
+  .mat-column-mask,
+  .mat-column-quantity,
+  .mat-column-price {
+    display: none;
+  }
 }

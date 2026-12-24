@@ -18,9 +18,9 @@
           <p class="state-error-inline" role="alert">{{ referenceError() }} Reload to try again.</p>
         }
         <form [formGroup]="form" (ngSubmit)="upload()" class="upload">
-          <mat-form-field appearance="outline">
+          <mat-form-field appearance="outline" floatLabel="always" subscriptSizing="dynamic">
             <mat-label>Account</mat-label>
-            <mat-select formControlName="accountId">
+            <mat-select formControlName="accountId" placeholder="Let the file say">
               <mat-option [value]="null">Let the file say</mat-option>
               @for (account of accountList(); track account.id) {
                 <mat-option [value]="account.id">{{ account.name }}</mat-option>
@@ -304,6 +304,7 @@
                 }
                 <mat-select
                   class="inline-select"
+                  placeholder="Choose a category"
                   [value]="null"
                   (valueChange)="categorize(row, $event)"
                   [attr.aria-label]="'Category for ' + row.description"

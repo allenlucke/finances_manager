@@ -165,12 +165,22 @@ class OverTimeTest extends PostgresIntegrationTest {
         assertThat(empty.get("months").size()).isEqualTo(13);
         assertThat(empty.get("categories").size()).isZero();
         assertThat(money(empty, "averageKept")).isEqualByComparingTo("0");
+        assertThat(empty.get("summary").asText())
+            .isEqualTo("There is no full month on record yet, so there is no average to give.");
 
         long checking = account(personal, "Checking", "checking");
         row(checking, second.plusDays(1), "1000.00", "credit", "Pay", category("Salary", "income"));
         row(checking, second.plusDays(2), "1300.00", "debit", "Rent", category("Rent", "expense"));
         var over = api.get("/api/v1/reports/over-time?months=1").json();
         assertThat(over.get("summary").asText()).isEqualTo("Over the last full month, an average of "
+            + "$1,000.00 came in and $1,300.00 went out each month, which is $300.00 more than came in.");
+
+        // Asked for a year with one month on record: the eleven months before the first row are
+        // months nobody knows about, not months of nothing. 1,000 / 1, never 1,000 / 12 = 83.33.
+        var year = api.get("/api/v1/reports/over-time?months=12").json();
+        assertThat(money(year, "averageIncome")).isEqualByComparingTo("1000.00");
+        assertThat(money(year, "averageSpending")).isEqualByComparingTo("1300.00");
+        assertThat(year.get("summary").asText()).isEqualTo("Over the one full month on record, an average of "
             + "$1,000.00 came in and $1,300.00 went out each month, which is $300.00 more than came in.");
     }
 }

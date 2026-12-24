@@ -66,8 +66,8 @@ export class BudgetComponent {
   ];
 
   protected readonly targetColumns = ['category', 'entity', 'amount', 'from', 'to'];
-  protected readonly historyColumns = ['month', 'category', 'spent', 'target', 'remaining'];
-  protected readonly incomeColumns = ['month', 'category', 'received', 'expected'];
+  protected readonly historyColumns = ['category', 'spent', 'target', 'remaining'];
+  protected readonly incomeColumns = ['category', 'received', 'expected'];
   protected readonly categoryColumns = ['name', 'kind', 'actions'];
   /** The category being edited, and what has been typed or chosen so far. */
   protected readonly editing = signal<number | null>(null);
@@ -143,6 +143,28 @@ export class BudgetComponent {
     [...(this.spend.value() ?? [])]
       .filter((row) => row.categoryKind === 'income')
       .sort((a, b) => b.month.localeCompare(a.month)),
+  );
+
+  // One month at a time. Every month of every category in one table was 5,000px of rows with
+  // the month repeated down the side, and this month's figures were no easier to find than
+  // last spring's.
+  protected readonly historyMonth = signal<string | null>(null);
+
+  /** Months that have anything in them, newest first. */
+  protected readonly months = computed(() =>
+    [...new Set((this.spend.value() ?? []).map((row) => row.month))].sort((a, b) =>
+      b.localeCompare(a),
+    ),
+  );
+
+  protected readonly shownMonth = computed(() => this.historyMonth() ?? this.months()[0] ?? null);
+
+  protected readonly monthSpend = computed(() =>
+    this.recentSpend().filter((row) => row.month === this.shownMonth()),
+  );
+
+  protected readonly monthIncome = computed(() =>
+    this.recentIncome().filter((row) => row.month === this.shownMonth()),
   );
 
   constructor() {

@@ -14,10 +14,11 @@
   .pick {
     width: 120px;
   }
-}
 
-.wide {
-  width: min(260px, 100%);
+  // Inside .pickers so it outranks .pick: at 120px the label read "Set of bo".
+  .wide {
+    width: min(240px, 100%);
+  }
 }
 
 .standing {
@@ -37,8 +38,26 @@
   margin: 0 0 16px;
 }
 
+// Right-to-left only so that a chart wider than a phone opens on the newest months, which is
+// where the bars are; left-to-right it opened on a year-old run of empty space. The auto margin
+// keeps a chart narrower than its card against the left edge all the same.
 .chart-scroll {
   overflow-x: auto;
+  direction: rtl;
+
+  svg {
+    direction: ltr;
+    margin-right: auto;
+  }
+}
+
+// With room to spare the chart grows to use it instead of sitting in a corner of its card.
+@media (min-width: 900px) {
+  .chart-scroll svg {
+    width: 100%;
+    max-width: 860px;
+    height: auto;
+  }
 }
 
 .legend {

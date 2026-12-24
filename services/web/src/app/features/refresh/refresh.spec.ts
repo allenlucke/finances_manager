@@ -107,14 +107,12 @@ describe('RefreshComponent', () => {
   });
 
   it('with no accounts there is no request, only where to start', () => {
-    backend
-      .expectOne('/api/v1/refresh')
-      .flush({
-        due: false,
-        summary: 'There are no accounts to bring up to date.',
-        accounts: [],
-        prompt: null,
-      });
+    backend.expectOne('/api/v1/refresh').flush({
+      due: false,
+      summary: 'There are no accounts to bring up to date.',
+      accounts: [],
+      prompt: null,
+    });
     fixture.detectChanges();
     expect(text()).toContain('There are no accounts to bring up to date.');
     expect(text()).toContain('Add an account');

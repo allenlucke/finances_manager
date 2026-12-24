@@ -10,9 +10,13 @@
           }
         </mat-select>
       </mat-form-field>
-      <mat-form-field appearance="outline" class="pick wide">
+      <mat-form-field appearance="outline" class="pick wide" floatLabel="always">
         <mat-label>Set of books</mat-label>
-        <mat-select [ngModel]="entityId()" (ngModelChange)="setEntity($event)">
+        <mat-select
+          [ngModel]="entityId()"
+          (ngModelChange)="setEntity($event)"
+          [placeholder]="allBooksLabel(entities.value())"
+        >
           <mat-option [value]="null">{{ allBooksLabel(entities.value()) }}</mat-option>
           @for (e of entities.value() ?? []; track e.id) {
             <mat-option [value]="e.id">{{ booksLabel(e) }}</mat-option>

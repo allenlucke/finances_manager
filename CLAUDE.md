@@ -273,6 +273,14 @@ own, and is not part of the compose stack — Claude Code launches it.
 - **Passkey settings must reach the container.** `WEBAUTHN_RP_ID`, `WEBAUTHN_ALLOWED_ORIGINS` and
   `COOKIE_SECURE` are passed through compose and set per stack; the e2e stack on 4201 needs its
   own origins or no ceremony can succeed there.
+- **A screen is not checked until someone has looked at it on a phone.** Every suite was green
+  while the phone nav showed three overlapping links of twelve, the ledger hid its amounts behind a
+  sideways scroll, and money columns were left-aligned in every table (Material's cell rule
+  outranks `.amount`). Corrections to Material's own views live in `styles.scss`, because a
+  component-scoped rule never reaches them. A caution is amber (`--app-warn`); red is for a
+  failure, and the theme's green tertiary is never used to mean "attention". A table that cannot
+  fit a phone becomes a list there (the ledger) or drops its secondary columns, never a clipped
+  table.
 - **Browser tests run on their own stack, never the dev one.** `make e2e` builds a separate compose
   project (`finances-e2e`, ports 4201/8081) with its own volume, and Playwright's defaults point
   there. The suite truncates, and a truncate against a database in use destroys real statements with

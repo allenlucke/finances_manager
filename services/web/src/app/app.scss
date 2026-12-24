@@ -18,6 +18,26 @@
   overflow-x: auto;
 }
 
+.nav a {
+  // A shrinking link lets its label run under its neighbour.
+  flex: 0 0 auto;
+}
+
+.nav-menu {
+  display: none;
+}
+
+// Below this width the twelve links stop fitting beside the brand and the account button.
+@media (max-width: 1180px) {
+  .nav {
+    display: none;
+  }
+
+  .nav-menu {
+    display: inline-flex;
+  }
+}
+
 .nav .active {
   // Underline rather than a filled background: it survives both themes without a contrast fight.
   text-decoration: underline;

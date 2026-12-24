@@ -127,6 +127,37 @@ describe('BudgetComponent', () => {
     ).toEqual(['Salary']);
   });
 
+  it('shows one month of spending at a time, the newest first, and another when chosen', () => {
+    // Every month in one table was thousands of pixels of rows; this month was lost in it.
+    const row = (month: string, name: string, amount: number) => ({
+      month,
+      categoryId: name.length,
+      categoryName: name,
+      categoryKind: 'expense',
+      ledgerEntityId: 1,
+      netAmount: amount,
+      targetAmount: null,
+      remaining: null,
+      transactionCount: 1,
+    });
+    backend.expectOne('/api/v1/entities').flush([]);
+    backend.expectOne('/api/v1/categories').flush([]);
+    backend.expectOne('/api/v1/targets').flush([]);
+    backend
+      .expectOne((r) => r.url.startsWith('/api/v1/reports/spend-vs-target'))
+      .flush([row('2026-07-01', 'Fuel', 41.5), row('2026-08-01', 'Groceries', 152.25)]);
+    fixture.detectChanges();
+
+    expect(text()).toContain('$152.25');
+    expect(text()).not.toContain('$41.50');
+
+    component['historyMonth'].set('2026-07-01');
+    fixture.detectChanges();
+
+    expect(text()).toContain('$41.50');
+    expect(text()).not.toContain('$152.25');
+  });
+
   it('sends the chosen start date and cadence rather than a hidden first-of-month', () => {
     backend
       .expectOne('/api/v1/entities')

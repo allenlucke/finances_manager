@@ -57,9 +57,105 @@ table {
   white-space: nowrap;
 }
 
+// The category cell is two lines, not three: what it is, then whose books and the way out to
+// "transfer", both quieter. Stacked one per line they made every row of the ledger 90px tall.
 .inline-select {
+  display: block;
   font: var(--mat-sys-body-medium);
-  max-width: 180px;
+  max-width: 200px;
+
+  &.books {
+    display: inline-block;
+    width: 132px;
+    vertical-align: middle;
+    font: var(--mat-sys-body-small);
+    color: var(--mat-sys-on-surface-variant);
+  }
+}
+
+.mat-column-category {
+  min-width: 210px;
+  padding-top: 6px;
+  padding-bottom: 6px;
+
+  button {
+    --mat-button-text-container-height: 28px;
+    --mat-button-text-horizontal-padding: 8px;
+    font: var(--mat-sys-label-medium);
+    vertical-align: middle;
+  }
+}
+
+.mat-column-description {
+  min-width: 180px;
+}
+
+// On a phone the ledger is a list, not a table: what it was and how much on the first line,
+// when and where beneath, then the category. As a table it showed three columns of six and hid
+// the amounts behind a sideways scroll nobody would think to try.
+@media (max-width: 700px) {
+  .ledger {
+    display: block;
+
+    .mat-mdc-header-row {
+      // Still read out as column headers; only taken off the screen.
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+    }
+
+    tbody {
+      display: block;
+    }
+
+    .mat-mdc-row {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      gap: 2px 12px;
+      height: auto;
+      padding: 10px 0;
+      border-bottom: 1px solid var(--mat-sys-outline-variant);
+    }
+
+    .mat-mdc-cell {
+      border: 0;
+      padding: 0;
+      min-width: 0;
+      font-size: 0.875rem;
+    }
+
+    .mat-column-description {
+      grid-area: 1 / 1;
+      font-weight: 500;
+    }
+
+    .mat-column-amount {
+      grid-area: 1 / 2;
+    }
+
+    .mat-column-date {
+      grid-area: 2 / 1;
+      color: var(--mat-sys-on-surface-variant);
+      font-size: 0.8125rem;
+    }
+
+    .mat-column-account {
+      grid-area: 2 / 2;
+      text-align: right;
+      font-size: 0.8125rem;
+    }
+
+    .mat-column-category {
+      grid-area: 3 / 1 / auto / -1;
+    }
+
+    .mat-column-actions {
+      grid-area: 4 / 1 / auto / -1;
+      justify-self: end;
+    }
+  }
 }
 
 .transfer-icon {
@@ -131,6 +227,8 @@ table {
   padding: 8px 12px;
   border: 1px solid var(--mat-sys-outline-variant);
   border-radius: 8px;
+  // Without a ceiling the editor set the width of its table cell, and so of the whole table.
+  max-width: 560px;
 
   p {
     margin: 4px 0;
@@ -144,6 +242,7 @@ table {
 
   .split-part {
     display: flex;
+    flex-wrap: wrap;
     gap: 8px;
     align-items: center;
     margin: 4px 0;

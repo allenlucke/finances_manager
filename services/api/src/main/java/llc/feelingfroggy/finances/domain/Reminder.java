@@ -108,7 +108,7 @@ public class Reminder extends UserOwned {
             : days == 0 ? "due today"
             : days == 1 ? "due tomorrow"
             : "due in " + days + " days (" + dueOn + ")";
-        return title + (amount == null ? "" : " (" + amount.setScale(2, java.math.RoundingMode.HALF_UP) + ")") + ": " + when;
+        return title + (amount == null ? "" : " ($" + String.format(java.util.Locale.US, "%,.2f", amount) + ")") + ": " + when;
     }
 
     public void update(String title, String notes, LocalDate dueOn, String cadence, Integer leadDays,

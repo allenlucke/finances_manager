@@ -349,6 +349,18 @@ public class ReportController {
             },
             waitingArgs.toArray());
 
+        // A month before the first row on record is not a month of nothing; it is a month nobody
+        // knows about. Averaged in as zeros, five real months of $6,000 read as "$2,500 a month".
+        LocalDate firstRecord = jdbc.queryForObject(
+            "SELECT MIN(transaction_date) FROM v_transaction_resolved WHERE user_id = ? AND transaction_date < ?"
+                + entityClause,
+            LocalDate.class,
+            ledgerEntityId == null
+                ? new Object[] {currentUser.id(), thisMonth.plusMonths(1)}
+                : new Object[] {currentUser.id(), thisMonth.plusMonths(1), ledgerEntityId});
+        LocalDate recordsFrom = firstRecord == null ? null : firstRecord.withDayOfMonth(1);
+        int counted = 0;
+
         var rows = new java.util.ArrayList<MonthOverTime>();
         BigDecimal incomeSum = BigDecimal.ZERO;
         BigDecimal spendingSum = BigDecimal.ZERO;
@@ -359,7 +371,8 @@ public class ReportController {
             boolean complete = i < span;
             rows.add(new MonthOverTime(first.plusMonths(i), income[i], spending[i], income[i].subtract(spending[i]),
                 uncategorizedOut[i], uncategorizedIn[i], uncategorizedCount[i], complete));
-            if (complete) {
+            if (complete && recordsFrom != null && !first.plusMonths(i).isBefore(recordsFrom)) {
+                counted++;
                 incomeSum = incomeSum.add(income[i]);
                 spendingSum = spendingSum.add(spending[i]);
             }
@@ -367,11 +380,15 @@ public class ReportController {
             waitingIn = waitingIn.add(uncategorizedIn[i]);
             waiting += uncategorizedCount[i];
         }
-        BigDecimal n = BigDecimal.valueOf(span);
+        BigDecimal n = BigDecimal.valueOf(Math.max(counted, 1));
         BigDecimal averageIncome = incomeSum.divide(n, 2, java.math.RoundingMode.HALF_UP);
         BigDecimal averageSpending = spendingSum.divide(n, 2, java.math.RoundingMode.HALF_UP);
         BigDecimal averageKept = averageIncome.subtract(averageSpending);
-        String summary = "Over the last " + (span == 1 ? "full month" : span + " full months") + ", an average of "
+        String over = counted == span
+            ? "Over the last " + (span == 1 ? "full month" : span + " full months")
+            : "Over the " + (counted == 1 ? "one full month" : counted + " full months") + " on record";
+        String summary = counted == 0 ? "There is no full month on record yet, so there is no average to give."
+            : over + ", an average of "
             + dollars(averageIncome) + " came in and " + dollars(averageSpending) + " went out each month, "
             + (averageKept.signum() >= 0 ? "leaving " + dollars(averageKept) + "."
                 : "which is " + dollars(averageKept.negate()) + " more than came in.");

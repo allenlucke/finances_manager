@@ -1,6 +1,7 @@
 .grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(420px, 100%), 1fr));
+  // One column: at half a page the watchlist cut its own "Stop watching" off at the card edge.
+  grid-template-columns: minmax(0, 1fr);
   gap: 16px;
   align-items: start;
 }
@@ -52,5 +53,5 @@ table {
 
 // The fake-data notice shares the error box's shape but is a caution, not a failure.
 .state-error.fake {
-  border-left-color: var(--mat-sys-tertiary);
+  border-left-color: var(--app-warn);
 }

@@ -68,7 +68,7 @@
           <p class="state-error-inline" role="alert">{{ catalog.error() }}</p>
         }
         <form [formGroup]="form" (ngSubmit)="run()" class="stack">
-          <mat-form-field appearance="outline">
+          <mat-form-field appearance="outline" subscriptSizing="dynamic">
             <mat-label>Strategy</mat-label>
             <mat-select formControlName="kind">
               @for (c of catalog.value() ?? []; track c.kind) {
@@ -81,7 +81,7 @@
           }
           <div class="inline-form" [formGroup]="params">
             @for (p of current()?.params ?? []; track p.name) {
-              <mat-form-field appearance="outline" class="param">
+              <mat-form-field appearance="outline" subscriptSizing="dynamic" class="param">
                 <mat-label>{{ p.label }}</mat-label>
                 <input matInput [formControlName]="p.name" inputmode="decimal" />
                 <mat-hint>{{ p.description }}</mat-hint>
@@ -89,7 +89,7 @@
             }
           </div>
           <div class="inline-form">
-            <mat-form-field appearance="outline" class="symbol">
+            <mat-form-field appearance="outline" subscriptSizing="dynamic" class="symbol">
               <mat-label>Symbol</mat-label>
               <input
                 matInput
@@ -98,7 +98,7 @@
                 autocapitalize="characters"
               />
             </mat-form-field>
-            <mat-form-field appearance="outline" class="timeframe">
+            <mat-form-field appearance="outline" subscriptSizing="dynamic" class="timeframe">
               <mat-label>Bars</mat-label>
               <mat-select formControlName="timeframe">
                 @for (t of allowedTimeframes(); track t) {
@@ -106,29 +106,29 @@
                 }
               </mat-select>
             </mat-form-field>
-            <mat-form-field appearance="outline" class="date">
+            <mat-form-field appearance="outline" subscriptSizing="dynamic" class="date">
               <mat-label>From</mat-label>
               <input matInput type="date" formControlName="start" />
             </mat-form-field>
-            <mat-form-field appearance="outline" class="date">
+            <mat-form-field appearance="outline" subscriptSizing="dynamic" class="date">
               <mat-label>To</mat-label>
               <input matInput type="date" formControlName="end" />
             </mat-form-field>
           </div>
           <div class="inline-form">
-            <mat-form-field appearance="outline" class="cash">
+            <mat-form-field appearance="outline" subscriptSizing="dynamic" class="cash">
               <mat-label>Starting cash</mat-label>
               <input matInput formControlName="initialCash" inputmode="decimal" />
             </mat-form-field>
-            <mat-form-field appearance="outline" class="small-field">
+            <mat-form-field appearance="outline" subscriptSizing="dynamic" class="small-field">
               <mat-label>Slippage (bps)</mat-label>
               <input matInput formControlName="slippageBps" inputmode="decimal" />
             </mat-form-field>
-            <mat-form-field appearance="outline" class="small-field">
+            <mat-form-field appearance="outline" subscriptSizing="dynamic" class="small-field">
               <mat-label>Commission</mat-label>
               <input matInput formControlName="commission" inputmode="decimal" />
             </mat-form-field>
-            <mat-form-field appearance="outline" class="small-field">
+            <mat-form-field appearance="outline" subscriptSizing="dynamic" class="small-field">
               <mat-label>Held out</mat-label>
               <input matInput formControlName="outOfSampleFraction" inputmode="decimal" />
               <mat-hint>fraction of the period</mat-hint>
@@ -426,15 +426,15 @@
         }
 
         <form [formGroup]="saveForm" (ngSubmit)="saveShown()" class="inline-form save">
-          <mat-form-field appearance="outline" class="name">
+          <mat-form-field appearance="outline" subscriptSizing="dynamic" class="name">
             <mat-label>Save this rule as</mat-label>
             <input matInput formControlName="name" />
           </mat-form-field>
-          <mat-form-field appearance="outline" class="small-field">
+          <mat-form-field appearance="outline" subscriptSizing="dynamic" class="small-field">
             <mat-label>Shares per signal</mat-label>
             <input matInput formControlName="quantity" inputmode="decimal" />
           </mat-form-field>
-          <mat-form-field appearance="outline" class="name">
+          <mat-form-field appearance="outline" subscriptSizing="dynamic" class="name">
             <mat-label>Notes</mat-label>
             <input matInput formControlName="notes" placeholder="why you might trust it" />
           </mat-form-field>

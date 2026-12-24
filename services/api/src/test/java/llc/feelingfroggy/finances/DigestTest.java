@@ -83,7 +83,7 @@ class DigestTest extends PostgresIntegrationTest {
 
         assertThat(items).extracting(i -> i.get("text").asText()).containsExactly(
             "Pay the card: overdue by 3 days",
-            "Estimated taxes (1200.00): due in 2 days (" + today.plusDays(2) + ")");
+            "Estimated taxes ($1,200.00): due in 2 days (" + today.plusDays(2) + ")");
         assertThat(items.get(0).get("severity").asText()).isEqualTo("high");
         assertThat(items.get(1).get("link").asText()).isEqualTo("/dashboard");
 

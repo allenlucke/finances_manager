@@ -7,7 +7,8 @@
 
 @media (max-width: 960px) {
   .grid {
-    grid-template-columns: 1fr;
+    // minmax(0, …): a bare 1fr grows to its widest table and pushed the page sideways on a phone.
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 
@@ -68,4 +69,9 @@ table {
     border: 1px solid var(--mat-sys-outline);
     border-radius: 4px;
   }
+}
+
+.month-pick {
+  width: min(240px, 100%);
+  margin-bottom: 8px;
 }

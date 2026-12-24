@@ -60,7 +60,7 @@ mat-card {
 .due-mark {
   padding: 0 6px;
   border-radius: 4px;
-  background: var(--mat-sys-tertiary-container);
-  color: var(--mat-sys-on-tertiary-container);
+  background: var(--app-warn-container);
+  color: var(--app-on-warn-container);
   font: var(--mat-sys-label-medium);
 }

@@ -15,7 +15,9 @@
 
 .grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(460px, 100%), 1fr));
+  // One column: side by side, the recurring table had half a page for seven columns, so names
+  // wrapped to six lines and the columns after "Next" were off the edge.
+  grid-template-columns: minmax(0, 1fr);
   gap: 16px;
   align-items: start;
 }
@@ -25,7 +27,7 @@
 }
 
 .doubt {
-  border-left: 3px solid var(--mat-sys-tertiary);
+  border-left: 3px solid var(--app-warn);
 }
 
 .plain-list {

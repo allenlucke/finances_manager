@@ -291,8 +291,21 @@
       } @else if (spend.value() && recentSpend().length === 0) {
         <p class="muted">Nothing categorized yet.</p>
       } @else if (spend.value()) {
-        <div class="table-scroll">
-          <table mat-table [dataSource]="recentSpend()">
+        <mat-form-field appearance="outline" subscriptSizing="dynamic" class="month-pick">
+          <mat-label>Month</mat-label>
+          <mat-select [value]="shownMonth()" (valueChange)="historyMonth.set($event)">
+            @for (month of months(); track month) {
+              <mat-option [value]="month">{{ monthLabel(month) }}</mat-option>
+            }
+          </mat-select>
+        </mat-form-field>
+        @if (monthSpend().length === 0) {
+          <p class="muted">
+            Nothing was spent under a category in {{ monthLabel(shownMonth()!) }}.
+          </p>
+        }
+        <div class="table-scroll" [hidden]="monthSpend().length === 0">
+          <table mat-table [dataSource]="monthSpend()">
             <tr mat-header-row *matHeaderRowDef="historyColumns"></tr>
             <tr mat-row *matRowDef="let row; columns: historyColumns"></tr>
 
@@ -326,17 +339,18 @@
     </mat-card-content>
   </mat-card>
 
-  @if (recentIncome().length) {
+  @if (monthIncome().length) {
     <mat-card class="history-card">
       <mat-card-header>
         <mat-card-title><h2 class="card-title">Income by month</h2></mat-card-title>
         <mat-card-subtitle
-          >Received against what was expected, where a target is set</mat-card-subtitle
+          >{{ monthLabel(shownMonth()!) }}: received against what was expected, where a target is
+          set</mat-card-subtitle
         >
       </mat-card-header>
       <mat-card-content>
         <div class="table-scroll">
-          <table mat-table [dataSource]="recentIncome()">
+          <table mat-table [dataSource]="monthIncome()">
             <tr mat-header-row *matHeaderRowDef="incomeColumns"></tr>
             <tr mat-row *matRowDef="let row; columns: incomeColumns"></tr>
 

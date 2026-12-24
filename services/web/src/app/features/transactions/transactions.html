@@ -141,9 +141,9 @@
         }
       </form>
       <form [formGroup]="filter" class="range">
-        <mat-form-field appearance="outline">
+        <mat-form-field appearance="outline" floatLabel="always">
           <mat-label>Show</mat-label>
-          <mat-select formControlName="accountId">
+          <mat-select formControlName="accountId" placeholder="Every account">
             <mat-option [value]="null">Every account</mat-option>
             @for (account of accountList(); track account.id) {
               <mat-option [value]="account.id">{{ account.name }}</mat-option>
@@ -166,7 +166,7 @@
         <p class="muted">Nothing in this date range.</p>
       } @else if (ledger.value()) {
         <div class="table-scroll">
-          <table mat-table [dataSource]="rows()">
+          <table mat-table class="ledger" [dataSource]="rows()">
             <tr mat-header-row *matHeaderRowDef="columns"></tr>
             <tr mat-row *matRowDef="let row; columns: columns"></tr>
 
@@ -401,6 +401,7 @@
                 } @else {
                   <mat-select
                     class="inline-select"
+                    placeholder="Uncategorized"
                     [value]="row.categoryId"
                     (valueChange)="recategorize(row, $event)"
                     [attr.aria-label]="'Category for ' + row.description"

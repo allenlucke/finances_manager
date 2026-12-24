@@ -1,5 +1,7 @@
 import { Component, computed, inject } from '@angular/core';
-import { RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
+import { toSignal } from '@angular/core/rxjs-interop';
+import { NavigationEnd, Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
+import { filter, map } from 'rxjs';
 import { MatButtonModule } from '@angular/material/button';
 import { MatIconModule } from '@angular/material/icon';
 import { MatMenuModule } from '@angular/material/menu';
@@ -30,6 +32,36 @@ import { Auth } from './core/auth';
 })
 export class App {
   private readonly auth = inject(Auth);
+  private readonly router = inject(Router);
+
+  /** One list for the wide strip and the narrow menu, so the two can never disagree. */
+  protected readonly links = [
+    { path: '/dashboard', label: 'Dashboard' },
+    { path: '/transactions', label: 'Transactions' },
+    { path: '/accounts', label: 'Accounts' },
+    { path: '/budget', label: 'Budget' },
+    { path: '/giving', label: 'Giving' },
+    { path: '/cashflow', label: 'Cash flow' },
+    { path: '/reports', label: 'Year' },
+    { path: '/trends', label: 'Over time' },
+    { path: '/markets', label: 'Markets' },
+    { path: '/strategies', label: 'Strategies' },
+    { path: '/new-files', label: 'New files' },
+    { path: '/import', label: 'Import' },
+  ];
+
+  private readonly url = toSignal(
+    this.router.events.pipe(
+      filter((event) => event instanceof NavigationEnd),
+      map((event) => event.urlAfterRedirects),
+    ),
+    { initialValue: this.router.url },
+  );
+
+  /** What the narrow menu button says: the page you are on, or "Menu" where no link leads. */
+  protected readonly currentLabel = computed(
+    () => this.links.find((link) => this.url().startsWith(link.path))?.label ?? 'Menu',
+  );
 
   protected readonly state = this.auth.state;
   protected readonly user = this.auth.user;

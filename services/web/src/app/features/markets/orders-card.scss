@@ -73,5 +73,5 @@ tr.done {
 
 // The off notice shares the error box's shape: it is the expected state, but the person must see it.
 .state-error.off {
-  border-left-color: var(--mat-sys-tertiary);
+  border-left-color: var(--app-warn);
 }

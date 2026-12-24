@@ -1,3 +1,9 @@
+.grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+}
+
 .upload {
   display: flex;
   flex-wrap: wrap;
@@ -54,12 +60,12 @@ table {
 // A skipped row is not a failure, but it is not nothing either — it needs the user to create or
 // link an account before the data will land.
 .attention {
-  color: var(--mat-sys-tertiary);
+  color: var(--app-warn);
 }
 
 .note {
   margin-top: 8px;
-  border-left: 4px solid var(--mat-sys-tertiary);
+  border-left: 4px solid var(--app-warn);
 }
 
 .unlinked {
