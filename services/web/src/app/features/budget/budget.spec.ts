@@ -101,6 +101,22 @@ describe('BudgetComponent', () => {
     expect(setTarget?.disabled).toBe(true);
     expect(text()).toContain('No targets set');
     expect(text()).toContain('No categories yet');
+    expect(text()).toContain('so add a category first');
+    expect(text()).not.toContain('Could not load the sets of books');
+  });
+
+  it('says why there is no set of books to choose when they could not be loaded', () => {
+    backend.expectOne('/api/v1/entities').flush(null, { status: 500, statusText: 'Error' });
+    backend
+      .expectOne('/api/v1/categories')
+      .flush([{ id: 1, name: 'Groceries', kind: 'expense', parentId: null, active: true }]);
+    backend.expectOne('/api/v1/targets').flush([]);
+    backend.expectOne((r) => r.url.startsWith('/api/v1/reports/spend-vs-target')).flush([]);
+    fixture.detectChanges();
+
+    const alert = (fixture.nativeElement as HTMLElement).querySelector('[role=alert]');
+    expect(alert?.textContent).toContain('Could not load the sets of books.');
+    expect(text()).not.toContain('so add a category first');
   });
 
   it('a failed spending request is a sentence, not "nothing categorized yet"', () => {

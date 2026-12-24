@@ -345,6 +345,11 @@ body {
     padding: 16px 8px 48px;
   }
 
+  // Pickers that wrapped under the title: a field's label rides on its top edge and touched it.
+  .page-head {
+    row-gap: 1rem;
+  }
+
   .mat-mdc-card .mat-mdc-card-header {
     padding-left: 12px;
     padding-right: 12px;

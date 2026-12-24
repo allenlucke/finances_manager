@@ -270,4 +270,19 @@ describe('MarketsComponent', () => {
     expect(text()).toContain('Could not load quotes');
     expect(text()).not.toContain('Nothing watched yet');
   });
+
+  it('says so when the watchlist failed, because a symbol cannot be taken off it', () => {
+    answerAll({
+      '/api/v1/market/quotes': { body: [aapl] },
+      '/api/v1/market/watchlist': { body: null, status: 500 },
+    });
+    fixture.detectChanges();
+
+    expect(text()).toContain('AAPL');
+    expect(text()).toContain('Could not load the watchlist.');
+    const stop = [...(fixture.nativeElement as HTMLElement).querySelectorAll('button')].find((b) =>
+      b.textContent?.includes('Stop watching'),
+    );
+    expect(stop?.disabled).toBe(true);
+  });
 });

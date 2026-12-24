@@ -23,10 +23,18 @@ export function money(value: number | null | undefined): string {
 
 /** Class name carrying the sign, paired with the leading "-" rather than replacing it. */
 export function amountClass(value: number | null | undefined): string {
-  if (value === null || value === undefined || value === 0) {
-    return 'amount';
+  return `amount ${toneClass(value)}`.trim();
+}
+
+/**
+ * The colour alone, for a headline figure that is not in a column. Nothing is neither good nor bad:
+ * a new account's screens said $0.00 spent in red and $0.00 earned in green.
+ */
+export function toneClass(value: number | null | undefined): string {
+  if (!value) {
+    return '';
   }
-  return value < 0 ? 'amount amount--negative' : 'amount amount--positive';
+  return value < 0 ? 'amount--negative' : 'amount--positive';
 }
 
 /**

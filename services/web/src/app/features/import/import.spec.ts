@@ -420,4 +420,31 @@ describe('ImportComponent', () => {
     expect(text()).not.toContain('set aside for later');
     expect(text()).not.toContain('Bring back');
   });
+
+  it('a new account is told what each list is for, with no score of nothing', () => {
+    const text = () =>
+      ((fixture.nativeElement as HTMLElement).textContent ?? '').replace(/\s+/g, ' ');
+    const score = (applied: number) => ({
+      applied,
+      accepted: 0,
+      corrected: 0,
+      waiting: 0,
+      precisionPct: null,
+    });
+    component['stats'].value.set(score(0));
+    fixture.detectChanges();
+    expect(text()).toContain('No imports yet. Each file you bring in is listed here');
+    expect(text()).toContain('Nothing waiting. Imported transactions that need a category');
+    expect(text()).not.toContain('So far:');
+
+    component['stats'].value.set(score(3));
+    fixture.detectChanges();
+    expect(text()).toContain('So far: 3 applied automatically');
+
+    component['stats'].value.set(null);
+    component['stats'].error.set('Could not load how the suggestions have done.');
+    fixture.detectChanges();
+    expect(text()).toContain('Could not load how the suggestions have done.');
+    expect(text()).not.toContain('So far:');
+  });
 });

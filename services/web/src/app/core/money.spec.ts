@@ -9,6 +9,7 @@ import {
   shortDate,
   shortMoment,
   today,
+  toneClass,
 } from './money';
 
 describe('money formatting', () => {
@@ -105,5 +106,13 @@ describe('money formatting', () => {
     expect(duration('PT1H')).toBe('1 hour');
     expect(duration('PT1H30M')).toBe('1 hour 30 minutes');
     expect(duration('whenever')).toBe('whenever');
+  });
+
+  it('gives nothing no colour: it is neither good nor bad', () => {
+    expect(toneClass(-0.01)).toBe('amount--negative');
+    expect(toneClass(0.01)).toBe('amount--positive');
+    for (const nothing of [0, -0, null, undefined]) {
+      expect(toneClass(nothing)).toBe('');
+    }
   });
 });

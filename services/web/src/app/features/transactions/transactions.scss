@@ -68,6 +68,19 @@ table {
   width: 100%;
 }
 
+// The list opened straight against its own button, and each Restore against the next.
+.deleted {
+  .table-scroll,
+  p {
+    margin-top: 12px;
+  }
+
+  .mat-mdc-cell {
+    padding-top: 4px;
+    padding-bottom: 4px;
+  }
+}
+
 .nowrap {
   white-space: nowrap;
 }

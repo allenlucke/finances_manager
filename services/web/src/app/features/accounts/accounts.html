@@ -21,7 +21,10 @@
         @if (accounts.error()) {
           <p class="state-error-inline" role="alert">{{ accounts.error() }}</p>
         } @else if (accounts.isEmpty()) {
-          <p class="muted">No accounts yet.</p>
+          <p class="muted">
+            No accounts yet. Add your first with the form on this page; its balance and your net
+            worth show here.
+          </p>
         } @else if (accounts.value()) {
           <div class="table-scroll">
             <table mat-table class="phone-list" [dataSource]="accounts.value()!">

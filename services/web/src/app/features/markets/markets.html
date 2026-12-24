@@ -97,6 +97,11 @@
           </button>
         </form>
 
+        @if (watchlist.error()) {
+          <p class="state-error-inline" role="alert">
+            {{ watchlist.error() }} Nothing can be taken off it until it loads.
+          </p>
+        }
         @if (quotes.error()) {
           <p class="state-error-inline" role="alert">{{ quotes.error() }}</p>
         } @else if (quotes.isEmpty()) {
@@ -154,6 +159,7 @@
                       mat-button
                       type="button"
                       (click)="unwatch(row)"
+                      [disabled]="watchlist.error() !== null"
                       [attr.aria-label]="'Stop watching ' + row.symbol"
                     >
                       Stop watching
@@ -216,7 +222,7 @@
         @if (alerts.error()) {
           <p class="state-error-inline" role="alert">{{ alerts.error() }}</p>
         } @else if (alerts.isEmpty()) {
-          <p class="muted">No alerts yet.</p>
+          <p class="muted">No alerts yet. Set one above to be told when a price crosses a line.</p>
         } @else if (alerts.value()) {
           <div class="table-scroll">
             <table mat-table class="phone-list" [dataSource]="alerts.value()!">
@@ -295,7 +301,7 @@
       <mat-card-title><h2 class="card-title">Holdings at last quote</h2></mat-card-title>
       <mat-card-subtitle>
         Two values per position: what the positions file said, and what the latest quote implies.
-        Balances and net worth use the first — a quote is a moment.
+        Balances and net worth use the first; a quote is a moment.
       </mat-card-subtitle>
     </mat-card-header>
     <mat-card-content>
@@ -370,7 +376,7 @@
       @if (events.error()) {
         <p class="state-error-inline" role="alert">{{ events.error() }}</p>
       } @else if (events.isEmpty()) {
-        <p class="muted">No alert has fired yet.</p>
+        <p class="muted">No alert has fired yet. Each one is kept here when it does.</p>
       } @else if (events.value()) {
         <div class="table-scroll">
           <table mat-table class="phone-list" [dataSource]="events.value()!">

@@ -36,6 +36,11 @@ p {
   margin: 0;
 }
 
+// The message sat on the first field's outline.
+p + .add {
+  margin-top: 16px;
+}
+
 .rename {
   display: flex;
   flex: 1;

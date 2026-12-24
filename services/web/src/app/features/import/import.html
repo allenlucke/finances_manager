@@ -56,7 +56,7 @@
       <mat-card-header>
         <mat-card-title><h2 class="card-title">Brokerage positions</h2></mat-card-title>
         <mat-card-subtitle>
-          A holdings snapshot, not a statement — it records what you own, not money moving
+          A holdings snapshot, not a statement: it records what you own, not money moving
         </mat-card-subtitle>
       </mat-card-header>
       <mat-card-content>
@@ -186,7 +186,7 @@
         @if (reviewTotal() > review().length) {
           Showing {{ review().length }} of {{ reviewTotal() }} —
         }
-        Card payments and transfers are not listed — they are not spending
+        Card payments and transfers are not listed; they are not spending
         @if (asideCount() > 0) {
           · {{ asideCount() }} set aside for later, shown last
         }
@@ -205,7 +205,7 @@
           Suggest categories
         </button>
         @if (stats.value(); as s) {
-          @if (s.precisionPct !== undefined) {
+          @if (s.precisionPct !== undefined && s.applied + s.accepted + s.corrected > 0) {
             <span class="muted small">
               So far: {{ s.applied }} applied automatically, {{ s.accepted }} accepted,
               {{ s.corrected }} corrected
@@ -214,12 +214,17 @@
               }
             </span>
           }
+        } @else if (stats.error()) {
+          <span class="state-error-inline small" role="alert">{{ stats.error() }}</span>
         }
       </div>
       @if (reviewPage.error()) {
         <p class="state-error-inline" role="alert">{{ reviewPage.error() }}</p>
       } @else if (reviewPage.value() && review().length === 0) {
-        <p class="muted">Nothing waiting. <a routerLink="/dashboard">Back to the dashboard</a>.</p>
+        <p class="muted">
+          Nothing waiting. Imported transactions that need a category are listed here.
+          <a routerLink="/dashboard">Back to the dashboard</a>.
+        </p>
       } @else if (reviewPage.value()) {
         <div class="table-scroll">
           <table mat-table class="phone-list" [dataSource]="review()">
@@ -356,7 +361,9 @@
       @if (batches.error()) {
         <p class="state-error-inline" role="alert">{{ batches.error() }}</p>
       } @else if (batches.isEmpty()) {
-        <p class="muted">No imports yet.</p>
+        <p class="muted">
+          No imports yet. Each file you bring in is listed here with what it added.
+        </p>
       } @else if (batches.value()) {
         <div class="table-scroll">
           <table mat-table class="phone-list" [dataSource]="batches.value()!">

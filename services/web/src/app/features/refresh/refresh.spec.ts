@@ -115,6 +115,7 @@ describe('RefreshComponent', () => {
     });
     fixture.detectChanges();
     expect(text()).toContain('There are no accounts to bring up to date.');
+    expect(text()).toContain('which accounts are due for a new statement');
     expect(text()).toContain('Add an account');
     expect((fixture.nativeElement as HTMLElement).querySelector('textarea')).toBeNull();
     expect(text()).not.toContain('Copy the request');

@@ -86,7 +86,9 @@
       @if (reminders.error()) {
         <p class="state-error-inline" role="alert">{{ reminders.error() }}</p>
       } @else if (reminders.isEmpty()) {
-        <p class="muted">No reminders yet.</p>
+        <p class="muted">
+          No reminders yet. Add a bill or a renewal above to be told before it is due.
+        </p>
       } @else if (reminders.value()) {
         <ul class="list">
           @for (r of active(); track r.id) {

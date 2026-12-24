@@ -63,8 +63,15 @@ tr.missing {
   font: var(--mat-sys-body-small);
 }
 
-.failed {
-  color: var(--mat-sys-error);
+// Something to look at, not something that failed.
+.caution {
+  color: var(--app-warn);
+}
+
+// Names run to three lines here, and at Material's zero they touched the lines between rows.
+.mat-mdc-cell {
+  padding-top: 6px;
+  padding-bottom: 6px;
 }
 
 .muted-list {

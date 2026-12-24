@@ -136,13 +136,13 @@ describe('CashflowComponent', () => {
     expect(text()).toContain('Oct 15, 2026');
     // One way of writing a date: no ISO date is left anywhere on the screen.
     expect(text()).not.toMatch(/\d{4}-\d{2}-\d{2}/);
-    expect(text()).toContain('missing — expected around Jul 3, 2026, not seen since Jun 3, 2026');
+    expect(text()).toContain('missing: expected around Jul 3, 2026, not seen since Jun 3, 2026');
     expect(text()).toContain('varies');
     expect(text()).toContain('CITY POWER was $310.00 on Sep 20, 2026, usually about $120.00');
     expect(text()).toContain('-$135.49');
     expect(text()).toContain('1 missing');
     // A charge that stopped is said to have stopped, and is not counted as missing.
-    expect(text()).toContain('stopped — last seen Mar 10, 2026');
+    expect(text()).toContain('stopped: last seen Mar 10, 2026');
     expect(text()).not.toContain('2 missing');
     expect(text()).toContain('2.7 weeks');
     expect(text()).toContain(
@@ -203,5 +203,41 @@ describe('CashflowComponent', () => {
 
     expect(text()).toContain('Could not read the ledger for recurring charges');
     expect(text()).not.toContain('No recurring charges found yet');
+  });
+
+  it('puts what went missing first and what stopped last, neither with a next date that has gone by', () => {
+    // By next date, as the server sends them, the one that stopped longest ago is at the top.
+    const [netflix, gym, reader, power] = report.series;
+    flush({ ...report, series: [reader, gym, netflix, power] });
+    fixture.detectChanges();
+
+    const rows = [
+      ...(fixture.nativeElement as HTMLElement).querySelectorAll('tr.mat-mdc-row:has(strong)'),
+    ];
+    expect(rows.map((r) => r.querySelector('strong')?.textContent)).toEqual([
+      'PLANET FITNESS',
+      'NETFLIX.COM',
+      'CITY POWER',
+      'WEEKLY READER',
+    ]);
+    const next = rows.map((r) => r.querySelector('.mat-column-next')?.textContent?.trim());
+    expect(next).toEqual(['—', 'Oct 15, 2026', 'Oct 20, 2026', '—']);
+    // Something to look at is a caution; red is for a failure.
+    const status = (i: number) => rows[i].querySelector('.mat-column-status')!.classList;
+    expect(status(0)).toContain('caution');
+    expect(status(1)).not.toContain('caution');
+    expect(status(3)).not.toContain('caution');
+    expect(text()).toContain('4 found · 1 missing · 1 stopped');
+  });
+
+  it('a new account has no red or green nothings', () => {
+    const none = { series: [], upcoming: [], anomalies: [], muted: [] };
+    flush({ ...report, ...none, expectedOut: 0, monthlyRecurringOut: 0, runwayWeeks: null });
+    fixture.detectChanges();
+
+    expect(text()).toContain('$0.00');
+    expect(
+      (fixture.nativeElement as HTMLElement).querySelector('.amount--negative, .amount--positive'),
+    ).toBeNull();
   });
 });

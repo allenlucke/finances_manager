@@ -123,7 +123,10 @@
           </figure>
         }
         @if (months().length === 0) {
-          <p class="muted">Nothing is on record for these books in these months.</p>
+          <p class="muted">
+            Nothing is on record for these books in these months. Bring in a statement on the
+            <a routerLink="/import">Import</a> screen, or pick another set of books.
+          </p>
         } @else {
           <div class="table-scroll">
             <table mat-table [dataSource]="months()">
@@ -176,7 +179,10 @@
       </mat-card-header>
       <mat-card-content>
         @if (r.categories.length === 0) {
-          <p class="muted">Nothing is categorized in these months yet.</p>
+          <p class="muted">
+            Nothing is categorized in these months yet. Once it is, pick a category here to see it
+            month by month.
+          </p>
         } @else {
           <mat-form-field appearance="outline" class="wide">
             <mat-label>Category</mat-label>

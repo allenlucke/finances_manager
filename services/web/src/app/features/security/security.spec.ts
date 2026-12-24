@@ -49,7 +49,8 @@ describe('SecurityComponent', () => {
     await settle();
     fixture.detectChanges();
 
-    expect(text()).toContain('Could not check which passkeys are registered');
+    // Once: the card used to say it as its subtitle and again underneath.
+    expect(text().split('Could not check which passkeys are registered')).toHaveLength(2);
     expect(text()).not.toContain('Passphrase only');
     expect(text()).not.toContain('No passkeys registered');
   });

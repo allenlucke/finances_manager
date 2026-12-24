@@ -26,13 +26,15 @@
       <mat-card>
         <mat-card-content>
           <div class="muted">Expected out, next {{ r.days }} days</div>
-          <div class="headline amount--negative">{{ money(-r.expectedOut) }}</div>
+          <div class="headline" [class]="toneClass(-r.expectedOut)">
+            {{ money(-r.expectedOut) }}
+          </div>
         </mat-card-content>
       </mat-card>
       <mat-card>
         <mat-card-content>
           <div class="muted">Expected in</div>
-          <div class="headline amount--positive">{{ money(r.expectedIn) }}</div>
+          <div class="headline" [class]="toneClass(r.expectedIn)">{{ money(r.expectedIn) }}</div>
         </mat-card-content>
       </mat-card>
       <mat-card>
@@ -50,10 +52,7 @@
       <mat-card>
         <mat-card-content>
           <div class="muted">Net of the two</div>
-          <div
-            class="headline"
-            [class]="(net() ?? 0) < 0 ? 'amount--negative' : 'amount--positive'"
-          >
+          <div class="headline" [class]="toneClass(net())">
             {{ money(net()) }}
           </div>
           <div class="muted small">From recurring items only; one-off spending is not in it.</div>
@@ -137,6 +136,9 @@
             @if (missing().length) {
               · {{ missing().length }} missing
             }
+            @if (ended().length) {
+              · {{ ended().length }} stopped
+            }
           </mat-card-subtitle>
         </mat-card-header>
         <mat-card-content>
@@ -147,7 +149,7 @@
             </p>
           } @else {
             <div class="table-scroll">
-              <table mat-table class="phone-list" [dataSource]="r.series">
+              <table mat-table class="phone-list" [dataSource]="series()">
                 <tr mat-header-row *matHeaderRowDef="seriesColumns"></tr>
                 <tr
                   mat-row
@@ -190,8 +192,14 @@
                 </ng-container>
                 <ng-container matColumnDef="next">
                   <th mat-header-cell *matHeaderCellDef>Next</th>
-                  <td mat-cell *matCellDef="let row" class="nowrap cell-side" data-label="Next">
-                    {{ shortDate(row.nextExpected) }}
+                  <td
+                    mat-cell
+                    *matCellDef="let row"
+                    class="nowrap cell-side"
+                    [class.cell-none]="lapsed(row)"
+                    data-label="Next"
+                  >
+                    {{ lapsed(row) ? '—' : shortDate(row.nextExpected) }}
                   </td>
                 </ng-container>
                 <ng-container matColumnDef="status">
@@ -200,7 +208,8 @@
                     mat-cell
                     *matCellDef="let row"
                     class="cell-line"
-                    [class.failed]="row.status === 'missing'"
+                    [class.caution]="row.status === 'missing'"
+                    [class.muted]="row.status === 'ended'"
                   >
                     {{ statusWords(row) }}
                   </td>

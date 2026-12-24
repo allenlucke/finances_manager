@@ -6,7 +6,7 @@ import { MatIconModule } from '@angular/material/icon';
 import { MatTableModule } from '@angular/material/table';
 import { ApiClient } from '../../core/api';
 import { LoadState } from '../../core/load-state';
-import { money, shortDate } from '../../core/money';
+import { money, shortDate, toneClass } from '../../core/money';
 import { CashflowReport, RecurringSeries } from '../../core/models';
 
 /**
@@ -29,6 +29,7 @@ export class CashflowComponent {
   protected readonly days = signal(30);
   protected readonly money = money;
   protected readonly shortDate = shortDate;
+  protected readonly toneClass = toneClass;
 
   protected readonly upcomingColumns = ['date', 'what', 'account', 'amount'];
   protected readonly seriesColumns = [
@@ -44,6 +45,18 @@ export class CashflowComponent {
   protected readonly missing = computed(() =>
     (this.report.value()?.series ?? []).filter((s) => s.status === 'missing'),
   );
+  protected readonly ended = computed(() =>
+    (this.report.value()?.series ?? []).filter((s) => s.status === 'ended'),
+  );
+  /**
+   * What needs a person first, what has stopped last. By next date alone, a charge that stopped
+   * months ago stayed at the top for a year, above the one that went missing last week.
+   */
+  protected readonly series = computed(() => {
+    const rank = (s: RecurringSeries) =>
+      s.status === 'missing' ? 0 : s.status === 'ended' ? 2 : 1;
+    return [...(this.report.value()?.series ?? [])].sort((a, b) => rank(a) - rank(b));
+  });
   protected readonly net = computed(() => {
     const r = this.report.value();
     return r ? r.expectedIn - r.expectedOut : null;
@@ -82,12 +95,17 @@ export class CashflowComponent {
     return direction === 'debit' ? -amount : amount;
   }
 
+  /** A date that has gone by is not the next one; the status says when it was expected. */
+  protected lapsed(s: RecurringSeries): boolean {
+    return s.status === 'missing' || s.status === 'ended';
+  }
+
   protected statusWords(s: RecurringSeries): string {
     switch (s.status) {
       case 'missing':
-        return `missing — expected around ${shortDate(s.nextExpected)}, not seen since ${shortDate(s.lastDate)}`;
+        return `missing: expected around ${shortDate(s.nextExpected)}, not seen since ${shortDate(s.lastDate)}`;
       case 'ended':
-        return `stopped — last seen ${shortDate(s.lastDate)}`;
+        return `stopped: last seen ${shortDate(s.lastDate)}`;
       case 'upcoming':
         return 'due soon';
       default:

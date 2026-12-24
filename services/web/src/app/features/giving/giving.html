@@ -152,6 +152,12 @@
         @if (categories.error()) {
           <p class="state-error-inline" role="alert">{{ categories.error() }}</p>
         } @else {
+          @if (categories.isEmpty()) {
+            <p class="muted">
+              A plan needs a category for your pay and one for giving, and there are none yet. Add
+              them on the <a routerLink="/budget">Budget</a> screen.
+            </p>
+          }
           <form (ngSubmit)="save()">
             <mat-form-field appearance="outline" class="narrow">
               <mat-label>Share, percent</mat-label>

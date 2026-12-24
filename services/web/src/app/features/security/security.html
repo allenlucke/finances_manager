@@ -4,13 +4,12 @@
     <mat-card-header>
       <mat-card-title><h2 class="card-title">Passkeys</h2></mat-card-title>
       <mat-card-subtitle>
-        @if (loadError()) {
-          <span class="state-error-inline">{{ loadError() }}</span>
-        } @else if (checking()) {
+        <!-- When it could not be checked the card says so once, below. -->
+        @if (checking()) {
           Checking which passkeys are registered…
-        } @else if (twoFactor()) {
+        } @else if (!loadError() && twoFactor()) {
           Passphrase and a passkey are both required
-        } @else {
+        } @else if (!loadError()) {
           Passphrase only
         }
       </mat-card-subtitle>
@@ -27,7 +26,7 @@
       @if (!twoFactor() && !loadError() && !checking()) {
         <p class="muted">
           Adding a passkey turns on two-factor sign-in for this account immediately. A passkey is
-          phishing-resistant — unlike a code from an app, it cannot be handed to a fake site.
+          phishing-resistant: unlike a code from an app, it cannot be handed to a fake site.
         </p>
       }
 
@@ -36,7 +35,7 @@
       } @else if (checking()) {
         <p class="muted">Checking…</p>
       } @else if (registered().length === 0) {
-        <p class="muted">No passkeys registered.</p>
+        <p class="muted">No passkeys registered. Add one below.</p>
       } @else {
         <div class="table-scroll">
           <table mat-table class="phone-list" [dataSource]="registered()">
@@ -73,9 +72,9 @@
                    host, and "will I lose this if I lose the device" is the whole column. -->
               <td mat-cell *matCellDef="let row" class="muted" data-label="Synced:">
                 @if (row.backedUp) {
-                  yes — in a keychain, so losing this device does not lose it
+                  yes, in a keychain, so losing this device does not lose it
                 } @else {
-                  no — bound to this device, so losing it loses this passkey
+                  no, bound to this device, so losing it loses this passkey
                 }
               </td>
             </ng-container>

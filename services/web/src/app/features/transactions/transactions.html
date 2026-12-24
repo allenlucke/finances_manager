@@ -15,7 +15,7 @@
         </p>
       } @else if (accounts.isEmpty()) {
         <p class="muted">
-          No accounts yet — <a routerLink="/accounts">add one</a> to record anything.
+          No accounts yet. <a routerLink="/accounts">Add one</a> to record anything.
         </p>
       }
       <form
@@ -119,10 +119,10 @@
       @if (ledger.value() && !ledger.error()) {
         <mat-card-subtitle>
           @if (truncated()) {
-            Showing the newest {{ rows().length }} of {{ total() }} — narrow the dates to see the
+            Showing the newest {{ rows().length }} of {{ total() }}. Narrow the dates to see the
             rest
           } @else {
-            {{ total() }} transaction(s) in this range
+            {{ total() }} {{ total() === 1 ? 'transaction' : 'transactions' }} in this range
           }
         </mat-card-subtitle>
       }
@@ -163,6 +163,13 @@
         </form>
       </div>
 
+      @if (entities.error()) {
+        <p class="state-error-inline" role="alert">
+          {{ entities.error() }} Whose books a row is in cannot be changed until they load. Reload
+          to try again.
+        </p>
+      }
+
       @if (ledger.loading()) {
         <mat-progress-bar mode="indeterminate" aria-label="Loading transactions"></mat-progress-bar>
       }
@@ -170,7 +177,16 @@
       @if (ledger.error()) {
         <p class="state-error-inline" role="alert">{{ ledger.error() }}</p>
       } @else if (ledger.isEmpty() || (ledger.value() && rows().length === 0)) {
-        <p class="muted">Nothing in this date range.</p>
+        @if (narrowed()) {
+          <p class="muted">
+            Nothing in this date range matches. Try every account, or clear the search.
+          </p>
+        } @else {
+          <p class="muted">
+            Nothing in this date range. Add a transaction above, or bring in a statement on the
+            <a routerLink="/import">Import</a> screen.
+          </p>
+        }
       } @else if (ledger.value()) {
         <div class="table-scroll">
           <table mat-table class="ledger phone-list" [dataSource]="rows()">
@@ -609,7 +625,7 @@
                   {{ money(row.signedAmount) }}
                 </td>
               </ng-container>
-              <ng-container matColumnDef="restore">
+              <ng-container matColumnDef="actions">
                 <th mat-header-cell *matHeaderCellDef></th>
                 <td mat-cell *matCellDef="let row" class="cell-actions">
                   <button mat-stroked-button type="button" (click)="restore(row)">

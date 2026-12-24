@@ -107,6 +107,12 @@ describe('ReportsComponent', () => {
 
     expect(text()).toContain(`Income, ${year - 1}, all sets of books`);
     expect(text()).toContain(`No categorized spending in ${year - 1}`);
+    expect(text()).toContain('as money going out is given a category');
+    // Nothing earned and nothing spent, in neither green nor red.
+    expect(text()).toContain('$0.00');
+    expect(
+      (fixture.nativeElement as HTMLElement).querySelector('.amount--negative, .amount--positive'),
+    ).toBeNull();
   });
 
   it('does not call the total every set of books when some are held for others', () => {

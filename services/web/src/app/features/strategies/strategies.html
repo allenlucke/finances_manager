@@ -468,7 +468,7 @@
       @if (runs.error()) {
         <p class="state-error-inline" role="alert">{{ runs.error() }}</p>
       } @else if (runs.isEmpty()) {
-        <p class="muted">No backtests yet.</p>
+        <p class="muted">No backtests yet. Run one above and its result is kept here.</p>
       } @else if (runs.value()) {
         <div class="table-scroll">
           <table mat-table class="phone-list" [dataSource]="runs.value()!">

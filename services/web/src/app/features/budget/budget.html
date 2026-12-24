@@ -6,7 +6,7 @@
       <mat-card-header>
         <mat-card-title><h2 class="card-title">Targets in effect</h2></mat-card-title>
         <mat-card-subtitle>
-          Optional — set one only where you want to spend differently than you have been
+          Optional: set one only where you want to spend differently than you have been
         </mat-card-subtitle>
       </mat-card-header>
       <mat-card-content>
@@ -119,6 +119,14 @@
           <mat-card-title><h2 class="card-title">Set a target</h2></mat-card-title>
         </mat-card-header>
         <mat-card-content>
+          @if (entities.error()) {
+            <p class="state-error-inline" role="alert">
+              {{ entities.error() }} A target needs one. Reload to try again.
+            </p>
+          }
+          @if (categories.isEmpty()) {
+            <p class="muted">A target belongs to a category, so add a category first.</p>
+          }
           <form #targetF="ngForm" [formGroup]="targetForm" (ngSubmit)="setTarget(targetF)">
             <mat-form-field appearance="outline">
               <mat-label>Category</mat-label>
@@ -198,15 +206,16 @@
     <mat-card class="categories">
       <mat-card-header>
         <mat-card-title><h2 class="card-title">Categories</h2></mat-card-title>
-        <mat-card-subtitle>
-          Most need no target — spending is tracked either way
-        </mat-card-subtitle>
+        <mat-card-subtitle> Most need no target; spending is tracked either way </mat-card-subtitle>
       </mat-card-header>
       <mat-card-content>
         @if (categories.error()) {
           <p class="state-error-inline" role="alert">{{ categories.error() }}</p>
         } @else if (categories.isEmpty()) {
-          <p class="muted">No categories yet. Add one to start classifying spending.</p>
+          <p class="muted">
+            No categories yet. Add one, such as Groceries or Pay, to start sorting what comes in and
+            goes out.
+          </p>
         } @else if (categories.value()) {
           <div class="table-scroll">
             <table mat-table [dataSource]="sortedCategories()">
@@ -309,14 +318,17 @@
     <mat-card-header>
       <mat-card-title><h2 class="card-title">Spending by month</h2></mat-card-title>
       <mat-card-subtitle
-        >Card payments and transfers are excluded — they are not spending</mat-card-subtitle
+        >Card payments and transfers are excluded; they are not spending</mat-card-subtitle
       >
     </mat-card-header>
     <mat-card-content>
       @if (spend.error()) {
         <p class="state-error-inline" role="alert">{{ spend.error() }}</p>
       } @else if (spend.value() && recentSpend().length === 0) {
-        <p class="muted">Nothing categorized yet.</p>
+        <p class="muted">
+          Nothing categorized yet. Each month's spending is totalled here once transactions have
+          categories.
+        </p>
       } @else if (spend.value()) {
         <mat-form-field appearance="outline" subscriptSizing="dynamic" class="month-pick">
           <mat-label>Month</mat-label>

@@ -9,17 +9,22 @@ import {
   withInterceptors,
   withXsrfConfiguration,
 } from '@angular/common/http';
-import { provideRouter } from '@angular/router';
+import { provideRouter, withNavigationErrorHandler } from '@angular/router';
 import { provideNativeDateAdapter } from '@angular/material/core';
 import { MAT_FORM_FIELD_DEFAULT_OPTIONS } from '@angular/material/form-field';
 import { authInterceptor } from './core/auth-interceptor';
 import { routes } from './app.routes';
+import { reloadIfStale } from './core/stale-page';
 
 export const appConfig: ApplicationConfig = {
   providers: [
     provideBrowserGlobalErrorListeners(),
     provideZonelessChangeDetection(),
-    provideRouter(routes),
+    // A tab left open across an update: see stale-page.ts.
+    provideRouter(
+      routes,
+      withNavigationErrorHandler((failure) => reloadIfStale(failure)),
+    ),
     provideNativeDateAdapter(),
     // A field takes room for a hint or an error only when it has one. The default holds an empty
     // line under every field, which set the buttons beside them low and the gaps by accident.

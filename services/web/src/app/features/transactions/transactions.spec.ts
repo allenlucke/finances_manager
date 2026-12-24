@@ -122,6 +122,72 @@ describe('TransactionsComponent', () => {
     expect(screen.textContent).toContain('No accounts yet');
   });
 
+  it('an empty ledger says what to do next, and a search that found nothing says that instead', () => {
+    fixture.detectChanges();
+    const text = () =>
+      ((fixture.nativeElement as HTMLElement).textContent ?? '').replace(/\s+/g, ' ');
+    expect(text()).toContain('0 transactions in this range');
+    expect(text()).toContain('Add a transaction above, or bring in a statement');
+    expect(text()).not.toContain('clear the search');
+
+    component['filter'].setValue({ accountId: null, q: 'coffee' }, { emitEvent: false });
+    component['reload']();
+    backend
+      .expectOne((r) => r.url.startsWith('/api/v1/transactions'))
+      .flush({ content: [], totalElements: 0, totalPages: 0, number: 0, size: 200 });
+    fixture.detectChanges();
+    expect(text()).toContain('Try every account, or clear the search.');
+    expect(text()).not.toContain('bring in a statement');
+  });
+
+  it('says so when the sets of books could not be loaded', () => {
+    fixture.detectChanges();
+    const alerts = () =>
+      [...(fixture.nativeElement as HTMLElement).querySelectorAll('[role=alert]')]
+        .map((a) => a.textContent)
+        .join(' ');
+    expect(alerts()).not.toContain('Could not load the sets of books.');
+
+    component['entities'].error.set('Could not load the sets of books.');
+    fixture.detectChanges();
+    expect(alerts()).toContain('Could not load the sets of books.');
+  });
+
+  it('opens the deleted list with a way back for each row, and a failure is not an empty list', () => {
+    fixture.detectChanges();
+    const screen = fixture.nativeElement as HTMLElement;
+    const toggle = () => {
+      [...screen.querySelectorAll('button')]
+        .find((b) => b.textContent?.includes('deleted transactions'))
+        ?.click();
+      fixture.detectChanges();
+    };
+    const row = {
+      id: 4,
+      accountId: 1,
+      transactionDate: '2026-12-15',
+      signedAmount: -32.5,
+      description: 'Typed twice',
+    };
+    toggle();
+    backend.expectOne((r) => r.url === '/api/v1/transactions/deleted').flush([row]);
+    fixture.detectChanges();
+    const list = screen.querySelector('.deleted')!;
+    expect(list.textContent).toContain('Typed twice');
+    expect(list.textContent).toContain('Dec 15, 2026');
+    expect(list.textContent).toContain('-$32.50');
+    expect(list.querySelector('.mat-column-actions button')?.textContent).toContain('Restore');
+
+    toggle();
+    toggle();
+    backend
+      .expectOne((r) => r.url === '/api/v1/transactions/deleted')
+      .flush(null, { status: 500, statusText: 'Error' });
+    fixture.detectChanges();
+    expect(list.textContent).toContain('Could not load deleted transactions.');
+    expect(list.textContent).not.toContain('Nothing has been deleted');
+  });
+
   it('offers "Not a transfer" on a single-sided transfer, and not on a leg of a two-sided one', () => {
     component['range'].setValue(
       { from: new Date(2026, 7, 1), to: new Date(2026, 7, 31) },

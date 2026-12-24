@@ -2,6 +2,7 @@ import { TestBed } from '@angular/core/testing';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { provideZonelessChangeDetection } from '@angular/core';
+import { provideRouter } from '@angular/router';
 import { GivingComponent } from './giving';
 
 /** The standing is the server's sentence, the table can be checked by hand, a refusal is read out. */
@@ -60,6 +61,7 @@ describe('GivingComponent', () => {
         provideZonelessChangeDetection(),
         provideHttpClient(),
         provideHttpClientTesting(),
+        provideRouter([]),
       ],
     });
     fixture = TestBed.createComponent(GivingComponent);
@@ -268,5 +270,18 @@ describe('GivingComponent', () => {
 
     expect(text()).toContain('No giving plan is set.');
     expect(text()).not.toContain('Month by month');
+  });
+
+  it('with no categories to choose from it says where to add them', () => {
+    flushGiving(none);
+    fixture.detectChanges();
+    expect(text()).not.toContain('there are none yet');
+
+    component['categories'].value.set([]);
+    fixture.detectChanges();
+    expect(text()).toContain('A plan needs a category for your pay and one for giving');
+    expect(
+      (fixture.nativeElement as HTMLElement).querySelector('a[href="/budget"]'),
+    ).not.toBeNull();
   });
 });

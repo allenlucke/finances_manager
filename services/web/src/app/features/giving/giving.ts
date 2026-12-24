@@ -7,6 +7,7 @@ import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatInputModule } from '@angular/material/input';
 import { MatSelectModule } from '@angular/material/select';
 import { MatTableModule } from '@angular/material/table';
+import { RouterLink } from '@angular/router';
 import { ApiClient } from '../../core/api';
 import { LoadState } from '../../core/load-state';
 import { money, monthLabel, shortDate } from '../../core/money';
@@ -21,6 +22,7 @@ import { Category, GivingReport } from '../../core/models';
 @Component({
   selector: 'app-giving',
   imports: [
+    RouterLink,
     FormsModule,
     MatCardModule,
     MatCheckboxModule,

@@ -97,7 +97,7 @@ export class TransactionsComponent {
   /** The hand-entered row being corrected, and its fields as typed so far. */
   protected readonly correctRow = signal<number | null>(null);
   protected readonly correctDraft = signal({ transactionDate: '', amount: '', description: '' });
-  protected readonly deletedColumns = ['date', 'description', 'account', 'amount', 'restore'];
+  protected readonly deletedColumns = ['date', 'description', 'account', 'amount', 'actions'];
 
   protected readonly range = this.forms.nonNullable.group({
     from: [new Date(new Date().getFullYear(), new Date().getMonth(), 1) as Date | null],
@@ -232,6 +232,12 @@ export class TransactionsComponent {
     if (this.showDeleted()) {
       this.deleted.run(this.api.deletedTransactions());
     }
+  }
+
+  /** One account or a search is on: an empty list then says nothing about the ledger. */
+  protected narrowed(): boolean {
+    const { accountId, q } = this.filter.getRawValue();
+    return accountId !== null || q.trim() !== '';
   }
 
   protected toggleDeleted(): void {
