@@ -9,6 +9,7 @@ from __future__ import annotations
 from datetime import date, datetime
 from decimal import Decimal
 from enum import StrEnum
+from typing import Literal
 
 from pydantic import BaseModel, Field
 
@@ -90,6 +91,46 @@ class ParsedTransaction(BaseModel):
     )
 
 
+class ParsedMovement(BaseModel):
+    """What one row of a brokerage history did to the shares and the cash in its account.
+
+    Beside the transactions and never instead of them. A split moves shares and no cash, so it is
+    a movement and not a transaction; a purchase is both. The API walks holdings back through
+    these to say what was owned on a past day.
+    """
+
+    trade_date: date
+    description: str
+    symbol: str | None = None
+    # The file's own name for the security. A plan's history often has no symbol, only this.
+    security_name: str | None = None
+    quantity: Decimal = Field(
+        default=Decimal(0),
+        max_digits=28,
+        decimal_places=8,
+        allow_inf_nan=False,
+        description="Signed: shares that came in, or went out. Zero when none moved.",
+    )
+    cash: Decimal = Field(
+        default=Decimal(0),
+        max_digits=19,
+        decimal_places=4,
+        allow_inf_nan=False,
+        description=(
+            "Signed: what the row did to the cash, money market shares included at a dollar "
+            "each. Zero when shares moved in kind, whatever value the file put on them."
+        ),
+    )
+    kind: Literal["trade", "split", "in_kind", "cash"]
+    # False when the row moved something and the file's figures for it make no sense. Kept, because
+    # a history with a hole in it must not be mistaken for a whole one.
+    readable: bool = True
+    account_mask: str
+    account_key: str
+    legacy_account_key: str | None = None
+    account_name: str | None = None
+
+
 class StatementSummary(BaseModel):
     """Reconciliation metadata, when the file carries it.
 
@@ -123,6 +164,8 @@ class ParseResult(BaseModel):
     statement: StatementSummary | None = None
     # One checkpoint per account for a file holding several statements. Empty otherwise.
     statements: list[StatementSummary] = Field(default_factory=list)
+    # Shares and cash moved, from a file that has a share count on its rows. Empty otherwise.
+    movements: list[ParsedMovement] = Field(default_factory=list)
 
 
 class ParsedPosition(BaseModel):
@@ -211,12 +254,25 @@ class DailyClose(BaseModel):
 
     date: date
     close: Decimal = Field(gt=0, allow_inf_nan=False)
+    # Shares after for each share before, on the first day priced in the new shares: 10 for a
+    # ten-for-one split, 1 on an ordinary day. None when the source did not say.
+    split_factor: Decimal | None = Field(default=None, gt=0, allow_inf_nan=False)
+    source: str | None = None
 
 
 class ClosesResponse(BaseModel):
+    """Daily closes, and what kind of answer this is. The last three outcomes are not one another:
+    only ``not_carried`` says anything about the symbol."""
+
     symbol: str
-    source: str | None = Field(description="Who had them. None when no source carries the symbol")
+    source: str | None = Field(description="Who had them; None when there are none")
     closes: list[DailyClose]
+    outcome: Literal["found", "nothing_in_range", "not_carried", "could_not_ask"]
+    # Days the market was open and no source had a price. Never filled in from a neighbour.
+    missing: list[date] = Field(default_factory=list)
+    # Whether this answer cost one of the second source's requests.
+    second_asked: bool = False
+    detail: str | None = Field(default=None, description="Why it could not be asked, in a sentence")
 
 
 class MarketStatus(BaseModel):

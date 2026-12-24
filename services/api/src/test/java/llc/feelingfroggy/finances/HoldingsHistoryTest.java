@@ -1,0 +1,534 @@
+package llc.feelingfroggy.finances;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.clearInvocations;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.stream.StreamSupport;
+import llc.feelingfroggy.finances.ai.AiServiceClient;
+import llc.feelingfroggy.finances.ai.MarketDataClient;
+import llc.feelingfroggy.finances.ai.MarketDataClient.ClosesResponse;
+import llc.feelingfroggy.finances.ai.MarketDataClient.MarketStatus;
+import llc.feelingfroggy.finances.ai.MarketDataClient.WireClose;
+import llc.feelingfroggy.finances.service.HoldingsWalkService;
+import llc.feelingfroggy.finances.service.HoldingsWalkService.Walk;
+import llc.feelingfroggy.finances.support.ApiClient;
+import llc.feelingfroggy.finances.support.PostgresIntegrationTest;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import tools.jackson.databind.JsonNode;
+
+/**
+ * What an investment account was worth before its first positions file, worked out by hand.
+ *
+ * <p>One made-up account, in June 2025. The file is from Friday the 20th; the 19th was a holiday.
+ *
+ * <pre>
+ *   Jun 20  the file         30 ZZTEST at 12.00, 20 ZZSPL at 10.00, 600.00 cash    1,160.00
+ *   Jun 16  dividend          +5.00                                       cash before  595.00
+ *   Jun 13  sold 20 ZZTEST    +230.00                                     cash before  365.00
+ *   Jun 11  18 ZZSPL from a ten for one split, first priced that way on Jun 10
+ *   Jun  4  bought 2 ZZSPL    -190.00                                     cash before  555.00
+ *   Jun  3  bought 50 ZZTEST  -500.00                                     cash before 1,055.00
+ *   Jun  2  deposit           +1,000.00, and the history starts here
+ * </pre>
+ */
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@DisplayName("Investments before the first positions file")
+class HoldingsHistoryTest extends PostgresIntegrationTest {
+
+    private static final LocalDate FILE = june(20);
+
+    @Autowired private JdbcTemplate jdbc;
+    @Autowired private HoldingsWalkService walks;
+    @MockitoBean private MarketDataClient marketData;
+    @LocalServerPort private int port;
+
+    private ApiClient api;
+    private Long user;
+    private long books;
+
+    @BeforeEach
+    void setUp() {
+        cleanDatabase(jdbc);
+        api = new ApiClient(port);
+        api.primeCsrf();
+        api.postJson("/api/v1/setup", Map.of("email", "owner@finances.invalid",
+            "displayName", "Owner", "password", "a-long-enough-passphrase"));
+        api.login("owner@finances.invalid", "a-long-enough-passphrase");
+        user = jdbc.queryForObject("SELECT id FROM app_user", Long.class);
+        for (var e : api.get("/api/v1/entities").json()) {
+            if ("personal".equals(e.get("kind").asText())) {
+                books = e.get("id").asLong();
+            }
+        }
+        when(marketData.status()).thenReturn(new MarketStatus("fake", true, null));
+        when(marketData.quotes(any(), any())).thenReturn(
+            new MarketDataClient.QuotesResponse("fake", List.of(), List.of(), null, List.of()));
+    }
+
+    // ---------- the made-up account ----------
+
+    private static LocalDate june(int day) {
+        return LocalDate.of(2025, 6, day);
+    }
+
+    private long account(String name, String type, long in) {
+        return api.postJson("/api/v1/accounts", Map.of("ledgerEntityId", in, "name", name, "accountType", type)).id();
+    }
+
+    private Long security(String symbol, boolean cash) {
+        return jdbc.queryForObject("""
+            INSERT INTO security (user_id, symbol, name, is_cash) VALUES (?, ?, ?, ?)
+            ON CONFLICT (user_id, symbol) DO UPDATE SET symbol = EXCLUDED.symbol RETURNING id
+            """, Long.class, user, symbol, symbol + " NAME", cash);
+    }
+
+    private void held(long account, String symbol, String quantity, String price, String value) {
+        jdbc.update("""
+            INSERT INTO holding (user_id, account_id, security_id, as_of, quantity, last_price, market_value)
+            VALUES (?, ?, ?, ?, ?::numeric, ?::numeric, ?::numeric)
+            """, user, account, security(symbol, quantity == null), FILE, quantity, price, value);
+    }
+
+    private void moved(long account, int day, String kind, String symbol, String quantity, String cash) {
+        moved(account, day, kind, symbol, null, quantity, cash, true);
+    }
+
+    private void moved(long account, int day, String kind, String symbol, String name, String quantity,
+                       String cash, boolean readable) {
+        jdbc.update("""
+            INSERT INTO security_movement (user_id, account_id, security_id, security_name, trade_date, kind,
+                                           quantity, cash, readable, description, dedupe_key)
+            VALUES (?, ?, ?, ?, ?, ?, ?::numeric, ?::numeric, ?, 'made up', gen_random_uuid()::text)
+            """, user, account, symbol == null ? null : security(symbol, false), name, june(day), kind, quantity,
+            cash, readable);
+    }
+
+    private long brokerage() {
+        long id = account("Example brokerage", "brokerage", books);
+        held(id, "ZZTEST", "30", "12.00", "360.00");
+        held(id, "ZZSPL", "20", "10.00", "200.00");
+        held(id, "SPAXX", null, null, "600.00");
+        moved(id, 2, "cash", null, "0", "1000");
+        moved(id, 3, "trade", "ZZTEST", "50", "-500");
+        moved(id, 4, "trade", "ZZSPL", "2", "-190");
+        moved(id, 13, "trade", "ZZTEST", "-20", "230");
+        moved(id, 16, "cash", null, "0", "5");
+        return id;
+    }
+
+    private void split(long account) {
+        moved(account, 11, "split", "ZZSPL", "18", "0");
+    }
+
+    private static final Map<Integer, String> ZZTEST = Map.ofEntries(Map.entry(2, "9.90"), Map.entry(3, "10.00"),
+        Map.entry(4, "10.10"), Map.entry(5, "10.20"), Map.entry(6, "10.30"), Map.entry(9, "10.40"),
+        Map.entry(10, "10.50"), Map.entry(11, "10.60"), Map.entry(12, "10.70"), Map.entry(13, "11.50"),
+        Map.entry(16, "11.60"), Map.entry(17, "11.70"), Map.entry(18, "11.80"), Map.entry(20, "12.00"));
+    private static final Map<Integer, String> ZZSPL = Map.ofEntries(Map.entry(4, "95.00"), Map.entry(5, "96.00"),
+        Map.entry(6, "97.00"), Map.entry(9, "98.00"), Map.entry(10, "9.90"), Map.entry(11, "9.95"),
+        Map.entry(12, "10.00"), Map.entry(13, "10.05"), Map.entry(16, "10.10"), Map.entry(17, "10.20"),
+        Map.entry(18, "10.30"), Map.entry(20, "10.00"));
+
+    private static ClosesResponse found(String symbol, Map<Integer, String> prices, Integer splitOn, Integer... gaps) {
+        var closes = new ArrayList<WireClose>();
+        prices.keySet().stream().sorted().filter(d -> !List.of(gaps).contains(d)).forEach(d ->
+            closes.add(new WireClose(june(d), new BigDecimal(prices.get(d)),
+                d.equals(splitOn) ? BigDecimal.TEN : BigDecimal.ONE, "fake")));
+        return new ClosesResponse(symbol, closes, "found", List.of(gaps).stream().map(HoldingsHistoryTest::june).toList(),
+            false, null);
+    }
+
+    private static ClosesResponse nothing(String symbol, String outcome, boolean secondAsked, String detail) {
+        return new ClosesResponse(symbol, List.of(), outcome, List.of(), secondAsked, detail);
+    }
+
+    private void answers(String symbol, ClosesResponse answer) {
+        when(marketData.closes(eq(symbol), any(), any(), anyBoolean())).thenReturn(answer);
+    }
+
+    private void bothPriced() {
+        answers("ZZTEST", found("ZZTEST", ZZTEST, null));
+        answers("ZZSPL", found("ZZSPL", ZZSPL, 10));
+    }
+
+    private JsonNode refresh() {
+        var r = api.postJson("/api/v1/market/quotes/refresh", Map.of());
+        assertThat(r.status()).as(r.body()).isEqualTo(200);
+        return r.json();
+    }
+
+    private JsonNode history() {
+        var r = api.get("/api/v1/reports/net-worth/worked-history");
+        assertThat(r.status()).as(r.body()).isEqualTo(200);
+        return r.json();
+    }
+
+    private Walk walk() {
+        return walks.walks(user).getFirst();
+    }
+
+    private static List<String> texts(JsonNode list) {
+        return StreamSupport.stream(list.spliterator(), false).map(JsonNode::asText).toList();
+    }
+
+    private static BigDecimal on(JsonNode line, LocalDate day) {
+        for (var p : line.get("points")) {
+            if (p.get("asOf").asText().equals(day.toString())) {
+                return new BigDecimal(p.get("amount").asText());
+            }
+        }
+        return null;
+    }
+
+    private BigDecimal headline() {
+        for (var r : api.get("/api/v1/reports/net-worth").json()) {
+            if (r.get("ledgerEntityId").isNull()) {
+                return new BigDecimal(r.get("netWorth").asText());
+            }
+        }
+        throw new AssertionError("no combined row");
+    }
+
+    // ---------- the figures ----------
+
+    @Test
+    @DisplayName("each day is the shares held then at that day's close, and the cash held then")
+    void workedByHand() {
+        split(brokerage());
+        bothPriced();
+        refresh();
+
+        var walk = walk();
+
+        assertThat(walk.from()).isEqualTo(june(2));
+        assertThat(walk.worthOn(june(2))).isEqualByComparingTo("1055.00");   // cash alone
+        assertThat(walk.worthOn(june(3))).isEqualByComparingTo("1055.00");   // 555 + 50 x 10.00
+        assertThat(walk.worthOn(june(4))).isEqualByComparingTo("1060.00");   // 365 + 50 x 10.10 + 2 x 95.00
+        assertThat(walk.worthOn(june(6))).isEqualByComparingTo("1074.00");   // 365 + 515 + 194
+        // Saturday and Sunday are Friday's.
+        assertThat(walk.worthOn(june(7))).isEqualByComparingTo("1074.00");
+        assertThat(walk.worthOn(june(8))).isEqualByComparingTo("1074.00");
+        assertThat(walk.worthOn(june(9))).isEqualByComparingTo("1081.00");   // 365 + 520 + 2 x 98.00
+        // The split row is dated the 11th and the price split on the 10th. They change together:
+        // 365 + 525 + 20 x 9.90, where two shares at 9.90 would have lost 178.20 for a day.
+        assertThat(walk.worthOn(june(10))).isEqualByComparingTo("1088.00");
+        assertThat(walk.worthOn(june(11))).isEqualByComparingTo("1094.00");  // 365 + 530 + 199
+        assertThat(walk.worthOn(june(13))).isEqualByComparingTo("1141.00");  // 595 + 30 x 11.50 + 201
+        assertThat(walk.worthOn(june(15))).isEqualByComparingTo("1141.00");
+        assertThat(walk.worthOn(june(18))).isEqualByComparingTo("1160.00");  // 600 + 354 + 206
+        // A holiday on a Thursday is Wednesday's.
+        assertThat(walk.worthOn(june(19))).isEqualByComparingTo("1160.00");
+    }
+
+    @Test
+    @DisplayName("the lines go back to the first day of the history, and today is still the headline")
+    void theLines() {
+        split(brokerage());
+        long checking = account("Everyday checking", "checking", books);
+        api.postJson("/api/v1/accounts/" + checking + "/balance", Map.of("balance", "100.00", "asOf", "2025-05-01"));
+        bothPriced();
+        refresh();
+
+        var history = history();
+        var investments = history.get("investments");
+        var all = history.get("netWorth");
+        LocalDate today = LocalDate.now(java.time.ZoneId.of("America/Chicago"));
+
+        assertThat(investments.get("startsOn").asText()).isEqualTo("2025-06-02");
+        assertThat(on(investments, june(2))).isEqualByComparingTo("1055.00");
+        // The file's own values from its day on, not the 11.60 and 10.10 anybody might quote.
+        assertThat(on(investments, june(30))).isEqualByComparingTo("1160.00");
+        assertThat(on(investments, today)).isEqualByComparingTo("1160.00");
+        assertThat(investments.get("startReason").asText()).isEqualTo("Starts on Jun 2, 2025, the first day every"
+            + " account in this line is known. That is as far back as Example brokerage is known: its trade history on"
+            + " record starts that day. Before an account's first positions file it is the shares it held each day, at"
+            + " that day's closing price.");
+        assertThat(all.get("startsOn").asText()).isEqualTo("2025-06-02");
+        assertThat(on(all, june(2))).isEqualByComparingTo("1155.00");
+        assertThat(on(all, today)).isEqualByComparingTo("1260.00").isEqualByComparingTo(headline());
+        assertThat(history.get("banks").get("startsOn").asText()).isEqualTo("2025-05-01");
+        assertThat(history.get("fillingIn").isNull()).isTrue();
+        assertThat(history.get("investmentNotes")).isEmpty();
+        assertThat(history.get("notes")).isEmpty();
+        // Prices are not money: the account is worth what the file said, and nothing was posted.
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM transaction", Integer.class)).isZero();
+    }
+
+    // ---------- asking for prices ----------
+
+    @Test
+    @DisplayName("the graph never asks for a price; a refresh does, and one that could not be asked is tried again")
+    void fillingIn() {
+        split(brokerage());
+        answers("ZZTEST", found("ZZTEST", ZZTEST, null));
+        answers("ZZSPL", nothing("ZZSPL", "could_not_ask", true, "Tiingo's request limit is used up for now"));
+
+        var before = history();
+        verify(marketData, never()).closes(anyString(), any(), any(), anyBoolean());
+        assertThat(before.get("fillingIn").asText()).isEqualTo("Closing prices are still being filled in for Example"
+            + " brokerage: 0 of 2 symbols are in. Each price refresh adds a few, while market data is on.");
+        assertThat(before.get("investments").get("startsOn").isNull()).isTrue();
+        assertThat(before.get("netWorth").get("startsOn").asText()).isEqualTo("2025-06-20");
+        // Not a fault, so not a note as well.
+        assertThat(before.get("investmentNotes")).isEmpty();
+
+        assertThat(texts(refresh().get("warnings"))).contains("Past closing prices for ZZSPL will be asked for again: "
+            + "Tiingo's request limit is used up for now.");
+        // From a week before the first day it was held, through the day of the file.
+        verify(marketData).closes("ZZSPL", LocalDate.of(2025, 5, 28), FILE, true);
+        // The second source had just refused, so the next symbol does not spend a request on it.
+        verify(marketData).closes("ZZTEST", LocalDate.of(2025, 5, 27), FILE, false);
+        var partly = history();
+        assertThat(partly.get("fillingIn").asText()).contains("1 of 2 symbols are in.");
+        assertThat(partly.get("netWorth").get("startsOn").asText()).isEqualTo("2025-06-20");
+
+        // Not again within the hour, and what is in is not asked for at all.
+        clearInvocations(marketData);
+        refresh();
+        verify(marketData, never()).closes(anyString(), any(), any(), anyBoolean());
+
+        answers("ZZSPL", found("ZZSPL", ZZSPL, 10));
+        jdbc.update("UPDATE close_backfill SET ask_again_at = now() - INTERVAL '1 minute'");
+        assertThat(texts(refresh().get("warnings"))).noneMatch(w -> w.contains("Past closing prices"));
+        verify(marketData, never()).closes(eq("ZZTEST"), any(), any(), anyBoolean());
+        var after = history();
+        assertThat(after.get("fillingIn").isNull()).isTrue();
+        assertThat(after.get("investments").get("startsOn").asText()).isEqualTo("2025-06-02");
+    }
+
+    @Test
+    @DisplayName("an answer with holes keeps what it had and a refused one never covers anything")
+    void aPartOfAnAnswer() {
+        split(brokerage());
+        answers("ZZTEST", found("ZZTEST", ZZTEST, null));
+        var part = found("ZZSPL", ZZSPL, 10, 11);
+        answers("ZZSPL", new ClosesResponse("ZZSPL", part.closes(), "could_not_ask", part.missing(), true, "Tiingo was slow"));
+        refresh();
+        // Eleven closes are kept, and none is used until somebody can say which are missing.
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM daily_close c JOIN security s ON s.id = c.security_id"
+            + " WHERE s.symbol = 'ZZSPL'", Integer.class)).isEqualTo(11);
+        assertThat(walk().from()).isEqualTo(FILE);
+        assertThat(walk().stop()).isEqualTo(HoldingsWalkService.Stop.PRICES_TO_COME);
+    }
+
+    @Test
+    @DisplayName("the service being down or off stops the run, and neither is an answer about a symbol")
+    void theServiceItself() {
+        split(brokerage());
+        when(marketData.closes(anyString(), any(), any(), anyBoolean()))
+            .thenThrow(new MarketDataClient.MarketDataOff("off"));
+        refresh();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM close_backfill", Integer.class)).isZero();
+
+        org.mockito.Mockito.reset(marketData);
+        when(marketData.quotes(any(), any())).thenReturn(
+            new MarketDataClient.QuotesResponse("fake", List.of(), List.of(), null, List.of()));
+        when(marketData.closes(anyString(), any(), any(), anyBoolean()))
+            .thenThrow(new AiServiceClient.AiServiceException("The market-data service could not be reached."));
+        assertThat(texts(refresh().get("warnings"))).contains(
+            "Past closing prices could not be asked for: The market-data service could not be reached.");
+        verify(marketData, times(1)).closes(anyString(), any(), any(), anyBoolean());
+        assertThat(jdbc.queryForList("SELECT outcome FROM close_backfill", String.class)).containsExactly("failed");
+    }
+
+    @Test
+    @DisplayName("five symbols a run, and the second source's hour is shared with the quotes")
+    void theLimits() {
+        long id = account("Example brokerage", "brokerage", books);
+        moved(id, 2, "cash", null, "0", "10");
+        for (int i = 1; i <= 7; i++) {
+            held(id, "ZZ" + i, "1", "1", "1");
+        }
+        when(marketData.closes(anyString(), any(), any(), anyBoolean()))
+            .thenAnswer(i -> nothing(i.getArgument(0), "nothing_in_range", true, null));
+        refresh();
+        verify(marketData, times(5)).closes(anyString(), any(), any(), eq(true));
+        refresh();
+        verify(marketData, times(7)).closes(anyString(), any(), any(), eq(true));
+
+        // Thirty of the forty spent this hour, by either table: the ten left are for today's quotes.
+        for (int i = 0; i < 23; i++) {
+            jdbc.update("""
+                INSERT INTO price_lookup (user_id, security_id, outcome, second_asked_at, ask_again_at)
+                VALUES (?, ?, 'close', now(), now() + INTERVAL '6 hours')
+                """, user, security("QQ" + i, false));
+        }
+        jdbc.update("UPDATE close_backfill SET ask_again_at = now() - INTERVAL '1 minute'"
+            + " WHERE security_id = (SELECT id FROM security WHERE symbol = 'ZZ1')");
+        clearInvocations(marketData);
+        refresh();
+        verify(marketData).closes(eq("ZZ1"), any(), any(), eq(false));
+    }
+
+    // ---------- unknown is never zero ----------
+
+    @Test
+    @DisplayName("a holding nobody prices leaves the account unknown before its file, and says so")
+    void nobodyPricesIt() {
+        long id = brokerage();
+        split(id);
+        held(id, "ZZTRUST", "10", "20", "200.00");
+        bothPriced();
+        answers("ZZTRUST", nothing("ZZTRUST", "not_carried", true, null));
+        refresh();
+
+        var history = history();
+        assertThat(history.get("investments").get("startsOn").isNull()).isTrue();
+        assertThat(history.get("netWorth").get("startsOn").asText()).isEqualTo("2025-06-20");
+        assertThat(texts(history.get("investmentNotes"))).containsExactly("Example brokerage is not in this line."
+            + " It is not known before Jun 20, 2025: no price source carries ZZTRUST.");
+        assertThat(history.get("fillingIn").isNull()).as("there is nothing left to wait for").isTrue();
+        assertThat(jdbc.queryForObject("SELECT ask_again_at > now() + INTERVAL '20 hours' FROM close_backfill b"
+            + " JOIN security s ON s.id = b.security_id WHERE s.symbol = 'ZZTRUST'", Boolean.class)).isTrue();
+
+        // Nothing in those dates is another answer, and says another thing.
+        jdbc.update("UPDATE close_backfill SET outcome = 'empty' WHERE outcome = 'none'");
+        assertThat(walk().because()).isEqualTo("no price source has closing prices for ZZTRUST that far back");
+    }
+
+    @Test
+    @DisplayName("a day the market was open and nobody had a price is not carried across")
+    void aGap() {
+        split(brokerage());
+        answers("ZZTEST", found("ZZTEST", ZZTEST, null, 12));
+        answers("ZZSPL", found("ZZSPL", ZZSPL, 10));
+        refresh();
+
+        assertThat(walk().from()).isEqualTo(june(13));
+        assertThat(walk().because()).isEqualTo("there is no closing price for ZZTEST on Jun 12, 2025");
+        assertThat(walk().worthOn(june(13))).isEqualByComparingTo("1141.00");
+        assertThat(texts(history().get("investmentNotes"))).containsExactly(
+            "Example brokerage is not known before Jun 13, 2025: there is no closing price for ZZTEST on Jun 12, 2025.");
+    }
+
+    // ---------- a history that does not add up ----------
+
+    private String because() {
+        bothPriced();
+        refresh();
+        return walk().from() + " " + walk().because();
+    }
+
+    @Test
+    @DisplayName("a split the history does not have stops the walk there")
+    void aMissingSplit() {
+        brokerage();
+        assertThat(because()).isEqualTo("2025-06-10 ZZSPL split on Jun 10, 2025 and its trade history has no row that matches");
+        assertThat(walk().worthOn(june(10))).isEqualByComparingTo("1088.00");
+    }
+
+    @Test
+    @DisplayName("a split the prices do not show stops the walk there")
+    void aSplitNobodyElseSaw() {
+        long id = brokerage();
+        split(id);
+        answers("ZZTEST", found("ZZTEST", ZZTEST, null));
+        answers("ZZSPL", found("ZZSPL", ZZSPL, null));
+        refresh();
+        assertThat(walk().from()).isEqualTo(june(11));
+        assertThat(walk().because()).isEqualTo(
+            "its trade history has a split of ZZSPL on Jun 11, 2025 that the prices do not show");
+    }
+
+    @Test
+    @DisplayName("more shares brought in than are there afterwards stops the walk there")
+    void moreThanItHeld() {
+        long id = brokerage();
+        split(id);
+        moved(id, 12, "in_kind", "ZZTEST", "60", "0");
+        assertThat(because()).isEqualTo("2025-06-12 its trade history brings in more shares of ZZTEST on Jun 12, 2025"
+            + " than it can account for after that");
+    }
+
+    @Test
+    @DisplayName("a row nobody could read stops the walk there, and the days after it stand")
+    void aHole() {
+        long id = brokerage();
+        split(id);
+        moved(id, 5, "trade", null, null, "0", "0", false);
+        assertThat(because()).isEqualTo("2025-06-05 a row in its trade history on Jun 5, 2025 could not be read");
+        assertThat(walk().worthOn(june(6))).isEqualByComparingTo("1074.00");
+    }
+
+    @Test
+    @DisplayName("a fund known only by its name is matched to the holding of that name, or to nothing")
+    void byName() {
+        long id = brokerage();
+        split(id);
+        moved(id, 12, "in_kind", null, "zztest name", "10", "0", true);
+        moved(id, 17, "in_kind", null, "ZZTEST NAME", "-10", "0", true);
+        bothPriced();
+        refresh();
+        assertThat(walk().from()).isEqualTo(june(2));
+        assertThat(walk().worthOn(june(11))).isEqualByComparingTo("1094.00"); // as it was without them
+        assertThat(walk().worthOn(june(13))).isEqualByComparingTo("1256.00"); // ten more at 11.50
+
+        moved(id, 9, "in_kind", null, "SOME OTHER FUND", "10", "0", true);
+        assertThat(walk().from()).isEqualTo(june(9));
+        assertThat(walk().because()).isEqualTo(
+            "its trade history moves shares of SOME OTHER FUND on Jun 9, 2025, and no holding here has that name");
+    }
+
+    @Test
+    @DisplayName("cash below zero for days is a trade before its deposit; for weeks it is missing rows")
+    void cashBelowZero() {
+        long id = brokerage();
+        split(id);
+        // 700.00 in on the 18th that pays for something on the 13th: -105.00 for five days.
+        moved(id, 18, "cash", null, "0", "700");
+        moved(id, 13, "cash", null, "0", "-700");
+        bothPriced();
+        refresh();
+        assertThat(walk().from()).isEqualTo(june(2));
+        assertThat(walk().worthOn(june(17))).isEqualByComparingTo("455.00"); // -100 + 351 + 204
+
+        moved(id, 18, "cash", null, "0", "900");
+        assertThat(walk().from()).isEqualTo(june(18));
+        assertThat(walk().because()).isEqualTo("its trade history leaves its cash below zero for more than a week"
+            + " before Jun 18, 2025, so rows are missing");
+    }
+
+    @Test
+    @DisplayName("a close nowhere near the file's own price is another security, and is not used")
+    void anotherSecurityAltogether() {
+        split(brokerage());
+        jdbc.update("UPDATE holding SET last_price = 40 WHERE quantity = 30");
+        assertThat(because()).isEqualTo(
+            "2025-06-20 the closing price of ZZTEST is nowhere near the price in its first positions file");
+    }
+
+    @Test
+    @DisplayName("books held for someone else are walked for nobody and named nowhere")
+    void heldBooks() {
+        long children = api.postJson("/api/v1/entities", Map.of("name", "Children", "kind", "held")).json()
+            .get("id").asLong();
+        long id = account("Theirs", "brokerage", children);
+        held(id, "ZZTEST", "30", "12.00", "360.00");
+        moved(id, 3, "trade", "ZZTEST", "50", "-500");
+
+        refresh();
+        verify(marketData, never()).closes(anyString(), any(), any(), anyBoolean());
+        assertThat(history().get("investments").isNull()).isTrue();
+        assertThat(history().toString()).doesNotContain("Theirs");
+    }
+}

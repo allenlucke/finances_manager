@@ -163,12 +163,29 @@ own, and is not part of the compose stack — Claude Code launches it.
   is computed.
 - **Past net worth is worked out from the ledger, and an account is unknown before its data begins,
   never zero.** A balance on a past day is the checkpoint before it plus the rows since, or the
-  first one after it with the rows between taken off; an investment account is its newest positions
-  file on or before the day, never carried backwards and never at a quote. The daily snapshots knew
-  only the days the app was running, and drew two points. The net worth line starts on the first day
-  every account is known and says which starts last: an account taken as zero until its file begins
-  is a jump that nobody earned. `v_account_known_since` says from when and `NetWorthHistoryService`
-  is the only place the figures are computed; today's equals the headline. `NetWorthHistoryTest`.
+  first one after it with the rows between taken off. An investment account on or after a positions
+  file is the newest file on or before the day, at the file's own values and never at a quote.
+  Before its first file it is the shares that file lists, walked back through its trade history, at
+  each day's unadjusted closing price, with its cash walked back the same way; it is known only as
+  far back as that adds up. A closed market uses the last close before it. A day the market was open
+  and nobody had a price, a split only one side knows of, a row nobody could read, or more shares
+  than it held stops the walk there, and the account says why. The daily snapshots knew only the
+  days the app was running, and drew two points. The net worth line starts on the first day every
+  account is known and says which starts last; the investments line has only the accounts that go
+  back before their first file, and names the ones it leaves out. An account taken as zero until its
+  file begins is a jump that nobody earned. `v_account_known_since` says from when,
+  `HoldingsWalkService` takes an investment account further back, and `NetWorthHistoryService` is
+  the only place the figures are put together; today's equals the headline. `NetWorthHistoryTest`,
+  `HoldingsHistoryTest`.
+- **A history's shares are kept beside the ledger, never in it.** (V26) `security_movement` has what
+  each row of a brokerage history did to shares and to cash. A split is a movement and never a
+  transaction. Shares and cash move opposite ways in a trade; when both move the same way no cash
+  moved, and the dollar figure is only what the file thinks the shares are worth. The same file
+  again adds each movement once and changes nothing in the ledger. `MovementImportTest`.
+- **Past closing prices are filled in a few at a time, never by the request that draws the graph.**
+  `CloseHistoryService` runs with a quote refresh and shares the second source's hourly allowance
+  with `PriceLookupService`. "Not carried", "nothing in those dates", "could not ask" and a day
+  missing from an answer are four different things, and only the first two are settled.
 - **Household money put into a business is a record, never a debt.** (D-24) Allen's decision, with no
   formation date and no tax mapping. Do not word it as owed or reopen it.
 - **A suggestion is applied at 0.90, waits below it, and every decision resolves it.** (D-22)

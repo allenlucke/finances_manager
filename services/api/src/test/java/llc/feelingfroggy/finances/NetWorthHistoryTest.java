@@ -229,7 +229,16 @@ class NetWorthHistoryTest extends PostgresIntegrationTest {
         assertThat(all.get("startsOn").asText()).isEqualTo(ago(33).toString());
         assertThat(all.get("startReason").asText()).isEqualTo("Starts on " + Dates.date(ago(33))
             + ", the first day every account is known. Example brokerage starts last."
-            + " An investment account is known only from its first positions file.");
+            + " That is as far back as Example brokerage is known: it has no trade history on record before"
+            + " its first positions file.");
+        // Nothing to walk back through, so there is no line of its own, and that is said.
+        assertThat(history.get("investments").get("startsOn").isNull()).isTrue();
+        assertThat(history.get("investments").get("startReason").asText())
+            .isEqualTo("No investment account is known before its first positions file yet.");
+        assertThat(history.get("investmentNotes")).extracting(JsonNode::asText).containsExactly(
+            "Example brokerage is not in this line. It has no trade history on record, so it is known only from"
+                + " its first positions file.");
+        assertThat(history.get("fillingIn").isNull()).isTrue();
         assertThat(on(all, ago(34))).isNull();
         // 690.00 + 7,500.50, kept until the next file: 714.50 + 7,500.50, then 714.50 + 8,000.00.
         assertThat(on(all, ago(33))).isEqualByComparingTo("8190.50");
@@ -282,6 +291,7 @@ class NetWorthHistoryTest extends PostgresIntegrationTest {
         assertThat(empty.get("banks").get("startReason").asText())
             .isEqualTo("No bank account or card has anything on record yet.");
         assertThat(empty.get("netWorth").get("startReason").asText()).isEqualTo("No account has anything on record yet.");
+        assertThat(empty.get("investments").isNull()).isTrue();
 
         // A house and a pension with stated values, and an account nothing has been brought in for.
         long house = account(personal, "House", "property");

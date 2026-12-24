@@ -9,7 +9,7 @@ from finances_ai.market.broker import (
 from finances_ai.market.closes import (
     FakeCloses,
     TiingoCloses,
-    closes_with_fallback,
+    daily_closes,
     describe_second_source,
     quotes_with_fallback,
     second_source_from_env,
@@ -51,7 +51,7 @@ __all__ = [
     "broker_from_env",
     "build_strategy",
     "catalog_entry",
-    "closes_with_fallback",
+    "daily_closes",
     "describe_second_source",
     "evaluate",
     "provider_from_env",

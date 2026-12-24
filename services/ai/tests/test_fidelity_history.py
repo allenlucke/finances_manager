@@ -156,3 +156,103 @@ def test_a_dividend_is_income_whatever_the_company_is_doing():
     ).transactions[0]
     assert row.is_probable_transfer is False
     assert row.direction.value == "credit"
+
+
+_FULL = (
+    "Run Date,Account,Account Number,Action,Symbol,Description,Price,Quantity,"
+    "Commission,Fees,Accrued Interest,Amount,Settlement Date\n"
+)
+
+
+def moves(*rows: str):
+    """(kind, symbol, shares, cash, readable) for each row, on one made-up account."""
+    lines = "".join(f"06/10/2026,Brokerage,Z00000001,{row},\n" for row in rows)
+    result = parse_csv(_FULL + lines, account_ref="1")
+    kept = [(m.kind, m.symbol, m.quantity, m.cash, m.readable) for m in result.movements]
+    return kept, result
+
+
+def test_a_trade_moves_shares_one_way_and_cash_the_other():
+    kept, result = moves(
+        "YOU BOUGHT MADE UP CORP (ZZTEST) (Cash),ZZTEST,MADE UP CORP,12.50,10,,,,-125",
+        "YOU SOLD MADE UP CORP (ZZTEST) (Cash),ZZTEST,MADE UP CORP,20,-4,,0.02,,79.98",
+        "REINVESTMENT MADE UP CORP (ZZTEST) (Cash),ZZTEST,MADE UP CORP,12.50,0.4,,,,-5",
+        "DIVIDEND RECEIVED MADE UP CORP (ZZTEST) (Cash),ZZTEST,MADE UP CORP,,,,,,5",
+    )
+    assert kept == [
+        ("trade", "ZZTEST", 10, -125, True),
+        ("trade", "ZZTEST", -4, Decimal("79.98"), True),
+        ("trade", "ZZTEST", Decimal("0.4"), -5, True),
+        ("cash", None, 0, 5, True),
+    ]
+    assert len(result.transactions) == 4, "and each is still a transaction"
+    assert result.warnings == []
+    assert result.movements[0].trade_date.isoformat() == "2026-06-10"
+    assert result.movements[0].account_key == result.transactions[0].account_key
+
+
+def test_shares_that_arrive_with_a_value_and_no_cash_do_not_touch_the_cash():
+    kept, result = moves(
+        "DISTRIBUTION MADE UP CORP (ZZTEST) (Cash),ZZTEST,MADE UP CORP,,90,,,,1154.20",
+        "TRANSFER OF ASSETS ACAT RECEIVE (ZZTEST) (Cash),ZZTEST,MADE UP CORP,,5,,,,60",
+        "Contributions,,MADE UP PLAN FUND,,3.5,,,,50",
+        "FEE,,MADE UP PLAN FUND,,-0.1,,,,-1.50",
+    )
+    assert kept == [
+        ("split", "ZZTEST", 90, 0, True),
+        ("in_kind", "ZZTEST", 5, 0, True),
+        ("in_kind", None, Decimal("3.5"), 0, True),
+        ("in_kind", None, Decimal("-0.1"), 0, True),
+    ]
+    # A plan's history has no symbol, so its own name for the fund goes with the row.
+    assert result.movements[2].security_name == "MADE UP PLAN FUND"
+    # The ledger is as it was: only the split is not a transaction.
+    assert len(result.transactions) == 3
+
+
+def test_shares_with_no_dollar_figure_are_a_movement_and_not_a_failure():
+    kept, result = moves("TRANSFERRED FROM ANOTHER BROKER (ZZTEST),ZZTEST,MADE UP CORP,,5,,,,")
+    assert kept == [("in_kind", "ZZTEST", 5, 0, True)]
+    assert result.transactions == []
+    assert result.warnings == [
+        "1 row left out of the ledger: a stock split, shares moved without cash, "
+        "or a gain on paper."
+    ]
+
+
+def test_money_market_shares_are_dollars():
+    kept, _ = moves(
+        "DIVIDEND RECEIVED MONEY MARKET (SPAXX) (Cash),SPAXX,MONEY MARKET,,,,,,5",
+        "REINVESTMENT MONEY MARKET (SPAXX) (Cash),SPAXX**,MONEY MARKET,1,5,,,,-5",
+        "TRANSFERRED FROM ANOTHER BROKER (ZZZXX),ZZZXX,ANY MONEY FUND,,40,,,,40",
+    )
+    # The dividend is five dollars, and putting it in the fund changes nothing.
+    assert kept == [("cash", None, 0, 5, True), ("cash", None, 0, 40, True)]
+
+
+def test_a_row_whose_figures_make_no_sense_is_kept_as_unreadable_and_said():
+    kept, result = moves(
+        "YOU BOUGHT MADE UP CORP (ZZTEST) (Cash),ZZTEST,MADE UP CORP,12.50,10,,,,-900",
+        "YOU BOUGHT MADE UP CORP (ZZTEST) (Cash),ZZTEST,MADE UP CORP,12.50,ten,,,,-125",
+        "YOU BOUGHT MADE UP CORP (ZZTEST) (Cash),ZZTEST,MADE UP CORP,12.50,10,,,,125",
+    )
+    assert [(k[2], k[3], k[4]) for k in kept] == [(0, 0, False)] * 3
+    assert result.warnings == [
+        "line 2: shares not kept: 10 at 12.50 does not come to 900",
+        "line 3: shares not kept: unreadable quantity 'ten'",
+        "line 4: shares not kept: the shares and the cash move the same way",
+    ]
+    assert len(result.transactions) == 3
+
+
+def test_a_bond_priced_per_hundred_and_the_cost_of_a_trade_are_not_mistakes():
+    kept, result = moves(
+        "YOU BOUGHT MADE UP BOND (ZZBOND) (Cash),ZZBOND,MADE UP BOND,98.5,1000,,,4.10,-989.10",
+        "YOU SOLD MADE UP CORP (ZZTEST) (Cash),ZZTEST,MADE UP CORP,1,-30,6.95,,,23.05",
+    )
+    assert [k[4] for k in kept] == [True, True]
+    assert result.warnings == []
+
+
+def test_a_file_with_no_share_count_has_no_movements():
+    assert parse_csv("Date,Description,Amount\n06/10/2026,LUNCH,-9\n").movements == []

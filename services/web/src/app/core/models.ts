@@ -757,6 +757,12 @@ export interface WorkedLine {
 export interface WorkedHistory {
   banks: WorkedLine;
   netWorth: WorkedLine;
+  /** The investment accounts known before their first positions file. Null with no such file. */
+  investments: WorkedLine | null;
+  /** That past closing prices are still to come, and for which accounts. */
+  fillingIn: string | null;
+  /** The accounts the investments line leaves out, or cannot take further back, and why. */
+  investmentNotes: string[];
   notes: string[];
 }
 

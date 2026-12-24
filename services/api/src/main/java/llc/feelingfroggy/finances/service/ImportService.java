@@ -51,6 +51,7 @@ public class ImportService {
 
     private final CategorizationService categorizations;
     private final TransferMatcher transferMatcher;
+    private final MovementService movements;
     private final AiServiceClient aiService;
     private final TransactionRepository transactions;
     private final AccountRepository accounts;
@@ -64,7 +65,9 @@ public class ImportService {
                          AccountRepository accounts, ImportBatchRepository batches,
                          ImportBatchRecorder recorder, StatementRepository statements,
                          SecurityRepository securities, HoldingRepository holdings,
-                         CategorizationService categorizations, TransferMatcher transferMatcher) {
+                         CategorizationService categorizations, TransferMatcher transferMatcher,
+                         MovementService movements) {
+        this.movements = movements;
         this.transferMatcher = transferMatcher;
         this.categorizations = categorizations;
         this.aiService = aiService;
@@ -189,7 +192,8 @@ public class ImportService {
             throw e;
         }
 
-        if (account == null && parsed.transactions().stream().noneMatch(ParsedTransaction::carriesAccount)) {
+        if (account == null && parsed.safeMovements().isEmpty()
+                && parsed.transactions().stream().noneMatch(ParsedTransaction::carriesAccount)) {
             // Nothing in the file says where these belong and the caller did not say either.
             // Failing is the only honest option; picking an account would be a guess about money.
             recorder.fail(batchId, "This file does not name an account, so one must be chosen.");
@@ -325,6 +329,26 @@ public class ImportService {
             transactions.save(transaction);
             newRows.add(transaction);
             applied++;
+        }
+
+        // What the file says moved, shares as well as cash, beside the ledger and never in it. The
+        // same file again finds every one of them here already, and adds what an earlier import of it
+        // did not keep.
+        var keeper = movements.keeper(userId, batchId);
+        for (var row : parsed.safeMovements()) {
+            var owner = resolveAccount(userId, row.accountKey(), row.legacyAccountKey(), row.accountMask());
+            if (owner.isPresent()) {
+                keeper.keep(owner.get().getId(), row);
+            } else {
+                // Already named by its transactions, unless shares are all it moved.
+                unlinked.putIfAbsent(row.accountKey(),
+                    new UnlinkedAccount(row.accountKey(), row.accountMask(), row.accountName(), 1));
+            }
+        }
+        int moved = keeper.finish();
+        if (moved > 0) {
+            notes.add("Kept " + moved + (moved == 1 ? " movement" : " movements")
+                + " of shares and cash, to work out what these accounts held on past days.");
         }
 
         if (completedNames > 0) {

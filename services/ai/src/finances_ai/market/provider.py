@@ -24,12 +24,14 @@ import random
 import re
 from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal, InvalidOperation
+from fractions import Fraction
 from time import monotonic
 from typing import Protocol
 from zoneinfo import ZoneInfo
 
 import httpx
 
+from finances_ai.market.trading_days import trading_days
 from finances_ai.models import Bar, DailyClose, Quote
 
 PROVIDER_VARIABLE = "MARKET_DATA_PROVIDER"
@@ -67,8 +69,9 @@ class Provider(Protocol):
     def bars(self, symbol: str, timeframe: str, start: datetime, end: datetime) -> list[Bar]:
         """OHLCV history for one symbol, oldest first (M7c). Empty when the vendor has none."""
 
-    def closes(self, symbol: str, start: date, end: date) -> list[DailyClose]:
-        """What one share closed at on each day, unadjusted, oldest first. Empty when none."""
+    def closes(self, symbol: str, start: date, end: date) -> list[DailyClose] | None:
+        """What one share closed at on each day, unadjusted, oldest first. Empty when there is
+        nothing in those dates; None when the provider says it does not know the symbol."""
 
 
 def session_bars(day: date, timeframe: str) -> list[datetime]:
@@ -100,10 +103,40 @@ def _day_range(start: date, end: date) -> tuple[datetime, datetime]:
     )
 
 
-def _as_closes(bars: list[Bar]) -> list[DailyClose]:
-    # A daily bar is stamped at midnight in New York (Alpaca) or at the close (fake). Either way
-    # its trading day is the date there, and in UTC only one of the two would be right.
-    return [DailyClose(date=b.ts.astimezone(NEW_YORK).date(), close=b.close) for b in bars]
+def _as_closes(raw: list[Bar], split_adjusted: list[Bar], source: str) -> list[DailyClose]:
+    """Raw daily bars as closes, with the splits read from where the adjusted ones diverge.
+
+    Alpaca has no split column on its bars. The raw price over the split-adjusted one changes only
+    across a split, and by exactly its factor, give or take the cent both are rounded to; under
+    four percent is that rounding on a cheap share and not a split.
+    """
+
+    # A daily bar is stamped at midnight in New York. Its trading day is the date there; in UTC
+    # it could be another.
+    def day(bar: Bar) -> date:
+        return bar.ts.astimezone(NEW_YORK).date()
+
+    adjusted = {day(b): b.close for b in split_adjusted}
+    out: list[DailyClose] = []
+    before: Decimal | None = None
+    for bar in raw:
+        factor = Decimal(1)
+        if adjusted.get(day(bar)):
+            ratio = bar.close / adjusted[day(bar)]
+            if before is not None and abs(before / ratio - 1) > Decimal("0.04"):
+                factor = _simple_ratio(before / ratio)
+            before = ratio
+        out.append(DailyClose(date=day(bar), close=bar.close, split_factor=factor, source=source))
+    return out
+
+
+def _simple_ratio(factor: Decimal) -> Decimal:
+    """9.9987 is ten for one and 0.0501 one for twenty, when that is within a percent."""
+    whole = factor if factor >= 1 else 1 / factor
+    near = Fraction(whole).limit_denominator(10)
+    simple = Decimal(near.numerator) / Decimal(near.denominator)
+    best = simple if abs(simple / whole - 1) < Decimal("0.01") else whole
+    return (best if factor >= 1 else 1 / best).quantize(Decimal("0.00000001"))
 
 
 def _decimal(value: object) -> Decimal | None:
@@ -138,6 +171,8 @@ class FakeProvider:
 
     name = "fake"
     UNPRICED = frozenset({"PLANTRUST"})
+    # Splits ten for one on this day, so a stack with no vendor has one to look at.
+    SPLITS = ("ZZSPLIT", date(2026, 6, 10), 10)
 
     _TABLE: dict[str, tuple[str, str]] = {
         "AAPL": ("189.30", "187.10"),
@@ -176,10 +211,35 @@ class FakeProvider:
         return Decimal(price), Decimal(previous)
 
     def closes(self, symbol: str, start: date, end: date) -> list[DailyClose]:
-        return [] if self._lacks(symbol) else self.walk(symbol, start, end)
+        return [] if self._lacks(symbol) else self.closes_of(symbol, start, end)
 
-    def walk(self, symbol: str, start: date, end: date) -> list[DailyClose]:
-        return _as_closes(self.bars(symbol, "1Day", *_day_range(start, end)))
+    @classmethod
+    def closes_of(cls, symbol: str, start: date, end: date) -> list[DailyClose]:
+        """One price per calendar day, the same whatever range it is asked for in.
+
+        ``bars`` is a walk from the first day asked about, so the same day has another price in
+        another range. Here each day stands alone: a slow swell and a little noise around the
+        fixed price, both from the symbol and the day.
+        """
+        base = cls.price_of(symbol)[0]
+        phase = random.Random(symbol).uniform(0, 2 * math.pi)
+        name, split_on, factor = cls.SPLITS
+        out = []
+        for day in trading_days(start, end):
+            swell = 0.12 * math.sin(phase + 2 * math.pi * day.toordinal() / 300)
+            noise = random.Random(f"{symbol}:{day}").uniform(-0.01, 0.01)
+            price = base * Decimal(str(round(1 + swell + noise, 6)))
+            if symbol == name and day < split_on:
+                price *= factor
+            out.append(
+                DailyClose(
+                    date=day,
+                    close=max(CENT, price.quantize(CENT)),
+                    split_factor=factor if symbol == name and day == split_on else 1,
+                    source=cls.name,
+                )
+            )
+        return out
 
     @staticmethod
     def _derived(symbol: str) -> tuple[str, str]:
@@ -350,19 +410,26 @@ class AlpacaProvider:
         _, found, named = response.text.partition("invalid symbol")
         return set(re.findall(r"[A-Z0-9.\-]+", named)) & set(asked) if found else set()
 
-    def closes(self, symbol: str, start: date, end: date) -> list[DailyClose]:
+    def closes(self, symbol: str, start: date, end: date) -> list[DailyClose] | None:
         # Unadjusted, where a backtest wants splits smoothed over: this is what a share was worth
         # that day, to be multiplied by the shares held that day. IEX's last trade, on the free
-        # plan, which can differ by cents from the official close.
-        return _as_closes(self._bars(symbol, "1Day", *_day_range(start, end), adjustment="raw"))
+        # plan, which can differ by cents from the official close. The adjusted bars are asked for
+        # as well, only to see where a split was.
+        days = _day_range(start, end)
+        raw = self._bars(symbol, "1Day", *days, adjustment="raw")
+        if not raw:
+            return raw
+        adjusted = self._bars(symbol, "1Day", *days, adjustment="split")
+        return _as_closes(raw, adjusted or [], self.name)
 
     def bars(self, symbol: str, timeframe: str, start: datetime, end: datetime) -> list[Bar]:
-        return self._bars(symbol, timeframe, start, end, adjustment="split")
+        return self._bars(symbol, timeframe, start, end, adjustment="split") or []
 
     def _bars(
         self, symbol: str, timeframe: str, start: datetime, end: datetime, adjustment: str
-    ) -> list[Bar]:
-        """``GET /v2/stocks/{symbol}/bars``, paged, on the configured feed.
+    ) -> list[Bar] | None:
+        """``GET /v2/stocks/{symbol}/bars``, paged, on the configured feed. None when Alpaca calls
+        the symbol invalid.
 
         The free tier serves IEX bars: real prices, a fraction of the volume. Pages are followed
         until the vendor stops handing out a token or a hard cap is reached — a year of minute
@@ -391,7 +458,7 @@ class AlpacaProvider:
             if response.status_code == 429:
                 raise MarketDataError("Alpaca rate limit reached; try again in a minute")
             if self._invalid(response, [symbol]):
-                return []
+                return None
             if response.status_code >= 400:
                 raise MarketDataError(f"Alpaca answered {response.status_code} for {symbol} bars")
             body = response.json()

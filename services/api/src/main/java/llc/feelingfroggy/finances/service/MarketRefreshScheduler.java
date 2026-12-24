@@ -25,12 +25,15 @@ public class MarketRefreshScheduler {
     private static final Logger log = LoggerFactory.getLogger(MarketRefreshScheduler.class);
 
     private final MarketService market;
+    private final CloseHistoryService closeHistory;
     private final OrderService orders;
     private final AppUserRepository users;
     private boolean saidOff;
 
-    public MarketRefreshScheduler(MarketService market, OrderService orders, AppUserRepository users) {
+    public MarketRefreshScheduler(MarketService market, CloseHistoryService closeHistory, OrderService orders,
+                                  AppUserRepository users) {
         this.market = market;
+        this.closeHistory = closeHistory;
         this.orders = orders;
         this.users = users;
     }
@@ -48,6 +51,12 @@ public class MarketRefreshScheduler {
                 }
             } catch (RuntimeException e) {
                 log.warn("market refresh failed: {}", e.getMessage());
+            }
+            // A few past closing prices a tick, until the accounts' histories have them all.
+            try {
+                closeHistory.fill(user.getId());
+            } catch (RuntimeException e) {
+                log.warn("filling in closing prices failed: {}", e.getMessage());
             }
             // Open orders learn their fate on the same beat. With no broker this is a no-op.
             try {

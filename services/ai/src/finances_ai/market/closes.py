@@ -37,7 +37,8 @@ from finances_ai.market.provider import (
     Provider,
     clean_symbols,
 )
-from finances_ai.models import DailyClose, Quote
+from finances_ai.market.trading_days import trading_days
+from finances_ai.models import ClosesResponse, DailyClose, Quote
 
 TOKEN_VARIABLE = "TIINGO_API_TOKEN"
 TIINGO_URL = "https://api.tiingo.com"
@@ -61,8 +62,9 @@ class CloseSource(Protocol):
     def latest(self, symbol: str) -> Quote | None:
         """The newest daily close, or None when the source does not carry the symbol."""
 
-    def closes(self, symbol: str, start: date, end: date) -> list[DailyClose]:
-        """Daily closes, oldest first. Empty when the source does not carry the symbol."""
+    def closes(self, symbol: str, start: date, end: date) -> list[DailyClose] | None:
+        """Daily closes, oldest first. Empty when there is nothing in those dates; None when the
+        source does not carry the symbol."""
 
 
 def close_moment(day: date) -> datetime:
@@ -80,8 +82,9 @@ class TiingoCloses:
     The token goes in a header. The documentation also allows it in the URL, where it would end up
     in logs and in error messages.
 
-    The documentation says nothing about errors, so they are read defensively: 404 or an empty
-    list is "not carried", and a refusal that arrives as a 200 with a ``detail`` is still one.
+    The documentation says nothing about errors, so they are read defensively: 404 is "not
+    carried", an empty list is "nothing in those dates" (for the latest price that is the same
+    no), and a refusal that arrives as a 200 with a ``detail`` is still one.
     """
 
     name = "tiingo"
@@ -118,15 +121,20 @@ class TiingoCloses:
             source=self.name,
         )
 
-    def closes(self, symbol: str, start: date, end: date) -> list[DailyClose]:
+    def closes(self, symbol: str, start: date, end: date) -> list[DailyClose] | None:
         rows = self._rows(symbol, {"startDate": start.isoformat(), "endDate": end.isoformat()})
-        return [DailyClose(date=day, close=price) for day, price, _ in rows]
+        if rows is None:
+            return None
+        return [
+            DailyClose(date=day, close=price, split_factor=split, source=self.name)
+            for day, price, split in rows
+        ]
 
     def _rows(
         self, symbol: str, params: dict[str, str]
-    ) -> list[tuple[date, Decimal, Decimal | None]]:
+    ) -> list[tuple[date, Decimal, Decimal | None]] | None:
         if not SYMBOL.match(symbol):
-            return []
+            return None
         # Tiingo writes a share class with a dash: BRK-B, where a broker's file says BRK.B.
         ticker = quote(symbol.replace(".", "-"), safe="")
         try:
@@ -134,7 +142,7 @@ class TiingoCloses:
         except httpx.HTTPError as exc:
             raise SourceStopped(f"Tiingo could not be reached ({type(exc).__name__})") from exc
         if response.status_code == 404:
-            return []
+            return None
         if response.status_code in (401, 403):
             raise SourceStopped(f"Tiingo refused the token in {TOKEN_VARIABLE}")
         if response.status_code == 429:
@@ -149,7 +157,7 @@ class TiingoCloses:
         if isinstance(body, dict) and "detail" in body:
             detail = str(body["detail"]).lower()
             if "not found" in detail:
-                return []
+                return None
             if "limit" in detail or "allocation" in detail:
                 raise SourceStopped("Tiingo's request limit is used up for now")
         if not isinstance(body, list):
@@ -175,7 +183,8 @@ def _row(raw: object) -> tuple[date, Decimal, Decimal | None]:
     except ValueError as exc:
         raise malformed from exc
     split = raw.get("splitFactor")
-    return day, Decimal(price), Decimal(split) if isinstance(split, int | Decimal) else None
+    known = isinstance(split, int | Decimal) and not isinstance(split, bool) and split > 0
+    return day, Decimal(price), Decimal(split) if known else None
 
 
 class FakeCloses:
@@ -200,8 +209,10 @@ class FakeCloses:
             source=self.name,
         )
 
-    def closes(self, symbol: str, start: date, end: date) -> list[DailyClose]:
-        return [] if symbol in FakeProvider.UNPRICED else FakeProvider().walk(symbol, start, end)
+    def closes(self, symbol: str, start: date, end: date) -> list[DailyClose] | None:
+        if symbol in FakeProvider.UNPRICED:
+            return None
+        return FakeProvider.closes_of(symbol, start, end)
 
 
 def second_source_from_env(environ: dict[str, str]) -> CloseSource | None:
@@ -276,15 +287,61 @@ def _left(symbols: list[str]) -> str:
     return symbols[0] if len(symbols) == 1 else f"{len(symbols)} symbols"
 
 
-def closes_with_fallback(
-    provider: Provider, second: CloseSource | None, symbol: str, start: date, end: date
-) -> tuple[str | None, list[DailyClose]]:
-    """Daily closes for one symbol and the source that had them, primary first."""
-    found = provider.closes(symbol, start, end)
-    if found:
-        return provider.name, found
-    if second is not None:
-        found = second.closes(symbol, start, end)
-        if found:
-            return second.name, found
-    return None, []
+def daily_closes(
+    provider: Provider,
+    second: CloseSource | None,
+    symbol: str,
+    start: date,
+    end: date,
+    may_ask_second: bool = True,
+) -> ClosesResponse:
+    """Daily closes for one symbol: the primary first, the second for the days it lacks.
+
+    A thinly traded share has days with no trade on the primary's feed, and a mutual fund has
+    nothing but such days. Either way the days are compared with the days the market was open, so
+    a partial answer says which are missing and is never taken for a whole one. What the primary
+    had is kept whatever happens after it.
+    """
+    # Today has no close until it is over, so its absence is not a gap.
+    wanted = trading_days(start, min(end, datetime.now(NEW_YORK).date() - timedelta(days=1)))
+    have: dict[date, DailyClose] = {}
+
+    def answer(outcome: str, asked: bool = False, detail: str | None = None) -> ClosesResponse:
+        closes = [have[day] for day in sorted(have)]
+        names = dict.fromkeys(c.source for c in closes if c.source)
+        return ClosesResponse(
+            symbol=symbol,
+            source=" and ".join(names) or None,
+            closes=closes,
+            outcome=outcome,
+            missing=[day for day in wanted if day not in have],
+            second_asked=asked,
+            detail=detail,
+        )
+
+    try:
+        first = provider.closes(symbol, start, end)
+    except MarketDataError as exc:
+        return answer("could_not_ask", detail=str(exc))
+    have = {c.date: c for c in first or []}
+    if have and all(day in have for day in wanted):
+        return answer("found")
+    if second is None:
+        return answer("found" if have else "not_carried" if first is None else "nothing_in_range")
+    if not may_ask_second:
+        return answer("could_not_ask", detail=f"{second.label} has no requests to spare right now")
+
+    try:
+        more = second.closes(symbol, start, end)
+    except MarketDataError as exc:
+        return answer("could_not_ask", asked=True, detail=str(exc))
+    for close in more or []:
+        mine = have.setdefault(close.date, close)
+        if close.split_factor is not None:
+            # The second source states its splits and the primary's are read from two prices, so
+            # one split is never counted on two days.
+            have[close.date] = mine.model_copy(update={"split_factor": close.split_factor})
+    if have:
+        return answer("found", asked=True)
+    # An empty answer from the primary is only silence: it says the same of a fund it never had.
+    return answer("not_carried" if more is None else "nothing_in_range", asked=True)

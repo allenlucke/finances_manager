@@ -469,6 +469,9 @@ def test_worked_history_is_a_read_that_says_unknown_is_not_zero(api):
     assert tool.annotations.read_only_hint is True
     assert "missing data, not zero" in tool.description
     assert "first positions" in tool.description
+    # The third line leaves accounts out, and prices can still be on their way.
+    assert "NOT all investments" in tool.description
+    assert "``fillingIn``" in tool.description
 
 
 def test_year_in_review_passes_only_what_was_given(api):

@@ -23,7 +23,15 @@ public record ParseResult(
      * OFX. Each names its account by the same key its rows carry, so the importer records it
      * against the account it resolved the rows to. Empty for a single-account file.
      */
-    List<StatementSummary> statements) {
+    List<StatementSummary> statements,
+    /** Shares and cash moved, from a brokerage history. Empty for every other file. */
+    List<ParsedMovement> movements) {
+
+    /** A file that has no shares in it. */
+    public ParseResult(String sourceFormat, List<ParsedTransaction> transactions, List<String> warnings,
+                       StatementSummary statement, List<StatementSummary> statements) {
+        this(sourceFormat, transactions, warnings, statement, statements, List.of());
+    }
 
     /** The pre-`statements` shape: one summary, for the nominated account. */
     public ParseResult(String sourceFormat, List<ParsedTransaction> transactions,
@@ -34,6 +42,11 @@ public record ParseResult(
     /** Never null, whatever the parser sent. */
     public List<StatementSummary> perAccountStatements() {
         return statements == null ? List.of() : statements;
+    }
+
+    /** Never null, whatever the parser sent. */
+    public List<ParsedMovement> safeMovements() {
+        return movements == null ? List.of() : movements;
     }
 
     /** Reconciliation metadata, when the file carries it. CSV exports usually do not. */

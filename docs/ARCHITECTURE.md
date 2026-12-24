@@ -150,7 +150,9 @@ report for the needs-a-look list. `SnapshotService` writes `net_worth_snapshot` 
 the `DigestScheduler` tick (and on request), read by `GET /api/v1/reports/net-worth/history`. The
 dashboard's graph is `NetWorthHistoryService` instead: past days worked out from the ledger on
 request (`GET /api/v1/reports/net-worth/worked-history`), so it is not limited to the days the app
-was running.
+was running. `HoldingsWalkService` takes an investment account back past its first positions file,
+from `security_movement` (what a brokerage history says moved, written by the import) and
+`daily_close` (filled in by `CloseHistoryService` with each quote refresh, never by the graph).
 
 ## Categorization (M3a, D-22)
 

@@ -68,6 +68,41 @@ public class MarketDataClient {
         }
     }
 
+    /**
+     * Daily closes for one symbol, unadjusted. A source that could not be asked is an outcome of the
+     * answer, not an exception, because it may still carry the days another source had.
+     *
+     * @param second whether one of the second source's requests may be spent on it
+     */
+    public ClosesResponse closes(String symbol, LocalDate start, LocalDate end, boolean second) {
+        try {
+            var response = restClient.get()
+                .uri(uriBuilder -> uriBuilder.path("/market/closes")
+                    .queryParam("symbol", symbol)
+                    .queryParam("start", start)
+                    .queryParam("end", end)
+                    .queryParam("second", second)
+                    .build())
+                .retrieve()
+                .body(ClosesResponse.class);
+            if (response == null) {
+                throw new AiServiceClient.AiServiceException("The market-data service returned nothing.");
+            }
+            return response;
+        } catch (RestClientResponseException e) {
+            String detail = AiServiceClient.detailOf(e.getResponseBodyAsString());
+            if (e.getStatusCode().value() == 503) {
+                throw new MarketDataOff(detail == null ? "Market data is not configured." : detail);
+            }
+            throw new AiServiceClient.AiServiceException(
+                detail == null ? "The market-data service refused the request." : detail, e);
+        } catch (AiServiceClient.AiServiceException | MarketDataOff e) {
+            throw e;
+        } catch (Exception e) {
+            throw new AiServiceClient.AiServiceException("The market-data service could not be reached.", e);
+        }
+    }
+
     public MarketStatus status() {
         try {
             var status = restClient.get().uri("/market/status").retrieve().body(MarketStatus.class);
@@ -109,6 +144,25 @@ public class MarketDataClient {
                             @JsonProperty("previous_close") BigDecimal previousClose,
                             @JsonProperty("as_of") Instant asOf,
                             @JsonProperty("close_date") LocalDate closeDate, String source) {
+    }
+
+    /**
+     * Mirrors {@code finances_ai.models.ClosesResponse}.
+     *
+     * @param outcome {@code found}, {@code nothing_in_range}, {@code not_carried} or
+     *     {@code could_not_ask}. Only {@code not_carried} says anything about the symbol.
+     * @param missing days the market was open and nobody had a price
+     * @param secondAsked whether it cost one of the second source's requests
+     * @param detail why it could not be asked
+     */
+    public record ClosesResponse(String symbol, List<WireClose> closes, String outcome,
+                                 List<LocalDate> missing,
+                                 @JsonProperty("second_asked") boolean secondAsked, String detail) {
+    }
+
+    /** @param splitFactor shares after for each before, on a split's first day; 1 otherwise */
+    public record WireClose(LocalDate date, BigDecimal close,
+                            @JsonProperty("split_factor") BigDecimal splitFactor, String source) {
     }
 
     /**

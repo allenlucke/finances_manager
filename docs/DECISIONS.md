@@ -381,7 +381,7 @@ the same way as anything else the first source lacks. With no second source, its
 until one is added.
 
 *Daily closes for a range* (`GET /market/closes` in the AI service) are there for a later release to
-price past holdings with. Nothing calls it yet.
+price past holdings with. (Used since the same day: see the addendum to D-21.)
 
 ### D-19 — Strategies and backtests: a backtest is a claim, and a strategy proposes
 *Decided 2026-09-26 with Allen ("go to town on all your ideas"), building on D-18.*
@@ -474,6 +474,41 @@ needs-a-look list (D-20) with the numbers in them.
 on each date, taken once a day by the housekeeping tick and on request, combined and per set of
 books. History, never a balance: the ledger remains the source, and the snapshot table is never
 read for a current figure.
+
+**Addendum: investments before their first positions file (2026-12-24, asked for by the owner).** The
+worked-out history began, for an investment account, at its first positions file: a value was never
+carried backwards and never at a quote. That left the net worth line days long beside two years of
+bank history. If the shares held on a day are known and so is that day's price, so is the value. This
+amends that rule for the days before the first file and for nothing else. On and after a file the
+file's own values stand, and today's figure is still the headline.
+
+*The shares are walked back from the first file* through the account's trade history
+(`security_movement`, V26), and multiplied by the unadjusted close of each day (`daily_close`). Cash is
+walked back the same way, with a money market share as a dollar. Trade dates are used for both: the
+ledger's posted date is the settlement, and mixing the two would count a trade twice in between.
+
+*The history had to be kept first.* The importer read a brokerage history for its cash alone and
+dropped the symbols, the share counts and every split. It now reports them as movements, beside the
+ledger and never in it. Working shares out as dollars over the close was refused: trades do not fill
+at the close, and a split nobody saw would draw a wrong line that looks right. Importing the same
+files again adds the movements and changes no transaction.
+
+*The walk stops at the first thing it cannot account for,* and what was held before that is unknown,
+as it always was. Walking back and forward again lands on the file whatever is missing, so it proves
+nothing. What tests a history: no holding below zero on the way back; cash not below zero for more
+than a week; the price source's splits and the history's being the same splits; the file's own price
+agreeing with the close; every row readable, and its shares times its price near its cash. A gap
+between two history files that breaks none of these cannot be seen, so the files have to be a whole
+run.
+
+*Prices.* Alpaca first and Tiingo for the days it lacks. Alpaca states no splits on its bars, so they
+are read from where its raw and split-adjusted prices part. A missing day is told from a closed market
+by the exchange's own holiday rules, and is never filled from its neighbour. The closes are fetched
+five symbols at a time with a quote refresh, and leave ten of the shared forty requests an hour for
+today's quotes. The graph's request never fetches, and says when prices are still on their way.
+
+*A line of its own.* One account with no history holds the whole net worth line back, so the
+investment accounts that do go back have a panel too. It leaves out the rest by name, with the reason.
 
 ### D-22 — Categorization, wired: history first, rules second, every decision kept
 *Decided 2026-09-26 with Allen. D-15 named the tiers; this is how the first two run.*

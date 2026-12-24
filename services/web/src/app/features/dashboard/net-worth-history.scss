@@ -1,9 +1,9 @@
 // Marks as on the Over time screen: the same blue, the same dotted lines at the ends of the scale.
 // The words are outside the drawing, because the drawing stretches to its card and they must not.
-// One colour for both: each panel is named in words, so the colour has nothing to tell apart.
+// One colour for all: each panel is named in words, so the colour has nothing to tell apart.
 .trend {
-  // Side by side where there is room for two, as the cards below are; one under the other on a
-  // phone. The ends of the time axis are the same in both, and written under each.
+  // Side by side where there is room, as the cards below are; one under the other on a
+  // phone. The ends of the time axis are the same in all, and written under each.
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(440px, 100%), 1fr));
   gap: 20px 32px;

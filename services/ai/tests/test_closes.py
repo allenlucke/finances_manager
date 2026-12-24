@@ -23,7 +23,7 @@ from finances_ai.market import (
     FakeProvider,
     MarketDataError,
     TiingoCloses,
-    closes_with_fallback,
+    daily_closes,
     quotes_with_fallback,
     second_source_from_env,
 )
@@ -339,11 +339,13 @@ def test_daily_closes_from_tiingo_for_a_range():
         "https://a.test",
         transport=httpx.MockTransport(lambda _: httpx.Response(200, json={"bars": None})),
     )
-    source, closes = closes_with_fallback(
+    answer = daily_closes(
         empty, tiingo(FUND, seen=seen), "VFINX", date(2026, 12, 22), date(2026, 12, 23)
     )
-    assert source == "tiingo"
-    assert [(c.date.isoformat(), c.close) for c in closes] == [
+    assert (answer.source, answer.outcome, answer.second_asked) == ("tiingo", "found", True)
+    assert answer.missing == []
+    assert [c.split_factor for c in answer.closes] == [1, 1]
+    assert [(c.date.isoformat(), c.close) for c in answer.closes] == [
         ("2026-12-22", Decimal("141.07")),
         ("2026-12-23", Decimal("141.92")),
     ]
@@ -352,9 +354,14 @@ def test_daily_closes_from_tiingo_for_a_range():
 
 def test_daily_closes_nobody_has_are_an_empty_list_with_no_source():
     day = date(2026, 12, 21)
-    assert closes_with_fallback(FakeProvider(), None, "FXAIX", day, day) == (None, [])
-    assert closes_with_fallback(FakeProvider(), FakeCloses(), "PLANTRUST", day, day) == (None, [])
-    assert closes_with_fallback(FakeProvider(), FakeCloses(), "FXAIX", day, day)[0] == "fake"
+    for second, symbol, outcome in (
+        (None, "FXAIX", "nothing_in_range"),
+        (FakeCloses(), "PLANTRUST", "not_carried"),
+    ):
+        answer = daily_closes(FakeProvider(), second, symbol, day, day)
+        assert (answer.source, answer.closes, answer.outcome) == (None, [], outcome)
+        assert answer.missing == [day]
+    assert daily_closes(FakeProvider(), FakeCloses(), "FXAIX", day, day).source == "fake"
 
 
 def test_daily_closes_from_alpaca_are_raw_and_dated_in_new_york():
@@ -367,15 +374,201 @@ def test_daily_closes_from_alpaca_are_raw_and_dated_in_new_york():
 
     provider = AlpacaProvider("k", "s", "https://a.test", transport=httpx.MockTransport(handler))
     never = tiingo(lambda _: pytest.fail("the first source had it"))
-    source, closes = closes_with_fallback(
-        provider, never, "AAPL", date(2026, 12, 23), date(2026, 12, 23)
-    )
-    assert source == "alpaca"
-    assert [(c.date.isoformat(), c.close) for c in closes] == [("2026-12-23", Decimal("1.5"))]
-    assert seen[0]["adjustment"] == "raw"
+    answer = daily_closes(provider, never, "AAPL", date(2026, 12, 23), date(2026, 12, 23))
+    assert answer.source == "alpaca"
+    assert [(c.date.isoformat(), c.close) for c in answer.closes] == [
+        ("2026-12-23", Decimal("1.5"))
+    ]
+    assert [p["adjustment"] for p in seen] == ["raw", "split"]
     # The whole of that day in New York, not in UTC.
     assert seen[0]["start"] == "2026-12-23T05:00:00Z"
     assert seen[0]["end"].startswith("2026-12-24T04:59:59")
+
+
+def daily_alpaca(raw: dict[str, float], adjusted: dict[str, float] | None = None, status=200):
+    """Alpaca's daily bars, stamped at midnight in New York as it does."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if status != 200:
+            return httpx.Response(status, json={"message": "code=400, message=invalid symbol: ZZT"})
+        split = request.url.params["adjustment"] == "split"
+        prices = adjusted if split and adjusted is not None else raw
+        bars = [
+            {"t": f"{day}T05:00:00Z", "o": p, "h": p, "l": p, "c": p, "v": 1}
+            for day, p in prices.items()
+        ]
+        return httpx.Response(200, json={"bars": bars or None})
+
+    return AlpacaProvider("k", "s", "https://a.test", transport=httpx.MockTransport(handler))
+
+
+def tiingo_days(prices: dict[str, float], split: dict[str, float] | None = None, seen=None):
+    rows = [
+        {"date": f"{d}T00:00:00.000Z", "close": p, "splitFactor": (split or {}).get(d, 1.0)}
+        for d, p in prices.items()
+    ]
+    return tiingo(json.dumps(rows), seen=seen)
+
+
+MON, WED = date(2026, 12, 21), date(2026, 12, 23)
+
+
+def test_a_partial_answer_names_the_missing_days_and_the_second_source_fills_them():
+    thin = daily_alpaca({"2026-12-21": 10.0, "2026-12-23": 12.0})
+
+    alone = daily_closes(thin, None, "ZZT", MON, WED)
+    assert (alone.outcome, alone.missing) == ("found", [date(2026, 12, 22)])
+
+    second = tiingo_days({"2026-12-21": 10.02, "2026-12-22": 11.0, "2026-12-23": 12.02})
+    filled = daily_closes(thin, second, "ZZT", MON, WED)
+    # Only the hole is filled: the first source's own days stay as it gave them.
+    assert [(c.close, c.source) for c in filled.closes] == [
+        (Decimal("10.0"), "alpaca"),
+        (Decimal("11.0"), "tiingo"),
+        (Decimal("12.0"), "alpaca"),
+    ]
+    assert (filled.missing, filled.source, filled.second_asked) == ([], "alpaca and tiingo", True)
+
+
+def test_a_whole_answer_never_costs_a_second_request():
+    whole = daily_alpaca({"2026-12-21": 10.0, "2026-12-22": 11.0, "2026-12-23": 12.0})
+    never = tiingo(lambda _: pytest.fail("the first source had them all"))
+    answer = daily_closes(whole, never, "ZZT", MON, WED)
+    assert (answer.outcome, answer.missing, answer.second_asked) == ("found", [], False)
+
+
+def test_a_day_that_is_not_over_and_a_holiday_are_not_missing():
+    today = datetime.now(NEW_YORK).date()
+    ahead = daily_closes(daily_alpaca({}), None, "ZZT", today, today)
+    assert ahead.missing == []
+    christmas = daily_closes(
+        daily_alpaca({"2025-12-24": 5.0, "2025-12-26": 5.0}),
+        None,
+        "ZZT",
+        date(2025, 12, 24),
+        date(2025, 12, 28),
+    )
+    assert christmas.missing == []
+
+
+def test_could_not_ask_keeps_what_the_first_source_had():
+    thin = daily_alpaca({"2026-12-21": 10.0})
+    refused = daily_closes(thin, tiingo("", 429), "ZZT", MON, WED)
+    assert refused.outcome == "could_not_ask"
+    assert refused.second_asked is True
+    assert "request limit" in refused.detail
+    assert [c.close for c in refused.closes] == [Decimal("10.0")]
+    assert refused.missing == [date(2026, 12, 22), WED]
+
+    never = tiingo(lambda _: pytest.fail("the caller had no request to spare"))
+    held = daily_closes(thin, never, "ZZT", MON, WED, may_ask_second=False)
+    assert (held.outcome, held.second_asked) == ("could_not_ask", False)
+
+    down = daily_closes(daily_alpaca({}, status=500), never, "ZZT", MON, WED)
+    assert (down.outcome, down.detail) == ("could_not_ask", "Alpaca answered 500 for ZZT bars")
+
+
+def test_not_carried_and_nothing_in_these_dates_are_two_answers():
+    empty = daily_alpaca({})
+    unknown = daily_alpaca({}, status=400)
+    assert daily_closes(empty, tiingo("", 404), "ZZT", MON, WED).outcome == "not_carried"
+    assert daily_closes(empty, tiingo("[]"), "ZZT", MON, WED).outcome == "nothing_in_range"
+    assert daily_closes(empty, None, "ZZT", MON, WED).outcome == "nothing_in_range"
+    assert daily_closes(unknown, None, "ZZT", MON, WED).outcome == "not_carried"
+
+
+def test_a_split_is_read_from_where_alpacas_raw_and_adjusted_prices_part():
+    raw = {"2026-12-21": 1208.88, "2026-12-22": 121.79, "2026-12-23": 120.91}
+    adjusted = {**raw, "2026-12-21": 120.89}
+    answer = daily_closes(daily_alpaca(raw, adjusted), None, "ZZT", MON, WED)
+    assert [c.close for c in answer.closes] == [
+        Decimal("1208.88"),
+        Decimal("121.79"),
+        Decimal("120.91"),
+    ]
+    assert [c.split_factor for c in answer.closes] == [1, 10, 1]
+    # One for twenty, and a cheap share whose cents do not divide evenly.
+    reverse = daily_alpaca(
+        {"2026-12-21": 0.5, "2026-12-22": 10.0}, {"2026-12-21": 10.0, "2026-12-22": 10.0}
+    )
+    assert [c.split_factor for c in daily_closes(reverse, None, "ZZT", MON, WED).closes] == [
+        1,
+        Decimal("0.05"),
+    ]
+    cheap = daily_alpaca(
+        {"2026-12-21": 1.01, "2026-12-22": 1.02}, {"2026-12-21": 1.0, "2026-12-22": 1.02}
+    )
+    assert [c.split_factor for c in daily_closes(cheap, None, "ZZT", MON, WED).closes] == [1, 1]
+
+
+def test_the_second_sources_split_replaces_the_one_that_was_worked_out():
+    """The hole is on the split day, so the two would otherwise put one split on two days."""
+    thin = daily_alpaca(
+        {"2026-12-21": 100.0, "2026-12-23": 10.0}, {"2026-12-21": 10.0, "2026-12-23": 10.0}
+    )
+    second = tiingo_days(
+        {"2026-12-21": 100.0, "2026-12-22": 10.0, "2026-12-23": 10.0}, {"2026-12-22": 10.0}
+    )
+    answer = daily_closes(thin, second, "ZZT", MON, WED)
+    assert [c.split_factor for c in answer.closes] == [1, 10, 1]
+
+
+def test_a_fake_close_is_the_same_whatever_range_it_is_asked_for_in():
+    days = (date(2026, 6, 1), date(2026, 6, 8), date(2026, 6, 12))
+    answers = [FakeProvider().closes("ZZTEST", start, date(2026, 6, 12)) for start in days]
+    assert len({a[-1].close for a in answers}) == 1
+    assert answers[0][-5:] == answers[1]
+    assert len({c.close for c in answers[0]}) > 1, "and it moves from day to day"
+    assert FakeCloses().closes("ZZTEST", days[2], days[2]) == answers[2]
+
+    split = FakeProvider().closes("ZZSPLIT", date(2026, 6, 9), date(2026, 6, 10))
+    assert [c.split_factor for c in split] == [1, 10]
+    assert 9 < split[0].close / split[1].close < 11
+
+
+def test_the_days_the_market_was_open():
+    from finances_ai.market.trading_days import holidays, is_trading_day, trading_days
+
+    # The exchange's published lists.
+    assert sorted(d.isoformat()[5:] for d in holidays(2026)) == [
+        "01-01",
+        "01-19",
+        "02-16",
+        "04-03",
+        "05-25",
+        "06-19",
+        "07-03",
+        "09-07",
+        "11-26",
+        "12-25",
+    ]
+    assert sorted(d.isoformat()[5:] for d in holidays(2025)) == [
+        "01-01",
+        "01-20",
+        "02-17",
+        "04-18",
+        "05-26",
+        "06-19",
+        "07-04",
+        "09-01",
+        "11-27",
+        "12-25",
+    ]
+    # New Year's Day 2022 was a Saturday, and the Friday before it was an ordinary day.
+    assert is_trading_day(date(2021, 12, 31))
+    assert not is_trading_day(date(2025, 1, 9))
+    assert len(trading_days(date(2025, 1, 1), date(2025, 12, 31))) == 250
+
+
+def test_the_closes_endpoint_says_what_kind_of_answer_it_is(monkeypatch):
+    monkeypatch.setenv("MARKET_DATA_PROVIDER", "fake")
+    params = {"symbol": "FXAIX", "start": "2026-12-21", "end": "2026-12-23"}
+    held = client.get("/market/closes", params={**params, "second": "false"})
+    assert held.status_code == 200, "what the first source had is still worth keeping"
+    assert held.json()["outcome"] == "could_not_ask"
+    assert client.get("/market/closes", params=params).json()["outcome"] == "found"
+    trust = client.get("/market/closes", params={**params, "symbol": "PLANTRUST"}).json()
+    assert (trust["outcome"], trust["closes"]) == ("not_carried", [])
 
 
 def test_the_closes_endpoint_sends_decimal_strings(monkeypatch):

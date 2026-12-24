@@ -10,6 +10,7 @@ import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.List;
 import llc.feelingfroggy.finances.ai.MarketDataClient;
 import llc.feelingfroggy.finances.config.AiServiceProperties;
@@ -92,5 +93,25 @@ class MarketDataClientTest {
             """).status();
         assertThat(status.fundSource()).isEqualTo("tiingo");
         assertThat(status.fundSourceDetail()).startsWith("Mutual funds are priced by Tiingo");
+    }
+
+    @Test
+    @DisplayName("daily closes cross the wire with the split, the gaps and why nobody could be asked")
+    void parsesCloses() throws IOException {
+        var answer = clientFor(200, """
+            {"symbol":"ZZTEST","source":"alpaca","closes":[{"date":"2025-06-10","close":"9.90",
+             "split_factor":"10","source":"alpaca"}],"outcome":"could_not_ask","missing":["2025-06-11"],
+             "second_asked":true,"detail":"Tiingo's request limit is used up for now"}
+            """).closes("ZZTEST", LocalDate.of(2025, 6, 10), LocalDate.of(2025, 6, 11), true);
+
+        assertThat(answer.outcome()).isEqualTo("could_not_ask");
+        assertThat(answer.secondAsked()).isTrue();
+        assertThat(answer.missing()).containsExactly(LocalDate.of(2025, 6, 11));
+        assertThat(answer.detail()).startsWith("Tiingo");
+        var close = answer.closes().getFirst();
+        assertThat(close.date()).isEqualTo("2025-06-10");
+        assertThat(close.close()).isEqualByComparingTo("9.90");
+        assertThat(close.splitFactor()).isEqualByComparingTo("10");
+        assertThat(close.source()).isEqualTo("alpaca");
     }
 }

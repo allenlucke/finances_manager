@@ -363,6 +363,8 @@ def quotes() -> Any:
 def refresh_quotes() -> Any:
     """Fetch quotes now rather than waiting for the timer, and evaluate every alert against them.
 
+    Also fills in past closing prices for a few symbols, for ``net_worth_worked_history``.
+
     Returns how many were fetched and stored, the provider's warnings (a symbol it does not know
     is a warning, never a silent gap), and how many alerts fired. A 503 means no market-data
     provider is configured — a state, not a fault. A 502 is the provider refusing, in its own
@@ -850,13 +852,19 @@ def net_worth_history(days: int = 90) -> Any:
 def net_worth_worked_history() -> Any:
     """What was owned on past days, worked out from the ledger as far back as it honestly goes.
 
-    Two lines: ``banks`` (bank accounts, cards and loans) and ``netWorth`` (every account). Each
-    has its ``points`` (month ends, then every day for the last 90 days), the day it starts on,
-    ``startReason`` saying why it starts there and which account's data starts last, and ``span``.
+    Three lines: ``banks`` (bank accounts and cards), ``netWorth`` (every account) and
+    ``investments`` (the investment accounts known before their first positions file; null when no
+    account has one). ``investments`` is NOT all investments: ``investmentNotes`` names every
+    account it leaves out and why, so say that when quoting it. Each line has its ``points``
+    (month ends, then every day for the last 90 days), the day it starts on, ``startReason`` saying
+    why it starts there and which account's data starts last, and ``span``.
 
     KNOWN: a bank or card balance on any day since its first row or balance, from the nearest
-    checkpoint and the transactions between. An investment account only from its first positions
-    file, at the value in the newest file on or before that day, so between files it is stale.
+    checkpoint and the transactions between. An investment account from its first positions file,
+    at the value in the newest file on or before that day, so between files it is stale; and before
+    that file as far back as its trade history and closing prices reach, as the shares held each
+    day at that day's close. ``fillingIn`` is set while closing prices are still to come: the lines
+    can go further back later, so do not call the start final.
     NOT KNOWN: anything before a line starts. That is missing data, not zero; never say the
     household had nothing then, and never estimate it. Prices between positions files are not used.
 

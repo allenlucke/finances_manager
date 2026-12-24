@@ -2,11 +2,13 @@ import { Component, computed, input } from '@angular/core';
 import { money, shortDate } from '../../core/money';
 import { WorkedHistory, WorkedLine } from '../../core/models';
 
-/** One line as it is drawn: a panel of its own, on the time axis both share. */
+/** One line as it is drawn: a panel of its own, on the time axis they share. */
 interface Panel {
   key: string;
   name: string;
   line: WorkedLine;
+  /** Said under this panel only. */
+  notes: string[];
   /** Null when nothing in the line is on record, and then the sentence stands alone. */
   points: string | null;
   high: number;
@@ -25,9 +27,10 @@ function daysBetween(from: string, to: string): number {
  * Net worth, and the bank accounts and cards, on past days: worked out by the server from the
  * ledger, with the sentences that say from when and why.
  *
- * <p>Two panels and not two lines in one: investments can be many times what is in the bank, and
- * on one scale the bank line would lie flat along the bottom. They share the time axis, so a line
- * that starts later is seen to start later, and each has its own high and low in words.
+ * <p>A panel each and not lines in one: investments can be many times what is in the bank, and on
+ * one scale the bank line would lie flat along the bottom. They share the time axis, so a line that
+ * starts later is seen to start later, and each has its own high and low in words. Investments are
+ * a panel of their own because they can go back years further than the line for everything does.
  */
 @Component({
   selector: 'app-net-worth-history',
@@ -40,38 +43,47 @@ export class NetWorthHistoryComponent {
   protected readonly money = money;
   protected readonly shortDate = shortDate;
 
-  /** First and last day of the axis, over both lines; null when neither has a point. */
+  /** First and last day of the axis, over every line; null when none has a point. */
   protected readonly axis = computed(() => {
-    const { banks, netWorth } = this.history();
-    const days = [...banks.points, ...netWorth.points].map((p) => p.asOf).sort();
+    const { banks, netWorth, investments } = this.history();
+    const days = [...banks.points, ...netWorth.points, ...(investments?.points ?? [])]
+      .map((p) => p.asOf)
+      .sort();
     return days.length === 0 ? null : { from: days[0], to: days[days.length - 1] };
   });
 
   protected readonly panels = computed<Panel[]>(() => {
     const axis = this.axis();
     if (!axis) return [];
-    const { banks, netWorth } = this.history();
+    const { banks, netWorth, investments, investmentNotes, fillingIn } = this.history();
     return [
       panel('net-worth', 'Net worth over time', netWorth, axis),
       panel('banks', 'Bank accounts and cards over time', banks, axis),
+      ...(investments
+        ? [
+            panel('investments', 'Investments over time', investments, axis, [
+              ...(fillingIn ? [fillingIn] : []),
+              ...investmentNotes,
+            ]),
+          ]
+        : []),
     ];
   });
 
   /** The drawn figures, newest first. A day one line does not reach is a dash there, not a zero. */
   protected readonly rows = computed(() => {
-    const { banks, netWorth } = this.history();
-    const rows = new Map<string, { asOf: string; banks: number | null; netWorth: number | null }>();
-    for (const p of banks.points) {
-      rows.set(p.asOf, { asOf: p.asOf, banks: p.amount, netWorth: null });
-    }
-    for (const p of netWorth.points) {
-      rows.set(p.asOf, {
-        asOf: p.asOf,
-        banks: rows.get(p.asOf)?.banks ?? null,
-        netWorth: p.amount,
-      });
-    }
-    return [...rows.values()].sort((a, b) => b.asOf.localeCompare(a.asOf));
+    const { banks, netWorth, investments } = this.history();
+    const amounts = (line: WorkedLine | null) =>
+      new Map((line?.points ?? []).map((p) => [p.asOf, p.amount]));
+    const [inBanks, inAll, invested] = [banks, netWorth, investments].map(amounts);
+    return [...new Set([...inBanks.keys(), ...inAll.keys(), ...invested.keys()])]
+      .sort((a, b) => b.localeCompare(a))
+      .map((asOf) => ({
+        asOf,
+        banks: inBanks.get(asOf) ?? null,
+        netWorth: inAll.get(asOf) ?? null,
+        investments: invested.get(asOf) ?? null,
+      }));
   });
 }
 
@@ -80,6 +92,7 @@ function panel(
   name: string,
   line: WorkedLine,
   axis: { from: string; to: string },
+  notes: string[] = [],
 ): Panel {
   const values = line.points.map((p) => p.amount);
   const low = Math.min(...values);
@@ -98,6 +111,7 @@ function panel(
     key,
     name,
     line,
+    notes,
     // A single day is drawn as a dot: a line of no length with round ends.
     points: at.length === 0 ? null : (at.length === 1 ? [at[0], at[0]] : at).join(' '),
     high,

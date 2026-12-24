@@ -30,6 +30,9 @@
           <p class="says muted">{{ p.line.span }}</p>
         }
         <p class="says muted">{{ p.line.startReason }}</p>
+        @for (note of p.notes; track note) {
+          <p class="says muted">{{ note }}</p>
+        }
       </section>
     }
     <figcaption class="muted">
@@ -48,6 +51,9 @@
             <th scope="col">Day</th>
             <th scope="col" class="amount">Net worth</th>
             <th scope="col" class="amount">Bank accounts and cards</th>
+            @if (history().investments?.points?.length) {
+              <th scope="col" class="amount">Investments</th>
+            }
           </tr>
         </thead>
         <tbody>
@@ -56,6 +62,9 @@
               <td>{{ shortDate(row.asOf) }}</td>
               <td class="amount">{{ money(row.netWorth) }}</td>
               <td class="amount">{{ money(row.banks) }}</td>
+              @if (history().investments?.points?.length) {
+                <td class="amount">{{ money(row.investments) }}</td>
+              }
             </tr>
           }
         </tbody>

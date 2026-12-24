@@ -1,0 +1,111 @@
+package llc.feelingfroggy.finances.service;
+
+import java.math.BigDecimal;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import llc.feelingfroggy.finances.ai.ParsedMovement;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Service;
+
+/**
+ * Keeps what a brokerage history says moved ({@code security_movement}, V26). It writes that table
+ * and the securities it names, and nothing else: no row here is money and none reaches the ledger.
+ */
+@Service
+public class MovementService {
+
+    private static final int LONGEST_SYMBOL = 32;
+
+    private final JdbcTemplate jdbc;
+
+    public MovementService(JdbcTemplate jdbc) {
+        this.jdbc = jdbc;
+    }
+
+    /** One file's movements. Rows alike in every way are counted within it, as transactions are. */
+    public Keeper keeper(Long userId, Long batchId) {
+        return new Keeper(userId, batchId);
+    }
+
+    public final class Keeper {
+        private final Long userId;
+        private final Long batchId;
+        private final Map<String, Integer> seen = new HashMap<>();
+        /** Every key this file has, so a hole can be told from one that was only read better now. */
+        private final Set<String> keys = new HashSet<>();
+        private final List<Object[]> readNow = new ArrayList<>();
+        private int added;
+
+        private Keeper(Long userId, Long batchId) {
+            this.userId = userId;
+            this.batchId = batchId;
+        }
+
+        public void keep(Long accountId, ParsedMovement row) {
+            // The one identity there is (TransactionService), with the shares told to it as well.
+            String told = String.join("|", row.description(), String.valueOf(row.symbol()),
+                String.valueOf(row.securityName()), plain(row.quantity()), plain(row.cash()),
+                row.readable() ? "" : "unreadable");
+            String key = TransactionService.dedupeKey(accountId, row.tradeDate(), row.cash(), told);
+            int occurrence = seen.merge(key, 1, Integer::sum);
+            if (occurrence > 1) {
+                key = TransactionService.dedupeKey(accountId, row.tradeDate(), row.cash(), told, null, occurrence);
+            }
+            keys.add(key);
+            int inserted = jdbc.update("""
+                INSERT INTO security_movement (user_id, account_id, security_id, security_name, trade_date, kind,
+                                               quantity, cash, readable, description, import_batch_id, dedupe_key)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT (account_id, dedupe_key) DO NOTHING
+                """, userId, accountId, security(row), cut(row.securityName()), row.tradeDate(), row.kind(),
+                row.quantity(), row.cash(), row.readable(), row.description(), batchId, key);
+            added += inserted;
+            if (inserted > 0 && row.readable()) {
+                readNow.add(new Object[] {accountId, row.tradeDate(), row.description()});
+            }
+        }
+
+        /**
+         * Call once, after the last row. A row an earlier import could not read and this one can has
+         * two lines by now; the unreadable one goes, unless this file still has it.
+         *
+         * @return how many movements were added
+         */
+        public int finish() {
+            for (Object[] row : readNow) {
+                var holes = jdbc.query("""
+                    SELECT id, dedupe_key FROM security_movement
+                    WHERE account_id = ? AND trade_date = ? AND description = ? AND NOT readable
+                    """, (rs, i) -> Map.entry(rs.getLong("id"), rs.getString("dedupe_key")), row);
+                holes.stream().filter(hole -> !keys.contains(hole.getValue()))
+                    .forEach(hole -> jdbc.update("DELETE FROM security_movement WHERE id = ?", hole.getKey()));
+            }
+            return added;
+        }
+
+        private Long security(ParsedMovement row) {
+            String symbol = row.symbol();
+            if (symbol == null || symbol.isBlank() || symbol.length() > LONGEST_SYMBOL) {
+                return null;
+            }
+            jdbc.update("""
+                INSERT INTO security (user_id, symbol, name) VALUES (?, ?, ?)
+                ON CONFLICT (user_id, symbol) DO NOTHING
+                """, userId, symbol, cut(row.securityName()));
+            return jdbc.queryForObject("SELECT id FROM security WHERE user_id = ? AND symbol = ?",
+                Long.class, userId, symbol);
+        }
+    }
+
+    private static String cut(String name) {
+        return name == null || name.length() <= 255 ? name : name.substring(0, 255);
+    }
+
+    private static String plain(BigDecimal value) {
+        return value.signum() == 0 ? "0" : value.stripTrailingZeros().toPlainString();
+    }
+}

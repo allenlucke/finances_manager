@@ -36,7 +36,9 @@ from decimal import Decimal, InvalidOperation
 from itertools import pairwise
 
 from finances_ai.ingest.common import (
+    CASH_SYMBOLS,
     account_hash,
+    clean_symbol,
     decode_text,
     dedupe_key,
     legacy_account_hash,
@@ -45,6 +47,7 @@ from finances_ai.ingest.common import (
     parse_optional_money,
 )
 from finances_ai.models import (
+    ParsedMovement,
     ParsedTransaction,
     ParseResult,
     StatementSummary,
@@ -123,7 +126,13 @@ class CsvFormat:
     paper_patterns: tuple[str, ...] = ()
     # The same, but only when the row also moves shares: a split is paid in stock.
     paid_in_shares_patterns: tuple[str, ...] = ()
+    # A share count makes the file a history of holdings as well: each row that moved shares or
+    # cash is also reported as a movement.
     quantity_column: str | None = None
+    symbol_column: str | None = None
+    security_name_column: str | None = None
+    price_column: str | None = None
+    cost_columns: tuple[str, ...] = ()
     # Some exports put outflows as negative, some as positive in a separate column.
     negative_is_debit: bool = True
     # "." for banks that write 1,234.56 and "," for banks that write 1.234,56. Every registered
@@ -191,6 +200,10 @@ _FORMATS: tuple[CsvFormat, ...] = (
         # The 2024 NVIDIA split arrived as a DISTRIBUTION with a dollar figure and no cash.
         paid_in_shares_patterns=(r"^DISTRIBUTION\b",),
         quantity_column="Quantity",
+        symbol_column="Symbol",
+        security_name_column="Description",
+        price_column="Price",
+        cost_columns=("Commission", "Fees", "Accrued Interest"),
         date_formats=("%m/%d/%Y", "%Y-%m-%d"),
     ),
     CsvFormat(
@@ -297,6 +310,7 @@ def parse_csv(content: str | bytes, account_ref: str = "unknown") -> ParseResult
         warnings.append(date_note)
 
     transactions: list[ParsedTransaction] = []
+    movements: list[ParsedMovement] = []
     # One entry per mapped row, in file order: (date, running balance after this row or None when
     # the file gave none readable, this row's signed movement). The balances decide which end of
     # the file is newest; the movements let a row with no readable balance be walked through
@@ -313,9 +327,27 @@ def parse_csv(content: str | bytes, account_ref: str = "unknown") -> ParseResult
             # Narrower than the header and no date: footer prose, a download stamp, a note.
             continue
 
-        if _is_on_paper(row, fmt):
+        if _is_gain_on_paper(row, fmt):
             paper_rows += 1
             continue
+
+        if fmt.quantity_column:
+            no_cash = _moves_shares_and_no_cash(row, fmt)
+            try:
+                movement, note = _map_movement(row, fmt, date_formats)
+            except ValueError as exc:
+                # The attempt at a transaction below says the same of any other row.
+                if no_cash:
+                    warnings.append(f"line {line_number}: {exc}")
+                    continue
+            else:
+                if movement:
+                    movements.append(movement)
+                if note:
+                    warnings.append(f"line {line_number}: {note}")
+                if no_cash:
+                    paper_rows += 1
+                    continue
 
         try:
             transactions.append(_map_row(row, fmt, account_ref, file_account, date_formats))
@@ -345,8 +377,8 @@ def parse_csv(content: str | bytes, account_ref: str = "unknown") -> ParseResult
 
     if paper_rows:
         warnings.append(
-            f"{paper_rows} row{'s' if paper_rows != 1 else ''} left out: a stock split or a gain "
-            "on paper, with no cash behind it."
+            f"{paper_rows} row{'s' if paper_rows != 1 else ''} left out of the ledger: a stock "
+            "split, shares moved without cash, or a gain on paper."
         )
 
     if fmt.name == "generic":
@@ -359,6 +391,7 @@ def parse_csv(content: str | bytes, account_ref: str = "unknown") -> ParseResult
         transactions=transactions,
         warnings=warnings,
         statement=_statement_summary(preamble, transactions, balances, warnings),
+        movements=movements,
     )
 
 
@@ -716,18 +749,131 @@ def _row_amount(row: dict[str, str], fmt: CsvFormat) -> Decimal:
     raise ValueError("Row has neither a debit nor a credit amount")
 
 
-def _is_on_paper(row: dict[str, str], fmt: CsvFormat) -> bool:
-    """Whether the row states a value and moves no cash. Importing one invents money."""
+def _is_gain_on_paper(row: dict[str, str], fmt: CsvFormat) -> bool:
+    """Whether the row states a value and moves nothing. Importing one invents money."""
+    return _says(row, fmt, fmt.paper_patterns)
+
+
+def _says(row: dict[str, str], fmt: CsvFormat, patterns: tuple[str, ...]) -> bool:
     action = (row.get(fmt.type_column or "") or "").strip()
-    if any(re.search(pattern, action, re.IGNORECASE) for pattern in fmt.paper_patterns):
-        return True
-    if not any(re.search(p, action, re.IGNORECASE) for p in fmt.paid_in_shares_patterns):
-        return False
+    return any(re.search(pattern, action, re.IGNORECASE) for pattern in patterns)
+
+
+def _moves_shares_and_no_cash(row: dict[str, str], fmt: CsvFormat) -> bool:
+    """A split, or shares that came or went without a dollar figure. Never a transaction."""
     try:
         shares = parse_optional_money(row.get(fmt.quantity_column or ""))
     except ValueError:
         return False
-    return bool(shares)
+    no_amount = not (row.get(fmt.amount_column or "") or "").strip()
+    return bool(shares) and (no_amount or _says(row, fmt, fmt.paid_in_shares_patterns))
+
+
+_MONEY_FUND = re.compile(r"^[A-Z]{3}XX$")
+_SPLIT = re.compile(r"\bSPLIT\b", re.IGNORECASE)
+_BOUGHT = re.compile(r"^YOU\s+BOUGHT\b", re.IGNORECASE)
+_SOLD = re.compile(r"^YOU\s+SOLD\b", re.IGNORECASE)
+
+
+def _map_movement(
+    row: dict[str, str], fmt: CsvFormat, date_formats: tuple[str, ...]
+) -> tuple[ParsedMovement | None, str | None]:
+    """What the row did to shares and cash, and a note when its figures make no sense.
+
+    Shares and cash move opposite ways in a trade: a purchase brings shares in and takes cash out,
+    and a reinvested dividend is a purchase. When both move the same way, no cash moved and the
+    dollar figure is what the file thinks the shares are worth: a split, a transfer in kind, or a
+    contribution that a retirement plan put straight into a fund.
+
+    A row that moved something nobody can read is still returned, marked unreadable, because what
+    was held before it is then unknown. None when nothing moved. Raises when there is no date.
+    """
+    trade_date = _parse_date(row.get(fmt.date_column) or "", date_formats)
+    number = (row.get(fmt.account_number_column or "") or "").strip()
+    if not number:
+        return None, None
+    action = (row.get(fmt.description_column) or "").strip()
+    symbol = clean_symbol(row.get(fmt.symbol_column or ""))
+    name = (row.get(fmt.security_name_column or "") or "").strip()
+
+    note = None
+    readable = True
+    shares = cash = Decimal(0)
+    try:
+        # Rounded to what a share count is kept to, far past what any broker reports.
+        shares = (parse_optional_money(row.get(fmt.quantity_column or "")) or Decimal(0)).quantize(
+            Decimal("0.00000001")
+        )
+    except ValueError:
+        readable = False
+        note = f"shares not kept: unreadable quantity {row.get(fmt.quantity_column or '')!r}"
+    try:
+        cash = parse_optional_money(row.get(fmt.amount_column or "")) or Decimal(0)
+    except ValueError:
+        # Said by the attempt at a transaction, which reads the same cell.
+        readable = False
+    if _SOLD.search(action):
+        shares = -abs(shares)
+    elif _BOUGHT.search(action):
+        shares = abs(shares)
+
+    kind = "cash"
+    if shares:
+        traded = shares * cash < 0
+        kind = "trade" if traded else "in_kind"
+        if traded:
+            note = note or _does_not_multiply(row, fmt, shares, cash)
+        elif cash and (_SOLD.search(action) or _BOUGHT.search(action)):
+            note = "shares not kept: the shares and the cash move the same way"
+        elif _SPLIT.search(action) or _says(row, fmt, fmt.paid_in_shares_patterns):
+            kind = "split"
+        readable = readable and note is None
+        if not traded:
+            cash = Decimal(0)
+    if symbol in CASH_SYMBOLS or _MONEY_FUND.match(symbol):
+        # A money market share is a dollar. Buying one with cash changes nothing.
+        cash, shares, kind = cash + shares, Decimal(0), "cash"
+    if not shares and not cash and readable:
+        return None, None
+
+    movement = ParsedMovement(
+        trade_date=trade_date,
+        description=action,
+        symbol=(symbol or None) if kind != "cash" else None,
+        security_name=name if name and kind != "cash" and name != "No Description" else None,
+        quantity=shares if readable else Decimal(0),
+        cash=cash if readable else Decimal(0),
+        kind=kind,
+        readable=readable,
+        account_mask=number[-4:],
+        account_key=account_hash(number),
+        legacy_account_key=legacy_account_hash(number),
+        account_name=(row.get("Account") or "").strip() or None,
+    )
+    return movement, note
+
+
+def _does_not_multiply(
+    row: dict[str, str], fmt: CsvFormat, shares: Decimal, cash: Decimal
+) -> str | None:
+    """A trade whose shares times price is nowhere near its cash has a misread column.
+
+    A bond is priced per hundred and an option contract is for a hundred shares, so those count
+    too. The slack is the rounding of a price to the cent, and whatever the trade cost.
+    """
+    try:
+        price = parse_optional_money(row.get(fmt.price_column or ""))
+        costs = [parse_optional_money(row.get(column)) for column in fmt.cost_columns]
+    except ValueError:
+        return None
+    if not price:
+        return None
+    paid = abs(cash)
+    slack = max(Decimal(1), paid * Decimal("0.02")) + sum(abs(c) for c in costs if c)
+    worth = abs(shares * price)
+    if any(abs(worth * scale - paid) <= slack for scale in (1, Decimal("0.01"), 100)):
+        return None
+    return f"shares not kept: {abs(shares).normalize():f} at {price} does not come to {paid}"
 
 
 def looks_like_transfer(row_type: str | None, fmt: CsvFormat) -> bool:

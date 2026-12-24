@@ -36,7 +36,7 @@ from finances_ai.market import (
     StrategyError,
     broker_from_env,
     catalog_entry,
-    closes_with_fallback,
+    daily_closes,
     describe_second_source,
     evaluate,
     provider_from_env,
@@ -274,25 +274,32 @@ def market_closes(
     symbol: str = Query(pattern=r"^[A-Za-z0-9][A-Za-z0-9.\-]{0,15}$"),
     start: date = Query(description="First day, inclusive"),
     end: date = Query(description="Last day, inclusive"),
+    second: bool = Query(
+        default=True, description="Whether one of the second source's requests may be spent"
+    ),
 ) -> ClosesResponse:
     """What one share closed at on each trading day in a range, unadjusted, oldest first.
 
-    Nothing calls this yet: it is here for a later release to price past holdings with. An empty
-    list with no source means nobody carries the symbol.
+    For pricing past holdings. A source that could not be asked is an outcome here and not a 502,
+    because what the other source had is still worth keeping.
     """
     if end < start:
         raise HTTPException(status_code=422, detail="The end date is before the start date")
     provider = _provider_or_refuse()
     symbol = symbol.upper()
-    try:
-        source, closes = closes_with_fallback(
-            provider, second_source_from_env(os.environ), symbol, start, end
-        )
-    except MarketDataError as exc:
-        logger.warning("closes: %s", exc)
-        raise HTTPException(status_code=502, detail=str(exc)) from exc
-    logger.info("closes source=%s days=%d", source, len(closes))
-    return ClosesResponse(symbol=symbol, source=source, closes=closes)
+    found = daily_closes(
+        provider, second_source_from_env(os.environ), symbol, start, end, may_ask_second=second
+    )
+    if found.outcome == "could_not_ask":
+        logger.warning("closes: %s", found.detail)
+    logger.info(
+        "closes outcome=%s source=%s days=%d missing=%d",
+        found.outcome,
+        found.source,
+        len(found.closes),
+        len(found.missing),
+    )
+    return found
 
 
 def _broker():

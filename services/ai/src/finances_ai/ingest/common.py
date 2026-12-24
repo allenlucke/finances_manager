@@ -56,6 +56,18 @@ def decode_text(content: bytes) -> tuple[str, str | None]:
         )
 
 
+# Symbols Fidelity uses for the cash sweep rather than a security.
+CASH_SYMBOLS = frozenset({"SPAXX", "FDRXX", "FZFXX", "USD", "CASH", "FCASH"})
+
+# Trailing footnote markers on a ticker, e.g. SPAXX** or USD***.
+_FOOTNOTE_MARKER = re.compile(r"[*†‡]+$")
+
+
+def clean_symbol(value: str | None) -> str:
+    """A ticker as every reader spells it, so a history and a positions file name one security."""
+    return _FOOTNOTE_MARKER.sub("", (value or "").strip()).strip().upper()
+
+
 SECRET_VARIABLE = "ACCOUNT_KEY_SECRET"
 
 

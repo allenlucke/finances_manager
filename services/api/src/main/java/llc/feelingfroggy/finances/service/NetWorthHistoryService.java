@@ -6,12 +6,18 @@ import java.time.Clock;
 import java.time.LocalDate;
 import java.time.YearMonth;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.SortedSet;
 import java.util.TreeSet;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 import llc.feelingfroggy.finances.domain.Dates;
+import llc.feelingfroggy.finances.service.HoldingsWalkService.Need;
+import llc.feelingfroggy.finances.service.HoldingsWalkService.Stop;
+import llc.feelingfroggy.finances.service.HoldingsWalkService.Walk;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -25,7 +31,8 @@ import org.springframework.transaction.annotation.Transactional;
  *
  * <p>A line starts on the first day every account in it is known ({@code v_account_known_since}).
  * An account is not zero before its data begins, it is unknown, and a line that took it as zero
- * would jump on the day a file happened to start.
+ * would jump on the day a file happened to start. An investment account can be known before its
+ * first positions file as well, as far back as {@link HoldingsWalkService} can work it out.
  */
 @Service
 public class NetWorthHistoryService {
@@ -46,23 +53,31 @@ public class NetWorthHistoryService {
     public record Line(LocalDate startsOn, String startReason, String span, List<Point> points) {
     }
 
-    /** @param notes what the lines leave out, in sentences; usually empty */
-    public record History(Line banks, Line netWorth, List<String> notes) {
+    /**
+     * @param investments the investment accounts that are known before their first positions file;
+     *     null when no account has a positions file, and then there is nothing to say of it
+     * @param fillingIn that closing prices are still to come, and for which accounts; null when not
+     * @param investmentNotes the accounts that line leaves out, and why, in sentences
+     * @param notes what the lines leave out, in sentences; usually empty
+     */
+    public record History(Line banks, Line netWorth, Line investments, String fillingIn,
+                          List<String> investmentNotes, List<String> notes) {
     }
 
-    private record Known(String name, boolean bank, boolean fromHoldings, LocalDate from) {
+    /** @param walk null for an account that is not valued from a positions file */
+    private record Known(Long accountId, String name, boolean bank, Walk walk, LocalDate from) {
+        boolean goesBack() {
+            return walk != null && walk.goesBack();
+        }
     }
 
-    private record Day(LocalDate asOf, BigDecimal banks, BigDecimal netWorth) {
+    private record Day(LocalDate asOf, BigDecimal banks, BigDecimal netWorth, BigDecimal investments) {
     }
 
     /**
      * What an account's holdings were worth on {@code d.day}: the newest positions file on or
-     * before it. No quote, and nothing carried backwards.
-     *
-     * <p>THE ONE PLACE this is decided. A later release can put "shares held that day times that
-     * day's closing price" here, as long as it still gives one row of (as_of, worth); an earlier
-     * first day also needs {@code known_from} in {@code v_account_known_since} to say so.
+     * before it, at the file's own values and never at a quote. Before the first one there is no
+     * row here, and the figure is {@code walked}, from {@link HoldingsWalkService}.
      */
     private static final String HOLDINGS_WORTH = """
         SELECT h.as_of, SUM(h.market_value) AS worth
@@ -79,13 +94,19 @@ public class NetWorthHistoryService {
      * <p>From a checkpoint on or before the day ({@code past}), the rows after it are added. With
      * none, the walk is back from the earliest one after the day ({@code next}): the rows between
      * are taken off. With neither, the rows are all there is, and they are summed.
+     *
+     * <p>{@code walked} has a row for each day asked for that an investment account is known on only
+     * by its shares and that day's closing prices.
      */
     private static final String ON_EACH_DAY = """
         SELECT d.day,
                SUM(w.amount) FILTER (WHERE k.is_bank)::NUMERIC(19,4) AS banks,
-               SUM(w.amount)::NUMERIC(19,4)                          AS net_worth
+               SUM(w.amount)::NUMERIC(19,4)                          AS net_worth,
+               SUM(w.amount) FILTER (WHERE k.account_id = ANY (?::bigint[]))::NUMERIC(19,4) AS investments
         FROM unnest(?::date[]) AS d(day)
-        JOIN v_account_known_since k ON k.user_id = ? AND k.counts AND k.known_from <= d.day
+        JOIN v_account_known_since k ON k.user_id = ? AND k.counts
+        LEFT JOIN unnest(?::bigint[], ?::date[], ?::numeric[]) AS walked(account_id, day, worth)
+               ON walked.account_id = k.account_id AND walked.day = d.day
         LEFT JOIN LATERAL (
             SELECT st.period_end, st.closing_balance FROM statement st
             WHERE st.account_id = k.account_id AND st.period_end <= d.day
@@ -109,18 +130,22 @@ public class NetWorthHistoryService {
                        ELSE r.on_day <= d.day END
         ) moved
         CROSS JOIN LATERAL (
-            SELECT CASE WHEN held.as_of IS NOT NULL
+            SELECT CASE WHEN walked.worth IS NOT NULL THEN walked.worth
+                        WHEN held.as_of IS NOT NULL
                              AND (past.period_end IS NULL OR held.as_of >= past.period_end) THEN held.worth
                         ELSE COALESCE(past.closing_balance, next.closing_balance, 0) + moved.amount
                    END AS amount
         ) w
+        WHERE k.known_from <= d.day OR walked.worth IS NOT NULL
         GROUP BY d.day ORDER BY d.day
         """;
 
+    private final HoldingsWalkService walks;
     private final JdbcTemplate jdbc;
     private final Clock clock;
 
-    public NetWorthHistoryService(JdbcTemplate jdbc, Clock clock) {
+    public NetWorthHistoryService(HoldingsWalkService walks, JdbcTemplate jdbc, Clock clock) {
+        this.walks = walks;
         this.jdbc = jdbc;
         this.clock = clock;
     }
@@ -128,51 +153,75 @@ public class NetWorthHistoryService {
     @Transactional(readOnly = true)
     public History history(Long userId) {
         LocalDate today = LocalDate.now(clock);
+        Map<Long, Walk> walked = walks.walks(userId).stream()
+            .collect(Collectors.toMap(Walk::accountId, Function.identity()));
         List<Known> all = jdbc.query("""
-            SELECT account_name, is_bank, from_holdings, known_from
+            SELECT account_id, account_name, is_bank, known_from
             FROM v_account_known_since WHERE user_id = ? AND counts
             ORDER BY account_name, account_id
             """,
-            (rs, i) -> new Known(rs.getString("account_name"), rs.getBoolean("is_bank"),
-                rs.getBoolean("from_holdings"), rs.getObject("known_from", LocalDate.class)),
+            (rs, i) -> {
+                Walk walk = walked.get(rs.getLong("account_id"));
+                return new Known(rs.getLong("account_id"), rs.getString("account_name"), rs.getBoolean("is_bank"),
+                    walk, walk != null ? walk.from() : rs.getObject("known_from", LocalDate.class));
+            },
             userId);
         List<Known> known = all.stream().filter(k -> k.from() != null && !k.from().isAfter(today)).toList();
         List<Known> banks = known.stream().filter(Known::bank).toList();
+        List<Known> goBack = known.stream().filter(Known::goesBack).toList();
         LocalDate banksFrom = latest(banks);
         LocalDate everythingFrom = latest(known);
+        LocalDate investmentsFrom = latest(goBack);
 
         List<Day> days = everythingFrom == null ? List.of()
-            : onEachDay(userId, days(banksFrom, everythingFrom, today));
-        var bankPoints = new ArrayList<Point>();
-        var allPoints = new ArrayList<Point>();
-        for (Day day : days) {
-            if (banksFrom != null && !day.asOf().isBefore(banksFrom)) {
-                bankPoints.add(new Point(day.asOf(), day.banks()));
-            }
-            if (!day.asOf().isBefore(everythingFrom)) {
-                allPoints.add(new Point(day.asOf(), day.netWorth()));
-            }
-        }
+            : onEachDay(userId, goBack, days(today, everythingFrom, banksFrom, investmentsFrom));
         return new History(
-            line(banksFrom, banks, bankPoints, "bank account and card", "No bank account or card"),
-            line(everythingFrom, known, allPoints, "account", "No account"),
-            notes(userId, all, known, allPoints, today));
+            line(banksFrom, startReason(banksFrom, banks, "bank account and card"),
+                points(days, banksFrom, Day::banks), "No bank account or card"),
+            line(everythingFrom, startReason(everythingFrom, known, "account"),
+                points(days, everythingFrom, Day::netWorth), "No account"),
+            walked.isEmpty() ? null : investments(investmentsFrom, goBack,
+                points(days, investmentsFrom, Day::investments)),
+            fillingIn(all),
+            leftOut(all),
+            notes(userId, all, known, points(days, everythingFrom, Day::netWorth), today));
     }
 
-    private List<Day> onEachDay(Long userId, SortedSet<LocalDate> days) {
-        String array = days.stream().map(LocalDate::toString).collect(Collectors.joining(",", "{", "}"));
+    private static List<Point> points(List<Day> days, LocalDate from, Function<Day, BigDecimal> amount) {
+        return from == null ? List.of() : days.stream().filter(d -> !d.asOf().isBefore(from))
+            .map(d -> new Point(d.asOf(), amount.apply(d))).toList();
+    }
+
+    private List<Day> onEachDay(Long userId, List<Known> goBack, SortedSet<LocalDate> days) {
+        var accounts = new ArrayList<Long>();
+        var on = new ArrayList<LocalDate>();
+        var worth = new ArrayList<BigDecimal>();
+        for (Known k : goBack) {
+            for (LocalDate day : days.subSet(k.from(), k.walk().fileDay())) {
+                accounts.add(k.accountId());
+                on.add(day);
+                worth.add(k.walk().worthOn(day));
+            }
+        }
         return jdbc.query(ON_EACH_DAY,
             (rs, i) -> new Day(rs.getObject("day", LocalDate.class), rs.getBigDecimal("banks"),
-                rs.getBigDecimal("net_worth")),
-            array, userId);
+                rs.getBigDecimal("net_worth"), rs.getBigDecimal("investments")),
+            array(goBack.stream().map(Known::accountId).toList()), array(days), userId,
+            array(accounts), array(on), array(worth));
+    }
+
+    private static String array(Collection<?> values) {
+        return values.stream().map(v -> v instanceof BigDecimal d ? d.toPlainString() : v.toString())
+            .collect(Collectors.joining(",", "{", "}"));
     }
 
     /** The day each line starts, month ends until the daily stretch, then every day to today. */
-    private static SortedSet<LocalDate> days(LocalDate banksFrom, LocalDate everythingFrom, LocalDate today) {
+    private static SortedSet<LocalDate> days(LocalDate today, LocalDate... starts) {
         var days = new TreeSet<LocalDate>();
-        days.add(everythingFrom);
-        if (banksFrom != null) {
-            days.add(banksFrom);
+        for (LocalDate start : starts) {
+            if (start != null) {
+                days.add(start);
+            }
         }
         LocalDate first = days.first();
         LocalDate daily = today.minusDays(DAILY - 1L);
@@ -190,23 +239,77 @@ public class NetWorthHistoryService {
         return accounts.stream().map(Known::from).max(LocalDate::compareTo).orElse(null);
     }
 
-    private Line line(LocalDate from, List<Known> accounts, List<Point> points, String each, String none) {
+    private Line line(LocalDate from, String startReason, List<Point> points, String none) {
+        return from == null ? new Line(null, none + " has anything on record yet.", null, List.of())
+            : new Line(from, startReason, span(points), points);
+    }
+
+    private Line investments(LocalDate from, List<Known> accounts, List<Point> points) {
         if (from == null) {
-            return new Line(null, none + " has anything on record yet.", null, List.of());
+            return new Line(null, "No investment account is known before its first positions file yet.", null, List.of());
         }
-        return new Line(from, startReason(from, accounts, each), span(points), points);
+        return new Line(from, startReason(from, accounts, "account in this line")
+            + " Before an account's first positions file it is the shares it held each day, at that day's closing price.",
+            span(points), points);
     }
 
     private static String startReason(LocalDate from, List<Known> accounts, String each) {
+        if (from == null) {
+            return null;
+        }
         String starts = "Starts on " + Dates.date(from) + ", the first day every " + each + " is known.";
         List<Known> last = accounts.stream().filter(k -> k.from().equals(from)).toList();
         if (last.size() < accounts.size()) {
             starts += " " + names(last) + (last.size() == 1 ? " starts last." : " start last.");
         }
-        if (last.stream().anyMatch(Known::fromHoldings)) {
-            starts += " An investment account is known only from its first positions file.";
+        List<Known> fromFiles = last.stream().filter(k -> k.walk() != null).toList();
+        if (fromFiles.size() == 1) {
+            // "its trade history starts that day": why this account is not known any earlier.
+            starts += " That is as far back as " + fromFiles.getFirst().name() + " is known: "
+                + fromFiles.getFirst().walk().because() + ".";
+        } else if (fromFiles.size() > 1) {
+            starts += " An investment account is known from its first positions file, and before it only as far"
+                + " as its trade history and closing prices reach.";
         }
         return starts;
+    }
+
+    /** Accounts whose closes are not all in. How far back they go can still change. */
+    private static String fillingIn(List<Known> all) {
+        List<Known> waiting = all.stream().filter(k -> k.walk() != null && !k.walk().unpriced().isEmpty()).toList();
+        if (waiting.isEmpty()) {
+            return null;
+        }
+        long needed = waiting.stream().flatMap(k -> k.walk().needs().stream()).map(Need::securityId).distinct().count();
+        long toCome = waiting.stream().flatMap(k -> k.walk().unpriced().stream()).distinct().count();
+        return "Closing prices are still being filled in for " + names(waiting) + ": " + (needed - toCome) + " of "
+            + needed + (needed == 1 ? " symbol is in." : " symbols are in.")
+            + " Each price refresh adds a few, while market data is on.";
+    }
+
+    private static List<String> leftOut(List<Known> all) {
+        var notes = new ArrayList<String>();
+        List<Known> out = all.stream().filter(k -> k.walk() != null && !k.goesBack()).toList();
+        List<Known> silent = out.stream().filter(k -> k.walk().stop() == Stop.NO_HISTORY).toList();
+        if (!silent.isEmpty()) {
+            notes.add(names(silent) + (silent.size() == 1
+                ? " is not in this line. It has no trade history on record, so it is known only from its first positions file."
+                : " are not in this line. They have no trade history on record, so they are known only from their first"
+                    + " positions files."));
+        }
+        for (Known k : out) {
+            if (k.walk().stop() == Stop.FAULT || k.walk().stop() == Stop.START) {
+                notes.add(k.name() + " is not in this line. It is not known before " + Dates.date(k.from()) + ": "
+                    + k.walk().because() + ".");
+            }
+        }
+        // In the line, and it would go further back but for this.
+        for (Known k : all) {
+            if (k.goesBack() && k.walk().stop() == Stop.FAULT) {
+                notes.add(k.name() + " is not known before " + Dates.date(k.from()) + ": " + k.walk().because() + ".");
+            }
+        }
+        return notes;
     }
 
     private String span(List<Point> points) {

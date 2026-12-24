@@ -618,7 +618,9 @@ GROUP BY b.user_id, x.account_id, b.id, b.original_filename, b.completed_at;
 -- jumps on the day an account's data happens to begin.
 --
 --   * Valued from holdings: from its first snapshot. Rows older than that are cash that went in,
---     not what it was worth, and a value is never carried backwards.
+--     not what it was worth, and a value is never carried backwards. HoldingsWalkService may know it
+--     from an earlier day, by the shares it held and that day's closing prices. That is worked out
+--     and not stored, so it is not in this view, and NetWorthHistoryService puts the two together.
 --   * An investment account with only stated balances: from the first one, for the same reason.
 --   * Everything else: from its first row or first checkpoint, whichever is earlier. The ledger
 --     says how to walk back from a checkpoint to a row before it.

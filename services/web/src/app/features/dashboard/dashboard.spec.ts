@@ -44,6 +44,9 @@ describe('DashboardComponent', () => {
       span: null,
       points: [],
     },
+    investments: null,
+    fillingIn: null,
+    investmentNotes: [],
     notes: [],
   };
 
@@ -339,6 +342,9 @@ describe('DashboardComponent', () => {
         { asOf: '2026-12-11', amount: 9000 },
       ],
     },
+    investments: null as unknown,
+    fillingIn: null as string | null,
+    investmentNotes: [] as string[],
     notes: ['Unused savings has nothing on record yet and is in neither line.'],
   };
   const host = () => fixture.nativeElement as HTMLElement;
@@ -387,6 +393,80 @@ describe('DashboardComponent', () => {
       ['Dec 2, 2026', '—', '$900.00'],
       ['Dec 1, 2026', '—', '$1,000.00'],
     ]);
+  });
+
+  const invested = {
+    ...worked,
+    investments: {
+      startsOn: '2026-11-21',
+      startReason:
+        'Starts on Nov 21, 2026, the first day every account in this line is known. ' +
+        'That is as far back as Example brokerage is known: its trade history on record starts that day.',
+      span: 'Nov 21, 2026 to Dec 11, 2026, one point a day. Up $750.00 from first to last.',
+      points: [
+        { asOf: '2026-11-21', amount: 7000 },
+        { asOf: '2026-12-11', amount: 7750 },
+      ],
+    },
+  };
+
+  it('draws investments in a panel of their own, on the same axis, with its own start', () => {
+    answerAll({ '/api/v1/reports/net-worth/worked-history': ok(invested) });
+    fixture.detectChanges();
+
+    // The axis now begins with the investments, ten days before the banks.
+    expect(line('investments')?.getAttribute('points')).toBe('0.00,38.00 100.00,2.00');
+    expect(line('banks')?.getAttribute('points')).toBe('50.00,32.00 55.00,38.00 100.00,2.00');
+    const panel = host().querySelector('[data-line="investments"]')?.textContent;
+    expect(panel).toContain('Investments over time');
+    expect(panel).toContain('High $7,750.00');
+    expect(panel).toContain('Starts on Nov 21, 2026');
+    expect(panel).toContain('its trade history on record starts that day.');
+    expect(trendText()).not.toContain('still being filled in');
+    expect(trendText()).not.toContain('not in this line');
+
+    const row = (i: number) =>
+      [...host().querySelectorAll('.figures tr')[i].children].map((c) => c.textContent?.trim());
+    expect(row(0)).toEqual(['Day', 'Net worth', 'Bank accounts and cards', 'Investments']);
+    expect(row(1)).toEqual(['Dec 11, 2026', '$9,000.00', '$1,500.00', '$7,750.00']);
+    expect(row(5)).toEqual(['Nov 21, 2026', '—', '—', '$7,000.00']);
+  });
+
+  it('says that prices are still being filled in, and which accounts are left out and why', () => {
+    const filling =
+      'Closing prices are still being filled in for Example brokerage: 1 of 2 symbols are in.';
+    const leftOut =
+      'Old plan is not in this line. It is not known before Dec 6, 2026: no price source carries ZZTRUST.';
+    answerAll({
+      '/api/v1/reports/net-worth/worked-history': ok({
+        ...worked,
+        investments: {
+          startsOn: null,
+          startReason: 'No investment account is known before its first positions file yet.',
+          span: null,
+          points: [],
+        },
+        fillingIn: filling,
+        investmentNotes: [leftOut],
+      }),
+    });
+    fixture.detectChanges();
+
+    const panel = host().querySelector('[data-line="investments"]');
+    expect(panel?.textContent).toContain(filling);
+    expect(panel?.textContent).toContain(leftOut);
+    expect(panel?.textContent).toContain('No investment account is known before');
+    expect(panel?.querySelector('svg')).toBeNull();
+    // Said in that panel and in no other, and there is no column of dashes for it.
+    expect(host().querySelector('[data-line="banks"]')?.textContent).not.toContain('filled in');
+    expect(host().querySelectorAll('.figures th')).toHaveLength(3);
+  });
+
+  it('has no investments panel when no account has a positions file', () => {
+    answerAll({ '/api/v1/reports/net-worth/worked-history': ok(worked) });
+    fixture.detectChanges();
+    expect(host().querySelector('[data-line="investments"]')).toBeNull();
+    expect(trendText()).not.toContain('Investments over time');
   });
 
   it('draws a single day as a dot, and a flat line without a low', () => {

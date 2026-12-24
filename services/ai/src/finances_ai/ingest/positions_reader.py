@@ -31,24 +31,19 @@ from datetime import date, datetime
 from decimal import InvalidOperation
 
 from finances_ai.ingest.common import (
+    CASH_SYMBOLS,
     account_hash,
+    clean_symbol,
     decode_text,
     legacy_account_hash,
     parse_optional_money,
 )
 from finances_ai.models import ParsedPosition, PositionsResult
 
-# Trailing footnote markers on a ticker, e.g. SPAXX** or USD***.
-_FOOTNOTE_MARKER = re.compile(r"[*†‡]+$")
-
 # "Date downloaded Aug-27-2026 2:14 a.m ET"
 _DOWNLOADED = re.compile(r"Date downloaded\s+([A-Za-z]{3}-\d{1,2}-\d{4})", re.IGNORECASE)
 
 _REQUIRED_COLUMNS = frozenset({"Symbol", "Current value"})
-
-
-# Symbols Fidelity uses for the cash sweep rather than a security.
-_CASH_SYMBOLS = frozenset({"SPAXX", "FDRXX", "FZFXX", "USD", "CASH", "FCASH"})
 
 
 class PositionsParseError(ValueError):
@@ -124,7 +119,7 @@ def _map_position(row: dict[str, str]) -> ParsedPosition:
     if not account_number:
         raise ValueError("Row has no account number")
 
-    symbol = _FOOTNOTE_MARKER.sub("", row.get("Symbol", "")).strip().upper()
+    symbol = clean_symbol(row.get("Symbol"))
     if not symbol:
         raise ValueError("Row has no symbol")
 
@@ -148,7 +143,7 @@ def _map_position(row: dict[str, str]) -> ParsedPosition:
         # Decided by the symbol alone. The file's "Type" column looks like it means this and does
         # not: it is the account's registration (Cash vs Margin), so trusting it flagged AAPL in a
         # cash-registered account as a cash holding. Caught only by running a real export.
-        is_cash=symbol in _CASH_SYMBOLS,
+        is_cash=symbol in CASH_SYMBOLS,
         account_registration=row.get("Type") or None,
         # No `raw` passthrough. It once carried the full account number beside the mask that was
         # hiding it; a blocklist fixed that column, and the field went in the end because nothing

@@ -76,10 +76,7 @@ public class PriceLookupService {
                     rs.getBoolean("second_asked")));
             },
             userId);
-        // Every person on this install spends the same token, so the count is not per person.
-        Integer spent = jdbc.queryForObject("SELECT count(*) FROM price_lookup WHERE second_asked_at > ?",
-            Integer.class, at(now.minus(Duration.ofHours(1))));
-        int allowance = Math.min(PER_REFRESH, PER_HOUR - (spent == null ? 0 : spent));
+        int allowance = Math.min(PER_REFRESH, leftThisHour(now));
 
         // A no from the first source alone is not the last word once there is a second one, so
         // adding it takes effect at the next refresh. Asked about only when it could matter.
@@ -103,6 +100,19 @@ public class PriceLookupService {
             }
         }
         return new Plan(ask, second);
+    }
+
+    /**
+     * Requests the second source has left this hour, over everything that asks it: these quotes and
+     * the past closes ({@code close_backfill}). Every person on this install spends the same token,
+     * so the count is not per person.
+     */
+    int leftThisHour(Instant now) {
+        Integer spent = jdbc.queryForObject("""
+            SELECT (SELECT count(*) FROM price_lookup WHERE second_asked_at > ?)
+                 + (SELECT count(*) FROM close_backfill WHERE second_asked_at > ?)
+            """, Integer.class, at(now.minus(Duration.ofHours(1))), at(now.minus(Duration.ofHours(1))));
+        return PER_HOUR - (spent == null ? 0 : spent);
     }
 
     /**
