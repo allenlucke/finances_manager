@@ -286,6 +286,8 @@ class NetWorthHistoryTest extends PostgresIntegrationTest {
         // A house and a pension with stated values, and an account nothing has been brought in for.
         long house = account(personal, "House", "property");
         state(house, "200000.00", ago(12));
+        long mortgage = account(personal, "Mortgage", "loan");
+        state(mortgage, "-150000.00", ago(5));
         long pension = account(personal, "Old pension", "retirement");
         row(pension, ago(30), "50.00", "credit", "Contribution", null);
         state(pension, "9000.00", ago(7));
@@ -295,13 +297,13 @@ class NetWorthHistoryTest extends PostgresIntegrationTest {
         row(checking, today.plusDays(3), "4.00", "debit", "Written ahead", null);
 
         var history = history();
-        // The house is not a bank account. The pension's contribution says nothing about day 30.
+        // Neither the house nor the mortgage on it is a bank account. The pension's contribution says nothing about day 30.
         assertThat(history.get("banks").get("startsOn").asText()).isEqualTo(ago(9).toString());
         assertThat(on(history.get("banks"), today)).isEqualByComparingTo("10.00");
-        assertThat(history.get("netWorth").get("startsOn").asText()).isEqualTo(ago(7).toString());
-        // 200,000.00 + 9,000.00 + 10.00.
-        assertThat(on(history.get("netWorth"), today)).isEqualByComparingTo("209010.00");
-        assertThat(history.get("netWorth").get("startReason").asText()).endsWith("Old pension starts last.");
+        assertThat(history.get("netWorth").get("startsOn").asText()).isEqualTo(ago(5).toString());
+        // 200,000.00 - 150,000.00 + 9,000.00 + 10.00.
+        assertThat(on(history.get("netWorth"), today)).isEqualByComparingTo("59010.00");
+        assertThat(history.get("netWorth").get("startReason").asText()).endsWith("Mortgage starts last.");
         assertThat(history.get("notes")).extracting(JsonNode::asText).containsExactly(
             "Unused savings has nothing on record yet and is in neither line.",
             "Anything dated after " + Dates.date(today) + " is not in the lines yet.");

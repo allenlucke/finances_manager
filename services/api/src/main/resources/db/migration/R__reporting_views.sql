@@ -619,14 +619,16 @@ GROUP BY b.user_id, x.account_id, b.id, b.original_filename, b.completed_at;
 --   * Nothing on record at all: NULL. It adds zero to v_net_worth and holds nothing back.
 --
 -- `counts` is the choice v_net_worth's total row makes: every type of account, no held books.
--- `is_bank` leaves out investments, and property, which is neither a bank account nor a card.
+-- `is_bank` leaves out investments, and property and loans. A house or a mortgage has one stated
+-- figure and no rows; in the bank line, a balance stated this month cut two years of checking
+-- history down to this month.
 CREATE OR REPLACE VIEW v_account_known_since AS
 SELECT a.user_id,
        a.id                                                          AS account_id,
        a.name                                                        AS account_name,
        e.kind <> 'held'                                              AS counts,
        x.investment                                                  AS investment,
-       NOT x.investment AND a.account_type <> 'property'             AS is_bank,
+       NOT x.investment AND a.account_type NOT IN ('property', 'loan') AS is_bank,
        held.first_day IS NOT NULL                                    AS from_holdings,
        CASE WHEN held.first_day IS NOT NULL THEN held.first_day
             WHEN x.investment AND cp.first_day IS NOT NULL THEN cp.first_day
