@@ -119,7 +119,7 @@
           <mat-card-title><h2 class="card-title">Set a target</h2></mat-card-title>
         </mat-card-header>
         <mat-card-content>
-          <form [formGroup]="targetForm" (ngSubmit)="setTarget()">
+          <form #targetF="ngForm" [formGroup]="targetForm" (ngSubmit)="setTarget(targetF)">
             <mat-form-field appearance="outline">
               <mat-label>Category</mat-label>
               <mat-select formControlName="categoryId">
@@ -174,7 +174,7 @@
           <mat-card-title><h2 class="card-title">Add a category</h2></mat-card-title>
         </mat-card-header>
         <mat-card-content>
-          <form [formGroup]="categoryForm" (ngSubmit)="addCategory()">
+          <form #categoryF="ngForm" [formGroup]="categoryForm" (ngSubmit)="addCategory(categoryF)">
             <mat-form-field appearance="outline">
               <mat-label>Name</mat-label>
               <input matInput formControlName="name" placeholder="Groceries" />

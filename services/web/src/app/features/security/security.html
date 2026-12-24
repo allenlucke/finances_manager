@@ -104,7 +104,7 @@
       <mat-card-title><h2 class="card-title">Add a passkey</h2></mat-card-title>
     </mat-card-header>
     <mat-card-content>
-      <form [formGroup]="form" (ngSubmit)="add()">
+      <form #passkeyForm="ngForm" [formGroup]="form" (ngSubmit)="add(passkeyForm)">
         <mat-form-field appearance="outline">
           <mat-label>Device name</mat-label>
           <input matInput formControlName="label" placeholder="MacBook Touch ID" />
@@ -126,7 +126,12 @@
       </mat-card-subtitle>
     </mat-card-header>
     <mat-card-content>
-      <form [formGroup]="passphraseForm" (ngSubmit)="changePassphrase()" class="passphrase-form">
+      <form
+        #phraseForm="ngForm"
+        [formGroup]="passphraseForm"
+        (ngSubmit)="changePassphrase(phraseForm)"
+        class="passphrase-form"
+      >
         <mat-form-field appearance="outline">
           <mat-label>Current passphrase</mat-label>
           <input

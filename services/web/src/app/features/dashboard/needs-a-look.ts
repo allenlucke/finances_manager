@@ -1,5 +1,6 @@
 import { Component, computed, inject, signal } from '@angular/core';
-import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
+import { FormBuilder, FormGroupDirective, ReactiveFormsModule, Validators } from '@angular/forms';
+import { clearAfterSave } from '../../core/forms';
 import { MatButtonModule } from '@angular/material/button';
 import { MatCardModule } from '@angular/material/card';
 import { MatFormFieldModule } from '@angular/material/form-field';
@@ -102,7 +103,7 @@ export class NeedsALookComponent {
     });
   }
 
-  protected add(): void {
+  protected add(directive?: FormGroupDirective): void {
     if (this.form.invalid || this.busy()) return;
     const v = this.form.getRawValue();
     this.busy.set(true);
@@ -119,7 +120,7 @@ export class NeedsALookComponent {
         next: () => {
           this.busy.set(false);
           this.notice.set(null);
-          this.form.reset({
+          clearAfterSave(this.form, directive, {
             title: '',
             dueOn: today(),
             cadence: v.cadence,

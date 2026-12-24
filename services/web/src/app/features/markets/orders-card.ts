@@ -1,5 +1,6 @@
 import { Component, inject, signal } from '@angular/core';
-import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
+import { FormBuilder, FormGroupDirective, ReactiveFormsModule, Validators } from '@angular/forms';
+import { clearAfterSave } from '../../core/forms';
 import { MatButtonModule } from '@angular/material/button';
 import { MatCardModule } from '@angular/material/card';
 import { MatFormFieldModule } from '@angular/material/form-field';
@@ -103,7 +104,7 @@ export class OrdersCardComponent {
     );
   }
 
-  protected propose(): void {
+  protected propose(directive?: FormGroupDirective): void {
     if (this.proposeDisabled()) return;
     const value = this.proposeForm.getRawValue();
     this.busy.set(true);
@@ -123,7 +124,7 @@ export class OrdersCardComponent {
         next: (order) => {
           this.busy.set(false);
           this.notice.set(null);
-          this.proposeForm.reset({
+          clearAfterSave(this.proposeForm, directive, {
             symbol: '',
             side: value.side,
             quantity: '',

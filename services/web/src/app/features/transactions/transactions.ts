@@ -1,6 +1,7 @@
 import { Component, computed, inject, signal } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
-import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
+import { FormBuilder, FormGroupDirective, ReactiveFormsModule, Validators } from '@angular/forms';
+import { clearAfterSave } from '../../core/forms';
 import { MatButtonModule } from '@angular/material/button';
 import { MatCardModule } from '@angular/material/card';
 import { MatCheckboxModule } from '@angular/material/checkbox';
@@ -240,7 +241,7 @@ export class TransactionsComponent {
     }
   }
 
-  protected submit(): void {
+  protected submit(directive?: FormGroupDirective): void {
     if (this.form.invalid || this.saving()) {
       return;
     }
@@ -279,12 +280,14 @@ export class TransactionsComponent {
       .subscribe({
         next: (legs) => {
           this.saving.set(false);
-          // Reset the emptied controls rather than patching them. patchValue leaves each control
-          // touched, so "required" errors flash red on fields the user just submitted successfully
-          // — it reads as though the save failed.
-          this.form.controls.amount.reset('');
-          this.form.controls.description.reset('');
-          this.form.controls.categoryId.reset(null);
+          // Emptied through the form's directive, so nothing just saved is left in red: that
+          // reads as though the save failed.
+          clearAfterSave(this.form, directive, {
+            ...value,
+            amount: '',
+            description: '',
+            categoryId: null,
+          });
           this.reload();
           this.snackBar.open(
             legs.length > 1 ? 'Transfer recorded on both accounts' : 'Transaction added',

@@ -1,5 +1,6 @@
 import { Component, computed, inject, signal } from '@angular/core';
-import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
+import { FormBuilder, FormGroupDirective, ReactiveFormsModule, Validators } from '@angular/forms';
+import { clearAfterSave } from '../../core/forms';
 import { MatButtonModule } from '@angular/material/button';
 import { MatCardModule } from '@angular/material/card';
 import { MatFormFieldModule } from '@angular/material/form-field';
@@ -64,7 +65,7 @@ export class SecurityComponent {
     confirm: ['', Validators.required],
   });
 
-  protected changePassphrase(): void {
+  protected changePassphrase(directive?: FormGroupDirective): void {
     if (this.passphraseForm.invalid || this.changingPassphrase()) return;
     const v = this.passphraseForm.getRawValue();
     if (v.next !== v.confirm) {
@@ -76,7 +77,7 @@ export class SecurityComponent {
       next: () => {
         this.changingPassphrase.set(false);
         this.passphraseError.set(null);
-        this.passphraseForm.reset({ current: '', next: '', confirm: '' });
+        clearAfterSave(this.passphraseForm, directive, { current: '', next: '', confirm: '' });
         this.snackBar.open('Passphrase changed. Let your browser save the new one.', undefined, {
           duration: 6000,
         });
@@ -105,7 +106,7 @@ export class SecurityComponent {
     this.reload();
   }
 
-  protected async add(): Promise<void> {
+  protected async add(directive?: FormGroupDirective): Promise<void> {
     if (this.form.invalid || this.busy()) {
       return;
     }
@@ -113,7 +114,7 @@ export class SecurityComponent {
     try {
       const first = this.registered().length === 0;
       await this.passkeys.register(this.form.getRawValue().label.trim());
-      this.form.reset({ label: '' });
+      clearAfterSave(this.form, directive, { label: '' });
       await this.reload();
       this.snackBar.open(
         first

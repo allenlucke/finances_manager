@@ -1,5 +1,6 @@
 import { Component, computed, inject, signal } from '@angular/core';
-import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
+import { FormBuilder, FormGroupDirective, ReactiveFormsModule, Validators } from '@angular/forms';
+import { clearAfterSave } from '../../core/forms';
 import { MatButtonModule } from '@angular/material/button';
 import { MatCardModule } from '@angular/material/card';
 import { MatDatepickerModule } from '@angular/material/datepicker';
@@ -199,7 +200,7 @@ export class BudgetComponent {
     return this.cadences.find((c) => c.value === cadence)?.label ?? cadence;
   }
 
-  protected addCategory(): void {
+  protected addCategory(directive?: FormGroupDirective): void {
     if (this.categoryForm.invalid || this.saving()) {
       return;
     }
@@ -209,9 +210,7 @@ export class BudgetComponent {
     this.api.createCategory({ name: value.name, kind: value.kind }).subscribe({
       next: () => {
         this.saving.set(false);
-        // reset(), not patchValue(): patching leaves the control touched, so a "required" error
-        // flashes red on a field the user just successfully submitted.
-        this.categoryForm.reset({ name: '', kind: value.kind });
+        clearAfterSave(this.categoryForm, directive, { name: '', kind: value.kind });
         this.reload();
         this.snackBar.open('Category added', undefined, { duration: 2500 });
       },
@@ -292,7 +291,7 @@ export class BudgetComponent {
     });
   }
 
-  protected setTarget(): void {
+  protected setTarget(directive?: FormGroupDirective): void {
     if (this.targetForm.invalid || this.saving()) {
       return;
     }
@@ -318,7 +317,7 @@ export class BudgetComponent {
       .subscribe({
         next: () => {
           this.saving.set(false);
-          this.targetForm.reset({
+          clearAfterSave(this.targetForm, directive, {
             categoryId: value.categoryId,
             ledgerEntityId: value.ledgerEntityId,
             amount: '',

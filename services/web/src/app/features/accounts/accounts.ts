@@ -8,7 +8,8 @@ import {
   signal,
   viewChild,
 } from '@angular/core';
-import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
+import { FormBuilder, FormGroupDirective, ReactiveFormsModule, Validators } from '@angular/forms';
+import { clearAfterSave } from '../../core/forms';
 import { MatButtonModule } from '@angular/material/button';
 import { MatCardModule } from '@angular/material/card';
 import { MatCheckboxModule } from '@angular/material/checkbox';
@@ -222,7 +223,7 @@ export class AccountsComponent {
     return this.entities.value()?.find((entity) => entity.id === id)?.name ?? '—';
   }
 
-  protected submit(): void {
+  protected submit(directive?: FormGroupDirective): void {
     if (this.form.invalid || this.saving()) {
       return;
     }
@@ -243,10 +244,7 @@ export class AccountsComponent {
       .subscribe({
         next: () => {
           this.saving.set(false);
-          // reset, not patchValue: patching leaves the controls touched, so "required" flashes
-          // red on a field the person just submitted successfully.
-          this.form.controls.name.reset('');
-          this.form.controls.mask.reset('');
+          clearAfterSave(this.form, directive, { ...value, name: '', mask: '' });
           this.reload();
           this.snackBar.open('Account added', undefined, { duration: 2500 });
         },

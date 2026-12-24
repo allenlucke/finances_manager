@@ -1,5 +1,6 @@
 import { Component, computed, inject, signal } from '@angular/core';
-import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
+import { FormBuilder, FormGroupDirective, ReactiveFormsModule, Validators } from '@angular/forms';
+import { clearAfterSave } from '../../core/forms';
 import { MatButtonModule } from '@angular/material/button';
 import { MatCardModule } from '@angular/material/card';
 import { MatFormFieldModule } from '@angular/material/form-field';
@@ -158,14 +159,14 @@ export class MarketsComponent {
     });
   }
 
-  protected watch(): void {
+  protected watch(directive?: FormGroupDirective): void {
     if (this.watchForm.invalid || this.saving()) return;
     const value = this.watchForm.getRawValue();
     this.saving.set(true);
     this.api.watch(value.symbol.toUpperCase(), value.note || null).subscribe({
       next: (entry) => {
         this.saving.set(false);
-        this.watchForm.reset({ symbol: '', note: '' });
+        clearAfterSave(this.watchForm, directive, { symbol: '', note: '' });
         this.reload();
         this.snackBar.open(
           `Watching ${entry.symbol}. Refresh to fetch its first quote.`,
@@ -194,7 +195,7 @@ export class MarketsComponent {
     });
   }
 
-  protected addAlert(): void {
+  protected addAlert(directive?: FormGroupDirective): void {
     if (this.alertForm.invalid || this.saving()) return;
     const value = this.alertForm.getRawValue();
     this.saving.set(true);
@@ -208,7 +209,12 @@ export class MarketsComponent {
       .subscribe({
         next: () => {
           this.saving.set(false);
-          this.alertForm.reset({ symbol: '', rule: value.rule, threshold: '', note: '' });
+          clearAfterSave(this.alertForm, directive, {
+            symbol: '',
+            rule: value.rule,
+            threshold: '',
+            note: '',
+          });
           this.reload();
           this.snackBar.open(
             'Alert set. It fires once when the condition becomes true.',

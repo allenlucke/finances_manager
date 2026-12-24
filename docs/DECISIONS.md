@@ -559,6 +559,9 @@ chosen.*
   other account whose description reads as a wire or an electronic funds transfer is listed as
   undecided and counted in nothing until someone says which account received it
   (`PUT /transactions/{id}/transfer` takes `transferAccountId`) or that it is not a transfer.
+* **Money put back in changes nothing.** *(Allen, 2026-12-23.)* A deposit or wire into an investment
+  account carries no share of its own, and it does not cancel what was counted on an earlier
+  withdrawal. Few of these are expected.
 
 **The gain is worked out by proportion.** From the positions nearest the day (the last on or before
 it, otherwise the first after): what the account was worth, less what was put in, over what it was

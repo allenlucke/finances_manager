@@ -320,6 +320,31 @@ describe('AccountsComponent', () => {
       ]);
     });
 
+    it('an account added leaves its form emptied, and not in red for being empty', () => {
+      books([home, shop]);
+      rest([account(1, 1)]);
+      const name = element().querySelector<HTMLInputElement>(
+        'input[formcontrolname="name"][placeholder="Everyday card"]',
+      )!;
+      const addForm = name.closest('form')!;
+      type(name, 'Rainy day');
+      component['form'].patchValue({ ledgerEntityId: 2 });
+      fixture.detectChanges();
+      addForm.querySelector<HTMLButtonElement>('button[type="submit"]')!.click();
+
+      const request = backend.expectOne('/api/v1/accounts');
+      expect(request.request.method).toBe('POST');
+      expect(request.request.body.name).toBe('Rainy day');
+      request.flush(account(2, 2));
+      rest([account(1, 1), account(2, 2)]);
+
+      expect(name.value).toBe('');
+      expect(addForm.querySelector('.mat-form-field-invalid')).toBeNull();
+      // The books and the type stay as chosen, for adding the next one beside it.
+      expect(component['form'].value.ledgerEntityId).toBe(2);
+      expect(component['form'].value.accountType).toBe('checking');
+    });
+
     it('reads out why one was not added, and keeps what was typed', () => {
       books([home]);
       rest([]);

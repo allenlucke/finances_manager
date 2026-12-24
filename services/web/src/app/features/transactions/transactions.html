@@ -18,7 +18,12 @@
           No accounts yet — <a routerLink="/accounts">add one</a> to record anything.
         </p>
       }
-      <form [formGroup]="form" (ngSubmit)="submit()" class="entry-form">
+      <form
+        #entryForm="ngForm"
+        [formGroup]="form"
+        (ngSubmit)="submit(entryForm)"
+        class="entry-form"
+      >
         <mat-form-field appearance="outline" class="col-account">
           <mat-label>Account</mat-label>
           <mat-select formControlName="accountId">

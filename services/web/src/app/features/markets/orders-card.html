@@ -56,7 +56,12 @@
       }
     }
 
-    <form [formGroup]="proposeForm" (ngSubmit)="propose()" class="inline-form propose">
+    <form
+      #orderForm="ngForm"
+      [formGroup]="proposeForm"
+      (ngSubmit)="propose(orderForm)"
+      class="inline-form propose"
+    >
       <mat-form-field appearance="outline" class="side">
         <mat-label>Side</mat-label>
         <mat-select formControlName="side">

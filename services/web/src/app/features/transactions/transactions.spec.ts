@@ -486,6 +486,30 @@ describe('TransactionsComponent', () => {
       .flush({ content: [], totalElements: 0, totalPages: 0, number: 0, size: 200 });
   });
 
+  it('a row added leaves the form emptied, and nothing in it red for being empty', () => {
+    const entry = (fixture.nativeElement as HTMLElement).querySelector<HTMLFormElement>(
+      'form.entry-form',
+    )!;
+    component['form'].patchValue({ accountId: 1, amount: '12.50', description: 'Coffee' });
+    fixture.detectChanges();
+    entry.dispatchEvent(new Event('submit'));
+
+    const request = backend.expectOne('/api/v1/transactions');
+    expect(request.request.method).toBe('POST');
+    expect(request.request.body.amount).toBe('12.50');
+    request.flush([{ ...waiting, id: 9 }]);
+    backend
+      .expectOne((r) => r.url.startsWith('/api/v1/transactions'))
+      .flush({ content: [], totalElements: 0, totalPages: 0, number: 0, size: 200 });
+    fixture.detectChanges();
+
+    expect(component['form'].value.amount).toBe('');
+    expect(component['form'].value.description).toBe('');
+    // The account stays, for the next row from the same statement.
+    expect(component['form'].value.accountId).toBe(1);
+    expect(entry.querySelector('.mat-form-field-invalid')).toBeNull();
+  });
+
   it('marks a row as a transfer from its own button', () => {
     showRows([{ ...waiting, id: 7, description: 'To savings' }]);
     labelled('It is a transfer: To savings')?.click();
