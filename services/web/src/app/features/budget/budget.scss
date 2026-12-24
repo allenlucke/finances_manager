@@ -87,6 +87,12 @@ table {
   }
 }
 
+// One thing to the line-breaker, so Cancel never lands on a line by itself.
+.category-actions {
+  display: flex;
+  gap: 8px;
+}
+
 .month-pick {
   width: min(240px, 100%);
   margin-bottom: 8px;

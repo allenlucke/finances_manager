@@ -263,15 +263,17 @@
                       @if (!categoryDraft().name.trim()) {
                         <p class="state-error-inline" role="alert">A category needs a name.</p>
                       }
-                      <button
-                        mat-stroked-button
-                        type="button"
-                        [disabled]="!categoryDraft().name.trim() || saving()"
-                        (click)="saveCategory(row)"
-                      >
-                        Save category
-                      </button>
-                      <button mat-button type="button" (click)="editing.set(null)">Cancel</button>
+                      <div class="category-actions">
+                        <button
+                          mat-stroked-button
+                          type="button"
+                          [disabled]="!categoryDraft().name.trim() || saving()"
+                          (click)="saveCategory(row)"
+                        >
+                          Save category
+                        </button>
+                        <button mat-button type="button" (click)="editing.set(null)">Cancel</button>
+                      </div>
                     </div>
                   }
                 </td>

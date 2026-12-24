@@ -54,6 +54,11 @@ public class TransactionService {
      * old key would no longer meet its imported twin, and would block entering the thing it used to
      * say. The unique index also covers deleted rows, so the twin may be one nobody can see on the
      * ledger, and the refusal says so.
+     *
+     * <p>If an import has already recognised the row, the key it did so by is kept apart
+     * ({@code transaction_bank_key}, V24) and nothing here touches it. So the bank's version keeps
+     * finding this row after any number of corrections, a changed amount included: the row was
+     * established to be that transaction, and the person has said what it should read.
      */
     @Transactional
     public Transaction correct(Transaction transaction, LocalDate date, BigDecimal amount, String description) {

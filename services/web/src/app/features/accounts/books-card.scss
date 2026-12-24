@@ -1,0 +1,61 @@
+.books {
+  margin: 0 0 20px;
+  padding: 0;
+  list-style: none;
+
+  li {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    padding: 6px 0;
+    border-bottom: 1px solid var(--mat-sys-outline-variant);
+  }
+}
+
+.what {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.called {
+  font: var(--mat-sys-title-small);
+}
+
+.kind {
+  font: var(--mat-sys-body-small);
+}
+
+.add {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+p {
+  margin: 0;
+}
+
+.rename {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  margin: 4px 0;
+}
+
+.rename-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.plain-input {
+  min-width: 0;
+  padding: 8px;
+  font: inherit;
+  color: inherit;
+  background: var(--mat-sys-surface);
+  border: 1px solid var(--mat-sys-outline);
+  border-radius: 4px;
+}

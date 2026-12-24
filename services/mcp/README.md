@@ -29,7 +29,7 @@ Everything the web app can, which was a deliberate choice — see D-17.
 `list_transactions`, `review_queue`, `spending`, `reconciliation`, `import_history`,
 `list_deleted_transactions`, `find_statement_files`.
 
-**Writing** — `create_entity`, `create_account`, `create_category`, `set_target`,
+**Writing** — `create_entity`, `rename_entity`, `create_account`, `create_category`, `set_target`,
 `record_transaction`, `categorize_transaction`, `import_statement`.
 
 **Removing** — `delete_transaction`, and `restore_transaction` to undo it.

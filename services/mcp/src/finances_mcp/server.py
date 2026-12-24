@@ -878,6 +878,20 @@ def create_entity(name: str, kind: str) -> Any:
 
 
 @mcp.tool(annotations=WRITES)
+def rename_entity(ledger_entity_id: int, name: str) -> Any:
+    """Rename a set of books. Its accounts and history follow.
+
+    Args:
+        ledger_entity_id: which set of books, from ``list_entities``.
+        name: what to call it. No two sets of books can have the same name.
+
+    The kind (personal, business or held) cannot be changed; move an account to other books with
+    ``update_account`` instead. A refusal is a sentence; pass it on.
+    """
+    return _guard(lambda: client().put(f"/api/v1/entities/{ledger_entity_id}", {"name": name}))
+
+
+@mcp.tool(annotations=WRITES)
 def create_account(
     name: str,
     account_type: str,

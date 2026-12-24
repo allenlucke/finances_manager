@@ -184,4 +184,197 @@ describe('AccountsComponent', () => {
     request.flush(card);
     flush();
   });
+
+  describe('sets of books', () => {
+    const home = { id: 1, name: 'Home', kind: 'personal', active: true };
+    const shop = { id: 2, name: 'The shop', kind: 'business', active: true };
+    const children = { id: 3, name: 'Children', kind: 'held', active: true };
+    const account = (id: number, ledgerEntityId: number) => ({
+      id,
+      name: `Account ${id}`,
+      accountType: 'checking',
+      mask: null,
+      ledgerEntityId,
+      active: true,
+      balance: 1,
+      balanceSource: 'checkpoint',
+      transactionCount: 1,
+      balanceAsOf: '2026-08-31',
+      costBasis: null,
+      owner: null,
+    });
+    const element = () => fixture.nativeElement as HTMLElement;
+    const card = () => element().querySelector('app-books-card') as HTMLElement;
+    const text = () => (card().textContent ?? '').replace(/\s+/g, ' ');
+    const labelled = <T extends HTMLElement>(label: string) =>
+      card().querySelector<T>(`[aria-label="${label}"]`);
+    const button = (name: string) =>
+      [...card().querySelectorAll('button')].find((b) => b.textContent?.includes(name));
+    const type = (input: HTMLInputElement, value: string) => {
+      input.value = value;
+      input.dispatchEvent(new Event('input'));
+      fixture.detectChanges();
+    };
+    const rest = (accounts: object[] | null) => {
+      const request = backend.expectOne('/api/v1/accounts');
+      if (accounts) request.flush(accounts);
+      else request.flush(null, { status: 500, statusText: 'Error' });
+      backend.expectOne('/api/v1/reports/net-worth').flush([]);
+      backend.expectOne('/api/v1/holdings').flush([]);
+      fixture.detectChanges();
+    };
+    const books = (list: object[]) => {
+      backend.expectOne('/api/v1/entities').flush(list);
+      fixture.detectChanges();
+    };
+    /** Opens a picker and gives what it offers. A closed one can linger, so only its own panel. */
+    const open = async (select: HTMLElement) => {
+      select.click();
+      fixture.detectChanges();
+      await fixture.whenStable();
+      const panel = [
+        ...document.querySelectorAll(`[id="${select.getAttribute('aria-controls')}"]`),
+      ].at(-1)!;
+      return [...panel.querySelectorAll<HTMLElement>('mat-option')];
+    };
+    const words = (options: HTMLElement[]) => options.map((o) => o.textContent?.trim());
+    /** What a picker of the form above offers. */
+    const offered = async (control: string) => {
+      const options = words(
+        await open(element().querySelector(`mat-select[formcontrolname="${control}"]`)!),
+      );
+      [...document.querySelectorAll<HTMLElement>('.cdk-overlay-backdrop')].at(-1)!.click();
+      fixture.detectChanges();
+      await fixture.whenStable();
+      return options;
+    };
+
+    it('says what kind each is and how many accounts are in it', () => {
+      books([children, home, shop]);
+      rest([account(1, 1), account(2, 1), account(3, 3)]);
+
+      const rows = [...card().querySelectorAll('li')].map((li) =>
+        [...li.querySelectorAll('.what > div')].map((d) => d.textContent?.trim()).join(': '),
+      );
+      expect(rows).toEqual([
+        'Children: Held for someone else · 1 account',
+        'Home: Personal · 2 accounts',
+        'The shop: Business · no accounts',
+      ]);
+      expect(text()).toContain(
+        'tracked here, and left out of your net worth, budget, giving and every household total.',
+      );
+      expect(text()).not.toContain('No sets of books yet');
+    });
+
+    it('a list that could not be loaded is an error, and never an empty list', () => {
+      backend.expectOne('/api/v1/entities').flush(null, { status: 500, statusText: 'Error' });
+      rest([]);
+
+      expect(card().querySelector('[role="alert"]')?.textContent).toContain(
+        'Could not load the sets of books. Reload to try again.',
+      );
+      expect(text()).not.toContain('No sets of books yet');
+      expect(card().querySelector('ul')).toBeNull();
+    });
+
+    it('does not count accounts it could not load', () => {
+      books([home]);
+      rest(null);
+      expect(text()).toContain('Personal');
+      expect(text()).not.toContain('no accounts');
+      expect(text()).not.toContain('Could not load the sets of books');
+    });
+
+    it('adds one, and every picker offers it without losing the books already chosen', async () => {
+      books([home, shop]);
+      rest([account(1, 1)]);
+      component['form'].patchValue({ ledgerEntityId: 2 });
+      expect(await offered('ledgerEntityId')).toEqual(['Home', 'The shop']);
+      expect(button('Add books')?.disabled).toBe(true);
+
+      type(card().querySelector('input[formcontrolname="name"]')!, ' Children ');
+      const kinds = await open(card().querySelector('mat-select')!);
+      expect(words(kinds)).toEqual(['Personal', 'Business', 'Held for someone else']);
+      kinds[2].click();
+      fixture.detectChanges();
+      await fixture.whenStable();
+      button('Add books')?.click();
+
+      const request = backend.expectOne('/api/v1/entities');
+      expect(request.request.method).toBe('POST');
+      expect(request.request.body).toEqual({ name: 'Children', kind: 'held' });
+      request.flush(children);
+      books([children, home, shop]);
+
+      expect(text()).toContain('Children');
+      expect(card().querySelector('[role="alert"]')).toBeNull();
+      // Emptied for the next one, and not in red for being empty.
+      expect(card().querySelector<HTMLInputElement>('input')?.value).toBe('');
+      expect(card().querySelector('.mat-form-field-invalid')).toBeNull();
+      expect(component['form'].value.ledgerEntityId).toBe(2);
+      expect(await offered('ledgerEntityId')).toEqual([
+        'Children · Held for someone else',
+        'Home',
+        'The shop',
+      ]);
+    });
+
+    it('reads out why one was not added, and keeps what was typed', () => {
+      books([home]);
+      rest([]);
+      const input = card().querySelector<HTMLInputElement>('input[formcontrolname="name"]')!;
+      type(input, 'Home');
+      expect(card().querySelector('[role="alert"]')).toBeNull();
+      button('Add books')?.click();
+      const detail = 'There is already a set of books called "Home".';
+      backend
+        .expectOne('/api/v1/entities')
+        .flush({ detail }, { status: 409, statusText: 'Conflict' });
+      fixture.detectChanges();
+      expect(card().querySelector('[role="alert"]')?.textContent).toContain(detail);
+      expect(input.value).toBe('Home');
+    });
+
+    it('renames one, and the balances and the pickers say the new name', async () => {
+      books([home, shop]);
+      rest([account(1, 2)]);
+      labelled('Edit books: The shop')?.click();
+      fixture.detectChanges();
+      const input = labelled<HTMLInputElement>('New name for The shop')!;
+      expect(input.value).toBe('The shop');
+      expect(text()).not.toContain('A set of books needs a name.');
+
+      type(input, '  ');
+      expect(text()).toContain('A set of books needs a name.');
+      expect(button('Save')?.disabled).toBe(true);
+
+      type(input, 'Home');
+      expect(text()).not.toContain('A set of books needs a name.');
+      button('Save')?.click();
+      const detail = 'There is already a set of books called "Home".';
+      backend
+        .expectOne('/api/v1/entities/2')
+        .flush({ detail }, { status: 409, statusText: 'Conflict' });
+      fixture.detectChanges();
+      expect(text()).toContain(detail);
+
+      type(input, ' Corner shop ');
+      button('Save')?.click();
+      const request = backend.expectOne('/api/v1/entities/2');
+      expect(request.request.method).toBe('PUT');
+      expect(request.request.body).toEqual({ name: 'Corner shop' });
+      request.flush({ ...shop, name: 'Corner shop' });
+      books([{ ...shop, name: 'Corner shop' }, home]);
+
+      expect(text()).toContain('Corner shop');
+      expect(text()).not.toContain(detail);
+      expect(element().textContent).not.toContain('The shop');
+      expect(element().querySelector('.balances td.cell-wide')?.textContent).toContain(
+        'Corner shop',
+      );
+      expect(labelled('New name for The shop')).toBeNull();
+      expect(await offered('ledgerEntityId')).toEqual(['Corner shop', 'Home']);
+    });
+  });
 });

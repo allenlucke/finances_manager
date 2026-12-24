@@ -278,6 +278,13 @@ public class ImportService {
 
             // Includes soft-deleted rows on purpose — see the note above.
             var known = transactions.findByAccountIdAndDedupeKey(target.getId(), dedupeKey);
+            if (known.isPresent() && known.get().getSource() == TxnSource.MANUAL) {
+                // The bank has this row under this key. A correction may change the row's own key
+                // later, and the next overlapping file must still find it.
+                transactions.keepBankKey(userId, known.get().getId(), dedupeKey);
+            } else if (known.isEmpty()) {
+                known = transactions.findByBankKey(userId, dedupeKey);
+            }
             if (known.isPresent()) {
                 if (known.get().completeDescription(row.description(), row.merchant())) {
                     transactions.save(known.get());

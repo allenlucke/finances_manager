@@ -7,6 +7,7 @@ import llc.feelingfroggy.finances.domain.Transaction;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -58,6 +59,28 @@ public interface TransactionRepository extends JpaRepository<Transaction, Long> 
 
     /** Import idempotency check, mirroring the {@code (account_id, dedupe_key)} unique index. */
     Optional<Transaction> findByAccountIdAndDedupeKey(Long accountId, String dedupeKey);
+
+    /**
+     * The hand-entered row an earlier import recognised by this key, whatever it has been corrected
+     * to since (V24). Deleted rows are included, as they are above. Asked second: a row that has the
+     * key today is the better answer.
+     */
+    @Query(value = """
+        SELECT t.* FROM transaction t
+        JOIN transaction_bank_key k ON k.transaction_id = t.id AND k.user_id = t.user_id
+        WHERE k.user_id = :userId AND k.dedupe_key = :key
+        """, nativeQuery = true)
+    Optional<Transaction> findByBankKey(@Param("userId") Long userId, @Param("key") String key);
+
+    /** Keeps the key an import has just recognised a row by. A key already kept stays where it is. */
+    @Modifying
+    @Query(value = """
+        INSERT INTO transaction_bank_key (user_id, transaction_id, dedupe_key)
+        VALUES (:userId, :transactionId, :key)
+        ON CONFLICT (user_id, dedupe_key) DO NOTHING
+        """, nativeQuery = true)
+    void keepBankKey(@Param("userId") Long userId, @Param("transactionId") Long transactionId,
+                     @Param("key") String key);
 
     /**
      * Every leg of one transfer. Includes soft-deleted rows so a partially deleted transfer can be

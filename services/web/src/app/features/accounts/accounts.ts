@@ -26,12 +26,14 @@ import { booksLabel } from '../../core/books';
 import { LoadState } from '../../core/load-state';
 import { amountClass, money, shortDate, today } from '../../core/money';
 import { Account, Holding, LedgerEntity, NetWorthRow } from '../../core/models';
+import { BooksCardComponent } from './books-card';
 
 /** Accounts and their balances, what each brokerage holds, and the form to add an account. */
 @Component({
   selector: 'app-accounts',
   imports: [
     ReactiveFormsModule,
+    BooksCardComponent,
     MatCardModule,
     MatTableModule,
     MatCheckboxModule,
@@ -200,13 +202,20 @@ export class AccountsComponent {
   });
 
   constructor() {
+    this.loadBooks();
+    this.reload();
+  }
+
+  /** Every picker on the screen reads this one list, so loading it again is all a change needs. */
+  protected loadBooks(): void {
     this.entities.run(this.api.entities(), (entities) => {
       const personal = entities.find((e) => e.kind === 'personal') ?? entities[0];
-      if (personal) {
+      // Only a form nobody has answered yet: books added while one is half filled in do not
+      // change which books it says.
+      if (personal && this.form.controls.ledgerEntityId.value === null) {
         this.form.patchValue({ ledgerEntityId: personal.id });
       }
     });
-    this.reload();
   }
 
   protected entityName(id: number): string {

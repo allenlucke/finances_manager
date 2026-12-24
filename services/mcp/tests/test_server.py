@@ -546,6 +546,14 @@ def test_books_held_for_someone_else_can_be_created(api):
     assert json.loads(api.last.content) == {"name": "Children", "kind": "held"}
 
 
+def test_renaming_a_set_of_books_sends_the_name_and_nothing_else(api):
+    import json
+
+    server.rename_entity(3, "Held for the children")
+    assert api.last.method == "PUT" and api.last.url.path == "/api/v1/entities/3"
+    assert json.loads(api.last.content) == {"name": "Held for the children"}
+
+
 def test_a_note_sends_only_what_was_given(api):
     import json
 

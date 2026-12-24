@@ -69,8 +69,10 @@ mat-card {
   font: var(--mat-sys-label-medium);
 }
 
-// A date is one word. On a phone it takes the line under how long ago that was.
-.day {
+// A date is one word, and so is "up to date". On a phone the date takes the line under how long ago
+// that was.
+.day,
+.standing {
   white-space: nowrap;
 }
 

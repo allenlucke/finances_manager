@@ -128,7 +128,9 @@ Per D-14, the schema absorbs aggregator semantics up front so M5 is an adapter, 
 * **`transaction` is the single primitive.** Imported rows land here directly — there is no separate
   staging shape, because there is no longer an `expenseItem`/`incomeItem` to be promoted into.
 * **Idempotent import** — `UNIQUE (account_id, dedupe_key)` makes re-importing an overlapping
-  statement a no-op at the database level, not a matter of application discipline.
+  statement a no-op at the database level, not a matter of application discipline. A hand-entered
+  row an import has recognised keeps the bank's key in `transaction_bank_key` (V24), so correcting
+  the row does not make the next overlapping statement add the bank's version beside it.
 * **Pending-transaction linkage** — `pending` plus `pending_external_id`. Aggregators replace a
   pending row with a posted row having a *different* ID, date, and sometimes amount; the dedupe key
   alone would double-count that transition.

@@ -43,6 +43,7 @@ import {
   QuoteRow,
   RefreshResult,
   WatchlistEntry,
+  EntityKind,
   LedgerEntity,
   Me,
   NetWorthRow,
@@ -104,6 +105,15 @@ export class ApiClient {
 
   entities(): Observable<LedgerEntity[]> {
     return this.http.get<LedgerEntity[]>(`${this.base}/entities`);
+  }
+
+  createEntity(body: { name: string; kind: EntityKind }): Observable<LedgerEntity> {
+    return this.http.post<LedgerEntity>(`${this.base}/entities`, body);
+  }
+
+  /** The name only: what kind of books they are does not change. */
+  renameEntity(id: number, name: string): Observable<LedgerEntity> {
+    return this.http.put<LedgerEntity>(`${this.base}/entities/${id}`, { name });
   }
 
   accounts(): Observable<Account[]> {

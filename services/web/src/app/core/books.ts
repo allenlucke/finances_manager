@@ -1,4 +1,11 @@
-import { LedgerEntity } from './models';
+import { EntityKind, LedgerEntity } from './models';
+
+/** What each kind of books is called, in the order they are offered. */
+export const BOOKS_KINDS: { value: EntityKind; label: string }[] = [
+  { value: 'personal', label: 'Personal' },
+  { value: 'business', label: 'Business' },
+  { value: 'held', label: 'Held for someone else' },
+];
 
 /**
  * A set of books by name, wherever one is chosen. Books held for someone else say so beside the

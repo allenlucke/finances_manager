@@ -1,0 +1,90 @@
+<mat-card>
+  <mat-card-header>
+    <mat-card-title><h2 class="card-title">Sets of books</h2></mat-card-title>
+  </mat-card-header>
+  <mat-card-content>
+    @if (books().loading()) {
+      <mat-progress-bar
+        mode="indeterminate"
+        aria-label="Loading the sets of books"
+      ></mat-progress-bar>
+    }
+    @if (books().error()) {
+      <p class="state-error-inline" role="alert">{{ books().error() }} Reload to try again.</p>
+    } @else if (books().isEmpty()) {
+      <p class="muted">No sets of books yet.</p>
+    } @else if (books().value()) {
+      <ul class="books">
+        @for (entity of books().value(); track entity.id) {
+          <li>
+            @if (editing() === entity.id) {
+              <form class="rename" (submit)="$event.preventDefault(); rename(entity)">
+                <input
+                  #newName
+                  class="plain-input"
+                  maxlength="120"
+                  [value]="draft()"
+                  (input)="draft.set(newName.value)"
+                  [attr.aria-label]="'New name for ' + entity.name"
+                />
+                @if (!draft().trim()) {
+                  <p class="state-error-inline" role="alert">A set of books needs a name.</p>
+                } @else if (renameNotice(); as notice) {
+                  <p class="state-error-inline" role="alert">{{ notice }}</p>
+                }
+                <div class="rename-actions">
+                  <button mat-stroked-button type="submit" [disabled]="!draft().trim() || saving()">
+                    Save
+                  </button>
+                  <button mat-button type="button" (click)="editing.set(null)">Cancel</button>
+                </div>
+              </form>
+            } @else {
+              <div class="what">
+                <div class="called">{{ entity.name }}</div>
+                <div class="muted kind">{{ describe(entity) }}</div>
+              </div>
+              <!-- Not "Rename": a label with "name" in it is found by anything looking for the
+                   Name field of the form above. -->
+              <button
+                mat-icon-button
+                type="button"
+                (click)="edit(entity)"
+                [attr.aria-label]="'Edit books: ' + entity.name"
+                matTooltip="Rename it"
+              >
+                <mat-icon aria-hidden="true" fontSet="material-symbols-outlined">edit</mat-icon>
+              </button>
+            }
+          </li>
+        }
+      </ul>
+    }
+
+    <form #addForm="ngForm" [formGroup]="form" (ngSubmit)="add(addForm)" class="add">
+      <mat-form-field appearance="outline" subscriptSizing="dynamic">
+        <mat-label>New set of books</mat-label>
+        <input matInput formControlName="name" placeholder="What to call it" />
+      </mat-form-field>
+      <mat-form-field appearance="outline" subscriptSizing="dynamic">
+        <mat-label>Kind</mat-label>
+        <mat-select formControlName="kind">
+          @for (kind of kinds; track kind.value) {
+            <mat-option [value]="kind.value">{{ kind.label }}</mat-option>
+          }
+        </mat-select>
+        <mat-hint
+          >Held for someone else: tracked here, and left out of your net worth, budget, giving and
+          every household total.</mat-hint
+        >
+      </mat-form-field>
+      @if (addNotice(); as notice) {
+        <p class="state-error-inline" role="alert">{{ notice }}</p>
+      }
+      <button mat-flat-button type="submit" [disabled]="form.invalid || saving()">
+        <mat-icon aria-hidden="true" fontSet="material-symbols-outlined">add</mat-icon>
+        Add books
+      </button>
+    </form>
+  </mat-card-content>
+</mat-card>

@@ -216,6 +216,8 @@
           </form>
         </mat-card-content>
       </mat-card>
+
+      <app-books-card [books]="entities" [accounts]="accounts" (changed)="loadBooks()" />
     </div>
 
     <div class="holdings-column">

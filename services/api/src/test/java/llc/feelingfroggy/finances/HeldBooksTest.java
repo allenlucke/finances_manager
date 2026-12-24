@@ -250,4 +250,51 @@ class HeldBooksTest extends PostgresIntegrationTest {
         assertThat(api.postJson("/api/v1/entities", Map.of("name", "Other", "kind", "borrowed")).status())
             .isBetween(400, 499);
     }
+
+    @Test
+    @DisplayName("books are renamed with their accounts still in them, and their kind is not touched")
+    void renaming() {
+        long savings = account(held, "Savings for one", "savings");
+
+        // A kind sent along is not something a rename does.
+        var renamed = api.putJson("/api/v1/entities/" + held, Map.of("name", "  Held for the children ", "kind", "personal"));
+        assertThat(renamed.status()).as(renamed.body()).isEqualTo(200);
+        assertThat(renamed.json().get("name").asText()).isEqualTo("Held for the children");
+        assertThat(renamed.json().get("kind").asText()).isEqualTo("held");
+        assertThat(jdbc.queryForObject("SELECT ledger_entity_id FROM account WHERE id = ?", Long.class, savings))
+            .isEqualTo(held);
+        // Its own name is not a collision with itself.
+        assertThat(api.putJson("/api/v1/entities/" + held, Map.of("name", "Held for the children")).status())
+            .isEqualTo(200);
+    }
+
+    @Test
+    @DisplayName("a rename with no name, a name too long, a name in use or no such books is refused in a sentence")
+    void renamingRefused() {
+        assertThat(api.putJson("/api/v1/entities/" + business, Map.of("name", "The shop")).status()).isEqualTo(200);
+
+        for (var body : java.util.List.of(Map.of("name", "   "), Map.<String, String>of())) {
+            var blank = api.putJson("/api/v1/entities/" + held, body);
+            assertThat(blank.status()).isEqualTo(422);
+            assertThat(blank.json().get("detail").asText()).isEqualTo("A set of books needs a name.");
+        }
+        var tooLong = api.putJson("/api/v1/entities/" + held, Map.of("name", "x".repeat(121)));
+        assertThat(tooLong.status()).isEqualTo(422);
+        assertThat(tooLong.json().get("detail").asText())
+            .isEqualTo("A name for a set of books is at most 120 characters.");
+
+        var taken = api.putJson("/api/v1/entities/" + held, Map.of("name", "The shop"));
+        assertThat(taken.status()).isEqualTo(409);
+        assertThat(taken.json().get("detail").asText()).isEqualTo("There is already a set of books called \"The shop\".");
+        var second = api.postJson("/api/v1/entities", Map.of("name", " The shop ", "kind", "business"));
+        assertThat(second.status()).isEqualTo(409);
+        assertThat(second.json().get("detail").asText()).isEqualTo("There is already a set of books called \"The shop\".");
+
+        var missing = api.putJson("/api/v1/entities/999999", Map.of("name", "Anything"));
+        assertThat(missing.status()).isEqualTo(404);
+        assertThat(missing.json().get("detail").asText()).isEqualTo("No set of books with that id.");
+
+        assertThat(jdbc.queryForObject("SELECT name FROM ledger_entity WHERE id = ?", String.class, held))
+            .isEqualTo("Children");
+    }
 }

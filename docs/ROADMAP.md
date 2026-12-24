@@ -647,6 +647,19 @@ Real statements are in; these are the things using them showed were missing.
   again with them, so it still meets its imported twin. An imported row is what the bank said and
   is refused; so is one side of a two-sided transfer, an amount a split's parts would use up, and a
   change that makes two rows identical (409). A pencil on the Transactions screen. One MCP tool.
+* **A corrected row is still the bank's row, built 2026-12-23.** `transaction_bank_key` (V24).
+  Correcting a hand-entered row changed its identity, so a file that had already recognised it no
+  longer did, and added the bank's version beside it. The import now keeps the key it recognised a
+  row by, and that key finds the row after any correction, a changed amount included, deleted or
+  not. A row corrected before any file named it keeps nothing, so a mistake typed and put right
+  cannot hide a real transaction. The limit that leaves: a row reworded before its first import
+  meets the bank's version only if the new wording matches.
+* **Sets of books on the Accounts screen, built 2026-12-23.** The list with each one's kind in words
+  and how many accounts are in it, a form to add one, and a rename (`PUT /api/v1/entities/{id}`,
+  the name only: the kind decides which totals its accounts count in). One MCP tool.
+* **Three leftovers from the visual pass, built 2026-12-23.** Save and Cancel stay together when a
+  category is edited, "up to date" stays on one line on New files, and on a phone a ledger row has
+  its category and its buttons on one line, or on two where the phone is too narrow for both.
 * **Renaming and nesting categories, built 2026-12-23.** `PUT /api/v1/categories/{id}` takes a
   parent (or `topLevel`) as well as a name. Same kind, one level deep, never itself, because a
   giving plan counts a category and its children and no further. The Categories card on the Budget

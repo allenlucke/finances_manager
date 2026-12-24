@@ -235,4 +235,146 @@ class ImportIdentityTest extends PostgresIntegrationTest {
         assertThat((BigDecimal) stmt.get("opening_balance")).isEqualByComparingTo("500.00");
         assertThat((BigDecimal) stmt.get("closing_balance")).isEqualByComparingTo("415.69");
     }
+
+    // --- A corrected row and the bank's version of it (V24) ---
+
+    /** Types the row, and brings in a file holding the bank's version of it, which adds nothing. */
+    private long typedAndRecognised(String date, String amount, String description) {
+        long id = typed(date, amount, description);
+        parserReturns(row(date, amount, "debit", description, null, false, false));
+        assertImport(0, 1);
+        return id;
+    }
+
+    private long typed(String date, String amount, String description) {
+        return transactions.record(userId, card, LocalDate.parse(date), new BigDecimal(amount),
+            Direction.DEBIT, description, null).getId();
+    }
+
+    private void assertImport(int applied, int duplicates) {
+        var batch = imports.importStatement(userId, card, new byte[] {1}, "chase.csv").batch();
+        assertThat(batch.getAppliedCount()).as("added").isEqualTo(applied);
+        assertThat(batch.getDuplicateCount()).as("recognised").isEqualTo(duplicates);
+    }
+
+    private void correct(long id, Map<String, Object> change) {
+        var response = api.putJson("/api/v1/transactions/" + id, change);
+        assertThat(response.status()).as(response.body()).isEqualTo(200);
+    }
+
+    @Test
+    @DisplayName("correcting a row the bank's file already matched does not bring the bank's version in beside it")
+    void aCorrectedRowIsStillTheOneTheBankMeant() {
+        long description = typedAndRecognised("2026-08-14", "84.31", "KROGER #4521");
+        correct(description, Map.of("description", "Groceries for the week"));
+        assertImport(0, 1);
+        assertThat(liveRows()).isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT description FROM transaction", String.class))
+            .isEqualTo("Groceries for the week");
+
+        long date = typedAndRecognised("2026-08-20", "12.00", "HARDWARE");
+        correct(date, Map.of("transactionDate", "2026-08-18"));
+        assertImport(0, 1);
+        assertThat(liveRows()).isEqualTo(2);
+    }
+
+    @Test
+    @DisplayName("a corrected amount still stands for the bank's row, and so does a second correction")
+    void aCorrectedAmountAndASecondCorrection() {
+        long id = typedAndRecognised("2026-08-14", "84.31", "KROGER #4521");
+
+        correct(id, Map.of("amount", "48.31"));
+        assertImport(0, 1);
+
+        correct(id, Map.of("description", "Groceries", "transactionDate", "2026-08-13"));
+        assertImport(0, 1);
+
+        // And back to what the bank said, which is a match on its own key again.
+        correct(id, Map.of("description", "KROGER #4521", "transactionDate", "2026-08-14", "amount", "84.31"));
+        assertImport(0, 1);
+        assertThat(liveRows()).isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM transaction_bank_key", Integer.class)).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("each wording the bank has used for a row keeps finding it")
+    void everyKeyTheBankUsedIsKept() {
+        long id = typedAndRecognised("2026-08-14", "84.31", "KROGER #4521");
+        correct(id, Map.of("description", "KROGER STORE 4521"));
+        parserReturns(row("2026-08-14", "84.31", "debit", "KROGER STORE 4521", null, false, false));
+        assertImport(0, 1);
+
+        correct(id, Map.of("description", "Groceries"));
+        parserReturns(row("2026-08-14", "84.31", "debit", "KROGER #4521", null, false, false));
+        assertImport(0, 1);
+        parserReturns(row("2026-08-14", "84.31", "debit", "KROGER STORE 4521", null, false, false));
+        assertImport(0, 1);
+        assertThat(liveRows()).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("a corrected row that was deleted stays deleted, and restored it is still the bank's row")
+    void aCorrectedRowDeletedAndRestored() {
+        long id = typedAndRecognised("2026-08-14", "84.31", "KROGER #4521");
+        correct(id, Map.of("description", "Groceries"));
+
+        assertThat(api.delete("/api/v1/transactions/" + id).status()).isLessThan(300);
+        assertImport(0, 1);
+        assertThat(liveRows()).isZero();
+
+        assertThat(api.postJson("/api/v1/transactions/" + id + "/restore", Map.of()).status()).isLessThan(300);
+        assertImport(0, 1);
+        assertThat(liveRows()).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("a mistake corrected before any file named it hides nothing the bank says later")
+    void aMistakeTheBankNeverMadeIsNotKept() {
+        // Two coffees on two days. The first was typed under the second one's date, then put right.
+        long id = typed("2026-08-15", "5.75", "COFFEE");
+        correct(id, Map.of("transactionDate", "2026-08-14"));
+        parserReturns(
+            row("2026-08-14", "5.75", "debit", "COFFEE", null, false, false),
+            row("2026-08-15", "5.75", "debit", "COFFEE", null, false, false));
+
+        assertImport(1, 1);
+        assertThat(liveRows()).isEqualTo(2);
+    }
+
+    @Test
+    @DisplayName("the bank's old identity holds back that one row and nothing near it")
+    void onlyTheSameIdentityIsHeldBack() {
+        long id = typedAndRecognised("2026-08-14", "5.75", "COFFEE");
+        correct(id, Map.of("description", "Coffee with Sam"));
+
+        // The same row, then a second one identical to it in the same file, another day, another
+        // amount, and one carrying the bank's own id.
+        parserReturns(
+            row("2026-08-14", "5.75", "debit", "COFFEE", null, false, false),
+            row("2026-08-14", "5.75", "debit", "COFFEE", null, false, false),
+            row("2026-08-15", "5.75", "debit", "COFFEE", null, false, false),
+            row("2026-08-14", "6.75", "debit", "COFFEE", null, false, false),
+            row("2026-08-14", "5.75", "debit", "COFFEE", "T9", false, false));
+        assertImport(4, 1);
+        assertImport(0, 5);
+        assertThat(liveRows()).isEqualTo(5);
+    }
+
+    @Test
+    @DisplayName("what a corrected row used to say can be typed again, and the bank's version adds neither twice")
+    void theOldIdentityCanBeTypedAgain() {
+        long id = typedAndRecognised("2026-08-14", "5.75", "COFFEE");
+        correct(id, Map.of("description", "Coffee with Sam"));
+        long second = typed("2026-08-14", "5.75", "COFFEE");
+        assertImport(0, 1);
+
+        // Two rows that would now be identical are refused exactly as before.
+        var refused = api.putJson("/api/v1/transactions/" + second, Map.of("description", "Coffee with Sam"));
+        assertThat(refused.status()).isEqualTo(409);
+        assertThat(refused.json().get("detail").asText()).startsWith("An identical transaction is already recorded");
+
+        correct(second, Map.of("description", "Coffee alone"));
+        assertImport(0, 1);
+        assertThat(liveRows()).isEqualTo(2);
+    }
 }
