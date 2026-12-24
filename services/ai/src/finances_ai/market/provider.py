@@ -284,7 +284,7 @@ class AlpacaProvider:
         """The snapshot map for every symbol Alpaca will take.
 
         Seen live on 2026-12-24: 22 symbols, one of them with digits in it, and the whole answer
-        was a 400 with ``{"message": "code=400, message=invalid symbol: MG7282"}``. No rule for
+        was a 400 with ``{"message": "code=400, message=invalid symbol: XQ1001"}``. No rule for
         what counts as valid is documented, so none is guessed at here. Whatever it names is
         dropped and the rest are asked for again; each round drops at least one, so it ends. A
         400 that names nothing is answered by asking one symbol at a time, once.
@@ -344,7 +344,7 @@ class AlpacaProvider:
 
     @staticmethod
     def _invalid(response: httpx.Response, asked: list[str]) -> set[str]:
-        """The symbols a 400 names as invalid: ``{"message": "… invalid symbol: MG7282"}``."""
+        """The symbols a 400 names as invalid: ``{"message": "… invalid symbol: XQ1001"}``."""
         if response.status_code != 400:
             return set()
         _, found, named = response.text.partition("invalid symbol")

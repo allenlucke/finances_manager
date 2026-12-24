@@ -222,7 +222,7 @@ def test_a_slow_second_source_leaves_the_rest_for_later(monkeypatch):
 class StrictAlpaca(BaseHTTPRequestHandler):
     """Alpaca as seen live: one symbol it calls invalid and the answer is a 400 for all of them."""
 
-    invalid: ClassVar[set[str]] = {"MG7282", "MG7283"}
+    invalid: ClassVar[set[str]] = {"XQ1001", "XQ1002"}
     known: ClassVar[set[str]] = {"AAPL", "VTI"}
     names_it = True
     asked: ClassVar[list[list[str]]] = []
@@ -257,7 +257,7 @@ def strict_alpaca():
     server.server_close()
 
 
-HELD = ["AAPL", "MG7282", "VFINX", "MG7283", "VTI"]
+HELD = ["AAPL", "XQ1001", "VFINX", "XQ1002", "VTI"]
 
 
 def test_an_invalid_symbol_is_dropped_and_the_rest_are_priced(strict_alpaca):
@@ -266,17 +266,17 @@ def test_an_invalid_symbol_is_dropped_and_the_rest_are_priced(strict_alpaca):
 
     assert [q.symbol for q in quotes] == ["AAPL", "VTI"]
     # The two invalid ones, and the fund that came back absent.
-    assert [w.split(":")[0] for w in warnings] == ["MG7282", "VFINX", "MG7283"]
+    assert [w.split(":")[0] for w in warnings] == ["XQ1001", "VFINX", "XQ1002"]
     assert server.asked == [
         HELD,
-        ["AAPL", "VFINX", "MG7283", "VTI"],
+        ["AAPL", "VFINX", "XQ1002", "VTI"],
         ["AAPL", "VFINX", "VTI"],
     ]
 
 
 def test_only_invalid_symbols_is_no_prices_and_no_error(strict_alpaca):
     provider, _ = strict_alpaca
-    quotes, warnings = provider.quotes(["MG7282", "MG7283"])
+    quotes, warnings = provider.quotes(["XQ1001", "XQ1002"])
     assert quotes == []
     assert len(warnings) == 2
 
@@ -301,15 +301,15 @@ def test_dropped_and_absent_symbols_go_to_the_second_source(strict_alpaca):
         ("VTI", "alpaca"),
         ("VFINX", "tiingo"),
     ]
-    assert not_carried == ["MG7282", "MG7283"]
+    assert not_carried == ["XQ1001", "XQ1002"]
 
 
 def test_with_no_second_source_the_first_ones_no_is_the_answer(strict_alpaca):
     provider, _ = strict_alpaca
     quotes, warnings, not_carried = quotes_with_fallback(provider, None, HELD, HELD)
     assert [q.symbol for q in quotes] == ["AAPL", "VTI"]
-    assert not_carried == ["MG7282", "VFINX", "MG7283"]
-    assert "MG7282: no price source carries this" in warnings
+    assert not_carried == ["XQ1001", "VFINX", "XQ1002"]
+    assert "XQ1001: no price source carries this" in warnings
 
 
 def test_a_400_for_every_symbol_is_a_refusal_and_not_a_no():
