@@ -234,4 +234,27 @@ class CashflowTest extends PostgresIntegrationTest {
         assertThat(combined.get("asOf").asText()).isEqualTo(today.toString());
         assertThat(new BigDecimal(combined.get("netWorth").asText())).isEqualByComparingTo("-25.00");
     }
+
+    @Test
+    @DisplayName("a recorded day can be forgotten, and a day never recorded says so")
+    void forgetADay() {
+        debit(today, "25.00", "Lunch");
+        api.postJson("/api/v1/reports/net-worth/snapshot", Map.of());
+        // A day taken before everything was loaded, as the housekeeping tick would have left it.
+        jdbc.update("""
+            INSERT INTO net_worth_snapshot (user_id, as_of, ledger_entity_id, net_worth, snapshot_accounts)
+            SELECT user_id, as_of - 1, ledger_entity_id, -4000, 0 FROM net_worth_snapshot
+            """);
+        assertThat(api.get("/api/v1/reports/net-worth/history").json()).hasSize(4);
+
+        var gone = api.delete("/api/v1/reports/net-worth/snapshot/" + today.minusDays(1));
+        assertThat(gone.status()).as(gone.body()).isEqualTo(200);
+        var left = api.get("/api/v1/reports/net-worth/history").json();
+        assertThat(left).hasSize(2);
+        assertThat(left.get(0).get("asOf").asText()).isEqualTo(today.toString());
+
+        var never = api.delete("/api/v1/reports/net-worth/snapshot/" + today.minusDays(9));
+        assertThat(never.status()).isEqualTo(404);
+        assertThat(never.body()).contains("No net worth was recorded on");
+    }
 }

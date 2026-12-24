@@ -55,6 +55,15 @@ public class SnapshotService {
         }
     }
 
+    /**
+     * Forgets one day. For a day recorded while only some of the accounts had been loaded: its
+     * figure is not what was owned, and nothing later corrects it. Returns how many rows went.
+     */
+    @Transactional
+    public int forget(Long userId, LocalDate day) {
+        return jdbc.update("DELETE FROM net_worth_snapshot WHERE user_id = ? AND as_of = ?", userId, day);
+    }
+
     /** The newest snapshot date, or null before the first one. */
     public LocalDate latestAsOf(Long userId) {
         return jdbc.query("SELECT max(as_of) AS d FROM net_worth_snapshot WHERE user_id = ?",

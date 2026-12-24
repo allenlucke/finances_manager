@@ -1,13 +1,20 @@
 package llc.feelingfroggy.finances.api;
 
+import java.time.LocalDate;
 import java.util.List;
+import llc.feelingfroggy.finances.domain.Dates;
 import llc.feelingfroggy.finances.service.RecurringService;
 import llc.feelingfroggy.finances.service.SnapshotService;
+import org.springframework.format.annotation.DateTimeFormat;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.server.ResponseStatusException;
 
 /** The ledger's rhythm (M9, D-21): recurring charges, the weeks ahead, and net worth over time. */
 @RestController
@@ -50,5 +57,16 @@ public class CashflowController {
     public List<SnapshotService.Point> snapshotNow() {
         snapshots.take(currentUser.id());
         return snapshots.history(currentUser.id(), 1);
+    }
+
+    /** Forget one recorded day; see {@link SnapshotService#forget}. */
+    @DeleteMapping("/reports/net-worth/snapshot/{day}")
+    public List<SnapshotService.Point> forgetDay(
+            @PathVariable @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate day) {
+        if (snapshots.forget(currentUser.id(), day) == 0) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND,
+                "No net worth was recorded on " + Dates.date(day) + ".");
+        }
+        return snapshots.history(currentUser.id(), 3660);
     }
 }

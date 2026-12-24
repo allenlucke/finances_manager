@@ -837,6 +837,16 @@ def snapshot_net_worth() -> Any:
     return _guard(lambda: client().post("/api/v1/reports/net-worth/snapshot", {}))
 
 
+@mcp.tool(annotations=REMOVES)
+def forget_net_worth_day(day: str) -> Any:
+    """Forget the net worth recorded on one day (``YYYY-MM-DD``), in every set of books.
+
+    For a day recorded while only some of the accounts had been loaded, so its figure was never what
+    was owned. Nothing else is touched: no account, balance or transaction. It cannot be undone
+    except from a backup, so say which day and why before calling it."""
+    return _guard(lambda: client().delete(f"/api/v1/reports/net-worth/snapshot/{day}"))
+
+
 # ---------------------------------------------------------------------------------------------
 # Automatic categorization (M3a, D-22).
 # ---------------------------------------------------------------------------------------------
