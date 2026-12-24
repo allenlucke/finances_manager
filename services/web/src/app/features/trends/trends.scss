@@ -1,10 +1,7 @@
 // Two series, fixed: blue is money in, orange is money out. Both steps were checked for
 // colour-blind separation against this app's light and dark surfaces; orange on the light
-// surface is under 3:1, which is why the table of the same figures sits directly below.
-:host {
-  --series-in: light-dark(#257de0, #338ced);
-  --series-out: light-dark(#f47230, #e76624);
-}
+// surface is under 3:1, which is why the table of the same figures sits directly below. The two
+// colours are in styles.scss, because the net worth line on the dashboard uses the first.
 
 .pickers {
   display: flex;

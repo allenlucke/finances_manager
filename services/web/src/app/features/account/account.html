@@ -1,0 +1,303 @@
+<div class="page">
+  <p class="back"><a routerLink="/accounts">All accounts</a></p>
+
+  @if (account.loading()) {
+    <mat-progress-bar mode="indeterminate" aria-label="Loading the account"></mat-progress-bar>
+  }
+
+  @if (account.error()) {
+    <h1 class="page-title">Account</h1>
+    <p class="state-error-inline" role="alert">{{ account.error() }}</p>
+  } @else if (missing()) {
+    <h1 class="page-title">Account</h1>
+    <p>
+      There is no account at this address. It may have been typed wrong. Every account is listed on
+      the <a routerLink="/accounts">Accounts</a> screen.
+    </p>
+  } @else if (found(); as a) {
+    <h1 class="page-title">{{ a.name }}</h1>
+    <p class="facts muted">
+      <span>{{ typeLabel(a.accountType) }}</span>
+      @if (a.mask) {
+        <span>ending {{ a.mask }}</span>
+      }
+      @if (a.owner) {
+        <span>{{ a.owner }}</span>
+      }
+      @if (booksName(); as books) {
+        <span>Books: {{ books }}</span>
+      }
+      @if (!a.active) {
+        <span>closed</span>
+      }
+    </p>
+    @if (entities.error()) {
+      <p class="state-error-inline" role="alert">{{ entities.error() }}</p>
+    }
+
+    <mat-card class="balance">
+      <mat-card-content>
+        <div class="muted">Balance</div>
+        <div class="headline" [class]="amountClass(a.balance)">{{ money(a.balance) }}</div>
+        @if (history.error()) {
+          <p class="state-error-inline" role="alert">{{ history.error() }}</p>
+        } @else if (history.value(); as h) {
+          <p class="basis">{{ h.basis }}</p>
+          @if (h.files.length) {
+            <p class="muted small last-file">
+              Last brought in {{ shortDate(h.files[0].at) }}, from
+              {{ h.files[0].filename ?? 'a file with no name' }}.
+            </p>
+          } @else {
+            <p class="muted small last-file">
+              No file has been brought in for this account.
+              <a routerLink="/import">Import one</a>.
+            </p>
+          }
+        }
+      </mat-card-content>
+    </mat-card>
+
+    <div class="columns">
+      <div class="stack">
+        @if (invests()) {
+          <mat-card class="holdings">
+            <mat-card-header>
+              <mat-card-title><h2 class="card-title">Holdings</h2></mat-card-title>
+              @if (holdings.value()?.length) {
+                <mat-card-subtitle>
+                  As of {{ shortDate(holdings.value()![0].asOf) }}, at the value the positions file
+                  gave
+                  @if (a.costBasis !== null) {
+                    · cost {{ money(a.costBasis) }}
+                  }
+                </mat-card-subtitle>
+              }
+            </mat-card-header>
+            <mat-card-content>
+              @if (holdings.error()) {
+                <p class="state-error-inline" role="alert">{{ holdings.error() }}</p>
+              } @else if (holdings.isEmpty()) {
+                <p class="muted">
+                  No positions file has been brought in for this account.
+                  <a routerLink="/import">Import one</a> to see what it holds.
+                </p>
+              } @else if (holdings.value(); as list) {
+                <app-holdings-table [rows]="list" />
+              }
+            </mat-card-content>
+          </mat-card>
+        }
+
+        <mat-card class="recent">
+          <mat-card-header>
+            <mat-card-title><h2 class="card-title">Recent transactions</h2></mat-card-title>
+          </mat-card-header>
+          <mat-card-content>
+            @if (recent.error()) {
+              <p class="state-error-inline" role="alert">{{ recent.error() }}</p>
+            } @else if (recent.value(); as page) {
+              @if (rows().length === 0) {
+                <p class="muted">No transactions are on record for this account.</p>
+              } @else {
+                <div class="table-scroll">
+                  <table mat-table class="phone-list" [dataSource]="rows()">
+                    <tr mat-header-row *matHeaderRowDef="recentColumns"></tr>
+                    <tr mat-row *matRowDef="let row; columns: recentColumns"></tr>
+                    <ng-container matColumnDef="date">
+                      <th mat-header-cell *matHeaderCellDef>Date</th>
+                      <td mat-cell *matCellDef="let row" class="muted nowrap cell-left">
+                        {{ shortDate(row.transactionDate) }}
+                      </td>
+                    </ng-container>
+                    <ng-container matColumnDef="description">
+                      <th mat-header-cell *matHeaderCellDef>Description</th>
+                      <td mat-cell *matCellDef="let row" class="cell-main">
+                        {{ row.description }}
+                        @if (row.transfer) {
+                          <span class="muted"> · transfer</span>
+                        }
+                        @if (row.pending) {
+                          <span class="muted"> · pending</span>
+                        }
+                      </td>
+                    </ng-container>
+                    <ng-container matColumnDef="amount">
+                      <th mat-header-cell *matHeaderCellDef class="amount">Amount</th>
+                      <td
+                        mat-cell
+                        *matCellDef="let row"
+                        class="cell-figure"
+                        [class]="amountClass(row.signedAmount)"
+                      >
+                        {{ money(row.signedAmount) }}
+                      </td>
+                    </ng-container>
+                  </table>
+                </div>
+                <p class="more">
+                  @if (page.totalElements > rows().length) {
+                    <span class="muted">
+                      The newest {{ rows().length }} of {{ page.totalElements }}.
+                    </span>
+                  }
+                  <a routerLink="/transactions" [queryParams]="ledgerQuery()">
+                    See this account in Transactions</a
+                  >
+                </p>
+              }
+            }
+          </mat-card-content>
+        </mat-card>
+      </div>
+
+      @if (history.value(); as h) {
+        <div class="stack">
+          <mat-card class="months">
+            <mat-card-header>
+              <mat-card-title><h2 class="card-title">Month by month</h2></mat-card-title>
+              <mat-card-subtitle>Everything in and out, transfers included</mat-card-subtitle>
+            </mat-card-header>
+            <mat-card-content>
+              @if (h.months.length === 0) {
+                <p class="muted">Nothing has gone through this account yet.</p>
+              } @else {
+                <table mat-table [dataSource]="h.months">
+                  <tr mat-header-row *matHeaderRowDef="monthColumns"></tr>
+                  <tr
+                    mat-row
+                    *matRowDef="let row; columns: monthColumns"
+                    [class.partial]="!row.complete"
+                  ></tr>
+                  <ng-container matColumnDef="month">
+                    <th mat-header-cell *matHeaderCellDef>Month</th>
+                    <td mat-cell *matCellDef="let row">
+                      {{ monthLabel(row.month) }}
+                      @if (!row.complete) {
+                        so far
+                      }
+                    </td>
+                  </ng-container>
+                  <ng-container matColumnDef="in">
+                    <th mat-header-cell *matHeaderCellDef class="amount">Came in</th>
+                    <td mat-cell *matCellDef="let row" class="amount">{{ money(row.moneyIn) }}</td>
+                  </ng-container>
+                  <ng-container matColumnDef="out">
+                    <th mat-header-cell *matHeaderCellDef class="amount">Went out</th>
+                    <td mat-cell *matCellDef="let row" class="amount">{{ money(row.moneyOut) }}</td>
+                  </ng-container>
+                </table>
+                @if (h.insideCount > 0) {
+                  <p class="muted small inside">
+                    {{
+                      counted(
+                        h.insideCount,
+                        'purchase, sale or other move',
+                        'purchases, sales and other moves'
+                      )
+                    }}
+                    inside the account {{ h.insideCount === 1 ? 'is' : 'are' }} not counted: the
+                    money never left it.
+                  </p>
+                }
+              }
+            </mat-card-content>
+          </mat-card>
+
+          <mat-card class="checkpoints">
+            <mat-card-header>
+              <mat-card-title><h2 class="card-title">Balances on record</h2></mat-card-title>
+              <mat-card-subtitle>What a statement or a person said it was</mat-card-subtitle>
+            </mat-card-header>
+            <mat-card-content>
+              @if (h.checkpoints.length === 0) {
+                @if (found()?.balanceSource === 'holdings') {
+                  <p class="muted">
+                    None, and none needed. The balance is what the holdings add up to.
+                  </p>
+                } @else {
+                  <p class="muted">
+                    None yet. A statement that carries a balance adds one, or set it yourself with
+                    Edit on the <a routerLink="/accounts">Accounts</a> screen.
+                  </p>
+                }
+              } @else {
+                <table mat-table class="phone-list" [dataSource]="checkpoints()">
+                  <tr mat-header-row *matHeaderRowDef="checkpointColumns"></tr>
+                  <tr mat-row *matRowDef="let row; columns: checkpointColumns"></tr>
+                  <ng-container matColumnDef="asOf">
+                    <th mat-header-cell *matHeaderCellDef>End of</th>
+                    <td mat-cell *matCellDef="let row" class="nowrap cell-main">
+                      {{ shortDate(row.asOf) }}
+                    </td>
+                  </ng-container>
+                  <ng-container matColumnDef="source">
+                    <th mat-header-cell *matHeaderCellDef>From</th>
+                    <td mat-cell *matCellDef="let row" class="muted file">
+                      {{ row.source === 'manual' ? 'typed in' : (row.filename ?? 'a statement') }}
+                    </td>
+                  </ng-container>
+                  <ng-container matColumnDef="balance">
+                    <th mat-header-cell *matHeaderCellDef class="amount">Balance</th>
+                    <td
+                      mat-cell
+                      *matCellDef="let row"
+                      class="cell-figure"
+                      [class]="amountClass(row.balance)"
+                    >
+                      {{ money(row.balance) }}
+                    </td>
+                  </ng-container>
+                </table>
+                @if (checkpoints().length < h.checkpoints.length) {
+                  <button mat-button type="button" (click)="allCheckpoints.set(true)">
+                    Show all {{ h.checkpoints.length }} balances
+                  </button>
+                }
+              }
+            </mat-card-content>
+          </mat-card>
+
+          <mat-card class="files">
+            <mat-card-header>
+              <mat-card-title><h2 class="card-title">Files brought in</h2></mat-card-title>
+            </mat-card-header>
+            <mat-card-content>
+              @if (h.files.length === 0) {
+                <p class="muted">None yet. Files are brought in on the Import screen.</p>
+              } @else {
+                <table mat-table class="phone-list" [dataSource]="files()">
+                  <tr mat-header-row *matHeaderRowDef="fileColumns"></tr>
+                  <tr mat-row *matRowDef="let row; columns: fileColumns"></tr>
+                  <ng-container matColumnDef="filename">
+                    <th mat-header-cell *matHeaderCellDef>File</th>
+                    <td mat-cell *matCellDef="let row" class="cell-main file">
+                      {{ row.filename ?? 'no name' }}
+                    </td>
+                  </ng-container>
+                  <ng-container matColumnDef="at">
+                    <th mat-header-cell *matHeaderCellDef>When</th>
+                    <td mat-cell *matCellDef="let row" class="muted cell-left">
+                      {{ shortDate(row.at) }}
+                    </td>
+                  </ng-container>
+                  <ng-container matColumnDef="brought">
+                    <th mat-header-cell *matHeaderCellDef>Added</th>
+                    <td mat-cell *matCellDef="let row" class="muted cell-side">
+                      {{ brought(row) }}
+                    </td>
+                  </ng-container>
+                </table>
+                @if (files().length < h.files.length) {
+                  <button mat-button type="button" (click)="allFiles.set(true)">
+                    Show all {{ h.files.length }} files
+                  </button>
+                }
+              }
+            </mat-card-content>
+          </mat-card>
+        </div>
+      }
+    </div>
+  }
+</div>

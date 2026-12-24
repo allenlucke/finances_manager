@@ -96,7 +96,7 @@ describe('ImportComponent', () => {
     fixture.detectChanges();
 
     const text = (fixture.nativeElement as HTMLElement).textContent ?? '';
-    expect(text).toContain('2 note(s) from reading the file');
+    expect(text).toContain('2 notes from reading the file');
     expect(text).toContain("line 3: Unrecognized date 'nope'");
     expect(text).toContain('Windows-1252');
   });
@@ -106,8 +106,8 @@ describe('ImportComponent', () => {
     fixture.detectChanges();
 
     const text = (fixture.nativeElement as HTMLElement).textContent ?? '';
-    expect(text).toContain('3 row(s) read');
-    expect(text).not.toContain('note(s) from reading the file');
+    expect(text).toContain('3 rows read');
+    expect(text).not.toMatch(/notes? from reading the file/);
   });
 
   it('describes a positions result in its own words, never as duplicates', () => {
@@ -150,6 +150,8 @@ describe('ImportComponent', () => {
     failing.detectChanges();
 
     expect((failing.nativeElement as HTMLElement).textContent).toContain('Could not load accounts');
+    // The way out is said once. The template used to add its own "Reload" after the sentence.
+    expect((failing.nativeElement as HTMLElement).textContent?.match(/reload/gi)).toHaveLength(1);
   });
 
   it("shows the file's own word for a row waiting in the review queue", () => {
@@ -207,7 +209,7 @@ describe('ImportComponent', () => {
     fixture.detectChanges();
 
     const text = (fixture.nativeElement as HTMLElement).textContent ?? '';
-    expect(text).toContain('1 note(s) from the parser');
+    expect(text).toContain('1 note from the parser');
     expect(text).toContain('line 9: Empty amount');
   });
 

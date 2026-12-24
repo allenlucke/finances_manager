@@ -2,7 +2,9 @@
   <mat-card class="look">
     <mat-card-header>
       <mat-card-title><h2 class="card-title">Needs a look</h2></mat-card-title>
-      <mat-card-subtitle>The same list the daily digest sends</mat-card-subtitle>
+      @if (phoneConnected()) {
+        <mat-card-subtitle>The same list the daily digest sends</mat-card-subtitle>
+      }
     </mat-card-header>
     <mat-card-content>
       @if (notice(); as notice) {
@@ -29,18 +31,22 @@
           }
         </ul>
       }
-      <div class="toolbar">
-        <button
-          mat-stroked-button
-          type="button"
-          (click)="send()"
-          [disabled]="sending()"
-          aria-label="Send the digest to my phone now"
-        >
-          <mat-icon aria-hidden="true" fontSet="material-symbols-outlined">send</mat-icon>
-          Send to my phone
-        </button>
-      </div>
+      @if (phoneConnected()) {
+        <div class="toolbar">
+          <button
+            mat-stroked-button
+            type="button"
+            (click)="send()"
+            [disabled]="sending()"
+            aria-label="Send the digest to my phone now"
+          >
+            <mat-icon aria-hidden="true" fontSet="material-symbols-outlined">send</mat-icon>
+            Send to my phone
+          </button>
+        </div>
+      } @else if (settings.error()) {
+        <p class="state-error-inline" role="alert">{{ settings.error() }}</p>
+      }
     </mat-card-content>
   </mat-card>
 
@@ -123,7 +129,7 @@
           @for (r of done(); track r.id) {
             <li class="done">
               <div class="main muted">
-                {{ r.title }} — done
+                {{ r.title }}: done
                 @if (r.lastDoneOn) {
                   on {{ shortDate(r.lastDoneOn) }}
                 }

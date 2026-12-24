@@ -57,12 +57,12 @@ test.describe('Journey', () => {
   test('a person can set up, sign in, and reach the dashboard', async ({ page }) => {
     await signIn(page);
 
-    await expect(page.getByText('Net worth')).toBeVisible();
+    await expect(page.getByText('Net worth', { exact: true })).toBeVisible();
   });
 
   test('a brand new account sees no broken dates anywhere on the dashboard', async ({ page }) => {
     await signIn(page);
-    await expect(page.getByText('Net worth')).toBeVisible();
+    await expect(page.getByText('Net worth', { exact: true })).toBeVisible();
 
     // The literal first thing Allen saw on his own first sign-in. The spending card took its
     // month label from the first row of data, and with no data that was `monthLabel('')` —
@@ -145,14 +145,14 @@ test.describe('Journey', () => {
     await page.getByLabel('Statement file').setInputFiles(fixture);
     await page.getByRole('button', { name: 'Import', exact: true }).click();
 
-    await expect(page.getByText('Added 2 transaction(s), skipped 0 duplicate(s).')).toBeVisible();
+    await expect(page.getByText('Added 2 transactions, skipped 0 duplicates.')).toBeVisible();
     // The review queue shows what landed: neither row matches a merchant rule, so both wait.
     await expect(page.getByRole('cell', { name: 'COFFEE SHOP', exact: true })).toBeVisible();
 
     // Safe to repeat: the same file again is a no-op, not a doubling.
     await page.getByLabel('Statement file').setInputFiles(fixture);
     await page.getByRole('button', { name: 'Import', exact: true }).click();
-    await expect(page.getByText('Nothing new — all 2 rows were already here.')).toBeVisible();
+    await expect(page.getByText('Nothing new. All 2 rows were already here.')).toBeVisible();
 
     await goTo(page, 'Transactions', 'Add a transaction');
     await expect(page.getByRole('cell', { name: 'PAYCHECK', exact: true })).toHaveCount(1);

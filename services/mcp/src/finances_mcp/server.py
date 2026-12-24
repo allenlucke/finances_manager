@@ -710,7 +710,8 @@ def send_digest() -> Any:
 @mcp.tool(annotations=READS)
 def digest_settings() -> Any:
     """When the daily digest goes out and what counts as stale: digestEnabled, digestTime (HH:mm
-    in the app's zone), staleAfterDays, draftWaitHours, quietWhenEmpty."""
+    in the app's zone), staleAfterDays, draftWaitHours, quietWhenEmpty. ``notifierConfigured`` is
+    false when no phone is connected: the digest is then kept, not pushed."""
     return _guard(lambda: client().get("/api/v1/digest/settings"))
 
 
@@ -871,7 +872,7 @@ def create_entity(name: str, kind: str) -> Any:
         name: what to call it, e.g. "Feeling Froggy LLC".
         kind: ``personal``, ``business``, or ``held`` for money that is someone else's and only
             tracked here, such as accounts given to children. Held books keep their own figures
-            and are in no combined total, year, trend or giving plan. Move an account into them
+            and are in no combined total, year, trend or tithing plan. Move an account into them
             by changing which set of books it belongs to.
     """
     return _guard(lambda: client().post("/api/v1/entities", {"name": name, "kind": kind}))
@@ -1005,8 +1006,8 @@ def set_category_parent(category_id: int, parent_id: int | None) -> Any:
 
     Pass ``parent_id`` as null to move it back to the top level. Both must be the same kind, and
     nesting is one level deep: a category with others under it cannot go under another, and nothing
-    can go under one that already has a parent. A giving plan counts its category and the ones
-    directly under it, so moving a category can change what that plan counts as given.
+    can go under one that already has a parent. A tithing plan counts its category and the ones
+    directly under it, so moving a category can change what that plan counts as tithed.
     """
     body = {"topLevel": True} if parent_id is None else {"parentId": parent_id}
     return _guard(lambda: client().put(f"/api/v1/categories/{category_id}", body))
@@ -1227,7 +1228,7 @@ def set_transfer(
     single-sided rows can be un-marked: a manual transfer has two legs and is removed with
     ``delete_transaction`` instead.
 
-    ``transfer_account_id`` names the account on the other side when it is known. A giving plan
+    ``transfer_account_id`` names the account on the other side when it is known. A tithing plan
     that counts withdrawals needs it for a wire out of an investment account the importer could
     not pair: without it the withdrawal is listed as undecided and counted in nothing.
     """
@@ -1472,15 +1473,16 @@ def set_note(transaction_id: int, note: str | None = None, set_aside: bool | Non
 
 
 # ---------------------------------------------------------------------------------------------
-# Giving (D-25).
+# Tithing (D-25). The tools and paths keep the name giving; the words a person reads do not.
 # ---------------------------------------------------------------------------------------------
 
 
 @mcp.tool(annotations=READS)
 def giving() -> Any:
-    """The giving plan and how it stands: a share of chosen money in, month by month since the
-    plan started, against what was given, and one summary sentence. ``behind`` is the share less
-    what was given: positive is short, negative is ahead. ``plan`` is null when none is set.
+    """The tithing plan and how it stands: the tithe owed on chosen money in, month by month since
+    the plan started, against what was tithed (``given``), and one summary sentence. The person
+    calls it tithing: say tithing, not giving. ``behind`` is the tithe owed less what was tithed:
+    positive is short, negative is ahead. ``plan`` is null when none is set.
 
     When the plan has ``countWithdrawals``, money taken out of investments joins the base:
     ``investmentGain`` by month and in total (``income`` stays the chosen categories only), and
@@ -1499,9 +1501,9 @@ def set_giving_plan(
     income_category_ids: list[int],
     count_withdrawals: bool = False,
 ) -> Any:
-    """Set the giving plan, replacing any earlier one. ``percent`` is a string such as "10".
-    The share is taken from money in under ``income_category_ids`` (net, in every set of books);
-    giving is what was spent under ``giving_category_id`` and its sub-categories. Books held for
+    """Set the tithing plan, replacing any earlier one. ``percent`` is a string such as "10".
+    The tithe is taken from money in under ``income_category_ids`` (net, in every set of books);
+    tithing is what was spent under ``giving_category_id`` and its sub-categories. Books held for
     someone else are in neither. Nothing in the ledger changes. Returns the standing.
 
     ``count_withdrawals`` also counts money taken out of investments: the gain from an ordinary
@@ -1523,5 +1525,5 @@ def set_giving_plan(
 
 @mcp.tool(annotations=REMOVES)
 def remove_giving_plan() -> Any:
-    """Remove the giving plan. What was given stays in the ledger; only the plan goes."""
+    """Remove the tithing plan. What was tithed stays in the ledger; only the plan goes."""
     return _guard(lambda: client().delete("/api/v1/giving"))

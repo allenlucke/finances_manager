@@ -158,7 +158,7 @@ public class MarketService {
         int fired = evaluateAlerts(userId);
         lastRefreshAt = Instant.now(clock);
         lastRefreshOutcome = response.quotes().size() + " quotes from " + response.provider()
-            + (fired > 0 ? ", " + fired + " alert(s) fired" : "");
+            + (fired > 0 ? ", " + fired + (fired == 1 ? " alert fired" : " alerts fired") : "");
         // Counts only: a watchlist says what someone is thinking of buying.
         log.info("market refresh provider={} asked={} answered={} stored={} fired={}",
             response.provider(), symbols.size(), response.quotes().size(), stored, fired);

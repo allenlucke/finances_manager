@@ -10,6 +10,7 @@ import { MatSelectModule } from '@angular/material/select';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { MatTableModule } from '@angular/material/table';
 import { ApiClient } from '../../core/api';
+import { counted } from '../../core/words';
 import { LoadState } from '../../core/load-state';
 import { money, shortMoment } from '../../core/money';
 import {
@@ -241,7 +242,9 @@ export class OrdersCardComponent {
         this.syncing.set(false);
         this.reload();
         this.snackBar.open(
-          result.changed === 0 ? 'No open order changed.' : `${result.changed} order(s) changed.`,
+          result.changed === 0
+            ? 'No open order changed.'
+            : `${counted(result.changed, 'order')} changed.`,
           undefined,
           { duration: 4000 },
         );
@@ -282,7 +285,7 @@ export class OrdersCardComponent {
       case 'draft':
         return 'draft';
       case 'confirmed':
-        return order.venue === 'manual' ? 'confirmed — take it to Fidelity' : 'confirmed, not sent';
+        return order.venue === 'manual' ? 'confirmed, take it to Fidelity' : 'confirmed, not sent';
       case 'submitted':
         return 'sent to the broker';
       case 'accepted':

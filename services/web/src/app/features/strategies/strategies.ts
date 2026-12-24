@@ -17,7 +17,8 @@ import { MatSlideToggleModule } from '@angular/material/slide-toggle';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { MatTableModule } from '@angular/material/table';
 import { ApiClient } from '../../core/api';
-import { LoadState } from '../../core/load-state';
+import { counted } from '../../core/words';
+import { LoadState, RELOAD } from '../../core/load-state';
 import { barTime, isoDate, money, shortDate, shortMoment, today } from '../../core/money';
 import {
   BacktestRun,
@@ -76,6 +77,7 @@ export class StrategiesComponent {
   protected readonly saving = signal(false);
 
   protected readonly money = money;
+  protected readonly counted = counted;
   protected readonly barTime = barTime;
   protected readonly shortMoment = shortMoment;
   protected readonly shortDate = shortDate;
@@ -200,7 +202,7 @@ export class StrategiesComponent {
         this.shown.set(full);
         this.saveForm.patchValue({ name: `${this.labelOf(full.kind)} on ${full.symbol}` });
       },
-      error: () => this.notice.set('Could not load that backtest.'),
+      error: () => this.notice.set(`Could not load that backtest. ${RELOAD}`),
     });
   }
 
@@ -298,7 +300,7 @@ export class StrategiesComponent {
 
   protected outcomeText(o: StrategyOutcome): string {
     if (o.orderId !== null && o.action) {
-      return `${o.name}: proposed draft #${o.orderId}, ${o.action} ${o.symbol} — ${o.reason}. Confirm it on the Markets screen.`;
+      return `${o.name}: proposed draft #${o.orderId}, ${o.action} ${o.symbol} (${o.reason}). Confirm it on the Markets screen.`;
     }
     return `${o.name}: ${o.note}${o.reason ? ` (${o.reason})` : ''}.`;
   }

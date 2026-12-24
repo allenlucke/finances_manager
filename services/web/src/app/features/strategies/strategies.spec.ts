@@ -357,7 +357,7 @@ describe('StrategiesComponent', () => {
     fixture.detectChanges();
 
     expect(text()).toContain(
-      'Fast cross: proposed draft #7, buy AAPL — SMA5 crossed above SMA20. Confirm it on the Markets screen.',
+      'Fast cross: proposed draft #7, buy AAPL (SMA5 crossed above SMA20). Confirm it on the Markets screen.',
     );
   });
 

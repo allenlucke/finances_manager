@@ -120,7 +120,7 @@ public class DigestService {
         items.addAll(strategiesInTrouble(userId));
         items.addAll(cashflow(userId));
         refresh.reminder(userId).ifPresent(text -> items.add(new Item("refresh", "low", text, "/new-files")));
-        giving.shortfall(userId).ifPresent(text -> items.add(new Item("giving", "low", text, "/giving")));
+        giving.shortfall(userId).ifPresent(text -> items.add(new Item("giving", "low", text, "/tithing")));
         items.addAll(waitingForACategory(userId));
         return items;
     }
@@ -329,7 +329,7 @@ public class DigestService {
         } else {
             try {
                 notifier.send(items.isEmpty() ? "Finances: all quiet"
-                    : "Finances: " + items.size() + " thing" + (items.size() == 1 ? "" : "s") + " need a look", body);
+                    : "Finances: " + items.size() + (items.size() == 1 ? " thing needs a look" : " things need a look"), body);
                 sent = true;
             } catch (Notifier.NotificationFailed e) {
                 error = e.getMessage();

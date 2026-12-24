@@ -31,6 +31,9 @@ html {
   --app-warn: light-dark(#8a5300, #ffb95c);
   --app-warn-container: light-dark(#fff1d6, #3d2e12);
   --app-on-warn-container: light-dark(#4a2c00, #ffddb0);
+  // Chart marks. Checked for colour-blind separation against both surfaces; see trends.scss.
+  --series-in: light-dark(#257de0, #338ced);
+  --series-out: light-dark(#f47230, #e76624);
 }
 
 * {
@@ -180,6 +183,18 @@ body {
 // Links in running text. The browser's own blue belongs to neither scheme.
 .page a:not(.mdc-button) {
   color: var(--mat-sys-primary);
+}
+
+// The name of a thing with a page of its own. In a column of them, link blue on every row outshouted
+// the amounts, so it reads as the name it is and the line under it says it opens.
+.page a.name-link:not(.mdc-button) {
+  color: inherit;
+  text-decoration-color: var(--mat-sys-outline);
+  text-underline-offset: 3px;
+
+  &:hover {
+    text-decoration-color: currentColor;
+  }
 }
 
 .page .state-error a:not(.mdc-button) {

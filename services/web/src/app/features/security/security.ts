@@ -9,6 +9,7 @@ import { MatInputModule } from '@angular/material/input';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { MatTableModule } from '@angular/material/table';
 import { ApiClient } from '../../core/api';
+import { RELOAD } from '../../core/load-state';
 import { shortDate } from '../../core/money';
 import { Passkeys, RegisteredPasskey, passkeyFailureMessage } from '../../core/passkeys';
 import { NotificationSettingsComponent } from './notification-settings';
@@ -171,7 +172,7 @@ export class SecurityComponent {
       this.loadError.set(null);
     } catch {
       this.items.set(null);
-      this.loadError.set('Could not check which passkeys are registered.');
+      this.loadError.set(`Could not check which passkeys are registered. ${RELOAD}`);
     }
   }
 }

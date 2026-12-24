@@ -17,6 +17,7 @@ import llc.feelingfroggy.finances.domain.Account;
 import llc.feelingfroggy.finances.domain.AccountType;
 import llc.feelingfroggy.finances.repo.AccountRepository;
 import llc.feelingfroggy.finances.repo.LedgerEntityRepository;
+import llc.feelingfroggy.finances.service.AccountHistoryService;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -39,10 +40,13 @@ public class AccountController {
     private final CurrentUser currentUser;
     private final StatementRepository statements;
     private final java.time.Clock clock;
+    private final AccountHistoryService histories;
 
     public AccountController(AccountRepository accounts, LedgerEntityRepository entities,
                              JdbcTemplate jdbc, CurrentUser currentUser,
-                             StatementRepository statements, java.time.Clock clock) {
+                             StatementRepository statements, java.time.Clock clock,
+                             AccountHistoryService histories) {
+        this.histories = histories;
         this.statements = statements;
         this.clock = clock;
         this.accounts = accounts;
@@ -170,6 +174,13 @@ public class AccountController {
             WHERE user_id = ? AND account_id = ?
             """, this::toView, currentUser.id(), id);
         return rows.isEmpty() ? ResponseEntity.notFound().build() : ResponseEntity.ok(rows.getFirst());
+    }
+
+    /** What is behind one account: how its balance was reached, its checkpoints, files and months. */
+    @GetMapping("/{id}/history")
+    public AccountHistoryService.History history(@PathVariable Long id) {
+        return histories.of(currentUser.id(), id)
+            .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "There is no such account."));
     }
 
     private AccountView toView(java.sql.ResultSet rs, int row) throws java.sql.SQLException {

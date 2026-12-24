@@ -513,7 +513,7 @@ def test_a_balance_is_stated_as_a_signed_string_and_money_put_in_is_never_called
     assert "never describe it as owed" in tools["paid_for_business"].description
 
 
-def test_a_giving_plan_is_sent_with_its_share_as_a_string_and_removal_is_destructive(api):
+def test_a_tithing_plan_is_sent_with_its_share_as_a_string_and_removal_is_destructive(api):
     import json
 
     server.set_giving_plan("10", "2027-01-01", 6, [38, 53])
@@ -536,6 +536,10 @@ def test_a_giving_plan_is_sent_with_its_share_as_a_string_and_removal_is_destruc
     tools = {t.name: t for t in server.mcp._tool_manager.list_tools()}
     assert tools["giving"].annotations.read_only_hint is True
     assert tools["remove_giving_plan"].annotations.destructive_hint is True
+    # The owner's word for it. The names stay; what is read out does not say "giving plan".
+    for name in ("giving", "set_giving_plan", "remove_giving_plan"):
+        assert "tithing plan" in tools[name].description
+    assert not any("giving plan" in (tool.description or "") for tool in tools.values())
 
 
 def test_books_held_for_someone_else_can_be_created(api):
@@ -622,7 +626,7 @@ def test_set_category_parent_puts_a_category_under_another_and_takes_it_out(api)
 
 
 def test_a_transfer_can_name_the_account_it_went_to(api):
-    """A wire the importer could not pair gets its other side, so a giving plan can count it."""
+    """A wire the importer could not pair gets its other side, so a tithing plan can count it."""
     import json
 
     server.set_transfer(9, True, transfer_account_id=4)

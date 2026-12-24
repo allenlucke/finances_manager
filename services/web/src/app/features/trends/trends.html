@@ -28,7 +28,7 @@
 
   @if (entities.error()) {
     <p class="state-error-inline" role="alert">
-      {{ entities.error() }} Showing every set of books together.
+      {{ entities.error() }}
     </p>
   }
 
@@ -40,15 +40,16 @@
         <mat-icon aria-hidden="true" fontSet="material-symbols-outlined">rule</mat-icon>
         <div>
           <strong>
-            {{ r.uncategorizedCount }} transaction(s) worth {{ money(r.uncategorizedOut) }} out
+            {{ counted(r.uncategorizedCount, 'transaction') }} worth
+            {{ money(r.uncategorizedOut) }} out
             @if (r.uncategorizedIn > 0) {
               and {{ money(r.uncategorizedIn) }} in
             }
-            are still uncategorized.
+            {{ r.uncategorizedCount === 1 ? 'is' : 'are' }} still uncategorized.
           </strong>
           <span class="muted">
-            They are in none of the figures below. The review queue is on the
-            <a routerLink="/import">Import</a> screen.
+            {{ r.uncategorizedCount === 1 ? 'It is' : 'They are' }} in none of the figures below.
+            The review queue is on the <a routerLink="/import">Import</a> screen.
           </span>
         </div>
       </div>

@@ -277,8 +277,8 @@
           <ol>
             @for (event of list; track event.id) {
               <li>
-                <span class="muted nowrap">{{ shortMoment(event.at) }}</span> — the
-                {{ event.actor }}:
+                <span class="muted nowrap">{{ shortMoment(event.at) }}</span
+                >, the {{ event.actor }}:
                 @if (event.fromStatus) {
                   {{ event.fromStatus }} → {{ event.toStatus }}
                 } @else {

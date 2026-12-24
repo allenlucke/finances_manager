@@ -3,6 +3,7 @@ import { Injectable, inject } from '@angular/core';
 import { Observable } from 'rxjs';
 import {
   Account,
+  AccountHistory,
   Category,
   CategoryKind,
   CreateTransaction,
@@ -118,6 +119,19 @@ export class ApiClient {
 
   accounts(): Observable<Account[]> {
     return this.http.get<Account[]>(`${this.base}/accounts`);
+  }
+
+  account(id: number): Observable<Account> {
+    return this.http.get<Account>(`${this.base}/accounts/${id}`);
+  }
+
+  /** How its balance was reached, the balances and files on record for it, and its months. */
+  accountHistory(id: number): Observable<AccountHistory> {
+    return this.http.get<AccountHistory>(`${this.base}/accounts/${id}/history`);
+  }
+
+  accountHoldings(id: number): Observable<Holding[]> {
+    return this.http.get<Holding[]>(`${this.base}/holdings/account/${id}`);
   }
 
   createAccount(body: {

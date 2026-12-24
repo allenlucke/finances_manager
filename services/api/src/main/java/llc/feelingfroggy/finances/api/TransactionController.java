@@ -353,7 +353,7 @@ public class TransactionController {
     public List<TransactionView> restore(@PathVariable Long id) {
         var transaction = transactions.findDeleted(id, currentUser.id())
             .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND,
-                "No deleted transaction with that id — it may already have been restored."));
+                "No deleted transaction with that id. It may already have been restored."));
         var groupId = transaction.getTransferGroupId();
         service.restore(transaction);
 

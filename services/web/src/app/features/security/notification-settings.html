@@ -2,13 +2,25 @@
   <mat-card-header>
     <mat-card-title><h2 class="card-title">Notifications</h2></mat-card-title>
     <mat-card-subtitle>
-      The daily digest of what needs a look goes to your phone through ntfy, once a day
+      @if (settings.value()?.notifierConfigured === false) {
+        No phone is connected
+      } @else {
+        The daily digest of what needs a look goes to your phone through ntfy, once a day
+      }
     </mat-card-subtitle>
   </mat-card-header>
   <mat-card-content>
     @if (settings.error()) {
       <p class="state-error-inline" role="alert">{{ settings.error() }}</p>
-    } @else if (settings.value()) {
+    } @else if (settings.value(); as s) {
+      @if (!s.notifierConfigured) {
+        <p class="not-connected">
+          Nothing is sent anywhere. What needs a look is on the dashboard, and price alerts are
+          listed on the Markets screen. To connect a phone, install the ntfy app on it, subscribe to
+          a topic with a long name nobody would guess, put that topic's address in
+          <code>NTFY_URL</code> in the app's <code>.env</code> file, and restart the app.
+        </p>
+      }
       <form [formGroup]="form" (ngSubmit)="save()" class="stack">
         <mat-slide-toggle formControlName="digestEnabled">Send the daily digest</mat-slide-toggle>
         <div class="inline-form">
@@ -36,15 +48,17 @@
         }
         <div class="actions">
           <button mat-flat-button type="submit" [disabled]="form.invalid || saving()">Save</button>
-          <button
-            mat-stroked-button
-            type="button"
-            (click)="sendTest()"
-            [disabled]="sending()"
-            aria-label="Send the digest now, as a test of the channel"
-          >
-            Send a test now
-          </button>
+          @if (s.notifierConfigured) {
+            <button
+              mat-stroked-button
+              type="button"
+              (click)="sendTest()"
+              [disabled]="sending()"
+              aria-label="Send the digest now, as a test of the channel"
+            >
+              Send a test now
+            </button>
+          }
         </div>
       </form>
     }

@@ -18,6 +18,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 /**
  * A giving plan (D-25): a share of chosen money in, month by month, against what was given.
+ * The owner calls it tithing, so every sentence here says tithing; the code keeps the name giving.
  *
  * <p>Arithmetic over the ledger, like the recurring charges, so it lives here and not in the AI
  * service. Three rules, each of which changes the answer:
@@ -103,14 +104,14 @@ public class GivingService {
     public Report report(Long userId) {
         Optional<Long> planId = planId(userId);
         if (planId.isEmpty()) {
-            return Report.only(null, "No giving plan is set.");
+            return Report.only(null, "No tithing plan is set.");
         }
         Plan plan = plan(planId.get());
         LocalDate today = LocalDate.now(clock);
         String share = percentText(plan.percent());
         String base = names(plan.incomeCategories());
         if (plan.startsOn().isAfter(today)) {
-            return Report.only(plan, "Giving starts on " + Dates.date(plan.startsOn()) + ": " + share
+            return Report.only(plan, "Tithing starts on " + Dates.date(plan.startsOn()) + ": " + share
                 + " of what comes in as " + base + ".");
         }
         LocalDate firstMonth = plan.startsOn().withDayOfMonth(1);
@@ -184,7 +185,7 @@ public class GivingService {
             + (withdrawals.isEmpty() ? ", "
                 : ", and " + dollars(gainTotal) + " of gain came out of investments; ")
             + share + " of that is " + dollars(dueTotal) + ", and "
-            + dollars(givenTotal) + " was given. " + standing;
+            + dollars(givenTotal) + " was tithed. " + standing;
         if (unresolved > 0) {
             summary += unresolved == 1
                 ? " 1 withdrawal from investments could not be worked out and is not in these figures."
@@ -317,7 +318,7 @@ public class GivingService {
             return Optional.empty();
         }
         LocalDate last = closed.get(closed.size() - 1).month();
-        return Optional.of("Giving is " + dollars(shortBy) + " short of " + percentText(report.plan().percent())
+        return Optional.of("Tithing is " + dollars(shortBy) + " short of " + percentText(report.plan().percent())
             + " of what came in through " + last.format(MONTH_NAME));
     }
 
@@ -325,28 +326,28 @@ public class GivingService {
     public Report save(Long userId, SavePlan request) {
         if (request.percent() == null || request.percent().signum() <= 0
                 || request.percent().compareTo(new BigDecimal("100")) > 0) {
-            throw new DomainRuleViolation("The share is a percentage above 0 and at most 100.");
+            throw new DomainRuleViolation("The tithe is a percentage above 0 and at most 100.");
         }
         if (request.percent().scale() > 2) {
-            throw new DomainRuleViolation("The share takes at most two decimal places.");
+            throw new DomainRuleViolation("The tithe takes at most two decimal places.");
         }
         if (request.startsOn() == null) {
-            throw new DomainRuleViolation("A giving plan needs the day it starts.");
+            throw new DomainRuleViolation("A tithing plan needs the day it starts.");
         }
         List<Long> incomeIds = request.incomeCategoryIds() == null ? List.of()
             : request.incomeCategoryIds().stream().distinct().toList();
         if (incomeIds.isEmpty()) {
-            throw new DomainRuleViolation("Choose at least one category whose money in the share is taken from.");
+            throw new DomainRuleViolation("Choose at least one category whose money in the tithe is taken from.");
         }
         if (request.givingCategoryId() == null || !owns(userId, request.givingCategoryId())) {
-            throw new DomainRuleViolation("Choose the category that giving is booked to.");
+            throw new DomainRuleViolation("Choose the category that tithing is booked to.");
         }
         for (Long id : incomeIds) {
             if (!owns(userId, id)) {
                 throw new DomainRuleViolation("One of the chosen categories does not exist.");
             }
             if (id.equals(request.givingCategoryId())) {
-                throw new DomainRuleViolation("The giving category cannot also be money the share is taken from.");
+                throw new DomainRuleViolation("The tithing category cannot also be money the tithe is taken from.");
             }
         }
         jdbc.update("DELETE FROM giving_plan WHERE user_id = ?", userId);

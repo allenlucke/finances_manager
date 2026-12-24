@@ -40,7 +40,7 @@ export class App {
     { path: '/transactions', label: 'Transactions' },
     { path: '/accounts', label: 'Accounts' },
     { path: '/budget', label: 'Budget' },
-    { path: '/giving', label: 'Giving' },
+    { path: '/tithing', label: 'Tithing' },
     { path: '/cashflow', label: 'Cash flow' },
     { path: '/reports', label: 'Year' },
     { path: '/trends', label: 'Over time' },

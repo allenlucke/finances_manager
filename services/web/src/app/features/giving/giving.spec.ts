@@ -40,7 +40,7 @@ describe('GivingComponent', () => {
     given: 1150,
     behind: 12.7,
     summary:
-      'Since January 1, 2027: $11,626.95 came in as Paycheck, 10% of that is $1,162.70, and $1,150.00 was given. $12.70 short.',
+      'Since January 1, 2027: $11,626.95 came in as Paycheck, 10% of that is $1,162.70, and $1,150.00 was tithed. $12.70 short.',
   };
   const none = {
     plan: null,
@@ -52,7 +52,7 @@ describe('GivingComponent', () => {
     due: 0,
     given: 0,
     behind: 0,
-    summary: 'No giving plan is set.',
+    summary: 'No tithing plan is set.',
   };
 
   beforeEach(() => {
@@ -77,7 +77,7 @@ describe('GivingComponent', () => {
       .expectOne({ method: 'GET', url: '/api/v1/giving' })
       .flush(body as never, { status, statusText: status === 200 ? 'OK' : 'Error' });
 
-  it('says how giving stands and shows each month with the totals', () => {
+  it('says how tithing stands and shows each month with the totals', () => {
     flushGiving(standing);
     fixture.detectChanges();
 
@@ -91,14 +91,19 @@ describe('GivingComponent', () => {
     // Newest month first.
     expect(body.indexOf('$6,150.37')).toBeLessThan(body.indexOf('$5,476.58'));
     expect(body).toContain('Remove the plan');
+    // The owner's word, everywhere but in the category, whose name is the person's own.
+    expect(body).toContain('Tithed');
+    expect(body.replaceAll('under Giving', '').replaceAll('Giving is booked', 'x')).not.toMatch(
+      /giving|\bshare\b/i,
+    );
   });
 
   it('with no plan it offers to set one and shows no table of zeros', () => {
     flushGiving(none);
     fixture.detectChanges();
 
-    expect(text()).toContain('No giving plan is set.');
-    expect(text()).toContain('Set a giving plan');
+    expect(text()).toContain('No tithing plan is set.');
+    expect(text()).toContain('Set a tithing plan');
     expect(text()).not.toContain('Month by month');
     expect(text()).not.toContain('$0.00');
     expect(text()).not.toContain('Remove the plan');
@@ -108,9 +113,9 @@ describe('GivingComponent', () => {
     flushGiving(null, 500);
     fixture.detectChanges();
 
-    expect(text()).toContain('Could not load the giving plan.');
-    expect(text()).not.toContain('Set a giving plan');
-    expect(text()).not.toContain('No giving plan is set.');
+    expect(text()).toContain('Could not load the tithing plan.');
+    expect(text()).not.toContain('Set a tithing plan');
+    expect(text()).not.toContain('No tithing plan is set.');
   });
 
   it('saves the plan as typed and shows the new standing', () => {
@@ -136,7 +141,7 @@ describe('GivingComponent', () => {
     fixture.detectChanges();
 
     expect(text()).toContain('$12.70 short.');
-    expect(text()).not.toContain('No giving plan is set.');
+    expect(text()).not.toContain('No tithing plan is set.');
   });
 
   it("reads out the server's reason when a plan is refused, and nothing when it is not", () => {
@@ -149,12 +154,12 @@ describe('GivingComponent', () => {
     backend
       .expectOne({ method: 'PUT', url: '/api/v1/giving' })
       .flush(
-        { detail: 'The giving category cannot also be money the share is taken from.' },
+        { detail: 'The tithing category cannot also be money the tithe is taken from.' },
         { status: 422, statusText: 'Unprocessable' },
       );
     fixture.detectChanges();
 
-    expect(text()).toContain('The giving category cannot also be money the share is taken from.');
+    expect(text()).toContain('The tithing category cannot also be money the tithe is taken from.');
     // The standing it had is still on screen: a refused save is not a lost plan.
     expect(text()).toContain('$12.70 short.');
   });
@@ -268,7 +273,7 @@ describe('GivingComponent', () => {
     flushGiving(none);
     fixture.detectChanges();
 
-    expect(text()).toContain('No giving plan is set.');
+    expect(text()).toContain('No tithing plan is set.');
     expect(text()).not.toContain('Month by month');
   });
 
@@ -279,7 +284,7 @@ describe('GivingComponent', () => {
 
     component['categories'].value.set([]);
     fixture.detectChanges();
-    expect(text()).toContain('A plan needs a category for your pay and one for giving');
+    expect(text()).toContain('A plan needs a category for your pay and one for tithing');
     expect(
       (fixture.nativeElement as HTMLElement).querySelector('a[href="/budget"]'),
     ).not.toBeNull();

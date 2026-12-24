@@ -53,10 +53,14 @@ MAX_POINTS = 500
 MAX_TRADES = 500
 FEW_TRADES = 30
 PDT_NOTE = (
-    "{n} round trip(s) opened and closed in the same session. Under $25,000 of equity a margin "
+    "{n} opened and closed in the same session. Under $25,000 of equity a margin "
     "account is limited to three day trades per five business days (FINRA's pattern day trader "
     "rule); a cash account is not, but its proceeds must settle before they can be reused."
 )
+
+
+def _count(n: int, noun: str) -> str:
+    return f"{n} {noun}{'' if n == 1 else 's'}"
 
 
 class BacktestError(ValueError):
@@ -291,7 +295,9 @@ def run_backtest(request: BacktestRequest, bars: list[Bar], provider: str) -> Ba
             "look quieter than they are, and fills at these prices are optimistic."
         )
     if metrics.trades < FEW_TRADES:
-        warnings.append(f"Only {metrics.trades} closed trade(s): the statistics are mostly noise.")
+        warnings.append(
+            f"Only {_count(metrics.trades, 'closed trade')}: the statistics are mostly noise."
+        )
     if metrics.benchmark_return_pct >= metrics.total_return_pct:
         warnings.append(
             f"Buy and hold returned {metrics.benchmark_return_pct}% over the same bars; the "
@@ -310,7 +316,7 @@ def run_backtest(request: BacktestRequest, bars: list[Bar], provider: str) -> Ba
             f"period did not carry to the last {held}%. Overfitting is the usual reason."
         )
     if metrics.day_trades > 0:
-        warnings.append(PDT_NOTE.format(n=metrics.day_trades))
+        warnings.append(PDT_NOTE.format(n=_count(metrics.day_trades, "round trip")))
     if request.slippage_bps == 0:
         warnings.append("Zero slippage assumed; real fills are worse.")
     if full.open_at_end:

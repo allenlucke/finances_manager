@@ -147,6 +147,14 @@ class DigestTest extends PostgresIntegrationTest {
         api.putJson("/api/v1/digest/settings", Map.of("staleAfterDays", 90));
         assertThat(api.get("/api/v1/digest/preview").json()).hasSize(2);
         assertThat(api.get("/api/v1/digest/settings").json().get("staleAfterDays").asInt()).isEqualTo(90);
+
+        // Whether a push has anywhere to go is said with the settings, so no screen offers to
+        // send to a phone nobody connected.
+        assertThat(api.get("/api/v1/digest/settings").json().get("notifierConfigured").asBoolean()).isTrue();
+        when(notifier.configured()).thenReturn(false);
+        assertThat(api.get("/api/v1/digest/settings").json().get("notifierConfigured").asBoolean()).isFalse();
+        assertThat(api.putJson("/api/v1/digest/settings", Map.of("staleAfterDays", 90)).json()
+            .get("notifierConfigured").asBoolean()).isFalse();
     }
 
     @Test

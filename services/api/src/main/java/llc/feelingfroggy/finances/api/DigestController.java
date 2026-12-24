@@ -10,6 +10,7 @@ import java.time.LocalTime;
 import java.util.List;
 import llc.feelingfroggy.finances.domain.Reminder;
 import llc.feelingfroggy.finances.service.DigestService;
+import llc.feelingfroggy.finances.service.Notifier;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -28,9 +29,11 @@ import org.springframework.web.bind.annotation.RestController;
 public class DigestController {
 
     private final DigestService service;
+    private final Notifier notifier;
     private final CurrentUser currentUser;
 
-    public DigestController(DigestService service, CurrentUser currentUser) {
+    public DigestController(DigestService service, Notifier notifier, CurrentUser currentUser) {
+        this.notifier = notifier;
         this.service = service;
         this.currentUser = currentUser;
     }
@@ -52,19 +55,24 @@ public class DigestController {
     }
 
     @GetMapping("/digest/settings")
-    public DigestService.Preferences settings() {
-        return service.preferences(currentUser.id());
+    public SettingsView settings() {
+        return view(service.preferences(currentUser.id()));
     }
 
     @PutMapping("/digest/settings")
-    public DigestService.Preferences saveSettings(@RequestBody Settings s) {
+    public SettingsView saveSettings(@RequestBody Settings s) {
         var current = service.preferences(currentUser.id());
-        return service.savePreferences(currentUser.id(), new DigestService.Preferences(
+        return view(service.savePreferences(currentUser.id(), new DigestService.Preferences(
             s.digestEnabled() == null ? current.digestEnabled() : s.digestEnabled(),
             s.digestTime() == null ? current.digestTime() : s.digestTime(),
             s.staleAfterDays() == null ? current.staleAfterDays() : s.staleAfterDays(),
             s.draftWaitHours() == null ? current.draftWaitHours() : s.draftWaitHours(),
-            s.quietWhenEmpty() == null ? current.quietWhenEmpty() : s.quietWhenEmpty()));
+            s.quietWhenEmpty() == null ? current.quietWhenEmpty() : s.quietWhenEmpty())));
+    }
+
+    private SettingsView view(DigestService.Preferences p) {
+        return new SettingsView(p.digestEnabled(), p.digestTime(), p.staleAfterDays(), p.draftWaitHours(),
+            p.quietWhenEmpty(), notifier.configured());
     }
 
     @GetMapping("/reminders")
@@ -98,6 +106,14 @@ public class DigestController {
 
     public record Settings(Boolean digestEnabled, LocalTime digestTime, Integer staleAfterDays,
                            Integer draftWaitHours, Boolean quietWhenEmpty) {
+    }
+
+    /**
+     * @param notifierConfigured whether a push has anywhere to go. Not a preference: it is how the
+     *     app was started, and a screen that offers to send to a phone has to know it first.
+     */
+    public record SettingsView(boolean digestEnabled, LocalTime digestTime, int staleAfterDays, int draftWaitHours,
+                               boolean quietWhenEmpty, boolean notifierConfigured) {
     }
 
     public record NewReminder(@NotBlank @Size(max = 120) String title, @Size(max = 2000) String notes,

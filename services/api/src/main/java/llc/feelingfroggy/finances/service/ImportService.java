@@ -374,8 +374,7 @@ public class ImportService {
             String names = unlinked.values().stream()
                 .map(UnlinkedAccount::describe)
                 .collect(java.util.stream.Collectors.joining(", "));
-            batch.setError(unlinked.size() + " account(s) in this file are not set up yet: "
-                + names + ". Nothing was guessed — create them and import again.");
+            batch.setError(notSetUp(unlinked.size(), names));
         }
         // What the parser could not read, kept with the batch and shown. These used to be counted
         // into the log line below and dropped, so a file that lost rows to a bad date looked
@@ -477,8 +476,7 @@ public class ImportService {
             String names = unlinked.values().stream()
                 .map(UnlinkedAccount::describe)
                 .collect(java.util.stream.Collectors.joining(", "));
-            batch.setError(unlinked.size() + " account(s) in this file are not set up yet: "
-                + names + ". Nothing was guessed — create them and import again.");
+            batch.setError(notSetUp(unlinked.size(), names));
         }
         batch.setWarnings(bounded(parsed.warnings()));
         var completed = markApplied(batch, parsed.positions().size(), applied, updated);
@@ -506,6 +504,13 @@ public class ImportService {
             kept.add("…and " + (warnings.size() - MAX_WARNINGS) + " more");
         }
         return List.copyOf(kept);
+    }
+
+    private static String notSetUp(int accounts, String names) {
+        return (accounts == 1 ? "1 account in this file is not set up yet: "
+                : accounts + " accounts in this file are not set up yet: ") + names
+            + (accounts == 1 ? ". Nothing was guessed. Create it and import again."
+                : ". Nothing was guessed. Create them and import again.");
     }
 
     /** Marks the batch applied in the caller's transaction, so status commits with the rows. */

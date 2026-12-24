@@ -1,5 +1,5 @@
 <div class="page">
-  <h1 class="page-title">Giving</h1>
+  <h1 class="page-title">Tithing</h1>
 
   @if (report.error()) {
     <p class="state-error-inline" role="alert">{{ report.error() }}</p>
@@ -9,7 +9,7 @@
         <p class="summary">{{ r.summary }}</p>
         @if (r.plan; as plan) {
           <p class="muted small">
-            Giving is what was spent under {{ plan.givingCategory.name }} and its sub-categories,
+            Tithing is what was spent under {{ plan.givingCategory.name }} and its sub-categories,
             less refunds.
             @if (countsWithdrawals()) {
               Money taken out of investments is counted as listed below; no other transfer is.
@@ -19,7 +19,8 @@
           </p>
         } @else {
           <p class="muted small">
-            Set one below: a share of the money that comes in, and the category giving is booked to.
+            Set one below: a share of the money that comes in, and the category tithing is booked
+            to.
           </p>
         }
       </mat-card-content>
@@ -30,7 +31,7 @@
         <mat-card-header>
           <mat-card-title><h2 class="card-title">Month by month</h2></mat-card-title>
           <mat-card-subtitle>
-            Each month's share is rounded to the cent; the totals are the months added up
+            Each month's tithe is rounded to the cent; the totals are the months added up
           </mat-card-subtitle>
         </mat-card-header>
         <mat-card-content>
@@ -61,14 +62,14 @@
                 </td>
               </ng-container>
               <ng-container matColumnDef="due">
-                <th mat-header-cell *matHeaderCellDef class="amount">Share</th>
+                <th mat-header-cell *matHeaderCellDef class="amount">Tithe</th>
                 <td mat-cell *matCellDef="let row" class="amount">{{ money(row.due) }}</td>
                 <td mat-footer-cell *matFooterCellDef class="amount">
                   <strong>{{ money(r.due) }}</strong>
                 </td>
               </ng-container>
               <ng-container matColumnDef="given">
-                <th mat-header-cell *matHeaderCellDef class="amount">Given</th>
+                <th mat-header-cell *matHeaderCellDef class="amount">Tithed</th>
                 <td mat-cell *matCellDef="let row" class="amount">{{ money(row.given) }}</td>
                 <td mat-footer-cell *matFooterCellDef class="amount">
                   <strong>{{ money(r.given) }}</strong>
@@ -142,7 +143,7 @@
     <mat-card class="plan">
       <mat-card-header>
         <mat-card-title>
-          <h2 class="card-title">{{ r.plan ? 'The plan' : 'Set a giving plan' }}</h2>
+          <h2 class="card-title">{{ r.plan ? 'The plan' : 'Set a tithing plan' }}</h2>
         </mat-card-title>
         <mat-card-subtitle
           >Saving replaces the plan; nothing in the ledger changes</mat-card-subtitle
@@ -154,13 +155,13 @@
         } @else {
           @if (categories.isEmpty()) {
             <p class="muted">
-              A plan needs a category for your pay and one for giving, and there are none yet. Add
+              A plan needs a category for your pay and one for tithing, and there are none yet. Add
               them on the <a routerLink="/budget">Budget</a> screen.
             </p>
           }
           <form (ngSubmit)="save()">
             <mat-form-field appearance="outline" class="narrow">
-              <mat-label>Share, percent</mat-label>
+              <mat-label>Tithe, percent</mat-label>
               <input
                 matInput
                 name="percent"
@@ -193,7 +194,7 @@
               </mat-select>
             </mat-form-field>
             <mat-form-field appearance="outline">
-              <mat-label>Giving is booked to</mat-label>
+              <mat-label>Tithing is booked to</mat-label>
               <mat-select
                 name="givingCategoryId"
                 [ngModel]="givingCategoryId()"

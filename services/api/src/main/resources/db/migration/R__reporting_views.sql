@@ -149,6 +149,10 @@ GROUP BY h.user_id, h.account_id, s.as_of;
 --
 -- A holdings snapshot and a checkpoint can both exist; the newer one wins, a tie goes to holdings.
 --
+-- `checkpoint_balance`, `checkpoint_source`, `moved_since` and `moved_count` are the parts the figure
+-- was made from when a checkpoint is the start, so a screen can say how it was worked out without
+-- working it out a second time.
+--
 -- `balance_source` and `balance_as_of` are exposed rather than hidden. A market value is only as
 -- current as its last snapshot, and a stale figure whose date you can see beats a fresh-looking one
 -- that is wrong.
@@ -171,7 +175,11 @@ SELECT a.user_id,
        CASE WHEN x.use_holdings THEN mv.as_of ELSE cp.period_end END      AS balance_as_of,
        CASE WHEN x.use_holdings THEN mv.cost_basis END::NUMERIC(19,4)     AS cost_basis,
        a.mask,
-       a.owner
+       a.owner,
+       cp.closing_balance                                                 AS checkpoint_balance,
+       cp.source                                                          AS checkpoint_source,
+       COALESCE(after.moved, 0)::NUMERIC(19,4)                            AS moved_since,
+       COALESCE(after.n, 0)                                               AS moved_count
 FROM account a
 LEFT JOIN (
     SELECT r.account_id,
@@ -183,7 +191,7 @@ LEFT JOIN (
 ) t ON t.account_id = a.id
 LEFT JOIN v_account_market_value mv ON mv.account_id = a.id
 LEFT JOIN LATERAL (
-    SELECT st.period_end, st.closing_balance
+    SELECT st.period_end, st.closing_balance, st.source
     FROM statement st
     WHERE st.account_id = a.id
     ORDER BY st.period_end DESC
@@ -194,7 +202,7 @@ CROSS JOIN LATERAL (
            AND (cp.period_end IS NULL OR mv.as_of >= cp.period_end) AS use_holdings
 ) x
 LEFT JOIN LATERAL (
-    SELECT SUM(r.signed_amount) AS moved
+    SELECT SUM(r.signed_amount) AS moved, COUNT(*) AS n
     FROM v_transaction_resolved r
     WHERE r.account_id = a.id
       AND COALESCE(r.posted_date, r.transaction_date) > cp.period_end
@@ -529,3 +537,65 @@ JOIN v_latest_holding_snapshot ls ON ls.account_id = h.account_id AND ls.as_of =
 JOIN account a ON a.id = h.account_id
 JOIN security s ON s.id = h.security_id
 LEFT JOIN v_latest_quote q ON q.security_id = h.security_id;
+
+
+-- ---------------------------------------------------------------------------------------------
+-- One account's own page
+-- ---------------------------------------------------------------------------------------------
+
+-- What went through an account in a month. Transfers count here, unlike everywhere else in this
+-- file: a card payment is not spending, and it did leave the checking account.
+--
+-- Except cash changing form inside an investment account. A purchase, a sale and a reinvestment are
+-- transfers that name no other account; counted, a year of rebalancing would read as money put in
+-- and taken out many times over. They are left out and counted apart in inside_count. One worded as
+-- a wire or a funds transfer did leave, whether or not its other side was found: the same two
+-- phrases GivingService lists a withdrawal by.
+--
+-- Reads the resolved view: this is a sum by account, and a split row is one bank row.
+CREATE OR REPLACE VIEW v_account_month AS
+SELECT x.user_id,
+       x.account_id,
+       DATE_TRUNC('month', x.transaction_date)::DATE AS month,
+       COALESCE(SUM(x.amount) FILTER (WHERE x.direction = 'credit' AND NOT x.inside), 0)::NUMERIC(19,4) AS money_in,
+       COALESCE(SUM(x.amount) FILTER (WHERE x.direction = 'debit' AND NOT x.inside), 0)::NUMERIC(19,4)  AS money_out,
+       COUNT(*) FILTER (WHERE x.inside)                                                                AS inside_count
+FROM (
+    SELECT r.*,
+           (r.is_transfer AND r.transfer_account_id IS NULL
+            AND r.account_type IN ('brokerage', 'retirement')
+            AND r.description !~* 'electronic\s+funds\s+transfer|wire\s+transfer') AS inside
+    FROM v_transaction_resolved r
+) x
+GROUP BY x.user_id, x.account_id, DATE_TRUNC('month', x.transaction_date);
+
+
+-- Which files brought something in for an account. A batch names an account only when the file was
+-- for one; a brokerage export covers several, and then the rows it left behind are what say so. A
+-- file that held nothing new still counts for the account it was imported into: it was looked at.
+CREATE OR REPLACE VIEW v_account_import AS
+SELECT b.user_id,
+       x.account_id,
+       b.id                           AS import_batch_id,
+       b.original_filename,
+       b.completed_at,
+       SUM(x.transactions)::BIGINT    AS transaction_count,
+       SUM(x.holdings)::BIGINT        AS holding_count
+FROM import_batch b
+JOIN (
+    SELECT id AS import_batch_id, account_id, 0::BIGINT AS transactions, 0::BIGINT AS holdings
+    FROM import_batch WHERE account_id IS NOT NULL
+    UNION ALL
+    SELECT import_batch_id, account_id, COUNT(*), 0
+    FROM transaction WHERE import_batch_id IS NOT NULL AND deleted_at IS NULL
+    GROUP BY import_batch_id, account_id
+    UNION ALL
+    SELECT import_batch_id, account_id, 0, COUNT(*)
+    FROM holding WHERE import_batch_id IS NOT NULL
+    GROUP BY import_batch_id, account_id
+    UNION ALL
+    SELECT import_batch_id, account_id, 0, 0
+    FROM statement WHERE import_batch_id IS NOT NULL
+) x ON x.import_batch_id = b.id
+WHERE b.status = 'applied'
+GROUP BY b.user_id, x.account_id, b.id, b.original_filename, b.completed_at;

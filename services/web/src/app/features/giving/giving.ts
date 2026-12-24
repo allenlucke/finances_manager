@@ -14,7 +14,8 @@ import { money, monthLabel, shortDate } from '../../core/money';
 import { Category, GivingReport } from '../../core/models';
 
 /**
- * A giving plan (D-25): a share of chosen money in, month by month, against what was given.
+ * A giving plan (D-25): a share of chosen money in, month by month, against what was given. The
+ * owner calls it tithing, so the screen says tithing and the code keeps the name giving.
  *
  * <p>The standing is one sentence the server wrote, shown first. The table under it is the same
  * arithmetic a month at a time, so the sentence can be checked by hand.
@@ -38,7 +39,7 @@ import { Category, GivingReport } from '../../core/models';
 export class GivingComponent {
   private readonly api = inject(ApiClient);
 
-  protected readonly report = new LoadState<GivingReport>('Could not load the giving plan.');
+  protected readonly report = new LoadState<GivingReport>('Could not load the tithing plan.');
   protected readonly categories = new LoadState<Category[]>('Could not load categories.');
   protected readonly money = money;
   protected readonly monthLabel = monthLabel;
@@ -109,7 +110,7 @@ export class GivingComponent {
         },
         error: (error: { error?: { detail?: string | null } | null }) => {
           this.saving.set(false);
-          this.saveError.set(error?.error?.detail || 'Could not save the giving plan.');
+          this.saveError.set(error?.error?.detail || 'Could not save the tithing plan.');
         },
       });
   }
@@ -124,7 +125,7 @@ export class GivingComponent {
       },
       error: () => {
         this.saving.set(false);
-        this.saveError.set('Could not remove the giving plan.');
+        this.saveError.set('Could not remove the tithing plan.');
       },
     });
   }

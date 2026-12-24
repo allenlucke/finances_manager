@@ -2,6 +2,7 @@ import { TestBed } from '@angular/core/testing';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { provideZonelessChangeDetection } from '@angular/core';
+import { provideRouter } from '@angular/router';
 import { AccountsComponent } from './accounts';
 
 describe('AccountsComponent', () => {
@@ -15,6 +16,7 @@ describe('AccountsComponent', () => {
         provideZonelessChangeDetection(),
         provideHttpClient(),
         provideHttpClientTesting(),
+        provideRouter([]),
       ],
     });
     fixture = TestBed.createComponent(AccountsComponent);
@@ -34,6 +36,10 @@ describe('AccountsComponent', () => {
     const text = (fixture.nativeElement as HTMLElement).textContent ?? '';
     expect(text).toContain('Could not load net worth');
     expect(text).not.toContain('Net worth: —');
+    // Red is not enough: it has to be announced too.
+    expect(
+      (fixture.nativeElement as HTMLElement).querySelector('[role="alert"]')?.textContent,
+    ).toContain('Could not load net worth. Reload the page to try again.');
   });
 
   afterEach(() => backend.verify());
@@ -262,7 +268,7 @@ describe('AccountsComponent', () => {
         'The shop: Business · no accounts',
       ]);
       expect(text()).toContain(
-        'tracked here, and left out of your net worth, budget, giving and every household total.',
+        'tracked here, and left out of your net worth, budget, tithing and every household total.',
       );
       expect(text()).not.toContain('No sets of books yet');
     });
@@ -272,7 +278,7 @@ describe('AccountsComponent', () => {
       rest([]);
 
       expect(card().querySelector('[role="alert"]')?.textContent).toContain(
-        'Could not load the sets of books. Reload to try again.',
+        'Could not load the sets of books. Reload the page to try again.',
       );
       expect(text()).not.toContain('No sets of books yet');
       expect(card().querySelector('ul')).toBeNull();

@@ -8,7 +8,8 @@ import { MatTableModule } from '@angular/material/table';
 import { RouterLink } from '@angular/router';
 import { ApiClient } from '../../core/api';
 import { allBooksLabel, booksLabel } from '../../core/books';
-import { LoadState } from '../../core/load-state';
+import { counted } from '../../core/words';
+import { LoadState, RELOAD } from '../../core/load-state';
 import { money, monthLabel } from '../../core/money';
 import { LedgerEntity, OverTime } from '../../core/models';
 
@@ -62,6 +63,7 @@ export class TrendsComponent {
   protected readonly categoryId = signal<number | null>(null);
   protected readonly spans = [6, 12, 24];
   protected readonly money = money;
+  protected readonly counted = counted;
   protected readonly booksLabel = booksLabel;
   protected readonly allBooksLabel = allBooksLabel;
   protected readonly monthLabel = monthLabel;
@@ -141,7 +143,9 @@ export class TrendsComponent {
         this.reload();
       },
       error: () => {
-        this.entities.error.set('Could not load the sets of books.');
+        this.entities.error.set(
+          `Could not load the sets of books. Showing every set of books together. ${RELOAD}`,
+        );
         this.reload();
       },
     });

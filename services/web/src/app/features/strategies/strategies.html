@@ -488,7 +488,7 @@
                 <div class="muted small">
                   {{ row.symbol }} · {{ row.timeframe }} · {{ row.provider }} bars
                   @if (row.warnings.length) {
-                    · {{ row.warnings.length }} thing(s) to doubt
+                    · {{ counted(row.warnings.length, 'thing') }} to doubt
                   }
                 </div>
               </td>

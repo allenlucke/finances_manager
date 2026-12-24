@@ -165,7 +165,7 @@ describe('TrendsComponent', () => {
     fixture.detectChanges();
 
     const body = text();
-    expect(body).toContain('1 transaction(s) worth $45.00 out are still uncategorized');
+    expect(body).toContain('1 transaction worth $45.00 out is still uncategorized');
     expect(body.indexOf('still uncategorized')).toBeLessThan(body.indexOf('leaving $1,875.00'));
   });
 
@@ -218,7 +218,7 @@ describe('TrendsComponent', () => {
     fixture.detectChanges();
 
     expect(text()).toContain(
-      'Could not load the sets of books. Showing every set of books together.',
+      'Could not load the sets of books. Showing every set of books together. Reload the page to try again.',
     );
     expect(text()).toContain('leaving $1,875.00.');
   });

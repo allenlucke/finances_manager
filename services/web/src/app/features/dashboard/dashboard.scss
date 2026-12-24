@@ -102,19 +102,50 @@ table {
   font: var(--mat-sys-body-medium);
 }
 
+// Marks as on the Over time screen: the same blue, the same dotted lines at the ends of the scale.
+// The words are outside the drawing, because the drawing stretches to its card and they must not.
 .trend {
-  margin: 8px 0 4px;
+  max-width: 560px;
+  margin: 12px 0 16px;
 
   svg {
     display: block;
     width: 100%;
-    max-width: 480px;
-    height: 56px;
-    color: var(--mat-sys-primary);
+    height: 96px;
+    margin: 2px 0;
+  }
 
-    polyline {
-      stroke-width: 2px;
-      vector-effect: non-scaling-stroke;
-    }
+  polyline {
+    fill: none;
+    stroke: var(--series-in);
+    stroke-width: 2px;
+    stroke-linejoin: round;
+    vector-effect: non-scaling-stroke;
+  }
+
+  .grid {
+    stroke: var(--mat-sys-outline-variant);
+    stroke-dasharray: 2 4;
+    vector-effect: non-scaling-stroke;
+    // The page's own .grid is a layout; an SVG line only shares its name.
+    display: inline;
+  }
+
+  .scale,
+  .ends {
+    font: var(--mat-sys-label-small);
+    font-variant-numeric: tabular-nums;
+    color: var(--mat-sys-on-surface-variant);
+  }
+
+  .ends {
+    display: flex;
+    justify-content: space-between;
+    margin-top: 4px;
+  }
+
+  figcaption {
+    margin-top: 6px;
+    font: var(--mat-sys-body-small);
   }
 }

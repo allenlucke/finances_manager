@@ -525,7 +525,7 @@ personal card imported here, once from Feeling Froggy's household expense.
 
 One plan per person: a percentage, the day it starts, the category giving is booked to, and the
 categories whose money in is the base. `GivingService` is the only place the arithmetic is done; the
-Giving screen, the MCP `giving` tool and the needs-a-look list all read it.
+Tithing screen, the MCP `giving` tool and the needs-a-look list all read it.
 
 * **The base is chosen, not "all income".** Take-home pay counts. A reimbursement is not pay, so its
   category is simply not chosen. What a business pays its owners counts, and it lives in that
@@ -540,6 +540,9 @@ Giving screen, the MCP `giving` tool and the needs-a-look list all read it.
 * **Behind is measured to the end of last month.** A month under way is unfinished, not short; the
   needs-a-look sentence appears only when what was due through last month exceeds everything given
   so far by a dollar or more.
+
+**2026-12-23: the word is tithing.** The owner calls it tithing, so the app's words say tithing while
+the code keeps the name giving. The screen is at `/tithing`; `/giving` still leads there.
 
 **2026-12-23: money taken out of investments.** *Settled with Allen; closes what the second point
 left open. Applies when the plan says to count it (`count_withdrawals`, V23), which is off unless

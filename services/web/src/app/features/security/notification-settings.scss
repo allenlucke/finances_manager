@@ -30,3 +30,12 @@
   gap: 8px;
   flex-wrap: wrap;
 }
+
+.not-connected {
+  max-width: 70ch;
+  margin: 0 0 16px;
+}
+
+code {
+  overflow-wrap: anywhere;
+}

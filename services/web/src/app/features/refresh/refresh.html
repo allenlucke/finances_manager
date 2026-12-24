@@ -6,7 +6,7 @@
   }
 
   @if (plan.error()) {
-    <p class="state-error-inline" role="alert">{{ plan.error() }} Reload to try again.</p>
+    <p class="state-error-inline" role="alert">{{ plan.error() }}</p>
   } @else if (plan.value(); as p) {
     <mat-card>
       <mat-card-content>

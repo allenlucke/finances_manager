@@ -65,7 +65,7 @@
               Create account
             </button>
             <p class="muted save-hint">
-              Your browser should offer to save this. Let it — there's no password reset yet.
+              Your browser should offer to save this. Let it: there is no password reset yet.
             </p>
           </form>
         </mat-card-content>
@@ -74,12 +74,9 @@
       @case ('passkey-required') {
         <mat-card-header>
           <mat-card-title><h1 class="card-title">Passkey required</h1></mat-card-title>
-          <mat-card-subtitle
-            >You are signed in, but this account requires a passkey.</mat-card-subtitle
-          >
         </mat-card-header>
         <mat-card-content>
-          <p>Your passphrase was accepted. This account also requires a passkey.</p>
+          <p>Your passphrase was accepted. This account also needs its passkey.</p>
           @if (passkeysSupported) {
             <button mat-flat-button type="button" (click)="presentPasskey()" [disabled]="busy()">
               <mat-icon aria-hidden="true" fontSet="material-symbols-outlined">passkey</mat-icon>

@@ -31,7 +31,7 @@
       }
 
       @if (loadError()) {
-        <p class="state-error-inline" role="alert">{{ loadError() }} Reload to try again.</p>
+        <p class="state-error-inline" role="alert">{{ loadError() }}</p>
       } @else if (checking()) {
         <p class="muted">Checking…</p>
       } @else if (registered().length === 0) {

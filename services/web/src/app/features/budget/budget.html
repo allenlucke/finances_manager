@@ -60,7 +60,7 @@
 
         @if (pastTargets().length) {
           <details class="history">
-            <summary class="muted">{{ pastTargets().length }} previous target(s)</summary>
+            <summary class="muted">{{ counted(pastTargets().length, 'previous target') }}</summary>
             <div class="table-scroll">
               <table mat-table class="phone-list" [dataSource]="pastTargets()">
                 <tr mat-header-row *matHeaderRowDef="targetColumns"></tr>
@@ -121,7 +121,7 @@
         <mat-card-content>
           @if (entities.error()) {
             <p class="state-error-inline" role="alert">
-              {{ entities.error() }} A target needs one. Reload to try again.
+              {{ entities.error() }}
             </p>
           }
           @if (categories.isEmpty()) {

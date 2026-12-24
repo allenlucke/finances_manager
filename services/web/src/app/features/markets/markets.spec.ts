@@ -233,7 +233,7 @@ describe('MarketsComponent', () => {
     fixture.detectChanges();
 
     expect(text()).toContain('rises above $190.00');
-    expect(text()).toContain('fired — re-arms when the condition clears');
+    expect(text()).toContain('fired, and re-arms when the condition clears');
     expect(text()).toContain('moves more than 3%');
     expect(text()).toContain('paused');
   });

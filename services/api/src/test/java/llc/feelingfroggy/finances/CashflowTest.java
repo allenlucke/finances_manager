@@ -203,6 +203,21 @@ class CashflowTest extends PostgresIntegrationTest {
     }
 
     @Test
+    @DisplayName("no snapshot is taken while no account has anything behind its balance")
+    void noSnapshotOfNothing() {
+        // The account exists and nothing is known about it: its zero is not a net worth.
+        api.postJson("/api/v1/reports/net-worth/snapshot", Map.of());
+        assertThat(api.get("/api/v1/reports/net-worth/history").json()).isEmpty();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM net_worth_snapshot", Integer.class)).isZero();
+
+        // A stated balance is something known, even with no rows, and so is a stated balance of zero.
+        var stated = api.postJson("/api/v1/accounts/" + checking + "/balance", Map.of("balance", "0.00"));
+        assertThat(stated.status()).as(stated.body()).isEqualTo(200);
+        api.postJson("/api/v1/reports/net-worth/snapshot", Map.of());
+        assertThat(api.get("/api/v1/reports/net-worth/history").json()).hasSize(2);
+    }
+
+    @Test
     @DisplayName("a snapshot keeps today's net worth once, and history returns it")
     void netWorthHistory() {
         debit(today, "25.00", "Lunch");

@@ -169,11 +169,11 @@ class GivingWithdrawalsTest extends PostgresIntegrationTest {
         assertThat(money(report, "behind")).isEqualByComparingTo("800.00");
         assertThat(report.get("unresolved").asInt()).isZero();
         assertThat(report.get("summary").asText()).isEqualTo(since()
-            + ", and $3,000.00 of gain came out of investments; 10% of that is $800.00, and $0.00 was given."
+            + ", and $3,000.00 of gain came out of investments; 10% of that is $800.00, and $0.00 was tithed."
             + " $800.00 short.");
 
         // The needs-a-look sentence is measured on the same 800.00.
-        assertThat(api.get("/api/v1/digest/preview").body()).contains("Giving is $800.00 short of 10%");
+        assertThat(api.get("/api/v1/digest/preview").body()).contains("Tithing is $800.00 short of 10%");
     }
 
     @Test
@@ -231,7 +231,7 @@ class GivingWithdrawalsTest extends PostgresIntegrationTest {
         // Worked out, and the answer is nothing: not the same as not worked out.
         assertThat(report.get("unresolved").asInt()).isZero();
         assertThat(report.get("summary").asText()).isEqualTo(since()
-            + ", and $0.00 of gain came out of investments; 10% of that is $500.00, and $0.00 was given."
+            + ", and $0.00 of gain came out of investments; 10% of that is $500.00, and $0.00 was tithed."
             + " $500.00 short.");
     }
 
@@ -251,7 +251,7 @@ class GivingWithdrawalsTest extends PostgresIntegrationTest {
         assertThat(one.get("unresolved").asInt()).isEqualTo(1);
         assertThat(money(one, "due")).isEqualByComparingTo("500.00");
         assertThat(one.get("summary").asText()).isEqualTo(since()
-            + ", and $0.00 of gain came out of investments; 10% of that is $500.00, and $0.00 was given."
+            + ", and $0.00 of gain came out of investments; 10% of that is $500.00, and $0.00 was tithed."
             + " $500.00 short."
             + " 1 withdrawal from investments could not be worked out and is not in these figures.");
 
@@ -315,7 +315,7 @@ class GivingWithdrawalsTest extends PostgresIntegrationTest {
         assertThat(money(report, "investmentGain")).isEqualByComparingTo("0");
         // On, with nothing taken out: the sentence is the one it always was.
         assertThat(report.get("summary").asText()).isEqualTo(since()
-            + ", 10% of that is $500.00, and $0.00 was given. $500.00 short.");
+            + ", 10% of that is $500.00, and $0.00 was tithed. $500.00 short.");
     }
 
     @Test
@@ -369,7 +369,7 @@ class GivingWithdrawalsTest extends PostgresIntegrationTest {
             assertThat(money(report, "investmentGain")).isEqualByComparingTo("0");
             assertThat(money(report, "due")).isEqualByComparingTo("500.00");
             assertThat(report.get("summary").asText()).isEqualTo(since()
-                + ", 10% of that is $500.00, and $0.00 was given. $500.00 short.");
+                + ", 10% of that is $500.00, and $0.00 was tithed. $500.00 short.");
         }
     }
 }

@@ -12,6 +12,7 @@ import { MatTooltipModule } from '@angular/material/tooltip';
 import { RouterLink } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
 import { ApiClient } from '../../core/api';
+import { counted } from '../../core/words';
 import { LoadState } from '../../core/load-state';
 import {
   Account,
@@ -101,6 +102,7 @@ export class ImportComponent {
   private positionsInput: HTMLInputElement | null = null;
 
   protected readonly money = money;
+  protected readonly counted = counted;
   protected readonly shortMoment = shortMoment;
   protected readonly shortDate = shortDate;
   protected readonly amountClass = amountClass;
@@ -178,8 +180,8 @@ export class ImportComponent {
         this.reload();
         this.snackBar.open(
           result.appliedCount === 0
-            ? `Nothing new — all ${result.duplicateCount} rows were already here.`
-            : `Added ${result.appliedCount} transaction(s), skipped ${result.duplicateCount} duplicate(s).`,
+            ? `Nothing new. ${result.duplicateCount === 1 ? 'The 1 row was' : `All ${result.duplicateCount} rows were`} already here.`
+            : `Added ${counted(result.appliedCount, 'transaction')}, skipped ${counted(result.duplicateCount, 'duplicate')}.`,
           undefined,
           { duration: 6000 },
         );
@@ -211,7 +213,7 @@ export class ImportComponent {
         }
         this.reload();
         this.snackBar.open(
-          `Holdings recorded: ${result.appliedCount} new position(s), ${result.duplicateCount} updated.`,
+          `Holdings recorded: ${counted(result.appliedCount, 'new position')}, ${result.duplicateCount} updated.`,
           undefined,
           { duration: 6000 },
         );

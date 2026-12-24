@@ -10,9 +10,10 @@ import { MatSelectModule } from '@angular/material/select';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { RouterLink } from '@angular/router';
 import { ApiClient } from '../../core/api';
+import { counted } from '../../core/words';
 import { LoadState } from '../../core/load-state';
 import { money, shortDate, today } from '../../core/money';
-import { DigestItem, Reminder, ReminderCadence } from '../../core/models';
+import { DigestItem, DigestSettings, Reminder, ReminderCadence } from '../../core/models';
 
 type Detail = { error?: { detail?: string | null } | null };
 
@@ -45,6 +46,13 @@ export class NeedsALookComponent {
 
   protected readonly items = new LoadState<DigestItem[]>('Could not work out what needs a look.');
   protected readonly reminders = new LoadState<Reminder[]>('Could not load reminders.');
+  protected readonly settings = new LoadState<DigestSettings>(
+    'Could not check whether a phone is connected.',
+  );
+  /** Nothing offers to send to a phone until the server says there is one to send to. */
+  protected readonly phoneConnected = computed(
+    () => this.settings.value()?.notifierConfigured ?? false,
+  );
   protected readonly sending = signal(false);
   protected readonly busy = signal(false);
   protected readonly notice = signal<string | null>(null);
@@ -73,6 +81,7 @@ export class NeedsALookComponent {
   protected readonly done = computed(() => (this.reminders.value() ?? []).filter((r) => !r.active));
 
   constructor() {
+    this.settings.run(this.api.digestSettings());
     this.reload();
   }
 
@@ -90,7 +99,9 @@ export class NeedsALookComponent {
         this.notice.set(run.sent ? null : `Not sent: ${run.deliveryError}`);
         if (run.sent) {
           this.snackBar.open(
-            run.items === 0 ? 'Sent: all quiet.' : `Sent ${run.items} thing(s) to your phone.`,
+            run.items === 0
+              ? 'Sent: all quiet.'
+              : `Sent ${counted(run.items, 'thing')} to your phone.`,
             undefined,
             { duration: 5000 },
           );
@@ -169,7 +180,7 @@ export class NeedsALookComponent {
       '/cashflow': 'Cash flow',
       '/strategies': 'Strategies',
       '/transactions': 'Transactions',
-      '/giving': 'Giving',
+      '/tithing': 'Tithing',
       '/new-files': 'New files',
     };
     return names[link] ?? link;

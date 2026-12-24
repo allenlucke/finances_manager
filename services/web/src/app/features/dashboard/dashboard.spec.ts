@@ -42,6 +42,7 @@ describe('DashboardComponent', () => {
     fixture.detectChanges();
     const answers: Record<string, Answer> = {
       '/api/v1/digest/preview': ok([]),
+      '/api/v1/digest/settings': ok({ notifierConfigured: true }),
       '/api/v1/reminders': ok([]),
       '/api/v1/entities': ok([]),
       '/api/v1/reports/net-worth': ok([]),
@@ -80,6 +81,9 @@ describe('DashboardComponent', () => {
 
     expect(component['combined']()).toBeNull();
     expect(text()).toContain('Could not load net worth.');
+    // What to do about it is said once, under the list.
+    const banner = (fixture.nativeElement as HTMLElement).querySelector('.state-error');
+    expect(banner?.textContent?.match(/Reload the page to try again\./g)).toHaveLength(1);
     expect(text()).not.toContain('$0.00');
   });
 
@@ -199,7 +203,7 @@ describe('DashboardComponent', () => {
     });
     fixture.detectChanges();
 
-    expect(text()).toContain('2 statement(s) do not match the ledger');
+    expect(text()).toContain('2 statements do not match the ledger');
     expect(text().match(/summed from the beginning of the ledger/g)).toHaveLength(1);
     expect(text()).toContain('earlier history was never imported');
   });
@@ -265,7 +269,7 @@ describe('DashboardComponent', () => {
 
     expect(text()).toContain('$1,234.50');
     expect(text()).toContain('out this month');
-    expect(text()).toContain('$400.00 in 7 row(s) not yet categorized');
+    expect(text()).toContain('$400.00 in 7 rows not yet categorized');
   });
 
   it('says nothing about uncategorized rows when there are none', () => {
@@ -298,25 +302,100 @@ describe('DashboardComponent', () => {
     answerAll();
   });
 
-  it('draws the net worth trend and says how far it moved since the first snapshot', () => {
+  /** Combined and per-books rows for one day, as the API sends them. */
+  const day = (asOf: string, netWorth: number, snapshotAccounts = 0) => [
+    { asOf, ledgerEntityId: null, netWorth, snapshotAccounts },
+    { asOf, ledgerEntityId: 1, netWorth, snapshotAccounts },
+  ];
+  const trendText = () =>
+    ((fixture.nativeElement as HTMLElement).querySelector('.net-worth')?.textContent ?? '').replace(
+      /\s+/g,
+      ' ',
+    );
+  const line = () => (fixture.nativeElement as HTMLElement).querySelector('.trend polyline');
+
+  it('draws a week or more, and says over what time, from where to where, and how high and low', () => {
     answerAll({
       '/api/v1/reports/net-worth/history': ok([
-        { asOf: '2026-06-28', ledgerEntityId: null, netWorth: 1000, snapshotAccounts: 0 },
-        { asOf: '2026-06-28', ledgerEntityId: 1, netWorth: 1000, snapshotAccounts: 0 },
-        { asOf: '2026-09-26', ledgerEntityId: null, netWorth: 1500, snapshotAccounts: 0 },
-        { asOf: '2026-09-26', ledgerEntityId: 1, netWorth: 1500, snapshotAccounts: 0 },
+        ...day('2026-12-01', 1000),
+        ...day('2026-12-02', 1200),
+        ...day('2026-12-03', 900),
+        ...day('2026-12-04', 1300),
+        ...day('2026-12-05', 1350),
+        ...day('2026-12-06', 1400),
+        // The 7th to the 10th are missing: the app was off.
+        ...day('2026-12-11', 1500),
       ]),
     });
     fixture.detectChanges();
 
-    expect(text()).toContain('+$500.00 since Jun 28, 2026');
-    expect((fixture.nativeElement as HTMLElement).querySelector('.trend polyline')).not.toBeNull();
+    expect(trendText()).toContain(
+      'Dec 1, 2026 to Dec 11, 2026, one point a day, 4 days not on record. Up $500.00 from first to last.',
+    );
+    expect(trendText()).toContain('High $1,500.00');
+    expect(trendText()).toContain('Low $900.00');
+    const ends = [
+      ...(fixture.nativeElement as HTMLElement).querySelectorAll('.trend .ends span'),
+    ].map((e) => e.textContent);
+    expect(ends).toEqual(['Dec 1, 2026', 'Dec 11, 2026']);
+    // By date: ten days across, so each is a tenth; 900 is the bottom and 1,500 the top.
+    expect(line()?.getAttribute('points')).toBe(
+      '0.00,32.00 10.00,20.00 20.00,38.00 30.00,14.00 40.00,11.00 50.00,8.00 100.00,2.00',
+    );
+    expect(trendText()).not.toContain('A line appears here');
+    expect(trendText()).not.toContain('left out');
   });
 
-  it('with no history yet, says a snapshot is taken daily rather than drawing nothing', () => {
+  it('with less than a week it says how many days there are and draws nothing', () => {
+    answerAll({
+      '/api/v1/reports/net-worth/history': ok([
+        ...day('2026-12-22', 1000),
+        ...day('2026-12-23', 1500),
+      ]),
+    });
+    fixture.detectChanges();
+
+    expect(trendText()).toContain(
+      '2 days of net worth are on record, Dec 22, 2026 to Dec 23, 2026. A line appears here after a week.',
+    );
+    expect(line()).toBeNull();
+    expect(trendText()).not.toContain('left out');
+  });
+
+  it('leaves out the days before any account had a balance, and says so', () => {
+    answerAll({
+      '/api/v1/reports/net-worth/history': ok([
+        ...day('2026-12-22', 0),
+        ...day('2026-12-23', 1500, 2),
+      ]),
+    });
+    fixture.detectChanges();
+
+    expect(trendText()).toContain('1 day of net worth is on record, Dec 23, 2026.');
+    expect(trendText()).toContain(
+      '1 earlier day is left out, because no account had a balance yet.',
+    );
+  });
+
+  it('keeps a household with no brokerage: no holdings is not no balance', () => {
+    // snapshotAccounts counts accounts valued from a positions file. Leaving out every zero there
+    // would have left a family of checking accounts with no history at all.
+    const days = Array.from({ length: 7 }, (_, i) => day(`2026-12-0${i + 1}`, 800)).flat();
+    answerAll({ '/api/v1/reports/net-worth/history': ok(days) });
+    fixture.detectChanges();
+
+    expect(line()).not.toBeNull();
+    expect(trendText()).toContain('Every day $800.00');
+    expect(trendText()).toContain('No change from first to last.');
+    expect(trendText()).not.toContain('left out');
+    expect(trendText()).not.toContain('Low');
+  });
+
+  it('with no history yet, says when there will be some rather than drawing nothing', () => {
     answerAll();
     fixture.detectChanges();
 
-    expect(text()).toContain('No history yet');
+    expect(trendText()).toContain('No history yet. Net worth is kept once a day');
+    expect(line()).toBeNull();
   });
 });

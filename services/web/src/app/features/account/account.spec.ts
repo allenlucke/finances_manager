@@ -1,0 +1,248 @@
+import { TestBed } from '@angular/core/testing';
+import { provideHttpClient } from '@angular/common/http';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import { provideZonelessChangeDetection } from '@angular/core';
+import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/router';
+import { BehaviorSubject } from 'rxjs';
+import { today } from '../../core/money';
+import { AccountComponent } from './account';
+
+/** One account, read from the DOM: a failure is a sentence, and so is an account that is not there. */
+describe('AccountComponent', () => {
+  let backend: HttpTestingController;
+  let fixture: ReturnType<typeof TestBed.createComponent<AccountComponent>>;
+  let params: BehaviorSubject<ReturnType<typeof convertToParamMap>>;
+
+  const root = () => fixture.nativeElement as HTMLElement;
+  const textOf = (selector: string) =>
+    (root().querySelector(selector)?.textContent ?? '').replace(/\s+/g, ' ').trim();
+  const text = () => (root().textContent ?? '').replace(/\s+/g, ' ');
+
+  const checking = {
+    id: 7,
+    name: 'Everyday checking',
+    accountType: 'checking',
+    ledgerEntityId: 1,
+    currency: 'USD',
+    active: true,
+    balance: 949.5,
+    transactionCount: 40,
+    lastActivity: '2026-12-20',
+    mask: '1234',
+    balanceSource: 'checkpoint',
+    balanceAsOf: '2026-12-10',
+    costBasis: null,
+    owner: 'Sam',
+  };
+  const history = {
+    basis: 'It was $1,200.00 at the end of Dec 10, 2026, from a statement.',
+    checkpoints: [
+      { id: 2, asOf: '2026-12-10', balance: 1200, source: 'import', filename: 'december.csv' },
+      { id: 1, asOf: '2026-11-10', balance: 800, source: 'manual', filename: null },
+    ],
+    files: [
+      {
+        importId: 5,
+        filename: 'december.csv',
+        at: '2026-12-11T18:00:00Z',
+        transactions: 12,
+        holdings: 0,
+      },
+      {
+        importId: 4,
+        filename: 'again.csv',
+        at: '2026-12-01T18:00:00Z',
+        transactions: 0,
+        holdings: 0,
+      },
+    ],
+    months: [
+      { month: '2026-12-01', moneyIn: 100, moneyOut: 350.5, complete: false },
+      { month: '2026-11-01', moneyIn: 2000, moneyOut: 450.25, complete: true },
+    ],
+    insideCount: 0,
+  };
+  const transactions = {
+    content: [
+      { id: 1, transactionDate: '2026-12-20', description: 'Tires', signedAmount: -350.5 },
+      {
+        id: 2,
+        transactionDate: '2025-10-02',
+        description: 'Card payment',
+        signedAmount: -60,
+        transfer: true,
+      },
+    ],
+    totalElements: 40,
+    totalPages: 20,
+    number: 0,
+    size: 25,
+  };
+
+  function open(id = '7') {
+    params = new BehaviorSubject(convertToParamMap({ id }));
+    TestBed.configureTestingModule({
+      providers: [
+        provideZonelessChangeDetection(),
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        provideRouter([]),
+        { provide: ActivatedRoute, useValue: { paramMap: params } },
+      ],
+    });
+    fixture = TestBed.createComponent(AccountComponent);
+    backend = TestBed.inject(HttpTestingController);
+    backend
+      .expectOne('/api/v1/entities')
+      .flush([{ id: 1, name: 'Household', kind: 'personal', active: true }]);
+  }
+  const error = { status: 500, statusText: 'Error' };
+  const recentRequest = () => backend.expectOne((r) => r.url === '/api/v1/transactions');
+
+  afterEach(() => backend.verify());
+
+  it('shows the balance and why, the months, the balances and files on record, and recent rows', () => {
+    open();
+    backend.expectOne('/api/v1/accounts/7').flush(checking);
+    backend.expectOne('/api/v1/accounts/7/history').flush(history);
+    const recent = recentRequest();
+    expect(recent.request.params.get('accountId')).toBe('7');
+    expect(recent.request.params.get('size')).toBe('25');
+    recent.flush(transactions);
+    fixture.detectChanges();
+
+    expect(textOf('h1')).toBe('Everyday checking');
+    for (const fact of ['Checking', 'ending 1234', 'Sam', 'Books: Household']) {
+      expect(textOf('.facts')).toContain(fact);
+    }
+    expect(textOf('.balance')).toContain('$949.50');
+    expect(textOf('.balance')).toContain('It was $1,200.00 at the end of Dec 10, 2026');
+    expect(textOf('.balance')).toContain('Last brought in Dec 11, 2026, from december.csv.');
+
+    const months = [...root().querySelectorAll('.months tr.mat-mdc-row')];
+    expect(
+      months.map((m) =>
+        [...m.children].map((c) => c.textContent?.replace(/\s+/g, ' ').trim()).join(' '),
+      ),
+    ).toEqual(['December 2026 so far $100.00 $350.50', 'November 2026 $2,000.00 $450.25']);
+    // Only the month under way is drawn fainter.
+    expect(months.map((m) => m.classList.contains('partial'))).toEqual([true, false]);
+
+    expect(textOf('.checkpoints')).toContain('Dec 10, 2026 december.csv $1,200.00');
+    expect(textOf('.checkpoints')).toContain('Nov 10, 2026 typed in $800.00');
+    expect(textOf('.files')).toContain('12 transactions');
+    expect(textOf('.files')).toContain('nothing new');
+    expect(textOf('.recent')).toContain('Tires');
+    expect(textOf('.recent')).toContain('Card payment · transfer');
+    expect(textOf('.recent')).toContain('The newest 2 of 40.');
+
+    // To the ledger, for this account, back to the oldest thing shown here.
+    const link = root().querySelector('.more a')?.getAttribute('href');
+    expect(link).toBe(`/transactions?accountId=7&from=2025-10-02&to=${today()}`);
+
+    expect(root().querySelector('.holdings')).toBeNull();
+    expect(text()).not.toContain('inside the account');
+    expect(root().querySelector('[role="alert"]')).toBeNull();
+  });
+
+  it('an investment account shows what it holds and what it does not count', () => {
+    open('9');
+    backend.expectOne('/api/v1/accounts/9').flush({
+      ...checking,
+      id: 9,
+      name: 'Example brokerage',
+      accountType: 'brokerage',
+      balanceSource: 'holdings',
+    });
+    backend
+      .expectOne('/api/v1/accounts/9/history')
+      .flush({ ...history, checkpoints: [], insideCount: 3 });
+    recentRequest().flush({ ...transactions, content: [], totalElements: 0 });
+    backend.expectOne('/api/v1/holdings/account/9').flush([
+      {
+        id: 1,
+        accountId: 9,
+        symbol: 'FUNDA',
+        name: 'Example fund',
+        cash: false,
+        securityType: 'etf',
+        asOf: '2026-12-05',
+        quantity: 10,
+        lastPrice: 95,
+        marketValue: 950,
+        costBasis: 900,
+        totalGainLoss: 50,
+      },
+    ]);
+    fixture.detectChanges();
+
+    expect(textOf('.holdings')).toContain('As of Dec 5, 2026');
+    expect(textOf('.holdings')).toContain('FUNDA');
+    expect(textOf('.holdings')).toContain('$950.00');
+    expect(textOf('.months')).toContain(
+      '3 purchases, sales and other moves inside the account are not counted',
+    );
+    expect(textOf('.recent')).toContain('No transactions are on record for this account.');
+    // Its balance is its holdings, so nobody is sent to type one in.
+    expect(textOf('.checkpoints')).toContain('None, and none needed.');
+    expect(textOf('.checkpoints')).not.toContain('set it yourself');
+  });
+
+  it('an account that does not exist is a sentence with a way back, and asks for nothing more', () => {
+    open('404');
+    backend.expectOne('/api/v1/accounts/404').flush(null, { status: 404, statusText: 'Not Found' });
+    fixture.detectChanges();
+
+    expect(text()).toContain('There is no account at this address.');
+    expect(root().querySelector('p a[href="/accounts"]')).not.toBeNull();
+    expect(text()).not.toContain('Could not load');
+    expect(text()).not.toContain('Balance');
+  });
+
+  it('an address that is not a number is the same sentence, without asking', () => {
+    open('nonsense');
+    fixture.detectChanges();
+    expect(text()).toContain('There is no account at this address.');
+  });
+
+  it('a failed request is a failure, never a missing account', () => {
+    open();
+    backend.expectOne('/api/v1/accounts/7').flush(null, error);
+    fixture.detectChanges();
+
+    expect(textOf('[role="alert"]')).toBe(
+      'Could not load this account. Reload the page to try again.',
+    );
+    expect(text()).not.toContain('There is no account');
+  });
+
+  it('a list that could not be loaded says so and leaves the balance standing', () => {
+    open();
+    backend.expectOne('/api/v1/accounts/7').flush(checking);
+    backend.expectOne('/api/v1/accounts/7/history').flush(null, error);
+    recentRequest().flush(null, error);
+    fixture.detectChanges();
+
+    expect(text()).toContain('$949.50');
+    expect(text()).toContain('Could not load what is on record for this account.');
+    expect(textOf('.recent')).toContain('Could not load transactions.');
+    expect(text()).not.toContain('No transactions are on record');
+    expect(text()).not.toContain('None yet');
+    expect(text()).not.toContain('No file has been brought in');
+  });
+
+  it('going to another account drops the last one’s figures at once', () => {
+    open();
+    backend.expectOne('/api/v1/accounts/7').flush(checking);
+    backend.expectOne('/api/v1/accounts/7/history').flush(history);
+    recentRequest().flush(transactions);
+    fixture.detectChanges();
+    expect(text()).toContain('$949.50');
+
+    params.next(convertToParamMap({ id: '8' }));
+    fixture.detectChanges();
+    expect(text()).not.toContain('$949.50');
+    expect(text()).not.toContain('december.csv');
+    backend.expectOne('/api/v1/accounts/8').flush(null, { status: 404, statusText: 'Not Found' });
+  });
+});

@@ -245,6 +245,9 @@ describe('LoginComponent', () => {
     fixture.detectChanges();
     const page = fixture.nativeElement as HTMLElement;
     expect(page.querySelector('h1')?.textContent?.trim()).toBe('Passkey required');
+    // Said once. It used to be the subtitle and then the paragraph under it.
+    expect(page.textContent?.match(/passphrase was accepted/g)).toHaveLength(1);
+    expect(page.textContent).not.toContain('You are signed in');
 
     const logout = vi.spyOn(auth, 'logout').mockImplementation(() => undefined);
     const button = [...page.querySelectorAll('button')].find((b) =>

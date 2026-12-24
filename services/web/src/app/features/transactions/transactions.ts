@@ -60,7 +60,9 @@ export class TransactionsComponent {
   // money by hand.
   protected readonly accounts = new LoadState<Account[]>('Could not load accounts.');
   protected readonly categories = new LoadState<Category[]>('Could not load categories.');
-  protected readonly entities = new LoadState<LedgerEntity[]>('Could not load the sets of books.');
+  protected readonly entities = new LoadState<LedgerEntity[]>(
+    'Could not load the sets of books. Whose books a row is in cannot be changed until they load.',
+  );
   protected readonly entityList = computed(() => this.entities.value() ?? []);
   protected readonly filter = this.forms.nonNullable.group({
     accountId: [null as number | null],
@@ -189,12 +191,17 @@ export class TransactionsComponent {
       }
     });
 
-    // A period to review, handed over from the reconciliation alert on the dashboard.
+    // A period to review, handed over from the dashboard or an account's page.
     const params = this.route.snapshot.queryParamMap;
     const from = parseIso(params.get('from'));
     const to = parseIso(params.get('to'));
     if (from && to) {
       this.range.setValue({ from, to }, { emitEvent: false });
+    }
+    // One account's page links here for that account alone.
+    const accountId = Number(params.get('accountId'));
+    if (Number.isInteger(accountId) && accountId > 0) {
+      this.filter.patchValue({ accountId }, { emitEvent: false });
     }
 
     // Debounced: a datepicker fires once per keystroke while typing a date, and each of those
@@ -321,7 +328,7 @@ export class TransactionsComponent {
         // 422 is the double-count rule: a transfer may never carry a category.
         this.snackBar.open(
           error?.status === 422
-            ? 'Transfers are not categorized — the budget was charged when the purchase happened.'
+            ? 'Transfers are not categorized: the budget was charged when the purchase happened.'
             : 'Could not change the category.',
           undefined,
           { duration: 5000 },

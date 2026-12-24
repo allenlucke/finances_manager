@@ -40,6 +40,8 @@ describe('App', () => {
     const strip = [...root.querySelectorAll('nav.nav a')].map((a) => a.textContent?.trim());
     expect(strip).toContain('Dashboard');
     expect(strip).toContain('New files');
+    expect(strip).toContain('Tithing');
+    expect(strip).not.toContain('Giving');
     expect(strip.length).toBe(12);
 
     (root.querySelector('button.nav-menu') as HTMLButtonElement).click();

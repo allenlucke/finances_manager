@@ -152,17 +152,17 @@ class GivingTest extends PostgresIntegrationTest {
         assertThat(report.get("summary").asText()).isEqualTo("Since "
             + start.format(DateTimeFormatter.ofPattern("MMM d, yyyy", Locale.US))
             + ": $15,777.32 came in as Paycheck and Returned to Household, 10% of that is $1,577.74,"
-            + " and $1,150.00 was given. $427.74 short.");
+            + " and $1,150.00 was tithed. $427.74 short.");
 
         // The needs-a-look list measures to the end of last month: 547.66 + 615.04 = 1,162.70 due,
         // 1,150 given, 12.70 short. The month under way is unfinished, not behind.
         var items = api.get("/api/v1/digest/preview").body();
-        assertThat(items).contains("Giving is $12.70 short of 10% of what came in through "
+        assertThat(items).contains("Tithing is $12.70 short of 10% of what came in through "
             + second.format(DateTimeFormatter.ofPattern("MMMM", Locale.US)));
 
         // Giving the difference clears the sentence; giving more reads as ahead.
         row(thisMonth, "1000.00", "debit", "Church", tithing);
-        assertThat(api.get("/api/v1/digest/preview").body()).doesNotContain("Giving is");
+        assertThat(api.get("/api/v1/digest/preview").body()).doesNotContain("Tithing is");
         var after = api.get("/api/v1/giving").json();
         assertThat(money(after, "behind")).isEqualByComparingTo("-572.26");
         assertThat(after.get("summary").asText()).endsWith("$572.26 ahead.");
@@ -173,8 +173,8 @@ class GivingTest extends PostgresIntegrationTest {
     void noPlanAndNotYetStarted() {
         var none = api.get("/api/v1/giving").json();
         assertThat(none.get("plan").isNull()).isTrue();
-        assertThat(none.get("summary").asText()).isEqualTo("No giving plan is set.");
-        assertThat(api.get("/api/v1/digest/preview").body()).doesNotContain("Giving");
+        assertThat(none.get("summary").asText()).isEqualTo("No tithing plan is set.");
+        assertThat(api.get("/api/v1/digest/preview").body()).doesNotContain("Tithing");
 
         long pay = category("Paycheck", "income", null);
         long giving = category("Giving", "expense", null);
@@ -184,7 +184,7 @@ class GivingTest extends PostgresIntegrationTest {
             "givingCategoryId", giving, "incomeCategoryIds", List.of(pay)));
         assertThat(saved.status()).as(saved.body()).isEqualTo(200);
         assertThat(saved.json().get("months").size()).isZero();
-        assertThat(saved.json().get("summary").asText()).isEqualTo("Giving starts on "
+        assertThat(saved.json().get("summary").asText()).isEqualTo("Tithing starts on "
             + later.format(DateTimeFormatter.ofPattern("MMM d, yyyy", Locale.US))
             + ": 10% of what comes in as Paycheck.");
 
@@ -211,7 +211,7 @@ class GivingTest extends PostgresIntegrationTest {
         var circular = api.putJson("/api/v1/giving", Map.of("percent", "10", "startsOn", start.toString(),
             "givingCategoryId", giving, "incomeCategoryIds", List.of(giving)));
         assertThat(circular.status()).isEqualTo(422);
-        assertThat(circular.body()).contains("cannot also be money the share is taken from");
+        assertThat(circular.body()).contains("The tithing category cannot also be money the tithe is taken from");
 
         var stranger = api.putJson("/api/v1/giving", Map.of("percent", "10", "startsOn", start.toString(),
             "givingCategoryId", giving, "incomeCategoryIds", List.of(999_999)));

@@ -1,0 +1,91 @@
+.back {
+  margin: 0 0 8px;
+}
+
+.page-title {
+  margin-bottom: 4px;
+}
+
+.facts {
+  margin: 0 0 16px;
+
+  // One quiet line, a dot between facts, whichever of them there are.
+  span + span::before {
+    content: '· ';
+  }
+
+  span {
+    margin-right: 4px;
+  }
+}
+
+.headline {
+  font: var(--mat-sys-display-small);
+  font-variant-numeric: tabular-nums;
+  text-align: left;
+  margin: 4px 0 8px;
+}
+
+.basis {
+  max-width: 70ch;
+  margin: 0 0 4px;
+}
+
+.small {
+  font: var(--mat-sys-body-small);
+}
+
+.last-file {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.columns {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  gap: 16px;
+  align-items: start;
+  margin-top: 16px;
+}
+
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+
+@media (max-width: 960px) {
+  .columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+table {
+  width: 100%;
+  // Material paints a table its own surface, a lighter slab inside a card.
+  background: transparent;
+}
+
+.nowrap {
+  white-space: nowrap;
+}
+
+// Banks name files with forty characters and no spaces.
+.file {
+  overflow-wrap: anywhere;
+}
+
+// Three weeks of a month is not a cheap month: fainter, as on the Over time screen.
+.partial .mat-mdc-cell {
+  color: var(--mat-sys-on-surface-variant);
+  font-style: italic;
+}
+
+.more {
+  margin: 12px 0 0;
+}
+
+.inside {
+  margin: 12px 0 0;
+}

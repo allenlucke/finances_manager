@@ -99,7 +99,7 @@
 
         @if (watchlist.error()) {
           <p class="state-error-inline" role="alert">
-            {{ watchlist.error() }} Nothing can be taken off it until it loads.
+            {{ watchlist.error() }}
           </p>
         }
         @if (quotes.error()) {
@@ -252,7 +252,7 @@
                   } @else if (row.armed) {
                     armed
                   } @else {
-                    fired — re-arms when the condition clears
+                    fired, and re-arms when the condition clears
                   }
                 </td>
               </ng-container>
@@ -399,7 +399,7 @@
                 @if (row.delivered) {
                   yes
                 } @else {
-                  <span class="failed">no</span> — {{ row.deliveryError }}
+                  <span class="failed">no</span>: {{ row.deliveryError }}
                 }
               </td>
             </ng-container>

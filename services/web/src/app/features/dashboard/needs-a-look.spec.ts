@@ -25,7 +25,11 @@ describe('NeedsALookComponent', () => {
     [...element().querySelectorAll('button')].find((b) => labelOf(b).startsWith(label));
 
   type Answer = { body: unknown; status?: number };
-  function answerAll(overrides: Partial<Record<string, Answer>> = {}) {
+  function answerAll(overrides: Partial<Record<string, Answer>> = {}, connected = true) {
+    // Asked once, when the card is made; a reload of the list does not ask again.
+    backend
+      .match('/api/v1/digest/settings')
+      .forEach((r) => r.flush({ digestEnabled: true, notifierConfigured: connected }));
     const answers: Record<string, Answer> = {
       '/api/v1/digest/preview': { body: [] },
       '/api/v1/reminders': { body: [] },
@@ -120,6 +124,33 @@ describe('NeedsALookComponent', () => {
     expect(element().querySelector('[role="alert"]')?.textContent).toContain('NTFY_URL');
   });
 
+  it('offers to send to a phone only when one is connected', () => {
+    answerAll();
+    fixture.detectChanges();
+    expect(button('Send to my phone')).toBeDefined();
+    expect(text()).toContain('The same list the daily digest sends');
+
+    fixture = TestBed.createComponent(NeedsALookComponent);
+    answerAll({}, false);
+    fixture.detectChanges();
+    expect(button('Send to my phone')).toBeUndefined();
+    expect(text()).not.toContain('daily digest');
+    expect(text()).not.toContain('phone');
+    // The list itself does not depend on a phone.
+    expect(text()).toContain('Nothing needs a look');
+  });
+
+  it('says so when it could not find out whether a phone is connected', () => {
+    backend.expectOne('/api/v1/digest/settings').flush(null, { status: 500, statusText: 'Error' });
+    answerAll();
+    fixture.detectChanges();
+
+    expect(button('Send to my phone')).toBeUndefined();
+    expect(text()).toContain(
+      'Could not check whether a phone is connected. Reload the page to try again.',
+    );
+  });
+
   it('adds a reminder with the amount as a string, and shows when it is due', () => {
     answerAll();
     fixture.detectChanges();
@@ -190,7 +221,7 @@ describe('NeedsALookComponent', () => {
     });
     fixture.detectChanges();
 
-    expect(text()).toContain('Pay the card — done on Sep 26, 2026');
+    expect(text()).toContain('Pay the card: done on Sep 26, 2026');
     expect(button('Done')).toBeUndefined();
   });
 });

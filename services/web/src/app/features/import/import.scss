@@ -122,6 +122,15 @@ table {
   padding: 2px 0;
 }
 
+// A note of several lines ran from one row's rule to the next with nothing to spare.
+@media (min-width: 701px) {
+  .history .mat-mdc-cell {
+    padding-top: 12px;
+    padding-bottom: 12px;
+    vertical-align: top;
+  }
+}
+
 details.detail summary {
   cursor: pointer;
 }

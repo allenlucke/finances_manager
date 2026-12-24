@@ -12,6 +12,7 @@ import { MatSlideToggleModule } from '@angular/material/slide-toggle';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { MatTableModule } from '@angular/material/table';
 import { ApiClient } from '../../core/api';
+import { counted } from '../../core/words';
 import { LoadState } from '../../core/load-state';
 import { amountClass, duration, money, shortDate, shortMoment } from '../../core/money';
 import { OrdersCardComponent } from './orders-card';
@@ -59,7 +60,9 @@ export class MarketsComponent {
   protected readonly status = new LoadState<MarketStatus>(
     'Could not check the market-data service.',
   );
-  protected readonly watchlist = new LoadState<WatchlistEntry[]>('Could not load the watchlist.');
+  protected readonly watchlist = new LoadState<WatchlistEntry[]>(
+    'Could not load the watchlist. Nothing can be taken off it until it loads.',
+  );
   protected readonly quotes = new LoadState<QuoteRow[]>('Could not load quotes.');
   protected readonly holdings = new LoadState<HoldingAtMarket[]>('Could not load holdings.');
   protected readonly alerts = new LoadState<PriceAlert[]>('Could not load alerts.');
@@ -139,10 +142,10 @@ export class MarketsComponent {
       next: (result) => {
         this.refreshing.set(false);
         this.reload();
-        const fired = result.alertsFired ? `, ${result.alertsFired} alert(s) fired` : '';
-        const warned = result.warnings.length ? ` — ${result.warnings[0]}` : '';
+        const fired = result.alertsFired ? `, ${counted(result.alertsFired, 'alert')} fired` : '';
+        const warned = result.warnings.length ? `. ${result.warnings[0]}` : '';
         this.snackBar.open(
-          `${result.fetched} quote(s) from ${result.provider}${fired}${warned}`,
+          `${counted(result.fetched, 'quote')} from ${result.provider}${fired}${warned}`,
           undefined,
           { duration: 6000 },
         );

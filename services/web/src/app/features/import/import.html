@@ -15,7 +15,7 @@
         }
 
         @if (referenceError()) {
-          <p class="state-error-inline" role="alert">{{ referenceError() }} Reload to try again.</p>
+          <p class="state-error-inline" role="alert">{{ referenceError() }}</p>
         }
         <form [formGroup]="form" (ngSubmit)="upload()" class="upload">
           <mat-form-field appearance="outline" floatLabel="always" subscriptSizing="dynamic">
@@ -102,11 +102,12 @@
             @if (lastKind() === 'positions') {
               <!-- A re-imported positions file updates each holding in place; nothing about
                    that is a duplicate, and the snackbar already said "updated". -->
-              {{ result.rowCount }} position(s) read —
+              {{ counted(result.rowCount, 'position') }} read:
               <strong>{{ result.appliedCount }}</strong> new,
               <strong>{{ result.duplicateCount }}</strong> updated.
             } @else {
-              {{ result.rowCount }} row(s) read — <strong>{{ result.appliedCount }}</strong> added,
+              {{ counted(result.rowCount, 'row') }} read:
+              <strong>{{ result.appliedCount }}</strong> added,
               <strong>{{ result.duplicateCount }}</strong> already present.
               @if (result.transfersMarked) {
                 <strong>{{ result.transfersMarked }}</strong> recognised as transfers, not spending.
@@ -126,8 +127,8 @@
             <mat-icon aria-hidden="true" fontSet="material-symbols-outlined">warning</mat-icon>
             <div>
               <div>
-                {{ result.warnings.length }} note(s) from reading the file. Rows named here were not
-                imported.
+                {{ counted(result.warnings.length, 'note') }} from reading the file. Rows named here
+                were not imported.
               </div>
               <ul class="warnings">
                 @for (warning of result.warnings; track $index) {
@@ -142,15 +143,16 @@
             <mat-icon aria-hidden="true" fontSet="material-symbols-outlined">link_off</mat-icon>
             <div>
               <div>
-                This file covers {{ result.unlinkedAccounts.length }} account(s) you haven't set up
-                yet. Nothing was guessed — create them and the rows will land.
+                This file covers {{ counted(result.unlinkedAccounts.length, 'account') }} you
+                haven't set up yet. Nothing was guessed. Create
+                {{ result.unlinkedAccounts.length === 1 ? 'it' : 'them' }} and the rows will land.
               </div>
               <ul class="unlinked">
                 @for (unlinked of result.unlinkedAccounts; track unlinked.key) {
                   <li>
                     <strong>{{ unlinked.name || 'Account' }}</strong>
                     <span class="muted">ending {{ unlinked.mask }}</span>
-                    <span class="muted">· {{ unlinked.transactionCount }} row(s)</span>
+                    <span class="muted">· {{ counted(unlinked.transactionCount, 'row') }}</span>
                   </li>
                 }
               </ul>
@@ -184,7 +186,7 @@
       <mat-card-title><h2 class="card-title">Needs a category</h2></mat-card-title>
       <mat-card-subtitle>
         @if (reviewTotal() > review().length) {
-          Showing {{ review().length }} of {{ reviewTotal() }} —
+          Showing {{ review().length }} of {{ reviewTotal() }}.
         }
         Card payments and transfers are not listed; they are not spending
         @if (asideCount() > 0) {
@@ -210,7 +212,7 @@
               So far: {{ s.applied }} applied automatically, {{ s.accepted }} accepted,
               {{ s.corrected }} corrected
               @if (s.precisionPct !== null) {
-                — {{ s.precisionPct }}% right of {{ s.applied + s.accepted + s.corrected }} judged
+                ({{ s.precisionPct }}% right of {{ s.applied + s.accepted + s.corrected }} judged)
               }
             </span>
           }
@@ -366,7 +368,7 @@
         </p>
       } @else if (batches.value()) {
         <div class="table-scroll">
-          <table mat-table class="phone-list" [dataSource]="batches.value()!">
+          <table mat-table class="phone-list history" [dataSource]="batches.value()!">
             <tr mat-header-row *matHeaderRowDef="batchColumns"></tr>
             <tr mat-row *matRowDef="let row; columns: batchColumns"></tr>
 
@@ -381,7 +383,12 @@
               <td mat-cell *matCellDef="let row" class="cell-main">
                 {{ row.filename ?? '—' }}
                 @if (row.accountId !== null) {
-                  <span class="muted">· {{ accountName(row.accountId) }}</span>
+                  <span class="muted"
+                    >·
+                    <a class="name-link" [routerLink]="['/accounts', row.accountId]">{{
+                      accountName(row.accountId)
+                    }}</a></span
+                  >
                 }
               </td>
             </ng-container>
@@ -405,7 +412,7 @@
                 @if (row.warnings?.length) {
                   <details class="detail">
                     <summary class="muted">
-                      {{ row.warnings.length }} note(s) from the parser
+                      {{ counted(row.warnings.length, 'note') }} from the parser
                     </summary>
                     <ul class="warnings">
                       @for (warning of row.warnings; track $index) {

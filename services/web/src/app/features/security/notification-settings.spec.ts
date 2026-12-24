@@ -18,6 +18,7 @@ describe('NotificationSettingsComponent', () => {
     staleAfterDays: 35,
     draftWaitHours: 24,
     quietWhenEmpty: true,
+    notifierConfigured: true,
   };
 
   beforeEach(() => {
@@ -81,6 +82,29 @@ describe('NotificationSettingsComponent', () => {
     expect(
       (fixture.nativeElement as HTMLElement).querySelector('[role="alert"]')?.textContent,
     ).toContain('NTFY_URL');
+  });
+
+  it('with no phone connected it says so, says what would connect one, and offers no test', () => {
+    backend.expectOne('/api/v1/digest/settings').flush({ ...settings, notifierConfigured: false });
+    fixture.detectChanges();
+
+    expect(text()).toContain('No phone is connected');
+    expect(text()).toContain('Nothing is sent anywhere.');
+    expect(text()).toContain('NTFY_URL');
+    expect(text()).not.toContain('Send a test now');
+    expect(text()).not.toContain('goes to your phone');
+    // What counts as stale still shapes the dashboard's list, so it can still be changed.
+    expect(text()).toContain('Account is stale after');
+  });
+
+  it('with a phone connected it offers a test and says nothing about connecting one', () => {
+    backend.expectOne('/api/v1/digest/settings').flush(settings);
+    fixture.detectChanges();
+
+    expect(text()).toContain('Send a test now');
+    expect(text()).toContain('goes to your phone through ntfy, once a day');
+    expect(text()).not.toContain('No phone is connected');
+    expect(text()).not.toContain('NTFY_URL');
   });
 
   it('a failed load is a sentence, not a form of defaults', () => {

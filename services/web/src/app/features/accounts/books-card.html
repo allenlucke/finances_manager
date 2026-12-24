@@ -10,7 +10,7 @@
       ></mat-progress-bar>
     }
     @if (books().error()) {
-      <p class="state-error-inline" role="alert">{{ books().error() }} Reload to try again.</p>
+      <p class="state-error-inline" role="alert">{{ books().error() }}</p>
     } @else if (books().isEmpty()) {
       <p class="muted">No sets of books yet.</p>
     } @else if (books().value()) {
@@ -74,7 +74,7 @@
           }
         </mat-select>
         <mat-hint
-          >Held for someone else: tracked here, and left out of your net worth, budget, giving and
+          >Held for someone else: tracked here, and left out of your net worth, budget, tithing and
           every household total.</mat-hint
         >
       </mat-form-field>

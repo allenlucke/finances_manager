@@ -74,7 +74,7 @@ describe('ReportsComponent', () => {
     fixture.detectChanges();
 
     const body = text();
-    expect(body).toContain('1 transaction(s) worth $45.00 out are still uncategorized');
+    expect(body).toContain('1 transaction worth $45.00 out is still uncategorized');
     expect(body.indexOf('still uncategorized')).toBeLessThan(body.indexOf('$3,000.00'));
     expect(body).toContain(`Income, ${year}, Personal`);
     expect(body).toContain('-$180.50');
@@ -158,7 +158,7 @@ describe('ReportsComponent', () => {
     flushYear(review);
     fixture.detectChanges();
 
-    expect(text()).toContain('Shop LLC: $164.00 across 2 transaction(s)');
+    expect(text()).toContain('Shop LLC: $164.00 across 2 transactions');
     expect(text()).toContain('2024: $120.00');
     expect(text()).toContain('not money owed to you');
   });

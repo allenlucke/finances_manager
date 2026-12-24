@@ -225,7 +225,7 @@ describe('OrdersCardComponent', () => {
     answerAll({ '/api/v1/orders': { body: [ticket] } });
     fixture.detectChanges();
 
-    expect(text()).toContain('confirmed — take it to Fidelity');
+    expect(text()).toContain('confirmed, take it to Fidelity');
     expect(button('Confirm')).toBeUndefined();
     button('Mark placed')!.click();
     fixture.detectChanges();

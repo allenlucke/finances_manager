@@ -38,6 +38,12 @@ export const routes: Routes = [
     loadComponent: () => import('./features/accounts/accounts').then((m) => m.AccountsComponent),
   },
   {
+    path: 'accounts/:id',
+    title: 'Account · Finances',
+    canActivate: [signedInGuard],
+    loadComponent: () => import('./features/account/account').then((m) => m.AccountComponent),
+  },
+  {
     path: 'budget',
     title: 'Budget · Finances',
     canActivate: [signedInGuard],
@@ -62,11 +68,13 @@ export const routes: Routes = [
     loadComponent: () => import('./features/trends/trends').then((m) => m.TrendsComponent),
   },
   {
-    path: 'giving',
-    title: 'Giving · Finances',
+    path: 'tithing',
+    title: 'Tithing · Finances',
     canActivate: [signedInGuard],
     loadComponent: () => import('./features/giving/giving').then((m) => m.GivingComponent),
   },
+  // Its address before the owner's word for it was the app's. Bookmarks still work.
+  { path: 'giving', pathMatch: 'full', redirectTo: 'tithing' },
   {
     path: 'cashflow',
     title: 'Cash flow · Finances',

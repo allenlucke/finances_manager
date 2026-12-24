@@ -3,6 +3,7 @@ import { MatButtonModule } from '@angular/material/button';
 import { MatCardModule } from '@angular/material/card';
 import { MatIconModule } from '@angular/material/icon';
 import { ApiClient } from '../../core/api';
+import { counted } from '../../core/words';
 import { LoadState } from '../../core/load-state';
 import { duration, money, shortDate, shortMoment } from '../../core/money';
 import { SystemStatus } from '../../core/models';
@@ -37,9 +38,7 @@ export class SystemStatusComponent {
     rows.push({
       label: 'AI service',
       text:
-        s.aiService === 'ok'
-          ? 'answering'
-          : `${s.aiService} — imports and categorization will fail`,
+        s.aiService === 'ok' ? 'answering' : `${s.aiService}: imports and categorization will fail`,
       state: s.aiService === 'ok' ? 'ok' : 'warn',
     });
     rows.push({
@@ -59,7 +58,7 @@ export class SystemStatusComponent {
     rows.push({
       label: 'Broker',
       text: s.broker.available
-        ? `${s.broker.broker}${s.broker.paper ? ' (paper)' : ' — NOT PAPER'}, trading ${s.tradingEnabled ? 'on' : 'off'}, cap ${money(s.tradingDailyCap)} a day`
+        ? `${s.broker.broker}${s.broker.paper ? ' (paper)' : ' (NOT PAPER)'}, trading ${s.tradingEnabled ? 'on' : 'off'}, cap ${money(s.tradingDailyCap)} a day`
         : `none (${s.broker.detail ?? 'TRADING_BROKER is none'}); trading ${s.tradingEnabled ? 'on' : 'off'}`,
       state: s.broker.available && !s.broker.paper ? 'warn' : s.broker.available ? 'ok' : 'off',
     });
@@ -67,7 +66,7 @@ export class SystemStatusComponent {
       label: 'Daily digest',
       text: s.digestScheduled
         ? s.lastDigest
-          ? `last run ${shortDate(s.lastDigest.forDate)}, ${s.lastDigest.items} item(s), ${s.lastDigest.sent ? 'delivered' : `not delivered: ${s.lastDigest.deliveryError}`}`
+          ? `last run ${shortDate(s.lastDigest.forDate)}, ${counted(s.lastDigest.items, 'item')}, ${s.lastDigest.sent ? 'delivered' : `not delivered: ${s.lastDigest.deliveryError}`}`
           : 'scheduled, has not run yet'
         : 'not scheduled here',
       state: !s.digestScheduled ? 'off' : s.lastDigest && !s.lastDigest.sent ? 'warn' : 'ok',
@@ -83,7 +82,7 @@ export class SystemStatusComponent {
       label: 'Net worth snapshot',
       text: s.lastSnapshot
         ? `last taken ${shortDate(s.lastSnapshot)}`
-        : 'none yet; the first is taken by the housekeeping tick',
+        : 'none yet: the first is taken once an account has a balance',
       state: s.lastSnapshot ? 'ok' : 'warn',
     });
     rows.push({

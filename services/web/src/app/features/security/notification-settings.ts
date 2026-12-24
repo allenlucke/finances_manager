@@ -7,6 +7,7 @@ import { MatInputModule } from '@angular/material/input';
 import { MatSlideToggleModule } from '@angular/material/slide-toggle';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { ApiClient } from '../../core/api';
+import { counted } from '../../core/words';
 import { LoadState } from '../../core/load-state';
 import { DigestSettings } from '../../core/models';
 
@@ -92,7 +93,7 @@ export class NotificationSettingsComponent {
         this.sending.set(false);
         this.notice.set(run.sent ? null : `Not sent: ${run.deliveryError}`);
         if (run.sent) {
-          this.snackBar.open(`Sent ${run.items} item(s) to your phone.`, undefined, {
+          this.snackBar.open(`Sent ${counted(run.items, 'thing')} to your phone.`, undefined, {
             duration: 5000,
           });
         }

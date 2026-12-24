@@ -58,13 +58,13 @@ describe('SystemStatusComponent', () => {
     backend.expectOne('/api/v1/system/status').flush(quiet);
     fixture.detectChanges();
 
-    expect(text()).toContain('unreachable — imports and categorization will fail');
+    expect(text()).toContain('unreachable: imports and categorization will fail');
     expect(text()).toContain("off (MARKET_DATA_PROVIDER is 'none'.)");
     expect(text()).toContain('never since the API started');
     expect(text()).toContain("none (TRADING_BROKER is 'none'.); trading off");
     expect(text()).toContain('scheduled, has not run yet');
     expect(text()).toContain('no channel (NTFY_URL is blank)');
-    expect(text()).toContain('none yet; the first is taken by the housekeeping tick');
+    expect(text()).toContain('none yet: the first is taken once an account has a balance');
     expect(text()).toContain('none live');
     expect(
       (fixture.nativeElement as HTMLElement).querySelectorAll('.sr-only').length,
@@ -101,7 +101,7 @@ describe('SystemStatusComponent', () => {
     expect(text()).toContain('alpaca, polling every 5 minutes');
     expect(text()).toContain('4 quotes from alpaca');
     expect(text()).toContain('alpaca_paper (paper), trading on, cap $1,000.00 a day');
-    expect(text()).toContain('last run Sep 26, 2026, 2 item(s), not delivered: ntfy answered 502');
+    expect(text()).toContain('last run Sep 26, 2026, 2 items, not delivered: ntfy answered 502');
     expect(text()).toContain('last taken Sep 26, 2026');
     expect(text()).toContain('2 live, asked every 1 minute');
   });

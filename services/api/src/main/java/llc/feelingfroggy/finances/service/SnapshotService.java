@@ -23,7 +23,13 @@ public class SnapshotService {
         this.clock = clock;
     }
 
-    /** Writes today's figures from v_net_worth, replacing today's if already taken. */
+    /**
+     * Writes today's figures from v_net_worth, replacing today's if already taken.
+     *
+     * <p>Not before some account has something behind its balance: a holding, a checkpoint or a
+     * row. An account that exists and knows nothing adds up to zero, and a zero kept as history
+     * drew a line from nothing to everything the first time real money was loaded.
+     */
     @Transactional
     public int take(Long userId) {
         LocalDate today = LocalDate.now(clock);
@@ -31,6 +37,8 @@ public class SnapshotService {
             INSERT INTO net_worth_snapshot (user_id, as_of, ledger_entity_id, net_worth, snapshot_accounts)
             SELECT user_id, ?, ledger_entity_id, net_worth, snapshot_accounts
             FROM v_net_worth WHERE user_id = ?
+              AND EXISTS (SELECT 1 FROM v_account_balance b WHERE b.user_id = v_net_worth.user_id
+                          AND (b.balance_source <> 'transactions' OR b.transaction_count > 0))
             ON CONFLICT (user_id, as_of, ledger_entity_id) DO UPDATE
                 SET net_worth = EXCLUDED.net_worth, snapshot_accounts = EXCLUDED.snapshot_accounts,
                     created_at = now()

@@ -1,6 +1,9 @@
 import { signal } from '@angular/core';
 import { Observable } from 'rxjs';
 
+/** How every failed load ends, so each one says what to do about it in the same words. */
+export const RELOAD = 'Reload the page to try again.';
+
 /**
  * Loading, error, or data — three states, distinguished.
  *
@@ -35,7 +38,7 @@ export class LoadState<T> {
       error: () => {
         if (mine !== this.generation) return;
         this.loading.set(false);
-        this.error.set(this.failureMessage);
+        this.error.set(`${this.failureMessage} ${RELOAD}`);
       },
     });
   }

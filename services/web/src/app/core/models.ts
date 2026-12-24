@@ -53,6 +53,42 @@ export interface Account {
   owner: string | null;
 }
 
+/** A balance on record for an account. `manual` is one a person stated. */
+export interface AccountCheckpoint {
+  id: number;
+  asOf: string;
+  balance: number;
+  source: 'import' | 'manual';
+  filename: string | null;
+}
+
+/** A file that touched an account. Both counts zero: it held nothing new. */
+export interface AccountFile {
+  importId: number;
+  filename: string | null;
+  at: string | null;
+  transactions: number;
+  holdings: number;
+}
+
+export interface AccountMonth {
+  month: string;
+  moneyIn: number;
+  moneyOut: number;
+  /** False for the month under way. */
+  complete: boolean;
+}
+
+/** What is behind one account. Every list is newest first; `basis` is the server's sentence. */
+export interface AccountHistory {
+  basis: string;
+  checkpoints: AccountCheckpoint[];
+  files: AccountFile[];
+  months: AccountMonth[];
+  /** Purchases, sales and the like inside an investment account: in neither figure. */
+  insideCount: number;
+}
+
 /** One position in an account's latest snapshot. Market value is a magnitude, never signed. */
 export interface Holding {
   id: number;
@@ -658,6 +694,8 @@ export interface DigestSettings {
   staleAfterDays: number;
   draftWaitHours: number;
   quietWhenEmpty: boolean;
+  /** Whether a push has anywhere to go. How the app was started, not a setting saved here. */
+  notifierConfigured: boolean;
 }
 
 export type ReminderCadence = 'once' | 'weekly' | 'monthly' | 'quarterly' | 'yearly';

@@ -22,19 +22,24 @@ import { MatSnackBar } from '@angular/material/snack-bar';
 import { MatTableModule } from '@angular/material/table';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { Observable } from 'rxjs';
+import { RouterLink } from '@angular/router';
+import { ACCOUNT_TYPES, accountTypeLabel } from '../../core/account-types';
 import { ApiClient } from '../../core/api';
 import { booksLabel } from '../../core/books';
 import { LoadState } from '../../core/load-state';
 import { amountClass, money, shortDate, today } from '../../core/money';
 import { Account, Holding, LedgerEntity, NetWorthRow } from '../../core/models';
 import { BooksCardComponent } from './books-card';
+import { HoldingsTableComponent } from './holdings-table';
 
 /** Accounts and their balances, what each brokerage holds, and the form to add an account. */
 @Component({
   selector: 'app-accounts',
   imports: [
     ReactiveFormsModule,
+    RouterLink,
     BooksCardComponent,
+    HoldingsTableComponent,
     MatCardModule,
     MatTableModule,
     MatCheckboxModule,
@@ -66,25 +71,10 @@ export class AccountsComponent {
   protected readonly booksLabel = booksLabel;
   protected readonly amountClass = amountClass;
 
-  /**
-   * Values mirror the `account_type` CHECK constraint in V2 exactly.
-   *
-   * <p>Lowercase on purpose: the same spelling crosses Postgres, Java, the Python service and this
-   * client. Sending the Java constant name worked only by accident of Jackson's default binding.
-   */
-  protected readonly accountTypes = [
-    { value: 'checking', label: 'Checking' },
-    { value: 'savings', label: 'Savings' },
-    { value: 'credit_card', label: 'Credit card' },
-    { value: 'brokerage', label: 'Brokerage' },
-    { value: 'retirement', label: 'Retirement (401k, IRA)' },
-    { value: 'property', label: 'Property (home, car)' },
-    { value: 'loan', label: 'Loan or mortgage' },
-    { value: 'cash', label: 'Cash' },
-  ];
+  protected readonly accountTypes = ACCOUNT_TYPES;
+  protected readonly typeLabel = accountTypeLabel;
 
   protected readonly columns = ['name', 'type', 'entity', 'balance', 'actions'];
-  protected readonly holdingColumns = ['symbol', 'quantity', 'price', 'value', 'gain'];
 
   protected readonly form = this.forms.nonNullable.group({
     name: ['', [Validators.required, Validators.maxLength(160)]],
@@ -117,10 +107,6 @@ export class AccountsComponent {
 
   protected owes(account: Account): boolean {
     return account.accountType === 'credit_card' || account.accountType === 'loan';
-  }
-
-  protected typeLabel(value: string): string {
-    return this.accountTypes.find((t) => t.value === value)?.label ?? value.replace('_', ' ');
   }
 
   protected edit(account: Account): void {

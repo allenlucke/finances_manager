@@ -59,9 +59,9 @@ test.describe('A family with known totals', () => {
     expect(balanceOf(checking)).toBe(25705.05);
     expect(balanceOf(card)).toBe(-610.99);
 
-    const months = (
-      await get('/reports/monthly-totals?from=2025-07-01&to=2025-12-31')
-    ).filter((m: { ledgerEntityId: number | null }) => m.ledgerEntityId === null);
+    const months = (await get('/reports/monthly-totals?from=2025-07-01&to=2025-12-31')).filter(
+      (m: { ledgerEntityId: number | null }) => m.ledgerEntityId === null,
+    );
     const cents = months.reduce(
       (sum: number, m: { moneyOut: number }) => sum + Math.round(m.moneyOut * 100),
       0,
@@ -77,6 +77,13 @@ test.describe('A family with known totals', () => {
     await expect(page.getByText('$25,094.06').first()).toBeVisible();
     await page.getByRole('button', { name: 'Edit Family card' }).click();
     await expect(page.getByLabel('Amount owed')).toBeVisible();
+
+    // The card's own page: 600.00 owed at the start and 10.99 more since is the 610.99 above.
+    await page.getByRole('link', { name: 'Family card', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'Family card' })).toBeVisible();
+    await expect(page.getByText('-$610.99').first()).toBeVisible();
+    await expect(page.getByText('The 54 transactions since then take off $10.99.')).toBeVisible();
+    await expect(page.getByText('card.csv').first()).toBeVisible();
   });
 });
 
@@ -92,7 +99,9 @@ function sixMonths(): { checking: string; card: string } {
     const bank = (day: number, what: string, memo: string, c: number) => {
       balance += c;
       const [out, into] = c < 0 ? [money(c), ''] : ['', money(c)];
-      checking.unshift(`"${++id}",${d(day)},"${what}","${memo}",${out},${into},"${money(balance)}",,`);
+      checking.unshift(
+        `"${++id}",${d(day)},"${what}","${memo}",${out},${into},"${money(balance)}",,`,
+      );
     };
     const charge = (day: number, what: string, type: string, c: number) =>
       card.unshift(`${d(day)},${d(day)},${what},,${type},${money(c)},`);

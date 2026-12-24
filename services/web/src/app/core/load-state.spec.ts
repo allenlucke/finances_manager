@@ -29,7 +29,7 @@ describe('LoadState', () => {
     // statements that is the worst possible message, and it is the whole reason this class exists.
     const state = new LoadState<number[]>('Could not load accounts.');
     state.run(throwError(() => new Error('boom')));
-    expect(state.error()).toBe('Could not load accounts.');
+    expect(state.error()).toBe('Could not load accounts. Reload the page to try again.');
     expect(state.isEmpty()).toBe(false);
     expect(state.loading()).toBe(false);
   });

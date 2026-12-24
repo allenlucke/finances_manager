@@ -14,6 +14,7 @@ import { MatTableModule } from '@angular/material/table';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { ApiClient } from '../../core/api';
 import { booksLabel } from '../../core/books';
+import { counted } from '../../core/words';
 import { LoadState } from '../../core/load-state';
 import { amountClass, isoDate, money, monthLabel, shortDate } from '../../core/money';
 import { Category, CategoryKind, LedgerEntity, SpendRow, Target } from '../../core/models';
@@ -49,12 +50,15 @@ export class BudgetComponent {
   private readonly snackBar = inject(MatSnackBar);
 
   protected readonly categories = new LoadState<Category[]>('Could not load categories.');
-  protected readonly entities = new LoadState<LedgerEntity[]>('Could not load the sets of books.');
+  protected readonly entities = new LoadState<LedgerEntity[]>(
+    'Could not load the sets of books. A target needs one.',
+  );
   protected readonly targets = new LoadState<Target[]>('Could not load targets.');
   protected readonly spend = new LoadState<SpendRow[]>('Could not load spending history.');
   protected readonly saving = signal(false);
 
   protected readonly money = money;
+  protected readonly counted = counted;
   protected readonly shortDate = shortDate;
   protected readonly booksLabel = booksLabel;
   protected readonly amountClass = amountClass;

@@ -59,7 +59,7 @@ class StrategyTest extends PostgresIntegrationTest {
                     "entry_price":"190.1000","exit_price":"193.0000","pnl":"150.80","return_pct":"1.53",
                     "reason_in":"SMA5 crossed above SMA20","reason_out":"SMA5 crossed below SMA20","same_day":false}],
          "warnings":["These bars are fake: a deterministic random walk from the fake provider. The result says nothing about any market.",
-                     "Only 7 closed trade(s): the statistics are mostly noise.",
+                     "Only 7 closed trades: the statistics are mostly noise.",
                      "Buy and hold returned 8.25% over the same bars; the strategy returned 3.10%."]}
         """;
 
