@@ -123,6 +123,7 @@ export class StudiesCardComponent {
     effect(() => {
       const id = this.runId();
       if (id !== null) this.summary.run(this.api.studySummary(id));
+      else this.summary.clear();
     });
     this.universe.run(this.api.studyUniverse());
     this.check();

@@ -114,16 +114,19 @@ class FinancesClient:
         clean = {k: v for k, v in params.items() if v is not None}
         return self._unwrap(self._client.get(path, params=clean))
 
-    def post(self, path: str, body: dict[str, Any] | None = None) -> Any:
+    def post(
+        self, path: str, body: dict[str, Any] | None = None, timeout: float | None = None
+    ) -> Any:
         clean = {k: v for k, v in (body or {}).items() if v is not None}
-        return self._unwrap(self._client.post(path, json=clean))
+        wait = httpx.USE_CLIENT_DEFAULT if timeout is None else timeout
+        return self._unwrap(self._client.post(path, json=clean, timeout=wait))
 
     def put(self, path: str, body: dict[str, Any] | None = None) -> Any:
         clean = {k: v for k, v in (body or {}).items() if v is not None}
         return self._unwrap(self._client.put(path, json=clean))
 
-    def delete(self, path: str) -> Any:
-        return self._unwrap(self._client.delete(path))
+    def delete(self, path: str, **params: Any) -> Any:
+        return self._unwrap(self._client.delete(path, params=params))
 
     def upload(self, path: str, filename: str, content: bytes, account_id: int | None) -> Any:
         """Posts a statement file as multipart.

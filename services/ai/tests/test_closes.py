@@ -209,7 +209,7 @@ def test_one_unreadable_answer_does_not_stop_the_next_symbol():
 def test_a_slow_second_source_leaves_the_rest_for_later(monkeypatch):
     from finances_ai.market import closes
 
-    ticks = iter([0.0, 1.0, 11.0])
+    ticks = iter([0.0, 0.0, 1.0, 11.0])
     monkeypatch.setattr(closes.clock, "monotonic", lambda: next(ticks))
     quotes, warnings, not_carried = quotes_with_fallback(
         alpaca(), tiingo(FUND), ["VFINX", "FXAIX"], ["VFINX", "FXAIX"]
@@ -758,3 +758,103 @@ def test_the_closes_endpoint_takes_a_crypto_pair(monkeypatch):
         assert (
             client.get("/market/closes", params={**params, "symbol": nonsense}).status_code == 422
         )
+
+
+# ---------- the latest price of a crypto pair ----------
+
+
+def coin(price=2.125, at="2026-12-24T14:59:58.508607832Z", before=2.0) -> dict:
+    return {
+        "dailyBar": {"t": "2026-12-24T06:00:00Z", "c": 9},
+        "latestQuote": {"ap": 3, "bp": 1, "t": at},
+        "latestTrade": {"i": 1, "p": price, "s": 0.05, "t": at, "tks": "B"},
+        "prevDailyBar": {"t": "2026-12-23T06:00:00Z", "c": before},
+    }
+
+
+def test_a_crypto_price_is_its_latest_trade_at_the_moment_it_traded():
+    seen = []
+
+    def answer(request):
+        if "crypto" in request.url.path:
+            return {"snapshots": {"ZZC/USD": coin()}}
+        return {"AAPL": {"latestTrade": {"p": 10.5}}}
+
+    never = tiingo(lambda _: pytest.fail("the second source has no crypto here"))
+    asked = ["AAPL", "ZZC/USD"]
+    quotes, warnings, not_carried = quotes_with_fallback(
+        crypto_alpaca(answer, seen=seen), never, asked, asked
+    )
+    assert (warnings, not_carried) == ([], [])
+    price = quotes[1]
+    assert (price.symbol, price.price, price.previous_close) == (
+        "ZZC/USD",
+        Decimal("2.125"),
+        Decimal("2.0"),
+    )
+    assert price.as_of == datetime(2026, 12, 24, 14, 59, 58, 508607, tzinfo=UTC)
+    # A moment and not a close.
+    assert (price.close_date, price.source) == (None, "alpaca")
+    assert [(r.url.path, r.url.params["symbols"]) for r in seen] == [
+        ("/v2/stocks/snapshots", "AAPL"),
+        ("/v1beta3/crypto/us/snapshots", "ZZC/USD"),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("status", "body", "carried"),
+    [
+        (200, {"snapshots": {}}, False),
+        (400, {"message": "code=400, message=invalid symbol: ZZC/USD"}, False),
+        (400, {"message": "invalid symbol: ZZCUSD"}, False),
+        # Known, and nothing to read a price from.
+        (200, {"snapshots": {"ZZC/USD": coin(price=0)}}, None),
+        (200, {"snapshots": {"ZZC/USD": coin(at="soon")}}, None),
+        (200, {"snapshots": {"ZZC/USD": {}}}, None),
+        # Could not ask.
+        (400, {"message": "bad request"}, None),
+        (403, {"message": "forbidden"}, None),
+        (429, {"message": "too many requests"}, None),
+        (500, {"message": "oops"}, None),
+        (200, {"snapshots": None}, None),
+        (200, {"snapshots": []}, None),
+        (200, [], None),
+    ],
+)
+def test_only_a_clean_no_says_a_pair_is_not_carried(status, body, carried):
+    def handler(request):
+        if "crypto" not in request.url.path:
+            return httpx.Response(200, json={"AAPL": {"latestTrade": {"p": 10.5}}})
+        return httpx.Response(status, json=body)
+
+    provider = AlpacaProvider("k", "s", "https://a.test", transport=httpx.MockTransport(handler))
+    quotes, warnings, not_carried = quotes_with_fallback(provider, None, ["AAPL", "ZZC/USD"], [])
+    # Whatever happens to the coin, the share keeps its price.
+    assert [q.symbol for q in quotes] == ["AAPL"]
+    assert not_carried == (["ZZC/USD"] if carried is False else [])
+    assert len(warnings) == 1 and warnings[0].startswith("ZZC/USD")
+    assert ("no price source carries this" in warnings[0]) == (carried is False)
+
+
+def test_one_invalid_pair_does_not_cost_the_other_its_price():
+    def handler(request):
+        if "ZZX/USD" in request.url.params["symbols"]:
+            return httpx.Response(400, json={"message": "invalid symbol: ZZX/USD"})
+        return httpx.Response(200, json={"snapshots": {"ZZC/USD": coin()}})
+
+    provider = AlpacaProvider("k", "s", "https://a.test", transport=httpx.MockTransport(handler))
+    quotes, _, absent = provider.crypto_quotes(["ZZX/USD", "ZZC/USD"], 10)
+    assert ([q.symbol for q in quotes], absent) == (["ZZC/USD"], ["ZZX/USD"])
+
+
+def test_no_time_left_is_not_a_no():
+    provider = crypto_alpaca(lambda _: pytest.fail("asked with no time left"))
+    with pytest.raises(MarketDataError, match="no time left"):
+        provider.crypto_quotes(["ZZC/USD"], 0)
+
+
+def test_the_quotes_endpoint_takes_a_crypto_pair(monkeypatch):
+    monkeypatch.setenv("MARKET_DATA_PROVIDER", "fake")
+    body = client.get("/market/quotes", params={"symbols": "zzc/usd,AAPL"}).json()
+    assert {q["symbol"] for q in body["quotes"]} == {"ZZC/USD", "AAPL"}
+    assert all(q["close_date"] is None for q in body["quotes"])

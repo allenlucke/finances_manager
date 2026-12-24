@@ -22,6 +22,7 @@ import math
 import os
 import random
 import re
+from collections.abc import Callable
 from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal, InvalidOperation
 from fractions import Fraction
@@ -44,6 +45,8 @@ CENT = Decimal("0.01")
 # When to stop starting requests for one refresh. With a 10 second timeout on the last of them and
 # 10 more for the second source, a refresh stays inside the 30 seconds the API waits.
 SECONDS_FOR_SNAPSHOTS = 8.0
+# The longest one request for crypto prices may take. It is asked for in what the shares left over.
+SECONDS_FOR_ONE_CRYPTO_REQUEST = 5.0
 # A crypto pair as Alpaca and Fidelity both write one: ZZC/USD. The coin's letters alone can be a
 # fund's ticker.
 _CRYPTO = re.compile(r"^[A-Z0-9]{2,10}/[A-Z]{3,4}$")
@@ -72,6 +75,13 @@ class Provider(Protocol):
 
     def quotes(self, symbols: list[str]) -> tuple[list[Quote], list[str]]:
         """Quotes for the symbols it could price, and a warning for each one it could not."""
+
+    def crypto_quotes(
+        self, pairs: list[str], seconds: float
+    ) -> tuple[list[Quote], list[str], list[str]]:
+        """The latest trade of each crypto pair, a warning for each that came without a price, and
+        the pairs it does not have. ``MarketDataError`` when it could not be asked, which says
+        nothing about any of them."""
 
     def bars(self, symbol: str, timeframe: str, start: datetime, end: datetime) -> list[Bar]:
         """OHLCV history for one symbol, oldest first (M7c). Empty when the vendor has none."""
@@ -171,6 +181,12 @@ def _decimal(value: object) -> Decimal | None:
         return None
 
 
+def _price(value: object) -> Decimal | None:
+    """A price somebody could have paid: a number above zero, or nothing."""
+    price = _decimal(value)
+    return price if price is not None and price.is_finite() and price > 0 else None
+
+
 def clean_symbols(symbols: list[str]) -> list[str]:
     seen: list[str] = []
     for symbol in symbols:
@@ -223,6 +239,11 @@ class FakeProvider:
                 )
             )
         return quotes, warnings
+
+    def crypto_quotes(
+        self, pairs: list[str], seconds: float
+    ) -> tuple[list[Quote], list[str], list[str]]:
+        return *self.quotes(pairs), []
 
     @classmethod
     def _lacks(cls, symbol: str) -> bool:
@@ -345,7 +366,7 @@ class AlpacaProvider:
     ) -> None:
         if not key or not secret:
             raise MarketDataError("Alpaca needs ALPACA_API_KEY and ALPACA_API_SECRET")
-        self._feed = feed
+        self.feed = feed
         self._client = httpx.Client(
             base_url=base_url,
             headers={"APCA-API-KEY-ID": key, "APCA-API-SECRET-KEY": secret},
@@ -357,7 +378,8 @@ class AlpacaProvider:
         wanted = clean_symbols(symbols)
         if not wanted:
             return [], []
-        body = self._snapshots(wanted)
+        started = monotonic()
+        body = self._snapshots(wanted, lambda symbols: self._ask(symbols, started), self._read)
 
         quotes: list[Quote] = []
         warnings: list[str] = []
@@ -370,7 +392,12 @@ class AlpacaProvider:
                 quotes.append(quote)
         return quotes, warnings
 
-    def _snapshots(self, wanted: list[str]) -> dict:
+    def _snapshots(
+        self,
+        wanted: list[str],
+        ask: Callable[[list[str]], httpx.Response],
+        read: Callable[[httpx.Response], dict],
+    ) -> dict:
         """The snapshot map for every symbol Alpaca will take.
 
         Seen live on 2026-12-24: 22 symbols, one of them with digits in it, and the whole answer
@@ -379,27 +406,31 @@ class AlpacaProvider:
         dropped and the rest are asked for again; each round drops at least one, so it ends. A
         400 that names nothing is answered by asking one symbol at a time, once.
         """
-        started = monotonic()
         asked = list(wanted)
         while asked:
-            response = self._ask(asked, started)
+            response = ask(asked)
             if response.status_code != 400:
-                return self._read(response)
+                return read(response)
             invalid = self._invalid(response, asked)
             if not invalid:
-                return self._one_by_one(asked, started)
+                return self._one_by_one(asked, ask, read)
             asked = [s for s in asked if s not in invalid]
         return {}
 
-    def _one_by_one(self, asked: list[str], started: float) -> dict:
+    @staticmethod
+    def _one_by_one(
+        asked: list[str],
+        ask: Callable[[list[str]], httpx.Response],
+        read: Callable[[httpx.Response], dict],
+    ) -> dict:
         found: dict = {}
         refused = 0
         for symbol in asked:
-            response = self._ask([symbol], started)
+            response = ask([symbol])
             if response.status_code == 400:
                 refused += 1
             else:
-                found.update(self._read(response))
+                found.update(read(response))
         if refused == len(asked):
             # Not one symbol's fault, so it must not be read as "Alpaca has none of these".
             raise MarketDataError("Alpaca answered 400")
@@ -410,10 +441,85 @@ class AlpacaProvider:
             raise MarketDataError("Alpaca took too long; the next refresh will try again")
         try:
             return self._client.get(
-                "/v2/stocks/snapshots", params={"symbols": ",".join(symbols), "feed": self._feed}
+                "/v2/stocks/snapshots", params={"symbols": ",".join(symbols), "feed": self.feed}
             )
         except httpx.HTTPError as exc:
             raise MarketDataError(f"Alpaca could not be reached ({type(exc).__name__})") from exc
+
+    def crypto_quotes(
+        self, pairs: list[str], seconds: float
+    ) -> tuple[list[Quote], list[str], list[str]]:
+        """``GET /v1beta3/crypto/us/snapshots``
+        (https://docs.alpaca.markets/reference/cryptosnapshots-1).
+
+        The stock address calls a pair invalid, so these are asked for apart, once for all of them.
+        Written from the documentation, not from a live answer. The price is the latest trade and
+        never the day's bar, whose stamp is when the day began and not when anything traded. A pair
+        that is absent from a well-formed answer, or that is called invalid, is one Alpaca does not
+        have. Any other answer is "could not ask".
+        """
+        wanted = clean_symbols(pairs)
+        if not wanted:
+            return [], [], []
+        deadline = monotonic() + seconds
+
+        def ask(symbols: list[str]) -> httpx.Response:
+            left = deadline - monotonic()
+            if left <= 0:
+                raise MarketDataError("there was no time left to ask")
+            try:
+                return self._client.get(
+                    "/v1beta3/crypto/us/snapshots",
+                    params={"symbols": ",".join(symbols)},
+                    timeout=min(left, SECONDS_FOR_ONE_CRYPTO_REQUEST),
+                )
+            except httpx.HTTPError as exc:
+                raise MarketDataError(
+                    f"Alpaca could not be reached ({type(exc).__name__})"
+                ) from exc
+
+        found = self._snapshots(wanted, ask, self._read_crypto)
+        quotes: list[Quote] = []
+        warnings: list[str] = []
+        absent = [pair for pair in wanted if pair not in found]
+        for pair in wanted:
+            if pair in absent:
+                continue
+            quote = self._crypto_quote(pair, found[pair])
+            if quote is None:
+                warnings.append(f"{pair}: Alpaca sent no price that could be read")
+            else:
+                quotes.append(quote)
+        return quotes, warnings, absent
+
+    def _read_crypto(self, response: httpx.Response) -> dict:
+        try:
+            snapshots = self._read(response).get("snapshots")
+        except ValueError as exc:
+            raise MarketDataError("Alpaca answered something that is not a snapshot map") from exc
+        if not isinstance(snapshots, dict):
+            raise MarketDataError("Alpaca answered without a map of crypto prices")
+        return snapshots
+
+    def _crypto_quote(self, pair: str, snapshot: object) -> Quote | None:
+        trade = snapshot.get("latestTrade") if isinstance(snapshot, dict) else None
+        price = _price(trade.get("p")) if isinstance(trade, dict) else None
+        if price is None:
+            return None
+        try:
+            as_of = datetime.fromisoformat(str(trade.get("t")).replace("Z", "+00:00"))
+        except ValueError:
+            return None
+        if as_of.tzinfo is None:
+            return None
+        previous = snapshot.get("prevDailyBar")
+        return Quote(
+            symbol=pair,
+            price=price,
+            previous_close=_price(previous.get("c")) if isinstance(previous, dict) else None,
+            as_of=as_of,
+            source=self.name,
+        )
 
     @staticmethod
     def _read(response: httpx.Response) -> dict:
@@ -434,11 +540,13 @@ class AlpacaProvider:
 
     @staticmethod
     def _invalid(response: httpx.Response, asked: list[str]) -> set[str]:
-        """The symbols a 400 names as invalid: ``{"message": "… invalid symbol: XQ1001"}``."""
+        """The symbols a 400 names as invalid: ``{"message": "… invalid symbol: XQ1001"}``. A
+        crypto pair may be named without its slash."""
         if response.status_code != 400:
             return set()
         _, found, named = response.text.partition("invalid symbol")
-        return set(re.findall(r"[A-Z0-9.\-/]+", named)) & set(asked) if found else set()
+        words = set(re.findall(r"[A-Z0-9.\-/]+", named)) if found else set()
+        return {s for s in asked if words & {s, s.replace("/", "")}}
 
     def closes(self, symbol: str, start: date, end: date) -> list[DailyClose] | None:
         # Unadjusted, where a backtest wants splits smoothed over: this is what a share was worth
@@ -482,7 +590,7 @@ class AlpacaProvider:
                 raise MarketDataError(
                     f"Alpaca could not be reached ({type(exc).__name__})"
                 ) from exc
-            if self._invalid(response, [symbol, symbol.replace("/", "")]):
+            if self._invalid(response, [symbol]):
                 return None
             try:
                 body = self._read(response)
@@ -529,6 +637,8 @@ class AlpacaProvider:
         )
 
     def bars(self, symbol: str, timeframe: str, start: datetime, end: datetime) -> list[Bar]:
+        """The newest bars, for a live strategy. A backtest's history is ``history.backtest_bars``:
+        this feed's own history is short and thin."""
         return self._bars(symbol, timeframe, start, end, adjustment="split") or []
 
     def _bars(
@@ -548,7 +658,7 @@ class AlpacaProvider:
             "end": end.astimezone(UTC).isoformat().replace("+00:00", "Z"),
             "limit": 10_000,
             "adjustment": adjustment,
-            "feed": self._feed,
+            "feed": self.feed,
             "sort": "asc",
         }
         out: list[Bar] = []
@@ -582,11 +692,13 @@ class AlpacaProvider:
 
     @staticmethod
     def _bar(raw: dict) -> Bar | None:
+        """One bar, or None when it has no usable price. A zero in one of the four prices used to
+        be an unhandled error, which failed the whole request without a word."""
         try:
             ts = datetime.fromisoformat(str(raw.get("t")).replace("Z", "+00:00"))
         except ValueError:
             return None
-        o, h, lo, c = (_decimal(raw.get(k)) for k in ("o", "h", "l", "c"))
+        o, h, lo, c = (_price(raw.get(k)) for k in ("o", "h", "l", "c"))
         if None in (o, h, lo, c):
             return None
         return Bar(ts=ts, open=o, high=h, low=lo, close=c, volume=int(raw.get("v") or 0))
@@ -595,7 +707,7 @@ class AlpacaProvider:
         trade = snapshot.get("latestTrade") or {}
         daily = snapshot.get("dailyBar") or {}
         previous = snapshot.get("prevDailyBar") or {}
-        price = _decimal(trade.get("p")) or _decimal(daily.get("c"))
+        price = _price(trade.get("p")) or _price(daily.get("c"))
         if price is None:
             return None
         stamp = trade.get("t") or daily.get("t")

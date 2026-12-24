@@ -380,6 +380,12 @@ stored at all. The named symbol is dropped, the rest are asked for again, and wh
 the same way as anything else the first source lacks. With no second source, its no is the answer
 until one is added.
 
+*Crypto has an address of its own* (`/v1beta3/crypto/us/snapshots`), so a held pair is asked for
+apart from the shares and shown at the moment it last traded. Trouble there is a warning and costs
+the shares nothing. The second source has no crypto, so a pair never spends one of its requests, and
+only a clean no from Alpaca is a no. Like every quote it is not money: balances and net worth keep
+the figure from the positions file.
+
 *Daily closes for a range* (`GET /market/closes` in the AI service) are there for a later release to
 price past holdings with. (Used since the same day: see the addendum to D-21.)
 
@@ -438,6 +444,28 @@ decimals, and whether it is bigger than its cost is the whole question.
 after seeing how it did would be choosing the result.
 
 They cannot be switched on live: the live feed has almost no trading outside regular hours.
+
+**Addendum: what a backtest reads, and what it says when it cannot run (2026-12-24).** Ten years of
+daily bars came back as six, because an ordinary backtest read the live feed (IEX), whose history is
+short. *Every backtest now reads the consolidated history the studies read*, whatever `ALPACA_FEED`
+says. A day is asked for once its evening is over, so the 15 minutes the free plan refuses never are.
+Live quotes and live strategies stay on the configured feed, and the result says that their signals
+can differ. Prices that begin late or end early are named in the warnings.
+
+*Dividends are on both sides.* The bars were adjusted for splits only, so neither the rule nor buy
+and hold was paid a dividend. Now both are, and the warnings say so. Results kept from before are not
+changed, so the two are not comparable.
+
+*Only the regular session is used.* The consolidated feed has a lot of thin trading before and after
+hours. An ordinary rule was never meant for it, and the yearly figures assume a regular day.
+
+*A refusal is always a sentence.* The service's own request checks answered with a list, and a crash
+with no reason at all, and both reached the person as "refused the request". The first is worded now.
+The second is called a failure of the service, because it is not the person's doing. A bar with a
+zero for a price was one such crash: it is left out and counted.
+
+*A study can be removed whole.* The caller says back the rule and the number of symbols, and a
+mismatch removes nothing.
 
 ### D-20 — The app speaks up: one list, said once a day
 *Decided 2026-09-26 with Allen, who asked whether there were reminders. There were not.*

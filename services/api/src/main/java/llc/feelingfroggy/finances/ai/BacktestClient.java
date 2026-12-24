@@ -89,13 +89,23 @@ public class BacktestClient {
             if (e.getStatusCode().value() == 503) {
                 throw new MarketDataClient.MarketDataOff(detail == null ? "Market data is not configured." : detail);
             }
-            throw new AiServiceClient.AiServiceException(
-                detail == null ? "The strategy service refused the request." : detail, e);
+            throw new AiServiceClient.AiServiceException(detail == null ? unexplained(e) : detail, e);
         } catch (AiServiceClient.AiServiceException | MarketDataClient.MarketDataOff e) {
             throw e;
         } catch (Exception e) {
             throw new AiServiceClient.AiServiceException("The strategy service could not be reached.", e);
         }
+    }
+
+    /**
+     * The service words every refusal it means to make, so no words is news in itself. "Refused the
+     * request" used to be said here for a crash as well, and sent the reader to check their own input.
+     */
+    private static String unexplained(RestClientResponseException e) {
+        int status = e.getStatusCode().value();
+        return e.getStatusCode().is5xxServerError()
+            ? "The strategy service broke while working on this (" + status + "). Its log says why."
+            : "The strategy service refused this and did not say why (" + status + ").";
     }
 
     /** One thing a "choice" parameter may be. */

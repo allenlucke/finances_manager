@@ -9,9 +9,10 @@ from __future__ import annotations
 import logging
 import os
 from contextlib import asynccontextmanager
-from datetime import UTC, date, datetime, time, timedelta
+from datetime import UTC, date, datetime, timedelta
 
 from fastapi import FastAPI, File, HTTPException, Query, UploadFile
+from fastapi.exceptions import RequestValidationError
 
 from finances_ai import __version__
 from finances_ai.categorize import categorize
@@ -34,6 +35,7 @@ from finances_ai.market import (
     MarketDataError,
     MarketDataUnavailable,
     StrategyError,
+    backtest_bars,
     broker_from_env,
     catalog_entry,
     daily_closes,
@@ -63,6 +65,7 @@ from finances_ai.models import (
     QuotesResponse,
     StrategyInfo,
 )
+from finances_ai.refusals import explain_backtest_refusal
 from finances_ai.studies_api import router as studies_router
 
 logger = logging.getLogger(__name__)
@@ -87,6 +90,7 @@ app = FastAPI(
 
 
 app.include_router(studies_router)
+app.add_exception_handler(RequestValidationError, explain_backtest_refusal)
 
 
 def _unavailable_without_secret(exc: AccountKeySecretMissing) -> HTTPException:
@@ -414,22 +418,22 @@ def backtest_endpoint(request: BacktestRequest) -> BacktestResult:
             detail=f"{info.label} is an intraday strategy; choose a timeframe under a day.",
         )
     provider = _provider_or_refuse()
-    start = datetime.combine(request.start, time.min, UTC)
-    end = datetime.combine(request.end, time.max, UTC)
     try:
-        bars = provider.bars(request.symbol, request.timeframe, start, end)
+        history = backtest_bars(
+            provider, request.symbol, request.timeframe, request.start, request.end
+        )
     except MarketDataError as exc:
         logger.warning("bars: %s", exc)
         raise HTTPException(status_code=502, detail=str(exc)) from exc
     try:
-        result = run_backtest(request, bars, provider.name)
+        result = run_backtest(request, history.bars, provider.name, history.notes)
     except (BacktestError, StrategyError) as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     logger.info(
         "backtest provider=%s strategy=%s bars=%d trades=%d",
         provider.name,
         request.strategy,
-        len(bars),
+        len(history.bars),
         result.metrics.trades,
     )
     return result

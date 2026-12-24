@@ -10,7 +10,6 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.regex.Pattern;
 import llc.feelingfroggy.finances.ai.MarketDataClient;
 import llc.feelingfroggy.finances.ai.MarketDataClient.QuotesResponse;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -26,6 +25,9 @@ import org.springframework.transaction.annotation.Transactional;
  * Its prices are daily closes, so asking four times a day is plenty. Six funds are 24 requests a
  * day and never more than 6 in an hour. {@link #PER_HOUR} holds whatever is held: each symbol is
  * asked at most once in any hour, so the symbols asked in the last hour are the requests spent.
+ *
+ * <p>A crypto pair is the first source's alone. It never goes to the second and never spends one of
+ * its requests, and the first source's no about it is the whole answer.
  */
 @Service
 public class PriceLookupService {
@@ -36,9 +38,6 @@ public class PriceLookupService {
     static final Duration AFTER_TRADE = Duration.ofDays(7);
     static final int PER_REFRESH = 10;
     static final int PER_HOUR = 40;
-
-    /** What a vendor can be asked about. A positions file can name a holding anything at all. */
-    private static final Pattern TICKER = Pattern.compile("^[A-Z0-9][A-Z0-9.\\-]{0,15}$");
 
     private final MarketDataClient marketData;
     private final JdbcTemplate jdbc;
@@ -73,7 +72,7 @@ public class PriceLookupService {
             rs -> {
                 known.put(rs.getString("symbol"), new Known(rs.getString("outcome"),
                     rs.getObject("ask_again_at", OffsetDateTime.class).toInstant(),
-                    rs.getBoolean("second_asked")));
+                    rs.getBoolean("second_asked") || Symbols.crypto(rs.getString("symbol"))));
             },
             userId);
         int allowance = Math.min(PER_REFRESH, leftThisHour(now));
@@ -91,11 +90,11 @@ public class PriceLookupService {
             boolean due = row == null || !now.isBefore(row.askAgainAt())
                 || (secondIsNews && "none".equals(row.outcome()) && !row.secondAsked());
             boolean settled = row != null && ("close".equals(row.outcome()) || "none".equals(row.outcome()));
-            if (!TICKER.matcher(symbol).matches() || (settled && !due)) {
+            if (!Symbols.askable(symbol) || (settled && !due)) {
                 continue;
             }
             ask.add(symbol);
-            if (due && second.size() < allowance) {
+            if (due && !Symbols.crypto(symbol) && second.size() < allowance) {
                 second.add(symbol);
             }
         }
@@ -134,7 +133,7 @@ public class PriceLookupService {
         }
         var notCarried = new HashSet<>(response.safeNotCarried());
         for (String symbol : notCarried) {
-            none(userId, symbol, now, response.secondSource() != null);
+            none(userId, symbol, now, response.secondSource() != null && !Symbols.crypto(symbol));
         }
         if (response.secondSource() != null) {
             for (String symbol : plan.second()) {
@@ -149,7 +148,7 @@ public class PriceLookupService {
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void recordUnaskable(Long userId, List<String> symbols) {
         for (String symbol : symbols) {
-            if (!TICKER.matcher(symbol).matches()) {
+            if (!Symbols.askable(symbol)) {
                 jdbc.update("""
                     INSERT INTO price_lookup (user_id, security_id, outcome, misses, ask_again_at)
                     SELECT user_id, id, 'none', 1, ? FROM security WHERE user_id = ? AND symbol = ?

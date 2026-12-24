@@ -316,6 +316,28 @@ describe('StrategiesComponent', () => {
     expect(component['saveForm'].controls.name.value).toBe('Moving-average crossover on AAPL');
   });
 
+  it('a refused backtest says why, and nothing is said once one runs', () => {
+    answerAll();
+    fixture.detectChanges();
+    component['form'].patchValue({ symbol: 't' });
+    fixture.detectChanges();
+    const why = 'Only 12 bars for T at 1Day; Moving-average crossover needs at least 33.';
+    expect(text()).not.toContain(why);
+
+    button('Run backtest')!.click();
+    backend
+      .expectOne('/api/v1/backtests')
+      .flush({ detail: why }, { status: 422, statusText: 'Unprocessable' });
+    fixture.detectChanges();
+    expect(text()).toContain(why);
+
+    button('Run backtest')!.click();
+    backend.expectOne((r) => r.url === '/api/v1/backtests' && r.method === 'POST').flush(run);
+    backend.expectOne((r) => r.url === '/api/v1/backtests' && r.method === 'GET').flush([run]);
+    fixture.detectChanges();
+    expect(text()).not.toContain(why);
+  });
+
   it('a saved strategy reads as off or proposing, with its last word; switching it on is a PUT', () => {
     answerAll({ '/api/v1/strategies': { body: [saved] } });
     fixture.detectChanges();
@@ -404,5 +426,101 @@ describe('StrategiesComponent', () => {
     fixture.detectChanges();
     expect(text()).not.toContain('can be studied but not switched on');
     expect(button('Save strategy')).toBeDefined();
+  });
+
+  describe('removing a study', () => {
+    const dip = {
+      kind: 'ibs_dip',
+      label: 'Buy the dip',
+      description: 'Late in the day.',
+      intraday: true,
+      study: true,
+      params: [],
+    };
+    const studied = { ...run, id: 9, kind: 'ibs_dip', params: { threshold: '0.2' } };
+    const other = { ...studied, id: 8, symbol: 'MSFT' };
+    const summary = {
+      kind: 'ibs_dip',
+      rule: 'Buy late.',
+      provider: 'alpaca',
+      warnings: [],
+      whole: { madeMoney: 0, beatHold: 0, beatEveryDay: null, symbols: 50 },
+      inSample: null,
+      outOfSample: null,
+      years: [],
+      readings: [],
+      // More than the two runs the list on this screen happens to hold.
+      symbols: Array.from({ length: 50 }, (_, i) => ({
+        symbol: `S${i}`,
+        runId: i,
+        trades: 0,
+        avgGrossPct: null,
+        avgCostPct: null,
+        avgNetPct: null,
+        heldOutAvgNetPct: null,
+        totalReturnPct: 0,
+        benchmarkReturnPct: 0,
+      })),
+    };
+    const question = 'Remove the study of Buy the dip (threshold 0.2) on 50 symbols?';
+    const removeButton = () =>
+      element().querySelector<HTMLButtonElement>('[aria-label="Remove the study of Buy the dip"]');
+
+    beforeEach(() => {
+      answerAll({
+        '/api/v1/strategies/catalog': { body: [...catalog, dip] },
+        '/api/v1/backtests': { body: [studied, other, run] },
+      });
+      fixture.detectChanges();
+      backend.expectOne('/api/v1/studies/universe').flush(null);
+      backend.expectOne('/api/v1/studies/current').flush(null);
+      backend.expectOne('/api/v1/studies/summary/9').flush(summary);
+      fixture.detectChanges();
+      expect(text()).toContain('50 symbols together');
+      expect(text()).not.toContain('Remove the study of');
+      removeButton()!.click();
+      backend.expectOne('/api/v1/studies/summary/9').flush(summary);
+      fixture.detectChanges();
+    });
+
+    it('names the strategy and the number of symbols, and removes nothing until told to', () => {
+      expect(text()).toContain(question);
+      expect(text()).toContain('this cannot be undone');
+      button('Keep it')!.click();
+      fixture.detectChanges();
+      expect(text()).not.toContain(question);
+      expect(element().querySelector('[aria-label="Remove backtest 3"]')).not.toBeNull();
+    });
+
+    it('removes it whole, with the result on show and the comparison', () => {
+      component['shown'].set(other);
+      fixture.detectChanges();
+      backend.expectOne('/api/v1/studies/summary/8').flush(summary);
+      button('Remove the study')!.click();
+      const request = backend.expectOne((r) => r.url === '/api/v1/studies/9');
+      expect(request.request.method).toBe('DELETE');
+      expect(request.request.params.toString()).toBe('kind=ibs_dip&symbols=50');
+      request.flush(null);
+      backend.expectOne((r) => r.url === '/api/v1/backtests').flush([run]);
+      fixture.detectChanges();
+      expect(text()).not.toContain(question);
+      expect(text()).not.toContain('50 symbols together');
+      expect(component['shown']()).toBeNull();
+      expect(removeButton()).toBeNull();
+      expect(text()).not.toContain('still running');
+    });
+
+    it('a refusal is said in its own words', () => {
+      button('Remove the study')!.click();
+      backend
+        .expectOne((r) => r.url === '/api/v1/studies/9')
+        .flush(
+          { detail: 'That study is still running. Stop it first.' },
+          { status: 422, statusText: 'Unprocessable' },
+        );
+      fixture.detectChanges();
+      expect(text()).toContain('That study is still running. Stop it first.');
+      expect(removeButton()).not.toBeNull();
+    });
   });
 });

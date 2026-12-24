@@ -1,10 +1,14 @@
-"""Extended-hours history for a day study, a page at a time (D-19).
+"""Price history for studies and backtests (D-19).
 
 ``provider.bars`` returns a list, on whichever feed live quotes use. Neither suits a study. Years
 of bars should not sit in memory, and the free plan's IEX feed has almost no trades outside regular
 hours, so a rule about after-hours trading would find nothing and look like a rule that never
 fires. This asks Alpaca for the consolidated ``sip`` feed whatever ``ALPACA_FEED`` says. The free
-plan has it for everything but the last 15 minutes.
+plan has it for everything but the last 15 minutes, and a day is asked for only once its evening is
+over, so those minutes never are.
+
+An ordinary backtest reads the same history (``backtest_bars``). The IEX feed's begins years later
+and holds a fraction of the trading. Live quotes and live strategies stay on the configured feed.
 
 Bars come adjusted for splits, dividends and spin-offs (``adjustment=all``). An overnight move
 across a split is then a move and not a halving, and a holding is paid its dividends, on both
@@ -16,15 +20,23 @@ from __future__ import annotations
 import random
 import time as clock
 from collections.abc import Callable, Iterator
+from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal
 from typing import Protocol
 
 import httpx
 
-from finances_ai.market.provider import AlpacaProvider, FakeProvider, MarketDataError, Provider
+from finances_ai.market.provider import (
+    TIMEFRAME_MINUTES,
+    AlpacaProvider,
+    FakeProvider,
+    MarketDataError,
+    Provider,
+)
 from finances_ai.market.sessions import CLOSE_MINUTE, OPEN_MINUTE, close_minute, moment
 from finances_ai.market.strategies import NEW_YORK
+from finances_ai.market.trading_days import is_trading_day
 from finances_ai.models import Bar
 
 SPACING = {"1Min": 1, "5Min": 5, "15Min": 15}
@@ -34,6 +46,8 @@ CENT = Decimal("0.01")
 # One symbol's budget. The API waits ten minutes for a study, so this gives up first, with a
 # sentence, instead of being cut off without one.
 SECONDS_PER_SYMBOL = 480.0
+# The API waits two minutes for a backtest, and the last request may take 30 seconds.
+SECONDS_PER_BACKTEST = 85.0
 LONGEST_WAIT = 60.0
 TRIES = 4
 
@@ -41,6 +55,8 @@ TRIES = 4
 class History(Protocol):
     name: str
     requests: int
+    # Bars that came without a usable price, and were left out.
+    unreadable: int
 
     def pages(self, symbol: str, timeframe: str, start: date, end: date) -> Iterator[list[Bar]]:
         """Bars from 4:00 am to 8:00 pm New York time, oldest first, a page at a time."""
@@ -64,6 +80,7 @@ class FakeHistory:
     def __init__(self, provider: FakeProvider) -> None:
         self.name = provider.name
         self.requests = 0
+        self.unreadable = 0
         self._provider = provider
 
     def pages(self, symbol: str, timeframe: str, start: date, end: date) -> Iterator[list[Bar]]:
@@ -111,16 +128,21 @@ class AlpacaHistory:
         sleep: Callable[[float], None] = clock.sleep,
         elapsed: Callable[[], float] = clock.monotonic,
         now: Callable[[], datetime] = lambda: datetime.now(UTC),
+        seconds: float = SECONDS_PER_SYMBOL,
+        advice: str = "Ask for fewer years, or for 15Min bars",
     ) -> None:
         self.name = provider.name
         self.requests = 0
+        self.unreadable = 0
+        self._seconds = seconds
+        self._advice = advice
         self._provider = provider
         self._sleep = sleep
         self._elapsed = elapsed
-        self._now = now
+        self.now = now
 
     def pages(self, symbol: str, timeframe: str, start: date, end: date) -> Iterator[list[Bar]]:
-        end = min(end, last_finished_day(self._now()))
+        end = min(end, last_finished_day(self.now()))
         if end < start:
             return
         params: dict[str, str | int] = {
@@ -132,11 +154,13 @@ class AlpacaHistory:
             "feed": "sip",
             "sort": "asc",
         }
-        deadline = self._elapsed() + SECONDS_PER_SYMBOL
+        deadline = self._elapsed() + self._seconds
         reached: datetime | None = None
         while True:
             body = self._page(symbol, params, deadline, reached)
-            bars = [b for raw in body.get("bars") or [] if (b := AlpacaProvider._bar(raw))]
+            rows = body.get("bars") or []
+            bars = [b for raw in rows if (b := AlpacaProvider._bar(raw))]
+            self.unreadable += len(rows) - len(bars)
             if bars:
                 reached = bars[-1].ts
                 yield bars
@@ -151,10 +175,7 @@ class AlpacaHistory:
         failures = 0
         while True:
             if self._elapsed() > deadline:
-                raise MarketDataError(
-                    f"Reading the bars took longer than {SECONDS_PER_SYMBOL / 60:.0f} minutes, so "
-                    f"it was stopped{self._far(reached)}. Ask for fewer years, or for 15Min bars"
-                )
+                raise self._too_long(reached)
             self.requests += 1
             wait = 2.0
             try:
@@ -169,7 +190,10 @@ class AlpacaHistory:
                 if response.status_code == 429:
                     # Not a failure: the plan allows so many requests a minute, and the minute
                     # passes. The deadline is what bounds this.
-                    self._sleep(self._until_reset(response))
+                    pause = self._until_reset(response)
+                    if self._elapsed() + pause > deadline:
+                        raise self._too_long(reached)
+                    self._sleep(pause)
                     continue
                 if AlpacaProvider._invalid(response, [symbol]):
                     return {}
@@ -180,6 +204,17 @@ class AlpacaHistory:
             if failures >= TRIES:
                 raise MarketDataError(f"{trouble}, {TRIES} times running{self._far(reached)}")
             self._sleep(wait * failures)
+
+    def _too_long(self, reached: datetime | None) -> MarketDataError:
+        limit = (
+            f"{self._seconds / 60:.0f} minutes"
+            if self._seconds >= 120
+            else f"{self._seconds:.0f} seconds"
+        )
+        return MarketDataError(
+            f"Reading the bars took longer than {limit}, so it was stopped{self._far(reached)}. "
+            f"{self._advice}"
+        )
 
     def _read(self, response: httpx.Response, reached: datetime | None) -> dict:
         try:
@@ -197,7 +232,7 @@ class AlpacaHistory:
             reset = float(response.headers.get("X-RateLimit-Reset", ""))
         except ValueError:
             return 15.0
-        return min(max(reset - self._now().timestamp(), 1.0), LONGEST_WAIT)
+        return min(max(reset - self.now().timestamp(), 1.0), LONGEST_WAIT)
 
     @staticmethod
     def _said(response: httpx.Response) -> str:
@@ -226,3 +261,98 @@ def history_for(provider: Provider) -> History:
     if isinstance(provider, FakeProvider):
         return FakeHistory(provider)
     raise MarketDataError(f"The {provider.name} provider has no extended-hours history")
+
+
+# --- an ordinary backtest ------------------------------------------------------------------------
+
+
+@dataclass
+class BacktestBars:
+    """The bars a backtest runs on, and what a person should know about them."""
+
+    bars: list[Bar]
+    notes: list[str] = field(default_factory=list)
+
+
+def backtest_bars(
+    provider: Provider,
+    symbol: str,
+    timeframe: str,
+    start: date,
+    end: date,
+    history: AlpacaHistory | None = None,
+) -> BacktestBars:
+    """One symbol's bars for the days asked for, oldest first. ``history`` is for tests."""
+    if not isinstance(provider, AlpacaProvider):
+        bars = provider.bars(
+            symbol,
+            timeframe,
+            datetime.combine(start, time.min, UTC),
+            datetime.combine(end, time.max, UTC),
+        )
+        return BacktestBars(bars, cut_short(bars, start, end))
+
+    history = history or AlpacaHistory(
+        provider, seconds=SECONDS_PER_BACKTEST, advice="Ask for fewer years, or for longer bars"
+    )
+    bars = [bar for page in history.pages(symbol, timeframe, start, end) for bar in page]
+    minutes = TIMEFRAME_MINUTES[timeframe]
+    if minutes is not None:
+        bars = [bar for bar in bars if _in_session(bar, minutes)]
+    notes = cut_short(bars, start, end)
+    if end > (finished := last_finished_day(history.now())) and is_trading_day(
+        finished + timedelta(days=1)
+    ):
+        notes.append("A day is tested only once its evening is over, so today is left out.")
+    notes += left_out(history)
+    notes.append(
+        "Prices are from all US exchanges, adjusted for splits, dividends and spin-offs. So "
+        "dividends are counted for the strategy and for buy and hold alike, and an old price is "
+        "not what a share sold for that day."
+    )
+    if minutes is not None:
+        notes.append("Only bars from regular trading hours are used.")
+    if provider.feed != "sip":
+        notes.append(
+            f"Switched on live, this rule reads the smaller {provider.feed.upper()} feed, so its "
+            "signals can differ from these."
+        )
+    return BacktestBars(bars, notes)
+
+
+def left_out(history: History) -> list[str]:
+    n = history.unreadable
+    if n == 0:
+        return []
+    if n == 1:
+        return ["1 bar had no usable price and was left out."]
+    return [f"{n} bars had no usable price and were left out."]
+
+
+def _in_session(bar: Bar, minutes: int) -> bool:
+    """Whether any of a bar is in the regular session. An hourly bar begins on the hour, so the one
+    from 9:00 am is the one that holds the open."""
+    local = bar.ts.astimezone(NEW_YORK)
+    began = local.hour * 60 + local.minute
+    return began + minutes > OPEN_MINUTE and began < close_minute(local.date())
+
+
+def cut_short(bars: list[Bar], start: date, end: date) -> list[str]:
+    """What to say when the prices do not reach both ends of the days asked for."""
+    if not bars:
+        return []
+    first, last = (bar.ts.astimezone(NEW_YORK).date() for bar in (bars[0], bars[-1]))
+    while start < first and not is_trading_day(start):
+        start += timedelta(days=1)
+    while end > last and not is_trading_day(end):
+        end -= timedelta(days=1)
+    notes = []
+    if first > start:
+        notes.append(f"Prices begin on {_said_day(first)}. Nothing before that was tested.")
+    if last < end:
+        notes.append(f"Prices end on {_said_day(last)}. Nothing after that was tested.")
+    return notes
+
+
+def _said_day(day: date) -> str:
+    return f"{day:%b} {day.day}, {day.year}"

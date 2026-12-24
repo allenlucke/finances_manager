@@ -1,4 +1,4 @@
-import { Component, computed, inject, signal } from '@angular/core';
+import { Component, ElementRef, computed, effect, inject, signal, viewChild } from '@angular/core';
 import {
   FormBuilder,
   FormControl,
@@ -79,6 +79,11 @@ export class StrategiesComponent {
   protected readonly shown = signal<BacktestRun | null>(null);
   protected readonly outcomes = signal<StrategyOutcome[] | null>(null);
   protected readonly saving = signal(false);
+  /** The study somebody asked to remove, with its symbols as the server counts them. */
+  protected readonly removing = signal<{ run: BacktestRun; symbols: number } | null>(null);
+  protected readonly removeNotice = signal<string | null>(null);
+  protected readonly removeBusy = signal(false);
+  private readonly removePanel = viewChild<ElementRef<HTMLElement>>('removePanel');
 
   protected readonly money = money;
   protected readonly counted = counted;
@@ -124,20 +129,7 @@ export class StrategiesComponent {
     const seen = new Map<string, { run: BacktestRun; symbols: Set<string> }>();
     const lines: { run: BacktestRun; symbols: Set<string> }[] = [];
     for (const run of this.runs.value() ?? []) {
-      const question = this.isStudy(run)
-        ? JSON.stringify([
-            run.provider,
-            run.kind,
-            Object.entries(run.params).sort(),
-            run.timeframe,
-            run.start,
-            run.end,
-            run.initialCash,
-            run.slippageBps,
-            run.commission,
-            run.outOfSampleFraction,
-          ])
-        : `run ${run.id}`;
+      const question = this.isStudy(run) ? this.question(run) : `run ${run.id}`;
       const line = seen.get(question);
       if (line) {
         line.symbols.add(run.symbol);
@@ -167,6 +159,8 @@ export class StrategiesComponent {
   constructor() {
     this.reload();
     this.form.controls.kind.valueChanges.subscribe((kind) => this.chooseKind(kind));
+    // The question opens above a list that can be long, so it is brought to the person.
+    effect(() => this.removePanel()?.nativeElement.focus());
   }
 
   protected reload(): void {
@@ -246,6 +240,22 @@ export class StrategiesComponent {
     return this.studies().some((c) => c.kind === run.kind);
   }
 
+  /** What a study asked. Runs with the same one are the same study, whatever their symbol. */
+  private question(run: BacktestRun): string {
+    return JSON.stringify([
+      run.provider,
+      run.kind,
+      Object.entries(run.params).sort(),
+      run.timeframe,
+      run.start,
+      run.end,
+      run.initialCash,
+      run.slippageBps,
+      run.commission,
+      run.outOfSampleFraction,
+    ]);
+  }
+
   protected show(run: Pick<BacktestRun, 'id'>): void {
     this.api.backtest(run.id).subscribe({
       next: (full) => {
@@ -268,6 +278,41 @@ export class StrategiesComponent {
         this.reloadRuns();
       },
       error: () => this.notice.set('Could not remove that backtest.'),
+    });
+  }
+
+  /**
+   * Asks before removing a study. The list here holds only the newest runs, so the number of
+   * symbols comes from the server.
+   */
+  protected askToRemoveStudy(run: BacktestRun): void {
+    this.removeNotice.set(null);
+    this.removing.set(null);
+    this.api.studySummary(run.id).subscribe({
+      next: (summary) => this.removing.set({ run, symbols: summary.symbols.length }),
+      error: (error: Detail) =>
+        this.removeNotice.set(error?.error?.detail || 'Could not look up that study.'),
+    });
+  }
+
+  protected removeStudy(): void {
+    const asked = this.removing();
+    if (!asked || this.removeBusy()) return;
+    this.removeBusy.set(true);
+    this.api.deleteStudy(asked.run.id, asked.run.kind, asked.symbols).subscribe({
+      next: () => {
+        this.removeBusy.set(false);
+        this.removing.set(null);
+        this.removeNotice.set(null);
+        const shown = this.shown();
+        if (shown && this.question(shown) === this.question(asked.run)) this.shown.set(null);
+        this.reloadRuns();
+      },
+      error: (error: Detail) => {
+        this.removeBusy.set(false);
+        this.removing.set(null);
+        this.removeNotice.set(error?.error?.detail || 'Could not remove that study.');
+      },
     });
   }
 

@@ -1,5 +1,6 @@
 package llc.feelingfroggy.finances.service;
 
+import java.math.RoundingMode;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -158,6 +159,11 @@ public class MarketService {
             }
             if (wire.price() == null || wire.price().signum() <= 0 || wire.asOf() == null) {
                 warnings.add(wire.symbol() + ": the provider sent no usable price");
+                continue;
+            }
+            if (wire.price().setScale(6, RoundingMode.HALF_UP).signum() == 0) {
+                // Six places are kept. A coin can trade below that, and a zero would fail the refresh.
+                warnings.add(wire.symbol() + ": its price is too small to keep");
                 continue;
             }
             var known = quotes.findBySecurityIdAndAsOf(security.get().getId(), wire.asOf());

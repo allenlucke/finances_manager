@@ -167,6 +167,13 @@ Z99990002,Example exchange,SPAXX**,MONEY MARKET,,,$890.00,,Cash
     );
     await call('post', '/market/quotes/refresh', { data: {} });
 
+    // The coin has a price for now, at a moment, and the account is still worth what its file says.
+    const coin = (await call('get', '/market/holdings')).body.find(
+      (h: { symbol: string }) => h.symbol === 'ZZC/USD',
+    );
+    expect(coin.liveValue).toBeGreaterThan(0);
+    expect([coin.quoteCloseDate, coin.noPriceNote]).toEqual([null, null]);
+
     const history = (await call('get', '/reports/net-worth/worked-history')).body;
     expect(history.fillingIn).toBeNull();
     expect(history.investments.startsOn).toBe('2026-06-01');

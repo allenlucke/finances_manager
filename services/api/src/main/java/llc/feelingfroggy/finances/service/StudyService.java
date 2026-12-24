@@ -147,6 +147,34 @@ public class StudyService {
         return StudySummary.of(runs.findSameQuestion(userId, like));
     }
 
+    /**
+     * Removes every kept run of one study, earlier runs of the same symbol included. The rule and
+     * the number of symbols are said back by the caller and have to be right: this is hours of
+     * asking, and it cannot be undone.
+     */
+    public synchronized void delete(Long userId, Long runId, String kind, int symbols) {
+        BacktestRun like = runs.findForUser(runId, userId)
+            .orElseThrow(() -> new DomainRuleViolation("No such backtest"));
+        var same = runs.findSameQuestion(userId, like);
+        // Refuses an ordinary backtest, in words.
+        int kept = StudySummary.of(same).symbols().size();
+        if (job != null && "running".equals(job.state) && job.userId.equals(userId) && asks(job.request, like)) {
+            throw new DomainRuleViolation("That study is still running. Stop it first.");
+        }
+        if (!like.getKind().equals(kind) || kept != symbols) {
+            throw new DomainRuleViolation("That study is " + like.getKind() + " on " + kept
+                + (kept == 1 ? " symbol" : " symbols") + ", which is not what was confirmed. Nothing was removed.");
+        }
+        runs.deleteAllByIdInBatch(same.stream().map(BacktestRun::getId).toList());
+        log.info("study removed kind={} symbols={} runs={}", kind, kept, same.size());
+    }
+
+    private static boolean asks(StartRequest r, BacktestRun like) {
+        return r.kind().equals(like.getKind()) && JSON.writeValueAsString(r.params()).equals(like.getParams())
+            && r.timeframe().equals(like.getTimeframe()) && r.start().equals(like.getStartDate())
+            && r.end().equals(like.getEndDate());
+    }
+
     @PreDestroy
     void shutDown() {
         worker.shutdownNow();

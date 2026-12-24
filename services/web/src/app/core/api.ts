@@ -544,6 +544,12 @@ export class ApiClient {
     return this.http.get<StudySummary>(`${this.base}/studies/summary/${backtestId}`);
   }
 
+  /** Every run of the study this backtest belongs to. The rule and the count are what was confirmed. */
+  deleteStudy(backtestId: number, kind: string, symbols: number): Observable<void> {
+    const params = new HttpParams().set('kind', kind).set('symbols', symbols);
+    return this.http.delete<void>(`${this.base}/studies/${backtestId}`, { params });
+  }
+
   // --- the app speaks up (M8, D-20) ---
 
   digestPreview(): Observable<DigestItem[]> {

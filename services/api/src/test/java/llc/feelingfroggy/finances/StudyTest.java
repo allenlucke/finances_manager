@@ -334,4 +334,70 @@ class StudyTest extends PostgresIntegrationTest {
         assertThat(summary.status()).isEqualTo(422);
         assertThat(summary.body()).contains("not part of a study");
     }
+
+    private ApiClient.Response remove(long id, String kind, int symbols) {
+        return api.delete("/api/v1/studies/" + id + "?kind=" + kind + "&symbols=" + symbols);
+    }
+
+    @Test
+    @DisplayName("a study is removed whole, once its rule and its number of symbols are said back")
+    void removesAStudy() {
+        answer("alpaca", AAPL, MSFT);
+        study("slippageBps", "10");
+        study();
+        // Asked again, so AAPL has two runs of one question. Both go.
+        long id = study("symbols", List.of("AAPL"), "again", true).get("done").get(0).get("runId").asLong();
+        assertThat(api.get("/api/v1/backtests").json()).hasSize(5);
+
+        var wrongCount = remove(id, "close_overnight_agree", 50);
+        assertThat(wrongCount.status()).isEqualTo(422);
+        assertThat(wrongCount.json().get("detail").asString()).isEqualTo("That study is close_overnight_agree on "
+            + "2 symbols, which is not what was confirmed. Nothing was removed.");
+        assertThat(remove(id, "ibs_dip", 2).status()).isEqualTo(422);
+        assertThat(api.get("/api/v1/backtests").json()).hasSize(5);
+
+        assertThat(remove(id, "close_overnight_agree", 2).status()).isEqualTo(204);
+        var left = api.get("/api/v1/backtests").json();
+        // The other question, at 10 bps, is another study.
+        assertThat(left).hasSize(2);
+        assertThat(left).allSatisfy(run ->
+            assertThat(new BigDecimal(run.get("slippageBps").asString())).isEqualByComparingTo("10"));
+        assertThat(remove(id, "close_overnight_agree", 2).body()).contains("No such backtest");
+    }
+
+    @Test
+    @DisplayName("a study still running is not removed from under itself")
+    void runningIsNotRemoved() throws InterruptedException {
+        answer("alpaca", AAPL, MSFT);
+        long id = study().get("done").get(0).get("runId").asLong();
+        var reading = new CountDownLatch(1);
+        var release = new CountDownLatch(1);
+        doAnswer(call -> {
+            reading.countDown();
+            release.await(20, TimeUnit.SECONDS);
+            return result("alpaca", AAPL);
+        }).when(backtests).study(any());
+        try {
+            api.postJson("/api/v1/studies", body("again", true));
+            assertThat(reading.await(20, TimeUnit.SECONDS)).isTrue();
+            assertThat(remove(id, "close_overnight_agree", 2).body()).contains("still running. Stop it first.");
+        } finally {
+            release.countDown();
+        }
+        finished();
+        assertThat(remove(id, "close_overnight_agree", 2).status()).isEqualTo(204);
+    }
+
+    @Test
+    @DisplayName("an ordinary backtest, or somebody else's, is not removed as a study")
+    void onlyAStudyIsRemoved() {
+        when(backtests.run(any())).thenReturn(BacktestClient.Backtest.of("""
+            {"provider":"fake","metrics":{"bars":1,"trades":0,"total_return_pct":"0","benchmark_return_pct":"0",
+             "max_drawdown_pct":"0","final_equity":"1","day_trades":0},"warnings":[],"study":null}"""));
+        long id = api.postJson("/api/v1/backtests", Map.of("kind", "sma_cross", "symbol", "AAPL", "timeframe",
+            "1Day", "start", "2026-01-05", "end", "2026-09-25")).json().get("id").asLong();
+        assertThat(remove(id, "sma_cross", 1).body()).contains("not part of a study");
+        assertThat(remove(id + 1000, "sma_cross", 1).body()).contains("No such backtest");
+        assertThat(api.get("/api/v1/backtests").json()).hasSize(1);
+    }
 }

@@ -39,7 +39,7 @@ from finances_ai.market.backtest import (
     pct,
     standing_doubts,
 )
-from finances_ai.market.history import SPACING, History
+from finances_ai.market.history import SPACING, History, left_out
 from finances_ai.market.sessions import LONGEST_NORMAL_GAP, DayPrices, reduce_days
 from finances_ai.market.strategies import catalog_entry, resolve_params
 from finances_ai.models import BacktestMetrics, BacktestRequest, BacktestResult, BacktestTrade
@@ -630,7 +630,7 @@ def run_study(request: BacktestRequest, history: History) -> BacktestResult:
             f"{_count(sim.skipped, 'signal')} skipped because the cash left could not buy one "
             "share. The averages per trade still count them."
         )
-    warnings += data_doubts(days, request)
+    warnings += data_doubts(days, request) + left_out(history)
     if len(sim.run.trades) > MAX_TRADES:
         warnings.append(f"Only the last {MAX_TRADES} of {len(sim.run.trades)} trades are listed.")
 

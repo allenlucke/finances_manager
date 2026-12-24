@@ -486,6 +486,33 @@
       <mat-card-subtitle>Kept whole, never recomputed</mat-card-subtitle>
     </mat-card-header>
     <mat-card-content>
+      @if (removeNotice(); as notice) {
+        <p class="state-error-inline" role="alert">{{ notice }}</p>
+      }
+      @if (removing(); as asked) {
+        <div
+          #removePanel
+          class="panel"
+          role="region"
+          aria-label="Confirm removing a study"
+          tabindex="-1"
+        >
+          <p>
+            <strong
+              >Remove the study of {{ describeRule(asked.run.kind, asked.run.params) }} on
+              {{ counted(asked.symbols, 'symbol') }}?</strong
+            >
+            It covers {{ shortDate(asked.run.start) }} to {{ shortDate(asked.run.end) }}. Every
+            result kept for it goes, and this cannot be undone.
+          </p>
+          <div class="choices">
+            <button mat-flat-button type="button" (click)="removeStudy()" [disabled]="removeBusy()">
+              Remove the study
+            </button>
+            <button mat-button type="button" (click)="removing.set(null)">Keep it</button>
+          </div>
+        </div>
+      }
       @if (runs.error()) {
         <p class="state-error-inline" role="alert">{{ runs.error() }}</p>
       } @else if (runs.isEmpty()) {
@@ -560,7 +587,18 @@
                 >
                   Show
                 </button>
-                @if (!row.others) {
+                @if (isStudy(row)) {
+                  <button
+                    mat-icon-button
+                    type="button"
+                    (click)="askToRemoveStudy(row)"
+                    [attr.aria-label]="'Remove the study of ' + labelOf(row.kind)"
+                  >
+                    <mat-icon aria-hidden="true" fontSet="material-symbols-outlined"
+                      >delete</mat-icon
+                    >
+                  </button>
+                } @else {
                   <button
                     mat-icon-button
                     type="button"

@@ -612,7 +612,8 @@ def run_backtest(
         "commission": commission,
         "outOfSampleFraction": out_of_sample_fraction,
     }
-    return _guard(lambda: client().post("/api/v1/backtests", body))
+    # The API waits two minutes for the strategy service, and its answer is a sentence either way.
+    return _guard(lambda: client().post("/api/v1/backtests", body, timeout=130.0))
 
 
 @mcp.tool(annotations=READS)
@@ -717,6 +718,23 @@ def study_summary(backtest_id: int) -> Any:
 def stop_study() -> Any:
     """Stop the running study after the symbol being read. What is finished is kept."""
     return _guard(lambda: client().delete("/api/v1/studies/current"))
+
+
+@mcp.tool(annotations=REMOVES)
+def delete_study(backtest_id: int, kind: str, symbols: int) -> Any:
+    """Remove a whole study: every kept backtest that asked the same question. It cannot be undone,
+    and running it again can take an hour. Before calling this, tell the person which strategy and
+    how many symbols, and have their yes.
+
+    Args:
+        backtest_id: any one backtest of the study.
+        kind: the study's strategy, as ``study_summary`` gives it.
+        symbols: how many symbols the study has, counted from ``study_summary``. If either is
+            wrong, nothing is removed.
+    """
+    return _guard(
+        lambda: client().delete(f"/api/v1/studies/{backtest_id}", kind=kind, symbols=symbols)
+    )
 
 
 @mcp.tool(annotations=READS)

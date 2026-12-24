@@ -49,6 +49,8 @@ LOOKBACK = timedelta(days=14)
 # The API gives a whole refresh 30 seconds and the primary may use 18 of them. Past this many here,
 # the rest are left for a later refresh rather than losing the prices already in hand.
 SECONDS_FOR_ALL = 5.0
+# What the primary may use in all, shares first and crypto in what they left.
+SECONDS_FOR_PRIMARY = 18.0
 SYMBOL = re.compile(r"^[A-Z0-9][A-Z0-9.\-]{0,15}$")
 
 
@@ -247,18 +249,31 @@ def quotes_with_fallback(
     The primary is asked for everything in its one request. What it lacks, and the caller allows,
     goes to the second source. Nothing the second source does can lose a price the primary gave.
     With no second source the primary's answer is the only one there is, and its no is the no.
+
+    Crypto pairs have an address of their own. The second source has none at the address used here,
+    so the primary's no about a pair is final whatever ``may_ask_second`` says. Trouble there is a
+    warning and costs the shares nothing.
     """
+    began = clock.monotonic()
+    pairs = [s for s in clean_symbols(symbols) if is_crypto(s)]
+    symbols = [s for s in clean_symbols(symbols) if not is_crypto(s)]
     quotes, warnings = provider.quotes(symbols)
+    if pairs:
+        left = SECONDS_FOR_PRIMARY - (clock.monotonic() - began)
+        coins, coin_warnings, no_such_pair = _crypto(provider, pairs, left)
+    else:
+        coins, coin_warnings, no_such_pair = [], [], []
     answered = {q.symbol for q in quotes}
     allowed = set(clean_symbols(may_ask_second))
-    missing = [s for s in clean_symbols(symbols) if s not in answered and s in allowed]
+    missing = [s for s in symbols if s not in answered and s in allowed]
     # The primary's "no quote" about a symbol that is about to be asked elsewhere is not news.
-    warnings = [w for w in warnings if w.split(":", 1)[0] not in missing]
+    warnings = [w for w in warnings if w.split(":", 1)[0] not in missing] + coin_warnings
+    quotes = quotes + coins
 
     if second is None:
-        return quotes, warnings + [_nobody(s) for s in missing], missing
+        return quotes, warnings + [_nobody(s) for s in missing], no_such_pair + missing
 
-    not_carried: list[str] = []
+    not_carried: list[str] = no_such_pair
     started = clock.monotonic()
     for i, symbol in enumerate(missing):
         if clock.monotonic() - started > SECONDS_FOR_ALL:
@@ -278,6 +293,17 @@ def quotes_with_fallback(
         else:
             quotes.append(quote_)
     return quotes, warnings, not_carried
+
+
+def _crypto(
+    provider: Provider, pairs: list[str], seconds: float
+) -> tuple[list[Quote], list[str], list[str]]:
+    try:
+        quotes, warnings, absent = provider.crypto_quotes(pairs, seconds)
+    except MarketDataError as exc:
+        what = pairs[0] if len(pairs) == 1 else f"{len(pairs)} crypto pairs"
+        return [], [f"{what} could not be asked about, and will be next time: {exc}"], []
+    return quotes, warnings + [_nobody(pair) for pair in absent], absent
 
 
 def _nobody(symbol: str) -> str:

@@ -107,7 +107,9 @@ it has its own record and its own gates rather than the ledger's trust model.
 The Python service owns the arithmetic; the API owns the record and the only side effect.
 
 - **Bars** come from the market-data provider seam (`services/ai/.../market/provider.py`):
-  Alpaca's paged bars endpoint on the IEX feed, or the fake provider's deterministic random walk.
+  Alpaca's paged bars endpoint, or the fake provider's deterministic random walk. A backtest reads
+  the `sip` history through `market/history.py`, regular hours only, adjusted for splits and
+  dividends. A live strategy reads the configured feed (`ALPACA_FEED`, IEX by default).
   Nothing is stored; a backtest fetches what it needs.
 - **Strategies** (`market/strategies.py`) are pure: `prepare(bars)` computes indicators once,
   `on_bar(index, position)` returns buy, sell or nothing having seen bars up to `index`. The
@@ -133,7 +135,8 @@ entries with `study: true`). They do not fit one request or one list of bars, so
   one background thread, a symbol at a time, and keeps each answer as an ordinary `backtest_run`.
 - There is no study table. A study is the runs that asked the same question of different symbols:
   same rule, settings, bars, dates and costs. Progress is in memory; after a restart, starting the
-  same study again asks only for what is missing. `GET /studies/summary/{backtestId}` pools them.
+  same study again asks only for what is missing. `GET /studies/summary/{backtestId}` pools them,
+  and `DELETE /studies/{backtestId}?kind=&symbols=` removes them all once both are said back.
 - `market/universe.py` is the fixed list of symbols, dated, and written before any result.
 
 ## The app speaks up (M8, D-20)

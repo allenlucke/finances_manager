@@ -524,4 +524,74 @@ class MarketTest extends PostgresIntegrationTest {
         when(marketData.status()).thenReturn(new MarketStatus("alpaca", true, null, "tiingo", "Priced by Tiingo."));
         assertThat(api.get("/api/v1/market/status").json().get("fundSource").asText()).isEqualTo("tiingo");
     }
+
+    // ---------- crypto ----------
+
+    @Test
+    @DisplayName("a held coin is asked for every time, shown as a moment, and moves no balance")
+    void cryptoIsQuoted() {
+        hold("ZZC/USD", "0.5", "900.00");
+        // As it was left by the releases that never asked about a pair.
+        jdbc.update("""
+            INSERT INTO price_lookup (user_id, security_id, outcome, misses, ask_again_at)
+            SELECT user_id, id, 'none', 1, now() FROM security WHERE symbol = 'ZZC/USD'
+            """);
+        assertThat(row("/api/v1/market/holdings", "ZZC/USD").get("noPriceNote").isNull()).isFalse();
+        bothSourcesAnswer(List.of(trade("ZZC/USD", "2000.50")), List.of());
+
+        assertThat(refresh().json().get("stored").asInt()).isEqualTo(1);
+        // Never one of the second source's requests.
+        assertThat(lastAsked()).containsExactly(List.of("ZZC/USD"), List.of());
+
+        var coin = row("/api/v1/market/holdings", "ZZC/USD");
+        assertThat(new BigDecimal(coin.get("liveValue").asText())).isEqualByComparingTo("1000.25");
+        assertThat(coin.get("quoteCloseDate").isNull()).isTrue();
+        assertThat(coin.get("quoteAsOf").asText()).startsWith("2026-12-24T15:00:00");
+        assertThat(coin.get("noPriceNote").isNull()).isTrue();
+        assertThat(jdbc.queryForObject("SELECT balance FROM v_account_balance WHERE account_id = ?",
+            BigDecimal.class, brokerageId)).isEqualByComparingTo("900.00");
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM transaction", Integer.class)).isZero();
+
+        refresh();
+        assertThat(lastAsked().getFirst()).containsExactly("ZZC/USD");
+    }
+
+    @Test
+    @DisplayName("a no about a coin is left alone for a day; could not ask is neither a no nor a request spent")
+    void cryptoNoAndCouldNotAsk() {
+        hold("ZZC/USD", "0.5", "900.00");
+        bothSourcesAnswer(List.of(), List.of(), "ZZC/USD could not be asked about, and will be next time");
+        refresh();
+        assertThat(lastAsked()).containsExactly(List.of("ZZC/USD"), List.of());
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM price_lookup", Integer.class)).isZero();
+        assertThat(row("/api/v1/market/holdings", "ZZC/USD").get("noPriceNote").isNull()).isTrue();
+
+        when(marketData.status()).thenReturn(new MarketStatus("alpaca", true, null, "tiingo", "Priced by Tiingo."));
+        doAnswer(call -> new QuotesResponse("alpaca", List.of(), List.of(), "tiingo", List.of("ZZC/USD")))
+            .when(marketData).quotes(any(), any());
+        refresh();
+        assertThat(lastAsked().getFirst()).containsExactly("ZZC/USD");
+        assertThat(row("/api/v1/market/holdings", "ZZC/USD").get("noPriceNote").asText())
+            .startsWith("No price source carries this.");
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM price_lookup WHERE second_asked_at IS NOT NULL",
+            Integer.class)).isZero();
+        // A second source exists and was never asked, which is no news about a coin.
+        refresh();
+        verify(marketData, never()).quotes(any(), any());
+        hoursPass(24);
+        refresh();
+        assertThat(lastAsked().getFirst()).containsExactly("ZZC/USD");
+    }
+
+    @Test
+    @DisplayName("a price too small for six places is a warning and costs nothing else its price")
+    void tooSmallToKeep() {
+        hold("ZZC/USD", "5000", "1.00");
+        hold("AAPL", "2", "20.00");
+        bothSourcesAnswer(List.of(trade("AAPL", "10.50"), trade("ZZC/USD", "0.0000004")), List.of());
+        var refreshed = refresh();
+        assertThat(refreshed.status()).as(refreshed.body()).isEqualTo(200);
+        assertThat(refreshed.json().get("stored").asInt()).isEqualTo(1);
+        assertThat(refreshed.json().get("warnings").toString()).contains("ZZC/USD: its price is too small to keep");
+    }
 }

@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import math
 import statistics
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
 from decimal import ROUND_HALF_UP, Decimal
@@ -290,7 +291,11 @@ def standing_doubts(
     return warnings
 
 
-def run_backtest(request: BacktestRequest, bars: list[Bar], provider: str) -> BacktestResult:
+def run_backtest(
+    request: BacktestRequest, bars: list[Bar], provider: str, notes: Sequence[str] = ()
+) -> BacktestResult:
+    """``notes`` is what is known about the bars themselves: where they begin and end, and how
+    dividends were counted. They join the warnings."""
     params = resolve_params(request.strategy, request.params)
     info = catalog_entry(request.strategy)
     refuse_a_study(request.strategy)
@@ -302,7 +307,7 @@ def run_backtest(request: BacktestRequest, bars: list[Bar], provider: str) -> Ba
     needed = strategy.warmup() + 3
     if len(bars) < needed:
         raise BacktestError(
-            f"Only {len(bars)} bars for {request.symbol} at {request.timeframe} between "
+            f"Only {_count(len(bars), 'bar')} for {request.symbol} at {request.timeframe} between "
             f"{request.start} and {request.end}; {info.label} needs at least {needed}."
         )
 
@@ -329,11 +334,7 @@ def run_backtest(request: BacktestRequest, bars: list[Bar], provider: str) -> Ba
             "These bars are fake: a deterministic random walk from the fake provider. The result "
             "says nothing about any market.",
         )
-    elif provider == "alpaca" and request.timeframe != "1Day":
-        warnings.append(
-            "Bars are from the IEX feed only, a fraction of consolidated volume; quiet symbols "
-            "look quieter than they are, and fills at these prices are optimistic."
-        )
+    warnings.extend(notes)
     warnings.extend(standing_doubts(metrics, in_sample, out_of_sample, request))
     if full.open_at_end:
         warnings.append("The last position was still open and is marked at the final close.")

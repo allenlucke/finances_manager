@@ -1,6 +1,8 @@
 """The tools Claude Code actually calls (D-17)."""
 
 import json
+import threading
+from http.server import BaseHTTPRequestHandler, HTTPServer
 
 import httpx
 import pytest
@@ -715,3 +717,41 @@ def test_a_transfer_can_name_the_account_it_went_to(api):
 
     assert api.last.url.path == "/api/v1/transactions/9/transfer"
     assert json.loads(api.last.content) == {"transfer": True, "transferAccountId": 4}
+
+
+def test_a_study_is_removed_by_saying_back_what_it_is(api):
+    server.delete_study(11, "ibs_dip", 50)
+    assert (api.last.method, api.last.url.path) == ("DELETE", "/api/v1/studies/11")
+    assert dict(api.last.url.params) == {"kind": "ibs_dip", "symbols": "50"}
+    tools = {t.name: t for t in server.mcp._tool_manager.list_tools()}
+    assert tools["delete_study"].annotations.destructive_hint is True
+    assert "how many symbols" in tools["delete_study"].description
+
+
+def test_why_a_backtest_was_refused_reaches_the_answer_over_real_http(monkeypatch):
+    """The API's problem detail, from a real server and not a stub of the sentence."""
+    sentence = "Only 12 bars for T at 1Day; Moving-average crossover needs at least 33."
+
+    class Api(BaseHTTPRequestHandler):
+        def do_POST(self):
+            self.rfile.read(int(self.headers["Content-Length"]))
+            body = json.dumps({"title": "Not allowed", "status": 422, "detail": sentence}).encode()
+            self.send_response(422)
+            self.send_header("Content-Type", "application/problem+json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *_):
+            pass
+
+    http = HTTPServer(("127.0.0.1", 0), Api)
+    threading.Thread(target=http.serve_forever, daemon=True).start()
+    real = FinancesClient(base_url=f"http://127.0.0.1:{http.server_port}", token=TOKEN)
+    monkeypatch.setattr(server, "_client", real)
+    try:
+        answer = server.run_backtest("sma_cross", "T", "1Day", "2016-01-04", "2026-12-22")
+    finally:
+        http.shutdown()
+        http.server_close()
+    assert answer == {"error": sentence, "status": 422}

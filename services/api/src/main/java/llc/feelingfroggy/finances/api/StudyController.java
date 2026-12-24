@@ -18,6 +18,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -65,6 +66,13 @@ public class StudyController {
     @GetMapping("/summary/{backtestId}")
     public StudySummary summary(@PathVariable Long backtestId) {
         return service.summary(currentUser.id(), backtestId);
+    }
+
+    /** Removes the whole study this backtest belongs to. {@code kind} and {@code symbols} confirm it. */
+    @DeleteMapping("/{backtestId}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void delete(@PathVariable Long backtestId, @RequestParam String kind, @RequestParam int symbols) {
+        service.delete(currentUser.id(), backtestId, kind, symbols);
     }
 
     public record Start(@NotBlank String kind, Map<String, String> params, List<String> symbols, String timeframe,

@@ -2,20 +2,35 @@ package llc.feelingfroggy.finances;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.sun.net.httpserver.HttpServer;
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
+import java.time.Clock;
 import java.time.Duration;
 import java.time.LocalDate;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
 import llc.feelingfroggy.finances.ai.AiServiceClient;
 import llc.feelingfroggy.finances.ai.BacktestClient;
+import llc.feelingfroggy.finances.api.ApiExceptionHandler;
+import llc.feelingfroggy.finances.api.CurrentUser;
+import llc.feelingfroggy.finances.api.StrategyController;
 import llc.feelingfroggy.finances.config.AiServiceProperties;
+import llc.feelingfroggy.finances.domain.Security;
+import llc.feelingfroggy.finances.service.MarketService;
+import llc.feelingfroggy.finances.service.StrategyService;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.client.RestClient;
 
 @DisplayName("The backtest client, against a real HTTP server")
@@ -81,5 +96,41 @@ class BacktestClientTest {
 
         assertThat(universe.chosenOn()).isEqualTo(LocalDate.of(2026, 12, 24));
         assertThat(universe.symbols()).containsExactly("SPY", "AAPL");
+    }
+
+    /** The real client, service, controller and handler, with only the Python service's answer made up. */
+    private MockMvc backtestsAnswering(int status, String body) throws IOException {
+        var market = mock(MarketService.class);
+        when(market.securityFor(any(), any())).thenReturn(new Security(1L, "T", null, "unknown", false));
+        var service = new StrategyService(null, null, null, market, null, clientFor(status, body), null,
+            Clock.systemUTC());
+        return MockMvcBuilders.standaloneSetup(new StrategyController(service, mock(CurrentUser.class)))
+            .setControllerAdvice(new ApiExceptionHandler()).build();
+    }
+
+    private void refusedWith(int status, String body, String sentence) throws Exception {
+        backtestsAnswering(status, body)
+            .perform(post("/api/v1/backtests").contentType("application/json").content("""
+                {"kind":"sma_cross","symbol":"T","timeframe":"1Day","start":"2016-01-04","end":"2026-12-22"}"""))
+            .andExpect(status().isUnprocessableContent())
+            .andExpect(jsonPath("$.detail").value(sentence));
+        assertThat(asked.get()).startsWith("POST /backtests ").contains("\"symbol\":\"T\"");
+    }
+
+    @Test
+    @DisplayName("why a backtest was refused reaches the problem detail, word for word")
+    void refusalReachesTheProblemDetail() throws Exception {
+        String why = "Only 12 bars for T at 1Day; Moving-average crossover needs at least 33.";
+        refusedWith(422, "{\"detail\":\"" + why + "\"}", why);
+        refusedWith(502, "{\"detail\":\"Alpaca answered 500 for T bars\"}", "Alpaca answered 500 for T bars");
+    }
+
+    @Test
+    @DisplayName("a crash is called one, and is not passed off as a refusal")
+    void aCrashIsNotARefusal() throws Exception {
+        refusedWith(500, "Internal Server Error",
+            "The strategy service broke while working on this (500). Its log says why.");
+        refusedWith(422, "{\"detail\":[{\"loc\":[\"body\"],\"msg\":\"x\"}]}",
+            "The strategy service refused this and did not say why (422).");
     }
 }

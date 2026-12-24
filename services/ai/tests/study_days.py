@@ -62,6 +62,7 @@ class HandBuilt:
     def __init__(self, *days, name="alpaca"):
         self.name = name
         self.requests = 0
+        self.unreadable = 0
         self._days = days
 
     def pages(self, symbol, timeframe, start, end):

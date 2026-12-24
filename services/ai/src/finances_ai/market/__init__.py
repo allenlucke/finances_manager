@@ -14,6 +14,7 @@ from finances_ai.market.closes import (
     quotes_with_fallback,
     second_source_from_env,
 )
+from finances_ai.market.history import backtest_bars
 from finances_ai.market.provider import (
     TIMEFRAME_MINUTES,
     AlpacaProvider,
@@ -49,6 +50,7 @@ __all__ = [
     "StrategyError",
     "TIMEFRAME_MINUTES",
     "TiingoCloses",
+    "backtest_bars",
     "broker_from_env",
     "build_strategy",
     "catalog_entry",

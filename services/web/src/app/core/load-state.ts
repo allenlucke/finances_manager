@@ -43,6 +43,14 @@ export class LoadState<T> {
     });
   }
 
+  /** Back to nothing asked: what was on show no longer exists, and a late answer is ignored. */
+  clear(): void {
+    this.generation++;
+    this.value.set(null);
+    this.error.set(null);
+    this.loading.set(false);
+  }
+
   /** True only when a load has finished with nothing in it — never while loading or after a failure. */
   isEmpty(): boolean {
     const value = this.value();
