@@ -28,6 +28,7 @@ import { StrategyInfo } from '../../core/models';
 import { shortDate, today } from '../../core/money';
 import { StudyPooled, StudyProgress, StudySummary, StudyUniverse } from '../../core/study-models';
 import { counted } from '../../core/words';
+import { Side, SidesTableComponent } from './sides-table';
 import { SliceRow, SliceTableComponent, finePct } from './slice-table';
 
 type Detail = { status?: number; error?: { detail?: string | null } | null };
@@ -45,7 +46,8 @@ const pooledRow = (p: StudyPooled): SliceRow => ({
 });
 
 /**
- * Day studies (D-19): a rule over years of extended-hours bars, for one symbol or the fixed list.
+ * Day studies (D-19): a rule over years of bars, for one symbol, the fixed list one at a time, or
+ * the fixed list held as one portfolio.
  *
  * <p>A study takes minutes to hours, so starting one answers at once and this card asks how it is
  * going. Every finished symbol is an ordinary past backtest; the table here puts one study's
@@ -62,6 +64,7 @@ const pooledRow = (p: StudyPooled): SliceRow => ({
     MatButtonModule,
     MatIconModule,
     MatProgressBarModule,
+    SidesTableComponent,
     SliceTableComponent,
   ],
   templateUrl: './studies-card.html',
@@ -108,6 +111,33 @@ export class StudiesCardComponent {
     const s = this.summary.value();
     return s ? [s.whole, s.inSample, s.outOfSample].filter((p) => p !== null).map(pooledRow) : [];
   });
+  /** A portfolio's comparison: the whole list held equally is what it chose from, and SPY the market. */
+  protected readonly sides = computed<Side[]>(() => {
+    const p = this.summary.value()?.portfolio;
+    if (!p) return [];
+    const name = `Top ${p.top} of ${p.size}`;
+    return [
+      {
+        label: `${name}, after costs`,
+        returnPct: p.returnPct,
+        dropPct: p.maxDrawdownPct,
+        inPct: this.summary.value()?.whole.exposurePct ?? null,
+      },
+      {
+        label: `${name}, before costs`,
+        returnPct: p.returnBeforeCostsPct,
+        dropPct: null,
+        inPct: null,
+      },
+      {
+        label: `All ${p.size} equally`,
+        returnPct: p.wholeListReturnPct,
+        dropPct: p.wholeListMaxDrawdownPct,
+        inPct: 100,
+      },
+      { label: 'SPY', returnPct: p.marketReturnPct, dropPct: p.marketMaxDrawdownPct, inPct: 100 },
+    ];
+  });
   protected readonly years = computed(() => this.summary.value()?.years.map(pooledRow) ?? []);
   protected readonly readings = computed(() => this.summary.value()?.readings.map(pooledRow) ?? []);
   protected readonly finePct = finePct;
@@ -133,6 +163,9 @@ export class StudiesCardComponent {
   private choose(kind: string): void {
     this.kind.set(kind);
     for (const name of Object.keys(this.params.controls)) this.params.removeControl(name);
+    // Whole shares of fifty names need more to start with than one does. An amount somebody typed
+    // for a rule is theirs only for that rule.
+    this.form.controls.initialCash.setValue(this.current()?.initial_cash ?? '10000');
     for (const p of this.current()?.params ?? []) {
       this.params.addControl(
         p.name,
@@ -160,8 +193,13 @@ export class StudiesCardComponent {
     }
   }
 
+  /** One symbol by name. A portfolio chooses from the whole list, so it has no such choice. */
+  protected one(): boolean {
+    return this.form.controls.scope.value === 'one' && !this.current()?.portfolio;
+  }
+
   protected blocked(): boolean {
-    const one = this.form.controls.scope.value === 'one';
+    const one = this.one();
     const controls = Object.entries(this.form.controls);
     return (
       this.off() ||
@@ -183,9 +221,10 @@ export class StudiesCardComponent {
       .startStudy({
         kind: v.kind,
         params,
-        symbols: v.scope === 'one' ? [v.symbol.toUpperCase()] : null,
-        // Every price these rules read falls on a quarter hour, so shorter bars add nothing.
-        timeframe: '15Min',
+        symbols: this.one() ? [v.symbol.toUpperCase()] : null,
+        // A rule that reads the inside of a day reads it on quarter hours, so shorter bars than
+        // 15Min add nothing. The rest say which bars they read.
+        timeframe: (this.current()?.timeframe as '1Day' | null | undefined) ?? '15Min',
         start: v.start,
         end: v.end,
         initialCash: v.initialCash,
@@ -215,11 +254,21 @@ export class StudiesCardComponent {
     });
   }
 
+  /** A drop is shown as the loss it was. */
+  protected drop(value: number | null | undefined): string {
+    return value == null ? '—' : `${(-value).toFixed(1)}%`;
+  }
+
   protected finishedCount(p: StudyProgress): number {
     return p.done.length + p.failed.length;
   }
 
   protected progressText(p: StudyProgress): string {
+    if (p.portfolio) {
+      if (p.state === 'running')
+        return 'Reading the whole list. It is ranked once all of it is in.';
+      return p.done.length ? 'The whole list was read and ranked.' : 'It was not finished.';
+    }
     const done = `${p.done.length} of ${counted(p.total, 'symbol')} done`;
     if (p.state === 'running') return p.current ? `${done}. Reading ${p.current}.` : `${done}.`;
     const kept = p.done.filter((d) => d.kept).length;

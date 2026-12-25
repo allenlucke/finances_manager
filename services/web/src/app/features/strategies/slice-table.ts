@@ -9,7 +9,7 @@ export interface SliceRow {
   net: number | string | null;
   everyDay: number | string | null;
   /** Both or neither: a return is never shown without buy and hold beside it. */
-  returns: { total: number | string; hold: number | string } | null;
+  returns: { total: number | string; hold: number | string; market?: number | string } | null;
 }
 
 /** To a thousandth of a percent: an edge this size cannot be seen at two decimals. */
@@ -48,7 +48,10 @@ function tone(value: number | string | null): string {
             }
             @if (hasReturns()) {
               <th class="amount wide">Total</th>
-              <th class="amount wide">Buy and hold</th>
+              <th class="amount wide">{{ holdLabel() }}</th>
+            }
+            @if (hasMarket()) {
+              <th class="amount wide">SPY</th>
             }
           </tr>
         </thead>
@@ -66,6 +69,11 @@ function tone(value: number | string | null): string {
               @if (hasReturns()) {
                 <td class="amount wide">{{ row.returns ? wholePct(row.returns.total) : '—' }}</td>
                 <td class="amount wide">{{ row.returns ? wholePct(row.returns.hold) : '—' }}</td>
+              }
+              @if (hasMarket()) {
+                <td class="amount wide">
+                  {{ row.returns?.market === undefined ? '—' : wholePct(row.returns!.market!) }}
+                </td>
               }
             </tr>
           }
@@ -104,9 +112,13 @@ function tone(value: number | string | null): string {
 })
 export class SliceTableComponent {
   readonly heading = input('');
+  readonly holdLabel = input('Buy and hold');
   readonly rows = input.required<SliceRow[]>();
   protected readonly hasEveryDay = computed(() => this.rows().some((r) => r.everyDay !== null));
   protected readonly hasReturns = computed(() => this.rows().some((r) => r.returns !== null));
+  protected readonly hasMarket = computed(() =>
+    this.rows().some((r) => r.returns?.market !== undefined),
+  );
   protected readonly finePct = finePct;
   protected readonly wholePct = wholePct;
   protected readonly tone = tone;

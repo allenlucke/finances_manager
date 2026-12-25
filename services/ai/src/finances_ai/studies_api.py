@@ -1,8 +1,8 @@
 """The study endpoints (D-19): one symbol per request, for the API to drive.
 
-A study of one symbol reads years of bars and can take minutes, so nothing here is asked by a
-browser. The Java API asks for one symbol at a time from a background thread and keeps each answer
-as it arrives.
+A study of one symbol reads years of bars and can take minutes, and a portfolio rule reads the
+whole list at once, so nothing here is asked by a browser. The Java API asks for one symbol at a
+time from a background thread and keeps each answer as it arrives.
 """
 
 from __future__ import annotations
@@ -18,7 +18,7 @@ from finances_ai.market.provider import (
     MarketDataUnavailable,
     provider_from_env,
 )
-from finances_ai.market.strategies import StrategyError
+from finances_ai.market.strategies import StrategyError, catalog_entry
 from finances_ai.market.studies import run_study
 from finances_ai.market.universe import UNIVERSE
 from finances_ai.models import BacktestRequest, BacktestResult
@@ -39,7 +39,9 @@ def study_endpoint(request: BacktestRequest) -> BacktestResult:
     """Run a day study on one symbol. 422 when it cannot be run as asked, 503 when no provider is
     configured, 502 with how far it got when the provider refused."""
     try:
-        history = history_for(provider_from_env())
+        history = history_for(
+            provider_from_env(), together=catalog_entry(request.strategy).portfolio
+        )
         result = run_study(request, history)
     except MarketDataUnavailable as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc

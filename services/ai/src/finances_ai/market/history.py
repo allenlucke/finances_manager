@@ -36,7 +36,7 @@ from finances_ai.market.provider import (
 )
 from finances_ai.market.sessions import CLOSE_MINUTE, OPEN_MINUTE, close_minute, moment
 from finances_ai.market.strategies import NEW_YORK
-from finances_ai.market.trading_days import is_trading_day
+from finances_ai.market.trading_days import is_trading_day, trading_days
 from finances_ai.models import Bar
 
 SPACING = {"1Min": 1, "5Min": 5, "15Min": 15}
@@ -59,7 +59,8 @@ class History(Protocol):
     unreadable: int
 
     def pages(self, symbol: str, timeframe: str, start: date, end: date) -> Iterator[list[Bar]]:
-        """Bars from 4:00 am to 8:00 pm New York time, oldest first, a page at a time."""
+        """Bars from 4:00 am to 8:00 pm New York time, oldest first, a page at a time. A ``1Day``
+        bar is the regular session's alone, stamped at midnight."""
 
 
 def last_finished_day(now: datetime) -> date:
@@ -85,6 +86,9 @@ class FakeHistory:
 
     def pages(self, symbol: str, timeframe: str, start: date, end: date) -> Iterator[list[Bar]]:
         price = float(self._provider.price_of(symbol)[0])
+        if timeframe == "1Day":
+            yield self._daily(symbol, start, end, price)
+            return
         spacing = SPACING[timeframe]
         day = start
         while day <= end:
@@ -92,6 +96,24 @@ class FakeHistory:
                 bars, price = self._day(symbol, day, spacing, price)
                 yield bars
             day += timedelta(days=1)
+
+    @staticmethod
+    def _daily(symbol: str, start: date, end: date, price: float) -> list[Bar]:
+        """One bar a day, stamped at midnight as the vendor's are. A walk of its own: ten years of
+        the walk by the minute, for each of fifty symbols, takes minutes."""
+        out = []
+        for day in trading_days(start, end):
+            rng = random.Random(f"{symbol}:{day.isoformat()}:daily")
+            opened = max(0.5, price * (1 + rng.gauss(0, 0.005)))
+            price = max(0.5, opened * (1 + rng.gauss(0, 0.012)))
+            high = max(opened, price) * (1 + abs(rng.gauss(0, 0.004)))
+            low = min(opened, price) * (1 - abs(rng.gauss(0, 0.004)))
+            o, h, lo, c = (
+                Decimal(str(round(v, 2))).quantize(CENT) for v in (opened, high, low, price)
+            )
+            stamp = datetime.combine(day, time.min, NEW_YORK).astimezone(UTC)
+            out.append(Bar(ts=stamp, open=o, high=h, low=lo, close=c, volume=1_000_000))
+        return out
 
     @staticmethod
     def _day(symbol: str, day: date, spacing: int, price: float) -> tuple[list[Bar], float]:
@@ -130,12 +152,17 @@ class AlpacaHistory:
         now: Callable[[], datetime] = lambda: datetime.now(UTC),
         seconds: float = SECONDS_PER_SYMBOL,
         advice: str = "Ask for fewer years, or for 15Min bars",
+        together: bool = False,
     ) -> None:
+        """``together``: every symbol read shares one budget of ``seconds``, because one answer
+        needs them all."""
         self.name = provider.name
         self.requests = 0
         self.unreadable = 0
         self._seconds = seconds
         self._advice = advice
+        self._together = together
+        self._deadline: float | None = None
         self._provider = provider
         self._sleep = sleep
         self._elapsed = elapsed
@@ -154,7 +181,9 @@ class AlpacaHistory:
             "feed": "sip",
             "sort": "asc",
         }
-        deadline = self._elapsed() + self._seconds
+        if self._deadline is None or not self._together:
+            self._deadline = self._elapsed() + self._seconds
+        deadline = self._deadline
         reached: datetime | None = None
         while True:
             body = self._page(symbol, params, deadline, reached)
@@ -255,8 +284,10 @@ class AlpacaHistory:
         return at.astimezone(UTC).isoformat().replace("+00:00", "Z")
 
 
-def history_for(provider: Provider) -> History:
+def history_for(provider: Provider, together: bool = False) -> History:
     if isinstance(provider, AlpacaProvider):
+        if together:
+            return AlpacaHistory(provider, advice="Ask for fewer years", together=True)
         return AlpacaHistory(provider)
     if isinstance(provider, FakeProvider):
         return FakeHistory(provider)

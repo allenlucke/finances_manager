@@ -634,7 +634,9 @@ def tested_so_far() -> Any:
 
     For each: how many symbols it was put to, on how many it made money (``madeMoney``) and beat
     buying and holding (``beatHold``), and the middle symbol's return beside the middle buy-and-hold
-    return. A symbol asked twice counts once, by its newest run. Never give a return without the
+    return. A symbol asked twice counts once, by its newest run. A row with ``portfolio`` held many
+    symbols at once: its hold return is the whole list held equally, and its ``symbol`` is only what
+    it is kept under. Never give a return without the
     buy-and-hold return beside it, and say so when ``provider`` is fake.
     """
     return _guard(lambda: client().get("/api/v1/backtests/questions"))
@@ -653,7 +655,7 @@ def delete_backtest(backtest_id: int) -> Any:
     return _guard(lambda: client().delete(f"/api/v1/backtests/{backtest_id}"))
 
 
-# --- Day studies (D-19): a rule over years of extended-hours bars, run in the background ---------
+# --- Day studies (D-19): a rule over years of bars, run in the background -----------------------
 
 
 @mcp.tool(annotations=READS)
@@ -670,29 +672,35 @@ def start_study(
     end: str,
     symbols: list[str] | None = None,
     params: dict[str, str] | None = None,
-    timeframe: str = "15Min",
-    initial_cash: str = "10000",
+    timeframe: str | None = None,
+    initial_cash: str | None = None,
     slippage_bps: str = "5",
     commission: str = "0",
     out_of_sample_fraction: str = "0.3",
     again: bool = False,
 ) -> Any:
-    """Start a study: a strategy_catalog kind with ``study: true``, over years of bars that
-    include trading before and after hours. Answers at once; ask ``study_progress`` how it is going.
+    """Start a study: a strategy_catalog kind with ``study: true``, over years of bars. Answers at
+    once; ask ``study_progress`` how it is going.
 
     Args:
-        kind: ``close_overnight_agree`` or ``ibs_dip``.
+        kind: ``close_overnight_agree``, ``ibs_dip``, ``dip_in_uptrend``, ``rsi2_reversion``,
+            ``overnight_hold``, ``turn_of_month``, ``trend_200`` or ``momentum_rotation``. The last
+            is one portfolio chosen from the whole list, compared with holding the whole list
+            equally and with SPY.
         start: first day, YYYY-MM-DD. Alpaca's history begins in 2016.
         end: last day, YYYY-MM-DD. A day still under way is left out.
-        symbols: tickers, or leave out for the whole fixed list.
+        symbols: tickers, or leave out for the whole fixed list. ``momentum_rotation`` always
+            takes the whole list and refuses any.
         params: parameter name → value as a string; for a choice, the option's value.
-        timeframe: leave at 15Min. Every price these rules read falls on a quarter hour, so 1Min
-            gives the same prices for many more requests.
+        timeframe: leave out. The rule knows whether it reads 15Min or 1Day bars.
+        initial_cash: starting cash, as a string. Left out, the rule's own: 10000, and 1000000 for
+            ``momentum_rotation``, whose whole shares of fifty names need more.
         slippage_bps: basis points paid on every fill. The open is the worst moment of the day.
         again: ask again for symbols already kept. Otherwise the same study carries on where it
             stopped and asks only for what is missing.
 
-    One study runs at a time. Each symbol is kept as an ordinary backtest when it finishes.
+    One study runs at a time. Each symbol is kept as an ordinary backtest when it finishes, and a
+    portfolio as one backtest under SPY.
     Nothing here proposes or sends an order.
     """
     body = {
@@ -723,7 +731,8 @@ def study_progress() -> Any:
 def study_summary(backtest_id: int) -> Any:
     """One study's symbols side by side and put together, given the id of any one of them: the
     average move per trade beside its cost, by year, in sample and held out, against buying every
-    morning with no signal, and each symbol's return beside buy and hold.
+    morning with no signal, and each symbol's return and largest drop beside buy and hold's. For a
+    portfolio rule read ``portfolio``: its return beside the whole list held equally and SPY.
 
     Read ``warnings`` first and repeat them to the person. Do not pick the best symbol, year or
     reading out of the tables and present it as the result.

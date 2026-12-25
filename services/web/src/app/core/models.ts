@@ -605,6 +605,12 @@ export interface StrategyInfo {
   intraday: boolean;
   /** Runs as a background study, never as a plain backtest or live. */
   study?: boolean;
+  /** The only bars a study reads, or null for a choice of short ones. */
+  timeframe?: Timeframe | null;
+  /** One run holds many symbols of the fixed list at once. */
+  portfolio?: boolean;
+  /** What to start with when nobody says. */
+  initial_cash?: string;
   params: StrategyParamSpec[];
 }
 
@@ -744,6 +750,11 @@ export interface BacktestQuestion {
   symbol: string | null;
   outOfSampleReturnPct: number | null;
   warnings: string[] | null;
+  /**
+   * Only for one run that held many symbols at once. Then `symbol` is what it is kept under, and
+   * holding means the whole list held equally.
+   */
+  portfolio?: { size: number; top: number; marketReturnPct: number } | null;
 }
 
 export interface RunBacktest {

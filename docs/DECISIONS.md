@@ -483,6 +483,36 @@ holding on most symbols" is said only when every question put to more than one s
 fewer than half of them. Otherwise what did is named. One symbol is no evidence about most symbols, so
 it is in the table and not in the sentence.
 
+**Addendum: six more rules to test, one of them a portfolio (2026-12-25).** Nothing tested had beaten
+holding, and the owner asked for more to try. Added as studies: the dip only above its 200-day average,
+the two-day RSI pullback, holding overnight only, the turn of the month, holding above the 200-day
+average, and momentum rotation. All but the first read daily bars.
+
+*A rule may trade at a close only when it did not need that close to decide.* Overnight buys every close,
+and the turn of the month goes by the exchange's calendar. A person sends an order for the close before
+it. Every rule that reads a close still fills at the next open.
+
+*Each part and each year starts fresh.* A holding that lasts years is cut at the line: valued at the last
+close on one side and bought again, with its cost, on the other. Otherwise a year spent holding from the
+year before would be scored as a year in cash. Buy and hold is bought at the same moment.
+
+*The averages warm up before anything is scored,* and buy and hold starts when the rule could. A symbol
+with too little history is refused.
+
+*Every study now says what its return leaves out:* the share of days it held shares, and the largest drop
+of each side. A rule in cash half the time was not carrying what buy and hold carried. The return before
+costs is beside the one after, because the overnight gain is mostly the difference.
+
+*A portfolio is judged against the whole list held equally, not against SPY.* That is the same shares
+without the choosing. SPY is shown too. Its one run is kept under SPY, because a run needs a symbol, and
+what it held is in the result, so there was no migration. It takes no list of symbols: choosing the list
+would be choosing the result. Its first warning is that the list was written in 2026, so the names that
+fell out of the top are missing, and that flatters it.
+
+*More rules tried is more chances for one to look good by luck.* Eight questions of the same ten years are
+not eight pieces of evidence. A winner here is a reason to look at the held out part and then at paper
+trading, never a reason to trade.
+
 ### D-20 — The app speaks up: one list, said once a day
 *Decided 2026-09-26 with Allen, who asked whether there were reminders. There were not.*
 

@@ -39,6 +39,48 @@ describe('StudiesCardComponent', () => {
         },
       ],
     },
+    {
+      kind: 'trend_200',
+      label: 'Hold above the 200-day average',
+      description: 'Smaller losses, not a higher return.',
+      intraday: false,
+      study: true,
+      timeframe: '1Day' as const,
+      portfolio: false,
+      initial_cash: '10000',
+      params: [
+        {
+          name: 'average',
+          label: 'Long average',
+          type: 'int' as const,
+          description: 'Days in the average',
+          default: '200',
+          min: '2',
+          max: '400',
+        },
+      ],
+    },
+    {
+      kind: 'momentum_rotation',
+      label: 'Momentum rotation',
+      description: 'One portfolio out of the whole list.',
+      intraday: false,
+      study: true,
+      timeframe: '1Day' as const,
+      portfolio: true,
+      initial_cash: '1000000',
+      params: [
+        {
+          name: 'top',
+          label: 'How many to hold',
+          type: 'int' as const,
+          description: 'The best ranked',
+          default: '5',
+          min: '1',
+          max: '25',
+        },
+      ],
+    },
   ];
   const universe = {
     name: 'fifty',
@@ -226,6 +268,124 @@ describe('StudiesCardComponent', () => {
     expect(text()).toContain('A study is already running.');
   });
 
+  const choose = async (kind: string) => {
+    component['form'].controls['kind'].setValue(kind);
+    await Promise.resolve();
+    fixture.detectChanges();
+  };
+
+  it('a daily rule shows its own settings and asks for daily bars', async () => {
+    open();
+    await choose('trend_200');
+    expect(text()).toContain('Smaller losses, not a higher return.');
+    expect(text()).toContain('Long average');
+    expect(text()).not.toContain('After hours');
+    expect(text()).toContain('Run on');
+    button('Start study')!.click();
+    const request = backend.expectOne('/api/v1/studies');
+    expect(request.request.body).toMatchObject({
+      kind: 'trend_200',
+      params: { average: '200' },
+      timeframe: '1Day',
+      initialCash: '10000',
+      symbols: null,
+    });
+    request.flush({ detail: 'No.' }, { status: 422, statusText: 'Unprocessable' });
+  });
+
+  it('a portfolio rule takes the whole list, with its own starting cash', async () => {
+    open();
+    component['form'].patchValue({ scope: 'one', symbol: 'AAPL' });
+    await choose('momentum_rotation');
+    expect(text()).toContain('How many to hold');
+    // There is no list to choose: choosing it would be choosing the result.
+    expect(text()).not.toContain('Run on');
+    button('Start study')!.click();
+    const request = backend.expectOne('/api/v1/studies');
+    expect(request.request.body).toMatchObject({
+      kind: 'momentum_rotation',
+      params: { top: '5' },
+      symbols: null,
+      timeframe: '1Day',
+      initialCash: '1000000',
+    });
+    request.flush({ ...running, kind: 'momentum_rotation', total: 1, portfolio: true });
+    fixture.detectChanges();
+    expect(text()).toContain('Reading the whole list.');
+    expect(text()).not.toContain('0 of 1 symbol');
+    // Another rule starts with its own cash again.
+    await choose('trend_200');
+    expect(component['form'].controls['initialCash'].value).toBe('10000');
+    expect(text()).toContain('Run on');
+  });
+
+  it('a portfolio is shown beside the whole list and SPY, and not as one symbol', () => {
+    open();
+    const first = 'The 50 names were written down in 2026.';
+    fixture.componentRef.setInput('runId', 11);
+    fixture.detectChanges();
+    backend.expectOne('/api/v1/studies/summary/11').flush({
+      ...summary,
+      kind: 'momentum_rotation',
+      warnings: [first],
+      whole: { ...pooled, exposurePct: 100 },
+      portfolio: {
+        size: 50,
+        top: 5,
+        returnPct: 310.5,
+        returnBeforeCostsPct: 330.25,
+        wholeListReturnPct: 280,
+        marketReturnPct: 240.75,
+        maxDrawdownPct: 31.2,
+        wholeListMaxDrawdownPct: 28.4,
+        marketMaxDrawdownPct: 33.7,
+      },
+    });
+    fixture.detectChanges();
+    const body = text();
+    expect(body).toContain('The top 5 of 50, held as one portfolio');
+    expect(body).toMatch(/Top 5 of 50, after costs\s*\+310\.50% -31\.20% 100%/);
+    expect(body).toMatch(/Top 5 of 50, before costs\s*\+330\.25% — —/);
+    expect(body).toMatch(/All 50 equally\s*\+280\.00% -28\.40% 100%/);
+    expect(body).toMatch(/SPY\s*\+240\.75% -33\.70% 100%/);
+    expect(body.indexOf(first)).toBeLessThan(body.indexOf('+310.50%'));
+    expect(body).not.toContain('Made money on');
+    expect(body).not.toContain('Symbol by symbol');
+
+    const opened = vi.fn();
+    fixture.componentInstance.opened.subscribe(opened);
+    button('Show what it held')!.click();
+    expect(opened).toHaveBeenCalledWith(11);
+  });
+
+  it('shows how far each symbol fell beside holding it, once that was measured', () => {
+    open();
+    const show = (extra: object, row: object) => {
+      fixture.componentRef.setInput('runId', (fixture.componentInstance.runId() ?? 11) + 1);
+      fixture.detectChanges();
+      backend
+        .expectOne((r) => r.url.startsWith('/api/v1/studies/summary/'))
+        .flush({
+          ...summary,
+          whole: { ...pooled, ...extra },
+          symbols: [{ ...summary.symbols[0], ...row }],
+        });
+      fixture.detectChanges();
+    };
+    show({}, {});
+    expect(text()).not.toContain('Largest drop');
+    expect(text()).not.toContain('Before costs it made money');
+
+    show(
+      { maxDrawdownPct: 12.5, holdMaxDrawdownPct: 33.7, madeMoneyBeforeCosts: 1 },
+      { maxDrawdownPct: 12.5, holdMaxDrawdownPct: 33.7 },
+    );
+    expect(text()).toContain("Hold's drop");
+    expect(text()).toContain('-12.5%');
+    expect(text()).toContain('-33.7%');
+    expect(text()).toContain('Before costs it made money on 1.');
+  });
+
   it('a stopped study says why', () => {
     open({ ...finished, state: 'stopped', note: 'Stopped because 3 symbols in a row failed.' });
     expect(text()).toContain('Stopped because 3 symbols in a row failed.');
@@ -301,5 +461,53 @@ describe('StudyReportComponent', () => {
     });
     expect(body).not.toContain('Every morning');
     expect(body).not.toContain('Every reading');
+  });
+
+  it('puts the drops and the time in beside the returns, when they were measured', () => {
+    expect(render(study)).not.toContain('Side by side');
+    TestBed.resetTestingModule();
+    const whole = {
+      ...slice,
+      total_gross_return_pct: '-4.10',
+      exposure_pct: '61.20',
+      max_drawdown_pct: '40.00',
+      benchmark_max_drawdown_pct: '33.70',
+    };
+    const body = render({ ...study, whole });
+    expect(body).toMatch(/The rule, after costs\s*-37\.50% -40\.00% 61%/);
+    expect(body).toMatch(/The rule, before costs\s*-4\.10% — —/);
+    expect(body).toMatch(/Buy and hold\s*\+280\.25% -33\.70% 100%/);
+    expect(body).not.toContain('SPY');
+  });
+
+  it('a portfolio is measured against the whole list, with SPY beside it and its picks listed', () => {
+    const whole = {
+      ...slice,
+      every_day_trades: null,
+      every_day_avg_net_pct: null,
+      total_gross_return_pct: '-4.10',
+      exposure_pct: '100.00',
+      max_drawdown_pct: '40.00',
+      benchmark_max_drawdown_pct: '33.70',
+      spy_return_pct: '240.00',
+      spy_max_drawdown_pct: '34.10',
+    };
+    const body = render({
+      ...study,
+      whole,
+      in_sample: null,
+      out_of_sample: null,
+      years: [{ ...whole, label: '2017' }],
+      readings: [],
+      portfolio: {
+        size: 50,
+        top: 5,
+        picks: [{ bought_on: '2017-02-01', symbols: ['NVDA', 'AMD'] }],
+      },
+    });
+    expect(body).toContain('All 50 equally');
+    expect(body).not.toContain('Buy and hold');
+    expect(body).toMatch(/SPY\s*\+240\.00% -34\.10% 100%/);
+    expect(body).toContain('Feb 1, 2017: NVDA, AMD');
   });
 });

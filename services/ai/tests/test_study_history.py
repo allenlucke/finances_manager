@@ -168,7 +168,7 @@ def test_the_early_closes_of_ten_years():
     assert days == {date.fromisoformat(d) for d in written.split()}
 
 
-@pytest.mark.parametrize("kind", ["close_overnight_agree", "ibs_dip"])
+@pytest.mark.parametrize("kind", ["close_overnight_agree", "ibs_dip", "dip_in_uptrend"])
 def test_a_long_fake_study_adds_up(kind):
     req = request(
         kind,

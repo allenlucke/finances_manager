@@ -140,8 +140,9 @@ public class StrategyService {
         var info = catalog().stream().filter(c -> c.kind().equals(s.kind())).findFirst()
             .orElseThrow(() -> new DomainRuleViolation("No strategy called '" + s.kind() + "'"));
         if (info.study()) {
-            throw new DomainRuleViolation(info.label() + " can be studied but not switched on: it needs "
-                + "extended-hours prices the live feed does not have.");
+            throw new DomainRuleViolation(info.label() + " can be studied but not switched on: "
+                + (info.timeframe() == null ? "it needs extended-hours prices the live feed does not have."
+                    : "a study only asks whether a rule is worth anything, and this one has no live form."));
         }
         var known = info.params().stream().map(BacktestClient.WireStrategyParam::name).toList();
         for (String name : params.keySet()) {

@@ -68,10 +68,19 @@ class StudyTest extends PostgresIntegrationTest {
             "displayName", "Owner", "password", "a-long-enough-passphrase"));
         api.login("owner@finances.invalid", "a-long-enough-passphrase");
         when(backtests.catalog()).thenReturn(List.of(
-            new WireStrategyInfo("sma_cross", "Moving-average crossover", "", false, false, List.of()),
-            new WireStrategyInfo("close_overnight_agree", "Close and overnight agree", "", true, true, List.of(
+            new WireStrategyInfo("sma_cross", "Moving-average crossover", "", false, false, null,
+                false, null, List.of()),
+            new WireStrategyInfo("close_overnight_agree", "Close and overnight agree", "", true, true, null,
+                false, null, List.of(
                 new WireStrategyParam("close_reading", "", "choice", "", "1", "1", "2", List.of()),
-                new WireStrategyParam("after_hours", "", "choice", "", "1", "1", "2", List.of())))));
+                new WireStrategyParam("after_hours", "", "choice", "", "1", "1", "2", List.of()))),
+            new WireStrategyInfo("trend_200", "Hold above the 200-day average", "", false, true, "1Day", false,
+                new BigDecimal("10000"), List.of(
+                    new WireStrategyParam("average", "", "int", "", "200", "2", "400", List.of()))),
+            new WireStrategyInfo("momentum_rotation", "Momentum rotation", "", false, true, "1Day", true,
+                new BigDecimal("1000000"), List.of(
+                    new WireStrategyParam("top", "", "int", "", "5", "1", "25", List.of()),
+                    new WireStrategyParam("lookback", "", "int", "", "12", "2", "24", List.of())))));
         when(backtests.universe()).thenReturn(new WireUniverse("Two", LocalDate.of(2026, 12, 24), "how",
             "caution", List.of("AAPL", "MSFT")));
     }
@@ -399,5 +408,119 @@ class StudyTest extends PostgresIntegrationTest {
         assertThat(remove(id, "sma_cross", 1).body()).contains("not part of a study");
         assertThat(remove(id + 1000, "sma_cross", 1).body()).contains("No such backtest");
         assertThat(api.get("/api/v1/backtests").json()).hasSize(1);
+    }
+
+    /** A daily rule's slice: no every-day baseline, and what it did not show on its own. */
+    private static String daily(String gross, String total, String in, String drop, String holdDrop) {
+        return """
+            {"label":"Whole period","days":250,"trades":10,"avg_gross_pct":"0.300","avg_cost_pct":"0.100",
+             "avg_net_pct":"0.200","win_rate_pct":"50.00","total_return_pct":"%s","benchmark_return_pct":"50.00",
+             "total_gross_return_pct":"%s","exposure_pct":"%s","max_drawdown_pct":"%s",
+             "benchmark_max_drawdown_pct":"%s"}""".formatted(total, gross, in, drop, holdDrop);
+    }
+
+    private static BacktestClient.Backtest told(String slice, String extra) {
+        return BacktestClient.Backtest.of("""
+            {"provider":"alpaca","metrics":{"bars":2700,"trades":10,"total_return_pct":"30.00",
+              "benchmark_return_pct":"50.00","max_drawdown_pct":"12.00","sharpe":0.2,"final_equity":"13000.00",
+              "day_trades":0},"warnings":["The 50 names were written down in 2026.","Holding SPY alone."],
+             "study":{"rule":"The rule.","slippage_bps":"5","whole":%s,"in_sample":null,"out_of_sample":null,
+              "years":[],"readings":[],"cautions":["It claims smaller losses."]%s}}""".formatted(slice, extra));
+    }
+
+    @Test
+    @DisplayName("a daily rule reads daily bars, and its summary says how long it was in and how far each side fell")
+    void dailyRule() {
+        doAnswer(call -> "AAPL".equals(((WireBacktestRequest) call.getArgument(0)).symbol())
+            ? told(daily("6.00", "-1.00", "60.00", "10.00", "30.00"), "")
+            : told(daily("9.00", "4.00", "71.00", "15.01", "40.00"), "")).when(backtests).study(any());
+
+        var done = study("kind", "trend_200");
+
+        var sent = ArgumentCaptor.forClass(WireBacktestRequest.class);
+        verify(backtests, times(2)).study(sent.capture());
+        assertThat(sent.getValue().timeframe()).isEqualTo("1Day");
+        assertThat(sent.getValue().params()).isEqualTo(Map.of("average", "200"));
+        assertThat(done.get("portfolio").asBoolean()).isFalse();
+        var summary = api.get("/api/v1/studies/summary/" + done.get("done").get(0).get("runId").asLong()).json();
+        var whole = summary.get("whole");
+        // Halfway between the two symbols: 65.50, 12.505 kept to two places, 35.00.
+        assertThat(new BigDecimal(whole.get("exposurePct").asString())).isEqualByComparingTo("65.50");
+        assertThat(new BigDecimal(whole.get("maxDrawdownPct").asString())).isEqualByComparingTo("12.51");
+        assertThat(new BigDecimal(whole.get("holdMaxDrawdownPct").asString())).isEqualByComparingTo("35.00");
+        assertThat(whole.get("madeMoneyBeforeCosts").asInt()).isEqualTo(2);
+        assertThat(whole.get("madeMoney").asInt()).isEqualTo(1);
+        assertThat(summary.get("portfolio").isNull()).isTrue();
+        assertThat(new BigDecimal(summary.get("symbols").get(1).get("maxDrawdownPct").asString()))
+            .isEqualByComparingTo("15.01");
+        assertThat(summary.get("warnings").toString())
+            .contains("Before costs it made money on 2 of 2 symbols, and after costs on 1.")
+            .contains("It held shares on 65.50% of the days on the middle symbol")
+            .contains("The largest drop from a high was 12.51% on the middle symbol, against 35.00% for buy and hold")
+            .contains("It claims smaller losses.")
+            .contains("Do not pick one from this table");
+    }
+
+    @Test
+    @DisplayName("a study kept before these were measured says nothing about them, and not zero")
+    void olderResults() {
+        answer("alpaca", AAPL, MSFT);
+        long runId = study().get("done").get(0).get("runId").asLong();
+        var summary = api.get("/api/v1/studies/summary/" + runId).json();
+        assertThat(summary.get("whole").get("exposurePct").isNull()).isTrue();
+        assertThat(summary.get("whole").get("madeMoneyBeforeCosts").isNull()).isTrue();
+        assertThat(summary.get("warnings").toString()).doesNotContain("largest drop").doesNotContain("held shares");
+    }
+
+    @Test
+    @DisplayName("a portfolio rule is one request and one run under SPY, with its own starting cash")
+    void portfolio() {
+        String slice = daily("35.00", "30.00", "100.00", "12.00", "25.00")
+            .replace("}", ",\"spy_return_pct\":\"44.00\",\"spy_max_drawdown_pct\":\"33.00\"}");
+        doAnswer(call -> told(slice, ",\"portfolio\":{\"size\":50,\"top\":5,\"picks\":[]}"))
+            .when(backtests).study(any());
+
+        var done = study("kind", "momentum_rotation");
+
+        assertThat(done.get("total").asInt()).isEqualTo(1);
+        assertThat(done.get("portfolio").asBoolean()).isTrue();
+        var sent = ArgumentCaptor.forClass(WireBacktestRequest.class);
+        verify(backtests, times(1)).study(sent.capture());
+        assertThat(sent.getValue().symbol()).isEqualTo("SPY");
+        assertThat(sent.getValue().timeframe()).isEqualTo("1Day");
+        assertThat(sent.getValue().initialCash()).isEqualTo("1000000");
+
+        long runId = done.get("done").get(0).get("runId").asLong();
+        var summary = api.get("/api/v1/studies/summary/" + runId).json();
+        var held = summary.get("portfolio");
+        assertThat(held.get("size").asInt()).isEqualTo(50);
+        assertThat(held.get("top").asInt()).isEqualTo(5);
+        assertThat(new BigDecimal(held.get("returnPct").asString())).isEqualByComparingTo("30.00");
+        assertThat(new BigDecimal(held.get("returnBeforeCostsPct").asString())).isEqualByComparingTo("35.00");
+        assertThat(new BigDecimal(held.get("wholeListReturnPct").asString())).isEqualByComparingTo("50.00");
+        assertThat(new BigDecimal(held.get("marketReturnPct").asString())).isEqualByComparingTo("44.00");
+        assertThat(new BigDecimal(held.get("marketMaxDrawdownPct").asString())).isEqualByComparingTo("33.00");
+        // The run's own warnings, in its own order.
+        assertThat(summary.get("warnings").get(0).asString()).startsWith("The 50 names were written down");
+
+        var question = api.get("/api/v1/backtests/questions").json().get(0);
+        assertThat(question.get("symbols").asInt()).isEqualTo(1);
+        assertThat(question.get("portfolio").get("size").asInt()).isEqualTo(50);
+        assertThat(question.get("portfolio").get("top").asInt()).isEqualTo(5);
+        assertThat(new BigDecimal(question.get("portfolio").get("marketReturnPct").asString())).isEqualByComparingTo("44.00");
+
+        assertThat(remove(runId, "momentum_rotation", 1).status()).isEqualTo(204);
+    }
+
+    @Test
+    @DisplayName("a daily rule refuses other bars, and a portfolio refuses a list of symbols")
+    void newRefusals() {
+        assertThat(api.postJson("/api/v1/studies", body("kind", "trend_200", "timeframe", "15Min")).body())
+            .contains("Hold above the 200-day average reads 1Day bars.");
+        assertThat(api.postJson("/api/v1/studies", body("kind", "momentum_rotation", "symbols",
+            List.of("AAPL", "MSFT"))).body()).contains("Choosing the list would be choosing the result.");
+        verify(backtests, never()).study(any());
+        assertThat(api.postJson("/api/v1/strategies", Map.of("name", "Live", "kind", "trend_200", "symbol", "AAPL",
+            "timeframe", "1Day", "quantity", "1")).body()).contains("this one has no live form");
     }
 }

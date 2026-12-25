@@ -65,11 +65,14 @@ class BacktestClientTest {
     void catalog() throws IOException {
         var catalog = clientFor(200, """
             [{"kind":"close_overnight_agree","label":"L","description":"D","intraday":true,"study":true,
-              "params":[{"name":"after_hours","label":"After hours","type":"choice","default":"1","min":"1",
+              "timeframe":null,"portfolio":true,"initial_cash":"1000000","params":[{"name":"after_hours","label":"After hours","type":"choice","default":"1","min":"1",
                 "max":"2","description":"d","options":[{"value":"1","label":"Morning"},{"value":"2","label":"Evening"}]}]}]
             """).catalog();
 
         assertThat(catalog.getFirst().study()).isTrue();
+        assertThat(catalog.getFirst().portfolio()).isTrue();
+        assertThat(catalog.getFirst().timeframe()).isNull();
+        assertThat(catalog.getFirst().initialCash()).isEqualByComparingTo("1000000");
         assertThat(catalog.getFirst().params().getFirst().defaultValue()).isEqualTo("1");
         assertThat(catalog.getFirst().params().getFirst().options()).extracting("label")
             .containsExactly("Morning", "Evening");

@@ -1,6 +1,7 @@
-"""Day studies: two rules that need more of the day than a bar series gives (D-19).
+"""Day studies: rules that need more of the day than a bar series gives (D-19), and the door every
+study is run through.
 
-``backtest.py`` walks one bar series and holds it in memory. These two need extended-hours bars
+``backtest.py`` walks one bar series and holds it in memory. These need extended-hours bars
 over ten years, so the days are reduced first (``sessions.py``) and each rule reads only the
 reduced day. Everything else is the same claim made the same way: a decision fills at the *next*
 bar's open, every fill pays slippage and commission through the backtester's own ``_fill_price``,
@@ -16,43 +17,51 @@ decided one bar before it fills.
 at the close using the close, which nobody can do. Here it is read at 3:45 pm from the bars
 that have finished, and fills at the next bar's open. The exit is the same time a session later.
 
-Each rule becomes a list of round trips, and one function turns round trips into money, for the
-rule, for its baseline and for its other readings, so no comparison is made with two pencils.
+**The dip in an uptrend** is the same trade taken only when the 3:45 price is above the average of
+itself and the closes before it. That day's own close is not in the average, because at 3:45 it has
+not happened.
 """
 
 from __future__ import annotations
 
-from collections import Counter
-from dataclasses import dataclass, field
 from datetime import datetime
 from decimal import ROUND_HALF_UP, Decimal
-from itertools import groupby
 
-from finances_ai.market.backtest import (
-    PCT,
-    BacktestError,
-    _count,
-    _fill_price,
-    _metrics,
-    _Run,
-    _thin,
-    pct,
-    standing_doubts,
-)
+from finances_ai.market.backtest import PCT, BacktestError, _count, _thin, pct, standing_doubts
+from finances_ai.market.daily_studies import run_daily
 from finances_ai.market.history import SPACING, History, left_out
+from finances_ai.market.rotation import run_rotation
 from finances_ai.market.sessions import LONGEST_NORMAL_GAP, DayPrices, reduce_days
 from finances_ai.market.strategies import catalog_entry, resolve_params
-from finances_ai.models import BacktestMetrics, BacktestRequest, BacktestResult, BacktestTrade
+from finances_ai.market.study_money import (
+    FAKE,
+    FEWEST_DAYS,
+    MAX_TRADES,
+    NO_HELD_OUT,
+    Plan,
+    Scored,
+    Stretch,
+    Trip,
+    average_net,
+    by_year,
+    could_be_chance,
+    data_doubts,
+    edge_doubt,
+    fill_note,
+    listed_note,
+    mean,
+    metrics_of,
+    percent,
+    risk_lines,
+    said_date,
+    score,
+    skipped_note,
+    split,
+    timing_doubt,
+    warm_up_note,
+)
+from finances_ai.models import BacktestRequest, BacktestResult
 from finances_ai.study_models import DayCount, StudyReport, StudySlice
-
-THOUSANDTH = Decimal("0.001")
-# Fifty symbols are kept at a time, so each keeps fewer trades than a single backtest does.
-MAX_TRADES = 100
-FEWEST_DAYS = 3
-# Fewer days than this is not a period worth scoring by itself.
-FEWEST_HELD_OUT = 20
-BIG_MOVE = Decimal("0.15")
-ROUGH_PRICE = Decimal("0.0005")
 
 WHOLE_SESSION, LAST_HOUR = 1, 2
 THROUGH_MORNING, EVENING_ONLY = 1, 2
@@ -66,35 +75,8 @@ AFTER_WORDS = {
 }
 
 
-@dataclass(frozen=True)
-class Trip:
-    """A buy and the sale that ends it, at the printed prices, before any cost."""
-
-    entry_day: int
-    exit_day: int
-    entry: Decimal
-    exit: Decimal
-    entered_at: datetime
-    exited_at: datetime
-    reason_in: str
-    reason_out: str
-
-    @property
-    def gross(self) -> Decimal:
-        return self.exit / self.entry - 1
-
-
-@dataclass
-class Plan:
-    """What a rule would have done, and what every day was."""
-
-    trips: list[Trip] = field(default_factory=list)
-    days: Counter = field(default_factory=Counter)
-
-
-def _date(at: datetime | DayPrices) -> str:
-    day = at.day if isinstance(at, DayPrices) else at
-    return f"{day:%b} {day.day}, {day.year}"
+def _date(day: DayPrices) -> str:
+    return said_date(day.day)
 
 
 def _move(ratio: Decimal) -> str:
@@ -172,10 +154,15 @@ def every_morning(days: list[DayPrices]) -> list[Trip]:
 # --- buy the dip ---------------------------------------------------------------------------------
 
 
-def ibs_dip(days: list[DayPrices], threshold: Decimal) -> Plan:
+def ibs_dip(
+    days: list[DayPrices], threshold: Decimal, average: int | None = None, first: int = 0
+) -> Plan:
+    """``average``: buy only above the average of that many days. Days before ``first`` are for
+    the average alone and are neither traded nor counted."""
     plan = Plan()
     busy_until = 0
-    for i, day in enumerate(days):
+    for i in range(first, len(days)):
+        day = days[i]
         if day.late is None or day.late_high is None or day.late_low is None:
             plan.days["Part of the day was missing, so no signal"] += 1
             continue
@@ -185,6 +172,9 @@ def ibs_dip(days: list[DayPrices], threshold: Decimal) -> Plan:
         strength = (day.late - day.late_low) / (day.late_high - day.late_low)
         if strength >= threshold:
             plan.days["Not below the threshold: did not buy"] += 1
+            continue
+        if average is not None and not _above_average(days, i, average):
+            plan.days["Below the threshold, but not above the average: did not buy"] += 1
             continue
         if i < busy_until:
             plan.days["Below the threshold, but still holding"] += 1
@@ -214,6 +204,26 @@ def ibs_dip(days: list[DayPrices], threshold: Decimal) -> Plan:
     return plan
 
 
+def _above_average(days: list[DayPrices], i: int, length: int) -> bool:
+    """As it stood at 3:45 pm: today's price then, and the closes of the days before."""
+    late = days[i].late
+    if late is None or i + 1 < length:
+        return False
+    total = sum((d.last for d in days[i + 1 - length : i]), late)
+    return late > total / length
+
+
+def _dip_moves(days: list[DayPrices], first: int, trips: list[Trip]) -> tuple[list, list]:
+    """3:45 pm to 3:45 pm, for the days it was in and the days it was not."""
+    bought = {t.entry_day for t in trips}
+    held, out = [], []
+    for i in range(first, len(days) - 1):
+        now, then = days[i].late_open, days[i + 1].late_open
+        if now is not None and then is not None:
+            (held if i in bought else out).append(then / now - 1)
+    return held, out
+
+
 def _next_late_sale(days: list[DayPrices], i: int) -> tuple[int, Decimal, datetime, str] | None:
     """15 minutes before the next close, or the first chance after it if nothing traded then."""
     if i + 1 == len(days):
@@ -227,118 +237,6 @@ def _next_late_sale(days: list[DayPrices], i: int) -> tuple[int, Decimal, dateti
     return i + 2, later.first_open, later.first_ts, "no trading at the exit; sold at the next open"
 
 
-# --- round trips into money ----------------------------------------------------------------------
-
-
-@dataclass
-class _Sim:
-    run: _Run
-    skipped: int
-
-
-def _simulate(
-    days: list[DayPrices],
-    lo: int,
-    hi: int,
-    trips: list[Trip],
-    benchmark: Decimal,
-    request: BacktestRequest,
-) -> _Sim:
-    """All the cash into each trip in turn, whole shares, marked at each session's last trade.
-
-    ``trips`` are those entered on days ``lo`` to ``hi``. One entered on the last of them may end
-    after it; its result belongs to the stretch it was entered in. The curve opens with the
-    starting cash, so a loss on the first day counts as a drawdown.
-    """
-    cash = request.initial_cash
-    commission = request.commission_per_order
-    equity = [cash]
-    trades: list[BacktestTrade] = []
-    cursor = lo
-    held_days = skipped = 0
-
-    def mark_before(day: int, quantity: int) -> None:
-        nonlocal cursor
-        while cursor < day and cursor <= hi:
-            equity.append(cash + quantity * days[cursor].last)
-            cursor += 1
-
-    for trip in trips:
-        mark_before(trip.entry_day, 0)
-        bought = _fill_price(trip.entry, "buy", request.slippage_bps)
-        sold = _fill_price(trip.exit, "sell", request.slippage_bps)
-        quantity = int((cash - commission) / bought)
-        if quantity <= 0:
-            skipped += 1
-            continue
-        basis = quantity * bought + commission
-        cash -= basis
-        mark_before(trip.exit_day, quantity)
-        proceeds = quantity * sold - commission
-        cash += proceeds
-        held_days += max(1, trip.exit_day - trip.entry_day)
-        trades.append(
-            BacktestTrade(
-                entered_at=trip.entered_at,
-                exited_at=trip.exited_at,
-                quantity=quantity,
-                entry_price=bought,
-                exit_price=sold,
-                pnl=(proceeds - basis).quantize(PCT, ROUND_HALF_UP),
-                return_pct=pct((proceeds - basis) / basis),
-                reason_in=trip.reason_in,
-                reason_out=trip.reason_out,
-                same_day=trip.entry_day == trip.exit_day,
-            )
-        )
-    mark_before(hi + 1, 0)
-    if trips and trips[-1].exit_day > hi:
-        equity[-1] = cash
-    return _Sim(_Run(equity, trades, held_days, benchmark, open_at_end=False), skipped)
-
-
-def _buy_and_hold(price: Decimal | None, last: Decimal, request: BacktestRequest) -> Decimal:
-    """The backtester's benchmark: one buy with the same costs, marked at the last trade."""
-    if price is None:
-        return Decimal(0)
-    bought = _fill_price(price, "buy", request.slippage_bps)
-    held = int((request.initial_cash - request.commission_per_order) / bought)
-    if held <= 0:
-        return Decimal(0)
-    spent = held * bought + request.commission_per_order
-    return (request.initial_cash - spent + held * last) / request.initial_cash - 1
-
-
-def _mean(values: list[Decimal]) -> Decimal | None:
-    return sum(values, Decimal(0)) / len(values) if values else None
-
-
-def _percent(ratio: Decimal | None) -> Decimal | None:
-    return None if ratio is None else (ratio * 100).quantize(THOUSANDTH, ROUND_HALF_UP)
-
-
-def _net(trip: Trip, request: BacktestRequest) -> Decimal:
-    """What a trip returned after costs, sized at the starting cash.
-
-    Not read off the simulated trades: those shrink or grow with the account, and an average over
-    them would weigh a year by how the years before it went.
-    """
-    bought = _fill_price(trip.entry, "buy", request.slippage_bps)
-    sold = _fill_price(trip.exit, "sell", request.slippage_bps)
-    shares = max(1, int((request.initial_cash - request.commission_per_order) / bought))
-    basis = shares * bought + request.commission_per_order
-    return (shares * sold - request.commission_per_order) / basis - 1
-
-
-@dataclass(frozen=True)
-class Stretch:
-    """A label and the days it covers, first and last, both included."""
-
-    label: str
-    lo: int
-    hi: int
-
-
 class Study:
     """One symbol's days and one request. Scores a list of trips over any stretch of the days."""
 
@@ -348,76 +246,35 @@ class Study:
         self.overnight = request.strategy == "close_overnight_agree"
         self.baseline = every_morning(days) if self.overnight else None
 
-    def benchmark(self, where: Stretch) -> Decimal:
+    def _bought(self, where: Stretch) -> tuple[int, Decimal] | None:
         """Buy and hold from the first moment the rule could have bought in this stretch."""
         first = max(where.lo, 1) if self.overnight else where.lo
-        for day in self.days[first : where.hi + 1]:
-            price = day.open if self.overnight else day.late_open
+        for i in range(first, where.hi + 1):
+            price = self.days[i].open if self.overnight else self.days[i].late_open
             if price is not None:
-                return _buy_and_hold(price, self.days[where.hi].last, self.request)
-        return Decimal(0)
+                return i, price
+        return None
 
-    def simulate(self, trips: list[Trip], where: Stretch) -> _Sim:
+    def score(self, trips: list[Trip], where: Stretch) -> Scored:
         inside = [t for t in trips if where.lo <= t.entry_day <= where.hi]
-        return _simulate(self.days, where.lo, where.hi, inside, self.benchmark(where), self.request)
-
-    def metrics(self, sim: _Sim, where: Stretch) -> BacktestMetrics:
-        # The equity is one point a day, whatever the bars were, so the Sharpe ratio is a daily one.
-        daily = self.request.model_copy(update={"timeframe": "1Day"})
-        count = where.hi - where.lo + 1
-        return _metrics(sim.run, daily).model_copy(
-            update={
-                "bars": sum(d.bars for d in self.days[where.lo : where.hi + 1]),
-                "exposure_pct": pct(Decimal(sim.run.bars_in_position) / count),
-            }
-        )
+        return score(self.days, where, inside, self._bought(where), self.request)
 
     def slice(self, trips: list[Trip], where: Stretch) -> StudySlice:
-        inside = [t for t in trips if where.lo <= t.entry_day <= where.hi]
-        gross = _mean([t.gross for t in inside])
-        nets = [_net(t, self.request) for t in inside]
-        net = _mean(nets)
-        equity = self.simulate(trips, where).run.equity
-        out = StudySlice(
-            label=where.label,
-            days=where.hi - where.lo + 1,
-            trades=len(inside),
-            avg_gross_pct=_percent(gross),
-            avg_cost_pct=None if gross is None or net is None else _percent(gross - net),
-            avg_net_pct=_percent(net),
-            win_rate_pct=pct(Decimal(sum(n > 0 for n in nets)) / len(nets)) if nets else None,
-            total_return_pct=pct(equity[-1] / self.request.initial_cash - 1),
-            benchmark_return_pct=pct(self.benchmark(where)),
-        )
+        out = self.score(trips, where).slice
         if self.baseline is None:
             return out
         daily = [t for t in self.baseline if where.lo <= t.entry_day <= where.hi]
-        equity = self.simulate(self.baseline, where).run.equity
         return out.model_copy(
             update={
                 "every_day_trades": len(daily),
-                "every_day_avg_gross_pct": _percent(_mean([t.gross for t in daily])),
-                "every_day_avg_net_pct": _percent(_mean([_net(t, self.request) for t in daily])),
-                "every_day_return_pct": pct(equity[-1] / self.request.initial_cash - 1),
+                "every_day_avg_gross_pct": percent(mean([t.gross for t in daily])),
+                "every_day_avg_net_pct": percent(average_net(daily, self.request)),
+                "every_day_return_pct": self.score(self.baseline, where).slice.total_return_pct,
             }
         )
 
 
 # --- the doubts ----------------------------------------------------------------------------------
-
-
-def _could_be_chance(picked: list[Decimal], others: list[Decimal]) -> bool:
-    """Whether the picked mornings' lead over the rest is under two standard errors (Welch)."""
-    if len(picked) < 2 or len(others) < 2:
-        return True
-
-    def error(values: list[Decimal]) -> Decimal:
-        mean = sum(values, Decimal(0)) / len(values)
-        spread = sum(((v - mean) ** 2 for v in values), Decimal(0)) / (len(values) - 1)
-        return spread / len(values)
-
-    lead = sum(picked, Decimal(0)) / len(picked) - sum(others, Decimal(0)) / len(others)
-    return lead <= 2 * (error(picked) + error(others)).sqrt()
 
 
 def signal_doubts(whole: StudySlice, trips: list[Trip], baseline: list[Trip]) -> list[str]:
@@ -434,7 +291,7 @@ def signal_doubts(whole: StudySlice, trips: list[Trip], baseline: list[Trip]) ->
         return out
     chosen = {t.entry_day for t in trips}
     others = [t.gross for t in baseline if t.entry_day not in chosen]
-    if others and _could_be_chance([t.gross for t in trips], others):
+    if others and could_be_chance([t.gross for t in trips], others):
         out.append(
             "The mornings the signal picked did better than the mornings it skipped, but by "
             "little enough that it could be chance."
@@ -446,46 +303,6 @@ def signal_doubts(whole: StudySlice, trips: list[Trip], baseline: list[Trip]) ->
         out.append(
             f"Buying every morning with no signal made more in total: {whole.every_day_return_pct}"
             f"% against {whole.total_return_pct}%."
-        )
-    return out
-
-
-def edge_doubt(whole: StudySlice) -> str | None:
-    gross, cost = whole.avg_gross_pct, whole.avg_cost_pct
-    if gross is None or cost is None or gross > cost:
-        return None
-    return (
-        f"The move does not cover its cost: the average trade moved {gross}% before costs, and "
-        f"costs took {cost}%."
-    )
-
-
-def data_doubts(days: list[DayPrices], request: BacktestRequest) -> list[str]:
-    """What the prices themselves give a reason to doubt."""
-    out = []
-    if (days[0].day - request.start).days > 10:
-        out.append(f"Prices begin on {_date(days[0])}. Nothing before that was tested.")
-    if (request.end - days[-1].day).days > 10:
-        out.append(f"Prices end on {_date(days[-1])}. Nothing after that was tested.")
-    big = [
-        days[i]
-        for i in range(1, len(days))
-        if abs(days[i].first_open / days[i - 1].last - 1) > BIG_MOVE
-    ]
-    if big:
-        shown = ", ".join(_date(d) for d in big[:5]) + (" and others" if len(big) > 5 else "")
-        out.append(
-            f"{_count(len(big), 'overnight move')} bigger than 15% ({shown}). Nothing was left "
-            "out. Earnings can do that, and so can a split or spin-off the price source missed."
-        )
-    prices = [p for d in days for p in (d.first_open, d.last)]
-    lowest = min(prices)
-    step = Decimal(1).scaleb(min(p.as_tuple().exponent for p in prices))
-    rounding = step / 2 / lowest
-    if rounding > ROUGH_PRICE:
-        out.append(
-            f"Prices are rounded to ${step:f} and went as low as ${lowest}, so rounding alone "
-            f"can be {_percent(rounding)}% of a price. Results from the lowest prices are rough."
         )
     return out
 
@@ -520,13 +337,33 @@ def _handling(days: list[DayPrices], overnight: bool, spacing: int, provider: st
     return out
 
 
+def _dip_cautions(filtered: bool) -> list[str]:
+    out = [
+        "This edge is said to have faded after about 2010, and the prices here begin in 2016. "
+        "This test cannot see the years the original post bragged about."
+    ]
+    if filtered:
+        out.append(
+            "The average was added to a rule already seen to lose to holding. A filter added after "
+            "a loss is a second try, and a second try is easier to fool yourself with."
+        )
+    return out
+
+
 # --- the study -----------------------------------------------------------------------------------
 
 
 def _plan(days: list[DayPrices], kind: str, params: dict[str, Decimal]) -> Plan:
     if kind == "close_overnight_agree":
         return close_overnight_agree(days, int(params["close_reading"]), int(params["after_hours"]))
+    if kind == "dip_in_uptrend":
+        return ibs_dip(days, params["threshold"], int(params["average"]), _first(params))
     return ibs_dip(days, params["threshold"])
+
+
+def _first(params: dict[str, Decimal]) -> int:
+    """The first day there is an opinion: an average of N days exists on the Nth."""
+    return int(params["average"]) - 1 if "average" in params else 0
 
 
 def _rule(kind: str, params: dict[str, Decimal]) -> str:
@@ -537,13 +374,28 @@ def _rule(kind: str, params: dict[str, Decimal]) -> str:
             f"Buy the 9:30 am open and sell at 9:45 am when the move into the close ({reading}) "
             f"and the move after hours ({after}) are both up."
         )
+    only = (
+        f" and the price is above its {params['average']}-day average"
+        if "average" in params
+        else ""
+    )
     return (
         f"Buy 15 minutes before the close when internal bar strength is below "
-        f"{params['threshold']}, and sell 15 minutes before the next close."
+        f"{params['threshold']}{only}, and sell 15 minutes before the next close."
     )
 
 
-def _readings(study: Study, whole: Stretch) -> list[StudySlice]:
+def _readings(
+    study: Study, plan: Plan, whole: Stretch, params: dict[str, Decimal]
+) -> list[StudySlice]:
+    if "average" in params:
+        unfiltered = ibs_dip(study.days, params["threshold"], first=whole.lo).trips
+        return [
+            study.slice(plan.trips, Stretch("Only above the average", whole.lo, whole.hi)),
+            study.slice(unfiltered, Stretch("Every dip, no average", whole.lo, whole.hi)),
+        ]
+    if not study.overnight:
+        return []
     return [
         study.slice(
             close_overnight_agree(study.days, close, after).trips,
@@ -559,86 +411,75 @@ def run_study(request: BacktestRequest, history: History) -> BacktestResult:
     info = catalog_entry(request.strategy)
     if not info.study:
         raise BacktestError(f"{info.label} runs as a backtest, not a study.")
+    if request.end < request.start:
+        raise BacktestError("The end date is before the start date")
+    if info.timeframe is not None:
+        if request.timeframe != info.timeframe:
+            raise BacktestError(f"{info.label} reads {info.timeframe} bars.")
+        run = run_rotation if info.portfolio else run_daily
+        return run(request, params, history)
     if request.timeframe not in SPACING:
         raise BacktestError(
             f"{info.label} reads {', '.join(SPACING)} bars. 15Min gives the same prices as 1Min "
             "with far fewer requests."
         )
-    if request.end < request.start:
-        raise BacktestError("The end date is before the start date")
     spacing = SPACING[request.timeframe]
     days = list(
         reduce_days(
             history.pages(request.symbol, request.timeframe, request.start, request.end), spacing
         )
     )
-    if len(days) < FEWEST_DAYS:
+    first = _first(params)
+    if len(days) < first + FEWEST_DAYS:
         raise BacktestError(
             f"Only {_count(len(days), 'trading day')} of bars for {request.symbol} between "
-            f"{request.start} and {request.end}; {info.label} needs at least {FEWEST_DAYS}."
+            f"{request.start} and {request.end}; {info.label} needs at least {first + FEWEST_DAYS}."
         )
 
     study = Study(days, request)
     plan = _plan(days, request.strategy, params)
-    whole = Stretch("Whole period", 0, len(days) - 1)
-    sim = study.simulate(plan.trips, whole)
-    metrics = study.metrics(sim, whole)
+    whole = Stretch("Whole period", first, len(days) - 1)
+    sim = study.score(plan.trips, whole).sim
+    metrics = metrics_of(sim.run, days, whole, request)
     summary = study.slice(plan.trips, whole)
 
-    warnings: list[str] = []
-    if history.name == "fake":
-        warnings.append(
-            "These bars are fake: a deterministic random walk from the fake provider. The result "
-            "says nothing about any market."
-        )
+    warnings: list[str] = [FAKE] if history.name == "fake" else []
     if study.baseline is not None:
         warnings += signal_doubts(summary, plan.trips, study.baseline)
+    elif doubt := timing_doubt(
+        *_dip_moves(days, first, plan.trips),
+        "the days it held",
+        "the days it sat out",
+    ):
+        warnings.append(doubt)
     if doubt := edge_doubt(summary):
         warnings.append(doubt)
 
     parts: list[Stretch] = []
     if request.out_of_sample_fraction > 0:
-        split = int(len(days) * (1 - request.out_of_sample_fraction))
-        if min(split, len(days) - split) >= FEWEST_HELD_OUT:
-            parts = [
-                Stretch("In sample", 0, split - 1),
-                Stretch("Out of sample", split, len(days) - 1),
-            ]
-        else:
-            warnings.append("Too few days to hold back an out-of-sample part; none was.")
-    scored = [study.metrics(study.simulate(plan.trips, part), part) for part in parts]
+        parts = split(first, len(days) - 1, request.out_of_sample_fraction)
+        if not parts:
+            warnings.append(NO_HELD_OUT)
+    scored = [
+        metrics_of(study.score(plan.trips, part).sim.run, days, part, request) for part in parts
+    ]
     in_sample, out_of_sample = scored or (None, None)
     warnings += standing_doubts(metrics, in_sample, out_of_sample, request)
+    warnings += risk_lines(summary)
 
+    cautions = [] if study.overnight else _dip_cautions("average" in params)
     if study.overnight:
         warnings.append(
-            f"Each fill is assumed to be {request.slippage_bps} bps worse than the price that "
-            "printed. The open is the worst moment of the day for that, so real fills there may "
-            "cost more."
+            f"{fill_note(request)} The open is the worst moment of the day for that, so real "
+            "fills there may cost more."
         )
     else:
-        warnings.append(
-            f"Each fill is assumed to be {request.slippage_bps} bps worse than the price that "
-            "printed."
-        )
-        warnings.append(
-            "This edge is said to have faded after about 2010, and the prices here begin in 2016. "
-            "This test cannot see the years the original post bragged about."
-        )
-    if sim.skipped:
-        warnings.append(
-            f"{_count(sim.skipped, 'signal')} skipped because the cash left could not buy one "
-            "share. The averages per trade still count them."
-        )
-    warnings += data_doubts(days, request) + left_out(history)
-    if len(sim.run.trades) > MAX_TRADES:
-        warnings.append(f"Only the last {MAX_TRADES} of {len(sim.run.trades)} trades are listed.")
+        warnings.append(fill_note(request))
+    warnings += cautions + skipped_note(sim)
+    if first:
+        warnings.append(warm_up_note(first + 1, days[first].day))
+    warnings += data_doubts(days, request) + left_out(history) + listed_note(sim.run.trades)
 
-    by_year = [
-        Stretch(str(year), group[0], group[-1])
-        for year, found in groupby(range(len(days)), key=lambda i: days[i].day.year)
-        if (group := list(found))
-    ]
     return BacktestResult(
         provider=history.name,
         strategy=request.strategy,
@@ -651,7 +492,7 @@ def run_study(request: BacktestRequest, history: History) -> BacktestResult:
         in_sample=in_sample,
         out_of_sample=out_of_sample,
         # The first point is the starting cash, before any day.
-        equity_curve=_thin([days[0].first_ts, *(d.ts for d in days)], sim.run.equity),
+        equity_curve=_thin([days[first].first_ts, *(d.ts for d in days[first:])], sim.run.equity),
         trades=sim.run.trades[-MAX_TRADES:],
         warnings=warnings,
         study=StudyReport(
@@ -661,10 +502,11 @@ def run_study(request: BacktestRequest, history: History) -> BacktestResult:
             whole=summary,
             in_sample=study.slice(plan.trips, parts[0]) if parts else None,
             out_of_sample=study.slice(plan.trips, parts[1]) if parts else None,
-            years=[study.slice(plan.trips, year) for year in by_year],
-            readings=_readings(study, whole) if study.overnight else [],
+            years=[study.slice(plan.trips, year) for year in by_year(days, first)],
+            readings=_readings(study, plan, whole, params),
             days=[DayCount(label=k, days=n) for k, n in plan.days.most_common()],
             handling=_handling(days, study.overnight, spacing, history.name),
+            cautions=cautions,
             requests=history.requests,
         ),
     )

@@ -294,6 +294,10 @@ own, and is not part of the compose stack — Claude Code launches it.
   newest run, and the screen, the studies card and the MCP `tested_so_far` tool all read it. "Nothing
   beat holding" is said only when that is true of every question put to more than one symbol.
   `BacktestQuestionTest` works the counts and medians by hand.
+- **A study may trade at a close only if it did not read that close to decide, and its tests must catch
+  a rule that peeks.** `test_study_daily.py` replaces every price after a day and requires the decisions
+  up to it to stand. A portfolio rule is judged against the whole list held equally, is kept as one run
+  under SPY, and takes no list of symbols.
 - **A price is not money.** Quotes (M7) have no direction, never enter the ledger, and never change
   a balance. A holding at its latest quote is shown beside its snapshot value, labelled as a
   moment; `v_account_balance` and net worth use the snapshot only. A quote from the `fake`
