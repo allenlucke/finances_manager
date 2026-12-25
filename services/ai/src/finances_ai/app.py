@@ -19,9 +19,11 @@ from finances_ai.categorize import categorize
 from finances_ai.ingest import (
     OfxParseError,
     ParserNotFoundError,
+    PdfParseError,
     PositionsParseError,
     parse_csv,
     parse_ofx,
+    parse_pdf,
     parse_positions,
     registered_formats,
 )
@@ -109,6 +111,7 @@ def formats() -> dict[str, list[str]]:
     return {
         "csv": registered_formats(),
         "ofx": ["ofx", "qfx"],
+        "pdf": ["pdf"],
         "positions": ["fidelity_positions"],
     }
 
@@ -175,6 +178,40 @@ async def parse_ofx_endpoint(
         len(result.transactions),
         len(result.warnings),
         result.statement is not None and result.statement.closing_balance is not None,
+    )
+    return result
+
+
+@app.post("/parse/pdf", response_model=ParseResult)
+def parse_pdf_endpoint(
+    file: UploadFile = File(...),
+    account_ref: str = Query(
+        default="unknown", description="Opaque account identifier from the API"
+    ),
+) -> ParseResult:
+    """Parse an uploaded PDF statement (D-26).
+
+    Judged by its first bytes and never by its name or the content type it was sent with. Not
+    ``async`` like its neighbours: a long PDF is seconds of work, and on the event loop it would
+    hold up every other request, the health check among them.
+
+    Never persists the file. The API service owns storage and retention (docs/SECURITY.md).
+    """
+    content = file.file.read()
+    try:
+        account_key_secret()
+        result = parse_pdf(content, account_ref=account_ref)
+    except PdfParseError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except AccountKeySecretMissing as exc:
+        raise _unavailable_without_secret(exc) from exc
+
+    # Counts only. The warnings themselves carry balances.
+    logger.info(
+        "parsed statement format=%s rows=%d warnings=%d",
+        result.source_format,
+        len(result.transactions),
+        len(result.warnings),
     )
     return result
 

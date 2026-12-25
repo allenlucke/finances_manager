@@ -6,7 +6,7 @@
       <mat-card-header>
         <mat-card-title><h2 class="card-title">Statement</h2></mat-card-title>
         <mat-card-subtitle
-          >CSV, OFX or QFX. Importing the same file twice is safe.</mat-card-subtitle
+          >CSV, OFX, QFX or PDF. Importing the same file twice is safe.</mat-card-subtitle
         >
       </mat-card-header>
       <mat-card-content>
@@ -39,13 +39,17 @@
             <input
               #fileInput
               type="file"
-              accept=".csv,.ofx,.qfx,text/csv"
+              accept=".csv,.ofx,.qfx,.pdf,text/csv,application/pdf"
               hidden
               (change)="chooseFile($event)"
               aria-label="Statement file"
             />
             <span class="muted">{{ file()?.name ?? 'No file chosen' }}</span>
           </div>
+          <p class="muted">
+            Use a PDF only for months the bank no longer offers as a file. It words a purchase
+            differently, so a month brought in both ways is counted twice. A scan cannot be read.
+          </p>
 
           <button mat-flat-button type="submit" [disabled]="!canUpload()">Import</button>
         </form>

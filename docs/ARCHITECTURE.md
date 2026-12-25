@@ -65,7 +65,9 @@ be rewritten without the other noticing.
    (docs/SECURITY.md).
 3. AI service parses it into normalized transaction candidates, each with its direction, the
    institution's own id when there is one, the account it belongs to when the file says, and the
-   file's own row-type hints; plus per-row warnings for anything it could not read.
+   file's own row-type hints; plus per-row warnings for anything it could not read. A PDF is known
+   by its first bytes, whatever its name, and its first warning says whether its rows add up to the
+   balances printed on it (D-26).
 4. API resolves each row's account (creating nothing — unknown accounts are reported back for the
    person to create), computes the one dedupe identity, persists what is new, marks the file's
    payments as transfers, records the statement's closing balance as a reconciliation checkpoint,

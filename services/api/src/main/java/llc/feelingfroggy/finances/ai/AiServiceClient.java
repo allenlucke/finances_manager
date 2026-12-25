@@ -82,6 +82,15 @@ public class AiServiceClient {
     }
 
     /**
+     * Parses an uploaded PDF statement (D-26).
+     *
+     * <p>The first of its warnings says whether the rows add up to the statement's own balances.
+     */
+    public ParseResult parsePdf(byte[] content, String filename, String accountRef) {
+        return parse("/parse/pdf", content, filename, accountRef, "statement.pdf");
+    }
+
+    /**
      * Parses a brokerage positions export into a holdings snapshot.
      *
      * <p>No {@code account_ref}: a positions file names an account on every row, so there is

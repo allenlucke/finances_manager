@@ -61,6 +61,23 @@ public interface TransactionRepository extends JpaRepository<Transaction, Long> 
     Optional<Transaction> findByAccountIdAndDedupeKey(Long accountId, String dedupeKey);
 
     /**
+     * Whether a live row from anywhere but this import has the same money on the same day.
+     *
+     * <p>Not an identity check. A PDF words a purchase differently from the bank's CSV or OFX file,
+     * so the same purchase from both has two identities, and this is only how that is noticed.
+     */
+    @Query("""
+        select count(t) > 0 from Transaction t
+        where t.account.id = :accountId and t.deletedAt is null
+          and t.amount = :amount and t.direction = :direction
+          and (t.transactionDate in (:days) or t.postedDate in (:days))
+          and (t.importBatch is null or t.importBatch.id <> :batchId)
+        """)
+    boolean existsLikeIt(@Param("accountId") Long accountId, @Param("amount") java.math.BigDecimal amount,
+                         @Param("direction") llc.feelingfroggy.finances.domain.Direction direction,
+                         @Param("days") List<LocalDate> days, @Param("batchId") Long batchId);
+
+    /**
      * The hand-entered row an earlier import recognised by this key, whatever it has been corrected
      * to since (V24). Deleted rows are included, as they are above. Asked second: a row that has the
      * key today is the better answer.
