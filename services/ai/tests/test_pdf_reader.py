@@ -438,3 +438,78 @@ class TestOverHttp:
 
 def self_locked():
     return TestRefusals.locked("secret")
+
+
+class TestTheAccountItIsFor:
+    """Only the last four ever leave the reader, and only when the page is plain about them."""
+
+    def told(self, *cells, before=()):
+        page = Page().line((40, "First Sample Bank"))
+        for row in before:
+            page.line(*row)
+        page.line(*cells)
+        page.line((40, "Statement period"), (300, "December 12, 2026 through January 11, 2027"))
+        page.line((40, "Beginning balance"), (-560, "$1,000.00"))
+        page.line((40, "Ending balance"), (-560, "$915.69")).down().line(*HEADINGS)
+        return read(
+            rows_on(
+                page,
+                ((40, "12/14"), (90, "TRANSFER TO ACCT NO 99998888"), (-400, "84.31"), (-560, "915.69")),
+                ((90, "ACCOUNT NUMBER 77776666"),),
+            )
+        )
+
+    @pytest.mark.parametrize(
+        "cells",
+        [
+            ((40, "Account number: 000012341234"),),
+            ((40, "Account number"), (300, "000012341234")),
+            ((40, "Account Number: XXXX-XXXX-1234"),),
+            ((40, "Account # ****1234"),),
+            ((40, "Account number ending in 1234"),),
+            ((40, "Card number 4000 0000 0000 1234"),),
+            ((40, "Checking ending in: 1234"),),
+            ((40, "Account number 000012341234"), (300, "Statement date 01/11/2027")),
+        ],
+    )
+    def test_the_ways_a_number_is_printed(self, cells):
+        assert self.told(*cells).account_mask == "1234"
+
+    def test_a_heading_with_the_number_under_it(self):
+        heading = ((40, "Statement date"), (200, "Account number"), (400, "Page"))
+        result = self.told((40, "01/11/2027"), (200, "000012341234"), (400, "1"), before=[heading])
+        assert result.account_mask == "1234"
+
+    @pytest.mark.parametrize(
+        "cells",
+        [
+            # No number at all, which must not become a refusal.
+            ((40, "Everyday Checking"),),
+            # Somebody else's account, in a sentence.
+            ((40, "Overdraft protection from savings account ending in 5678"),),
+            ((40, "Automatic payment from account number 5678"),),
+            # A suffix: nobody can say which four the person knows it by.
+            ((40, "Account number 12345678-01"),),
+            ((40, "Account number"), (300, "2026 summary")),
+        ],
+    )
+    def test_says_nothing_when_the_page_is_not_plain(self, cells):
+        result = self.told(*cells)
+        assert result.account_mask is None
+        assert len(result.warnings) == 1
+
+    def test_a_phone_number_under_a_heading_is_not_an_account(self):
+        result = self.told((40, "800-555-0134"), before=[((40, "Account number"),)])
+        assert result.account_mask is None
+
+    def test_two_numbers_are_not_checked_and_it_says_so(self):
+        result = self.told(
+            (40, "Account number 000012345678"), before=[((40, "Account number 000012341234"),)]
+        )
+        assert result.account_mask is None
+        assert any("More than one account number" in w for w in result.warnings)
+
+    def test_the_whole_number_is_nowhere_in_the_answer(self):
+        answer = self.told((40, "Account number: 000012341234")).model_dump_json()
+        assert "000012341234" not in answer
+        assert '"account_mask":"1234"' in answer

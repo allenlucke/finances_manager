@@ -27,6 +27,9 @@ import {
   WatchlistEntry,
 } from '../../core/models';
 
+/** A ticker, or a crypto pair with its slash. The server has the last word on both. */
+const WATCHABLE = /^([A-Za-z][A-Za-z0-9.\-]{0,15}|[A-Za-z0-9]{2,10}\/[A-Za-z]{3,4})$/;
+
 /**
  * Watching the market (M7a): the watchlist with its latest quotes, price alerts and their
  * firings, and every holding valued at the latest quote beside the value its snapshot gave it.
@@ -97,12 +100,12 @@ export class MarketsComponent {
   protected readonly eventColumns = ['firedAt', 'message', 'delivered'];
 
   protected readonly watchForm = this.forms.nonNullable.group({
-    symbol: ['', [Validators.required, Validators.pattern(/^[A-Za-z][A-Za-z0-9.\-]{0,15}$/)]],
+    symbol: ['', [Validators.required, Validators.pattern(WATCHABLE)]],
     note: [''],
   });
 
   protected readonly alertForm = this.forms.nonNullable.group({
-    symbol: ['', [Validators.required, Validators.pattern(/^[A-Za-z][A-Za-z0-9.\-]{0,15}$/)]],
+    symbol: ['', [Validators.required, Validators.pattern(WATCHABLE)]],
     rule: ['above' as AlertRule, Validators.required],
     // A string all the way to the server, like every amount in this app.
     threshold: ['', [Validators.required, Validators.pattern(/^\d+(\.\d{1,6})?$/)]],
@@ -272,6 +275,17 @@ export class MarketsComponent {
   protected quoted(asOf: string, closeDate: string | null, source: string | null): string {
     const when = closeDate ? `close of ${shortDate(closeDate)}` : shortMoment(asOf);
     return source ? `${when} · ${this.sourceName(source)}` : when;
+  }
+
+  /** What a move is measured from, said only where it is not this trading day. */
+  protected since(row: QuoteRow): string | null {
+    if (row.changePct === null) return null;
+    if (row.closeDate) return 'that day';
+    if (!row.crypto) return null;
+    // A coin has no closing bell. Its day ends at an hour its source gives.
+    return row.previousCloseAt
+      ? `since ${shortMoment(row.previousCloseAt)}`
+      : 'since its last daily close';
   }
 
   private sourceName(source: string): string {

@@ -9,30 +9,19 @@
   align-items: start;
 }
 
-.col-account {
+// Two columns each, but for the ones that hold a name.
+.entry-form > * {
+  grid-column: span 2;
+}
+.entry-form > .col-account,
+.entry-form > .col-description {
   grid-column: span 3;
 }
-.col-date {
-  grid-column: span 2;
-}
-.col-direction {
-  grid-column: span 2;
-}
-.col-amount {
-  grid-column: span 2;
-}
-.col-description {
-  grid-column: span 3;
-}
-.col-category {
+.entry-form > .col-category {
   grid-column: span 4;
 }
-.col-transfer {
-  grid-column: span 2;
-  align-self: center;
-}
+.col-transfer,
 .col-submit {
-  grid-column: span 2;
   align-self: center;
 }
 
@@ -64,10 +53,6 @@
   }
 }
 
-table {
-  width: 100%;
-}
-
 // The picture sits between the filters that shape it and the rows it adds up, and folds away.
 .where {
   margin: 8px 0 16px;
@@ -95,13 +80,8 @@ table {
   }
 
   .mat-mdc-cell {
-    padding-top: 4px;
-    padding-bottom: 4px;
+    padding-block: 4px;
   }
-}
-
-.nowrap {
-  white-space: nowrap;
 }
 
 // A row is one line: what it was, where, its category, how much, and quiet buttons. Whose books and
@@ -123,12 +103,7 @@ table {
 // Closer than elsewhere: six columns, and the description is the one that needs the room.
 .ledger .mat-mdc-cell,
 .ledger .mat-mdc-header-cell {
-  padding-left: 8px;
-  padding-right: 8px;
-}
-
-.ledger .mat-column-account {
-  white-space: nowrap;
+  padding-inline: 8px;
 }
 
 .ledger .transfer-marker {
@@ -207,7 +182,7 @@ table {
   }
 
   // The whole width: at a column's width a finger had to find it.
-  .ledger .inline-select {
+  .inline-select {
     width: 100%;
     padding: 6px 0;
   }
@@ -251,9 +226,23 @@ table {
   }
 }
 
-.note {
+.note,
+.split-lead,
+.split-rest {
   color: var(--mat-sys-on-surface-variant);
   font: var(--mat-sys-body-small);
+}
+
+// Every field an editor opens inside a row: the note, the correction, the parts of a split.
+.note-input {
+  min-width: 0;
+  box-sizing: border-box;
+  padding: 6px 8px;
+  font: inherit;
+  color: inherit;
+  background: var(--mat-sys-surface);
+  border: 1px solid var(--mat-sys-outline);
+  border-radius: 4px;
 }
 
 .set-aside {
@@ -273,13 +262,6 @@ table {
 
   .note-input {
     flex: 1 1 240px;
-    min-width: 0;
-    padding: 6px 8px;
-    font: inherit;
-    color: inherit;
-    background: transparent;
-    border: 1px solid var(--mat-sys-outline);
-    border-radius: 4px;
   }
 }
 
@@ -290,9 +272,6 @@ table {
 
   .correct-amount {
     flex: 0 0 96px;
-    width: 96px;
-    text-align: right;
-    font-variant-numeric: tabular-nums;
   }
 
   p {
@@ -319,12 +298,6 @@ table {
     margin: 4px 0;
   }
 
-  .split-lead,
-  .split-rest {
-    color: var(--mat-sys-on-surface-variant);
-    font: var(--mat-sys-body-small);
-  }
-
   // The category has a line; whose books, how much and the way to drop it share the next.
   .split-part {
     display: grid;
@@ -334,31 +307,13 @@ table {
     margin: 12px 0;
   }
 
-  .note-input {
-    padding: 6px 8px;
-    font: inherit;
-    color: inherit;
-    background: var(--mat-sys-surface);
-    border: 1px solid var(--mat-sys-outline);
-    border-radius: 4px;
-  }
-
   .part-category {
     grid-column: 1 / -1;
-    min-width: 0;
-  }
-
-  .part-books {
-    min-width: 0;
   }
 
   .part-amount {
     // Named, because the books are only offered to someone with more than one set.
     grid-column: 2;
-    box-sizing: border-box;
-    width: 96px;
-    text-align: right;
-    font-variant-numeric: tabular-nums;
   }
 
   .split-actions {

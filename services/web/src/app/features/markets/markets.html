@@ -73,7 +73,7 @@
         <mat-card-title><h2 class="card-title">Watchlist</h2></mat-card-title>
         <mat-card-subtitle
           >Prices you want to keep an eye on: the latest one and the day's move. What you own is
-          here too.</mat-card-subtitle
+          here too. For crypto, type the pair: BTC/USD.</mat-card-subtitle
         >
       </mat-card-header>
       <mat-card-content>
@@ -88,9 +88,12 @@
             <input
               matInput
               formControlName="symbol"
-              placeholder="AAPL"
+              placeholder="AAPL or BTC/USD"
               autocapitalize="characters"
             />
+            @if (watchForm.controls.symbol.hasError('pattern')) {
+              <mat-error>A ticker (AAPL) or a crypto pair (BTC/USD)</mat-error>
+            }
           </mat-form-field>
           <mat-form-field appearance="outline" class="note">
             <mat-label>Note</mat-label>
@@ -120,6 +123,9 @@
                 <th mat-header-cell *matHeaderCellDef>Symbol</th>
                 <td mat-cell *matCellDef="let row" class="cell-main">
                   <strong>{{ row.symbol }}</strong>
+                  @if (row.crypto) {
+                    <span class="muted"> · crypto</span>
+                  }
                   @if (row.name) {
                     <span class="muted"> {{ row.name }}</span>
                   }
@@ -142,11 +148,11 @@
                   [class]="pctClass(row.changePct)"
                   class="cell-side"
                   [class.cell-none]="row.noPriceNote"
-                  [attr.data-label]="row.closeDate ? null : 'Today'"
+                  [attr.data-label]="row.closeDate || row.crypto ? null : 'Today'"
                 >
                   {{ pct(row.changePct) }}
-                  @if (row.closeDate && row.changePct !== null) {
-                    <span class="muted">that day</span>
+                  @if (since(row); as since) {
+                    <span class="muted">{{ since }}</span>
                   }
                 </td>
               </ng-container>
@@ -202,9 +208,12 @@
             <input
               matInput
               formControlName="symbol"
-              placeholder="AAPL"
+              placeholder="AAPL or BTC/USD"
               autocapitalize="characters"
             />
+            @if (alertForm.controls.symbol.hasError('pattern')) {
+              <mat-error>A ticker (AAPL) or a crypto pair (BTC/USD)</mat-error>
+            }
           </mat-form-field>
           <mat-form-field appearance="outline" class="rule">
             <mat-label>When it</mat-label>
@@ -243,6 +252,9 @@
                 <th mat-header-cell *matHeaderCellDef>Symbol</th>
                 <td mat-cell *matCellDef="let row" class="cell-main">
                   <strong>{{ row.symbol }}</strong>
+                  @if (row.crypto) {
+                    <span class="muted"> · crypto</span>
+                  }
                 </td>
               </ng-container>
               <ng-container matColumnDef="rule">
@@ -348,6 +360,8 @@
                 <strong>{{ row.symbol }}</strong>
                 @if (row.cash) {
                   <span class="muted"> · cash</span>
+                } @else if (row.crypto) {
+                  <span class="muted"> · crypto</span>
                 }
               </td>
             </ng-container>

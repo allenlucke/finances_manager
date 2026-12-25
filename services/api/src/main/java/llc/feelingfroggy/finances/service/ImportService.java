@@ -55,6 +55,7 @@ public class ImportService {
     private final CategorizationService categorizations;
     private final TransferMatcher transferMatcher;
     private final MovementService movements;
+    private final HistoryCoverageService coverage;
     private final AiServiceClient aiService;
     private final TransactionRepository transactions;
     private final AccountRepository accounts;
@@ -69,8 +70,9 @@ public class ImportService {
                          ImportBatchRecorder recorder, StatementRepository statements,
                          SecurityRepository securities, HoldingRepository holdings,
                          CategorizationService categorizations, TransferMatcher transferMatcher,
-                         MovementService movements) {
+                         MovementService movements, HistoryCoverageService coverage) {
         this.movements = movements;
+        this.coverage = coverage;
         this.transferMatcher = transferMatcher;
         this.categorizations = categorizations;
         this.aiService = aiService;
@@ -188,6 +190,25 @@ public class ImportService {
         return Optional.of(matched);
     }
 
+    /**
+     * Whether the file names a different account from the one chosen, by the last four of each. An
+     * account with no last four on record is not known to differ, and one already linked to the
+     * file's own number is the same account whatever its last four were typed as.
+     */
+    private static boolean isForAnother(Account chosen, ParseResult parsed) {
+        String stated = parsed.accountMask();
+        String known = chosen.getMask();
+        if (stated == null || known == null || !known.matches("\\d+") || stated.endsWith(known)) {
+            return false;
+        }
+        String link = chosen.getExternalId();
+        return link == null
+            || parsed.transactions().stream()
+                .noneMatch(t -> link.equals(t.accountKey()) || link.equals(t.legacyAccountKey()))
+            && parsed.safeMovements().stream()
+                .noneMatch(m -> link.equals(m.accountKey()) || link.equals(m.legacyAccountKey()));
+    }
+
     @Transactional
     public ImportOutcome importStatement(Long userId, Account account, byte[] content,
                                          String filename) {
@@ -219,6 +240,13 @@ public class ImportService {
             // Failing is the only honest option; picking an account would be a guess about money.
             recorder.fail(batchId, "This file does not name an account, so one must be chosen.");
             throw new DomainRuleViolation("This file does not name an account, so one must be chosen.");
+        }
+        if (account != null && isForAnother(account, parsed)) {
+            String reason = "This file says it is for an account ending in " + parsed.accountMask() + ", and "
+                + account.getName() + " ends in " + account.getMask() + ". Nothing was imported. Choose the account"
+                + " it belongs to, or correct the last four on the Accounts screen.";
+            recorder.fail(batchId, reason);
+            throw new DomainRuleViolation(reason);
         }
 
         int applied = 0;
@@ -269,6 +297,8 @@ public class ImportService {
         int completedNames = 0;
         int alike = 0;
         var seen = new java.util.HashMap<String, Integer>();
+        // The accounts this file has something to say about, by id.
+        var spokenFor = new java.util.TreeMap<Long, Account>();
         for (var row : parsed.transactions()) {
             // A row that names its own account wins over whatever the caller nominated: a brokerage
             // history spans accounts, and applying all of it to one would be silently wrong.
@@ -289,6 +319,7 @@ public class ImportService {
             if (target == null) {
                 continue;
             }
+            spokenFor.put(target.getId(), target);
 
             // The API computes the identity; the parser's dedupe_key is not read. See
             // TransactionService.dedupeKey for why there is exactly one implementation.
@@ -368,6 +399,7 @@ public class ImportService {
             var owner = resolveAccount(userId, row.accountKey(), row.legacyAccountKey(), row.accountMask());
             if (owner.isPresent()) {
                 keeper.keep(owner.get().getId(), row);
+                spokenFor.put(owner.get().getId(), owner.get());
             } else {
                 // Already named by its transactions, unless shares are all it moved.
                 unlinked.putIfAbsent(row.accountKey(),
@@ -382,6 +414,15 @@ public class ImportService {
         if (keeper.valued() > 0) {
             notes.add("Filled in what the shares were worth on " + keeper.valued()
                 + (keeper.valued() == 1 ? " movement" : " movements") + " already here.");
+        }
+
+        if (parsed.covers() != null) {
+            coverage.record(userId, batchId, spokenFor.keySet(), parsed.covers());
+            var gaps = coverage.gaps(userId);
+            // First, so a file with many notes of its own cannot push it past the limit.
+            notes.addAll(0, spokenFor.values().stream().flatMap(owner -> gaps.getOrDefault(owner.getId(), List.of())
+                .stream().map(gap -> "No history file for " + owner.getName() + " covers " + gap.days() + ". "
+                    + gap.advice())).toList());
         }
 
         if (alike > 0) {

@@ -165,6 +165,21 @@ def test_importing_a_pdf_posts_its_bytes_untouched(api, tmp_path, monkeypatch):
     assert b"%PDF-1.4\n\xff\x00\r\nnot text" in api.last.read()
 
 
+def test_a_file_for_another_account_comes_back_as_the_sentence_that_says_so(
+    api, tmp_path, monkeypatch
+):
+    monkeypatch.setenv("FINANCES_IMPORT_ROOTS", str(tmp_path))
+    statement = tmp_path / "january.pdf"
+    statement.write_bytes(b"%PDF-1.4\n")
+    said = "This file says it is for an account ending in 5678, and Checking ends in 1234."
+    api.reply("POST", "/api/v1/imports", 422, {"detail": said})
+
+    result = server.import_statement(str(statement), account_id=7)
+
+    assert result["status"] == 422
+    assert said in result["error"]
+
+
 def test_finding_statements_lists_only_importable_files(api, tmp_path, monkeypatch):
     monkeypatch.setenv("FINANCES_IMPORT_ROOTS", str(tmp_path))
     (tmp_path / "cacu.csv").write_text("x")
@@ -362,6 +377,18 @@ def test_watching_a_symbol_posts_it_to_the_watchlist(api):
     assert api.last.method == "POST"
     assert api.last.url.path == "/api/v1/market/watchlist"
     assert json.loads(api.last.content) == {"symbol": "aapl", "note": "maybe"}
+
+
+def test_a_crypto_pair_keeps_its_slash_in_the_watchlist_and_in_an_alert(api):
+    import json
+
+    server.watch_symbol("BTC/USD")
+    assert api.last.url.path == "/api/v1/market/watchlist"
+    assert json.loads(api.last.content)["symbol"] == "BTC/USD"
+
+    server.set_price_alert("BTC/USD", "pct_move", "5")
+    assert api.last.url.path == "/api/v1/market/alerts"
+    assert json.loads(api.last.content)["symbol"] == "BTC/USD"
 
 
 def test_a_price_alert_sends_the_threshold_as_a_string_never_a_float(api):

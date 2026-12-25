@@ -219,3 +219,19 @@ def test_a_name_that_runs_on_into_the_memo_is_kept_whole():
     )
     # A memo that only repeats the name adds nothing.
     assert one("KROGER 4521", "Kroger 4521") == "KROGER 4521"
+
+
+def test_a_file_for_one_account_says_which_by_its_last_four():
+    """So the API can refuse it when the account chosen is known to end in something else."""
+    one = parse_ofx(_ofx(_bank_statement("000012341234", "CHECKING", "F1", "-10.00", "GROCER")))
+    assert one.account_mask == "1234"
+    assert "000012341234" not in one.model_dump_json()
+    # The rows still go where the person said: a last four is not enough to choose an account by.
+    assert one.transactions[0].account_key is None
+
+    assert parse_ofx(_ofx(_bank_statement("CHK1", "CHECKING", "F1", "-1.00", "A"))).account_mask is None
+    two = _ofx(
+        _bank_statement("000012341234", "CHECKING", "F1", "-10.00", "GROCER"),
+        _bank_statement("000012345678", "SAVINGS", "F1", "-20.00", "GROCER"),
+    )
+    assert parse_ofx(two).account_mask is None

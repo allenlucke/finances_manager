@@ -11,10 +11,17 @@
   align-items: start;
 
   // In line with the field, not with the field and its hint.
-  .file-picker,
-  > button {
+  .file-picker {
     margin-top: 8px;
   }
+}
+
+.submit {
+  display: flex;
+  flex: 1 1 100%;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
 }
 
 .upload mat-form-field {
@@ -44,14 +51,6 @@
 
 .section {
   margin-top: 16px;
-}
-
-table {
-  width: 100%;
-}
-
-.nowrap {
-  white-space: nowrap;
 }
 
 .inline-select {

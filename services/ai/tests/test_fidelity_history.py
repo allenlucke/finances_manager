@@ -8,6 +8,7 @@ The fixture is synthetic but reproduces the real shape: a BOM, two blank lines a
 several accounts in one file, free-text actions, and legal prose after the data.
 """
 
+from datetime import date
 from decimal import Decimal
 from pathlib import Path
 
@@ -277,3 +278,27 @@ def test_a_bond_priced_per_hundred_and_the_cost_of_a_trade_are_not_mistakes():
 
 def test_a_file_with_no_share_count_has_no_movements():
     assert parse_csv("Date,Description,Amount\n06/10/2026,LUNCH,-9\n").movements == []
+
+
+def test_a_history_says_which_days_it_speaks_for():
+    result = parse_csv(read_sample())
+    # No range of its own, so its first and last rows, across every account in it.
+    assert (result.covers.first_day, result.covers.last_day) == (date(2026, 8, 5), date(2026, 8, 24))
+    assert result.covers.stated is False
+    assert result.account_mask is None  # three accounts
+
+
+def test_a_range_the_file_states_is_used_over_its_rows():
+    text = read_sample().decode("utf-8-sig").lstrip()
+    ranged = parse_csv('"Date Range : 07/01/2026-08/27/2026"\n' + text)
+    assert (ranged.covers.first_day, ranged.covers.last_day) == (date(2026, 7, 1), date(2026, 8, 27))
+    assert ranged.covers.stated is True
+
+
+def test_a_row_that_could_not_be_read_still_counts_as_a_day_the_file_has():
+    text = read_sample().decode("utf-8-sig").rstrip()
+    row = "07/02/2026,Long Term Investment,Z11111111,Transfer,,No Description,Cash,,,USD,,,,,,,oops,"
+    header, rest = text.lstrip().split("\n", 1)
+    result = parse_csv("\n".join([header, row, rest]))
+    assert any("line 2" in warning for warning in result.warnings)
+    assert result.covers.first_day == date(2026, 7, 2)

@@ -59,6 +59,12 @@
   }
 }
 
+.axis-top {
+  margin-bottom: 2px;
+  color: var(--mat-sys-on-surface-variant);
+  font: var(--mat-sys-label-small);
+}
+
 .legend {
   display: flex;
   flex-wrap: wrap;
@@ -112,10 +118,6 @@ svg {
   .baseline {
     stroke: var(--mat-sys-outline);
   }
-}
-
-table {
-  width: 100%;
 }
 
 .one {

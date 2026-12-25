@@ -81,6 +81,8 @@
               <span><i class="swatch out"></i>Went out</span>
               <span class="muted">Fainter: the month so far</span>
             </div>
+            <!-- Outside what scrolls, so the figure for the top line stays while the months move. -->
+            <div class="axis-top" aria-hidden="true">{{ axisLabel() }}</div>
             <div class="chart-scroll">
               <svg
                 [attr.viewBox]="'0 0 ' + chartWidth() + ' ' + chartHeight"
@@ -101,7 +103,6 @@
                   [attr.y1]="top"
                   [attr.y2]="top"
                 />
-                <text class="axis" x="0" [attr.y]="top - 4">{{ axisLabel() }}</text>
                 @for (b of bars(); track b.month) {
                   <g [class.partial]="!b.complete">
                     @if (b.income) {

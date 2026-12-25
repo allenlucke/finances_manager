@@ -139,12 +139,19 @@ public class MarketDataClient {
     /**
      * Mirrors {@code finances_ai.models.Quote} field for field.
      *
+     * @param previousCloseAt when that close was, for what trades around the clock; null for the rest
      * @param closeDate the trading day this is the closing price of; null for a trade
      */
     public record WireQuote(String symbol, BigDecimal price,
                             @JsonProperty("previous_close") BigDecimal previousClose,
+                            @JsonProperty("previous_close_at") Instant previousCloseAt,
                             @JsonProperty("as_of") Instant asOf,
                             @JsonProperty("close_date") LocalDate closeDate, String source) {
+
+        public WireQuote(String symbol, BigDecimal price, BigDecimal previousClose, Instant asOf,
+                         LocalDate closeDate, String source) {
+            this(symbol, price, previousClose, null, asOf, closeDate, source);
+        }
     }
 
     /**

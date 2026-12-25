@@ -163,6 +163,20 @@ class StatementSummary(BaseModel):
     account_mask: str | None = None
 
 
+class Coverage(BaseModel):
+    """The days a brokerage history speaks for, first and last included.
+
+    One range for the whole file and not one per account: an account with no row in a week the file
+    covers was quiet that week, and that is not a gap.
+    """
+
+    first_day: date
+    last_day: date
+    stated: bool = Field(
+        description="The file gives its own range. Otherwise these are its first and last rows."
+    )
+
+
 class ParseResult(BaseModel):
     source_format: str
     transactions: list[ParsedTransaction]
@@ -173,6 +187,11 @@ class ParseResult(BaseModel):
     statements: list[StatementSummary] = Field(default_factory=list)
     # Shares and cash moved, from a file that has a share count on its rows. Empty otherwise.
     movements: list[ParsedMovement] = Field(default_factory=list)
+    # The last four of the one account the file says it is for, so the API can refuse a file sent to
+    # another. None when the file does not say, or says more than one. Never more than four digits.
+    account_mask: str | None = Field(default=None, pattern=r"^\d{4}$")
+    # Set for a brokerage history, so a stretch between two files that nobody has can be named.
+    covers: Coverage | None = None
 
 
 class ParsedPosition(BaseModel):
@@ -236,6 +255,9 @@ class Quote(BaseModel):
     symbol: str
     price: Decimal = Field(gt=0, allow_inf_nan=False)
     previous_close: Decimal | None = Field(default=None, allow_inf_nan=False)
+    # When that close was, for what trades around the clock: the hour comes from the source. None
+    # for the rest, which close when the exchange does.
+    previous_close_at: datetime | None = None
     as_of: datetime
     # Set when this is a day's closing price and not a trade: a mutual fund has nothing else. The
     # screen then says "close of" that day, so it can never pass for a live price.

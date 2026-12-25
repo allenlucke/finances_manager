@@ -3,6 +3,7 @@ package llc.feelingfroggy.finances.domain;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.Table;
+import java.util.regex.Pattern;
 
 /**
  * An instrument — a stock, fund, money-market sweep or cash line.
@@ -17,6 +18,10 @@ import jakarta.persistence.Table;
 @Entity
 @Table(name = "security")
 public class Security extends UserOwned {
+
+    /** A pair as the price source and a broker both write one: BTC/USD. The coin's letters alone can
+     * be a fund's ticker, so without the slash it is a share. */
+    private static final Pattern CRYPTO = Pattern.compile("^[A-Z0-9]{2,10}/[A-Z]{3,4}$");
 
     /** Ticker, with footnote markers already stripped — Fidelity writes {@code SPAXX**}. */
     @Column(name = "symbol", nullable = false, length = 32)
@@ -47,6 +52,14 @@ public class Security extends UserOwned {
         this.name = name;
         this.securityType = securityType == null ? "unknown" : securityType;
         this.cash = cash;
+    }
+
+    public static boolean isCrypto(String symbol) {
+        return CRYPTO.matcher(symbol).matches();
+    }
+
+    public boolean isCrypto() {
+        return isCrypto(symbol);
     }
 
     public String getSymbol() {

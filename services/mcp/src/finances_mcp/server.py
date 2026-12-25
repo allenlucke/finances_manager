@@ -324,7 +324,9 @@ def watchlist() -> Any:
 
 @mcp.tool(annotations=WRITES)
 def watch_symbol(symbol: str, note: str | None = None) -> Any:
-    """Start watching a ticker. It is quoted on every refresh and can carry price alerts.
+    """Start watching a ticker, or a crypto pair written with a slash (``BTC/USD``). It is quoted on
+    every refresh and can carry price alerts. Without the slash the letters mean a share or a fund:
+    ``BTC`` alone is not bitcoin. A pair no source has says so in ``noPriceNote`` after a refresh.
 
     Watching a symbol is not owning it: the watchlist is separate from holdings, which arrive only
     from a positions import.
@@ -355,6 +357,9 @@ def quotes() -> Any:
     has only one price a day. Say "at the close of" that date, and that ``changePct`` is that
     day's move, not today's. ``noPriceNote`` is set when no source carries the symbol. That is a
     fact about the symbol, not a failure.
+
+    With ``crypto`` true there is no trading day: ``changePct`` is since ``previousCloseAt``, the
+    hour the source ended its last day. Say since when, and never call it today's move.
     """
     return _guard(lambda: client().get("/api/v1/market/quotes"))
 
@@ -399,17 +404,18 @@ def list_price_alerts() -> Any:
 
 @mcp.tool(annotations=WRITES)
 def set_price_alert(symbol: str, rule: str, threshold: str, note: str | None = None) -> Any:
-    """Add a price alert on a ticker.
+    """Add a price alert on a ticker or a crypto pair.
 
     Args:
-        symbol: the ticker.
+        symbol: the ticker, or a pair with a slash, as ``BTC/USD``.
         rule: ``above`` (price crosses above threshold), ``below`` (crosses below), or
             ``pct_move`` (moved more than threshold percent against the previous close today).
         threshold: a price for above/below, a percentage for pct_move. As a string, never a float.
         note: why, for the person reading the list later.
 
     An alert fires once when its condition becomes true and re-arms when it is false again; a
-    percent-move alert also re-arms each trading day. Firing is pushed to the configured
+    percent-move alert also re-arms each trading day (for crypto, each time its source ends a day,
+    weekends too, and it is measured from that hour). Firing is pushed to the configured
     notification channel and always recorded, deliverable or not.
     """
     return _guard(
@@ -1633,6 +1639,13 @@ def import_statement(file_path: str, account_id: int | None = None) -> Any:
         account_id: which account the rows belong to. Optional for exports that name an account on
             every row, such as a Fidelity history covering the whole portfolio; required for a
             single-account statement, which carries nothing to identify itself by.
+
+    A file that says it is for an account ending in other digits than the one chosen is refused, and
+    the error names both. Ask which account it belongs to. Do not retry without ``account_id``, and
+    do not change the account's last four to make it fit.
+
+    A brokerage history that leaves more than a week between itself and the other histories of the
+    same account says so in ``warnings``, with the dates. Pass that on: a file is probably missing.
 
     Safe to repeat: rows already present are counted as duplicates and skipped, so importing the
     same file twice is a no-op rather than a doubling. If the file names accounts that do not exist

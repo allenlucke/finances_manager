@@ -74,11 +74,14 @@ text {
   fill: var(--mat-sys-on-surface-variant);
 }
 
-// Kept inside the drawing's own width, so it never leaves the card or a phone.
+// Kept inside the drawing's own width, so it never leaves the card or a phone, and above the ring
+// for every slice: beside its slice it covered the total in the middle, and under the ring it would
+// cover the first lines of the table on a phone.
 .tip {
   --half: 80px;
   position: absolute;
   z-index: 1;
+  bottom: calc(100% + 4px);
   left: clamp(var(--half), var(--x), calc(100% - var(--half)));
   width: calc(2 * var(--half));
   padding: 6px 10px;
@@ -86,7 +89,7 @@ text {
   background: var(--mat-sys-inverse-surface);
   color: var(--mat-sys-inverse-on-surface);
   font: var(--mat-sys-body-small);
-  transform: translate(-50%, calc(-100% - 6px));
+  transform: translateX(-50%);
   pointer-events: none;
 
   strong {

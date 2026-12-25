@@ -108,7 +108,10 @@ describe('SpendingDonutComponent', () => {
     expect(root.querySelector('.tip')).toBeNull();
     slices()[0].dispatchEvent(new Event('pointerenter'));
     fixture.detectChanges();
-    expect(root.querySelector('.tip')?.textContent).toContain('75.0%');
+    const tip = root.querySelector<HTMLElement>('.tip')!;
+    expect(tip.textContent).toContain('75.0%');
+    // Never hung from the slice's own height, which put it over the total in the middle.
+    expect(tip.style.top).toBe('');
   });
 
   it('one category is a whole ring, not nothing', () => {

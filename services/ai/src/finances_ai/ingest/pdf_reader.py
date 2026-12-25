@@ -38,6 +38,7 @@ from itertools import pairwise
 
 from finances_ai.ingest.common import dedupe_key, normalize_description, parse_money
 from finances_ai.ingest.csv_reader import _checkpoint_balances
+from finances_ai.ingest.pdf_account import account_last_four
 from finances_ai.ingest.pdf_dates import (
     DATE,
     Calendar,
@@ -286,11 +287,22 @@ def parse_pdf(content: bytes, account_ref: str = "unknown") -> ParseResult:
         )
     if date_note:
         said.append(date_note)
+    # Above the first row only: below it, an account number is somebody else's in a description.
+    first_row = min((row.line.page, row.line.number) for row in rows)
+    account, several = account_last_four(
+        [line for line in lines if (line.page, line.number) < first_row]
+    )
+    if several:
+        said.append(
+            "More than one account number is printed at the top of this PDF, so it was not checked "
+            "against the account you chose."
+        )
     return ParseResult(
         source_format="pdf",
         transactions=transactions,
         warnings=said + notes + scan.warnings + warnings,
         statement=statement,
+        account_mask=account,
     )
 
 

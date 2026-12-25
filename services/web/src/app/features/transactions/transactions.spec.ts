@@ -452,7 +452,7 @@ describe('TransactionsComponent', () => {
     backend.expectNone('/api/v1/transactions/7/split');
   });
 
-  it('opens on the parts a row already has, undoes a split with no parts, and reads out a refusal', () => {
+  it('opens on the parts a row already has, undoes a split with no parts, and reads out a refusal', async () => {
     const open = vi.spyOn(snackBar, 'open');
     component['categories'].value.set(cats);
     showRows([
@@ -464,6 +464,12 @@ describe('TransactionsComponent', () => {
       { categoryId: 4, amount: '45.00', ledgerEntityId: null },
     ]);
 
+    labelled('Remove part 1')?.dispatchEvent(new Event('mouseenter'));
+    await vi.waitFor(() =>
+      expect(document.querySelector('.mat-mdc-tooltip')?.textContent).toContain(
+        "Drop this part. Its amount goes back to the row's own category.",
+      ),
+    );
     labelled('Remove part 1')?.click();
     fixture.detectChanges();
     expect(screenText()).toContain('No parts: all of it is Groceries.');

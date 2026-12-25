@@ -37,6 +37,8 @@ describe('MarketsComponent', () => {
     previousClose: 187.1,
     changePct: 1.1758,
     asOf: '2026-09-25T19:59:58Z',
+    previousCloseAt: null as string | null,
+    crypto: false,
     closeDate: null as string | null,
     source: 'alpaca',
     noPriceNote: null as string | null,
@@ -429,5 +431,77 @@ describe('MarketsComponent', () => {
       b.textContent?.includes('Stop watching'),
     );
     expect(stop?.disabled).toBe(true);
+  });
+
+  const btc = {
+    ...aapl,
+    securityId: 2,
+    symbol: 'BTC/USD',
+    name: null,
+    price: 105,
+    changePct: 5,
+    previousCloseAt: '2026-09-25T05:00:00Z',
+    crypto: true,
+  };
+  const clean = () => text().replace(/\s+/g, ' ');
+
+  it('labels a crypto pair and says since when it moved, never "today"', () => {
+    answerAll({ '/api/v1/market/quotes': { body: [btc] } });
+    fixture.detectChanges();
+
+    expect(clean()).toContain('BTC/USD · crypto');
+    // The hour is on this browser's clock, so only that there is one is asserted.
+    expect(clean()).toMatch(/\+5\.00% since Sep 2[45], 2026, \d+:\d\d [AP]M/);
+    const cell = (fixture.nativeElement as HTMLElement).querySelector('td.mat-column-change');
+    expect(cell?.getAttribute('data-label')).toBeNull();
+  });
+
+  it('says "since its last daily close" when the source gave no hour, and nothing of a share', () => {
+    answerAll({ '/api/v1/market/quotes': { body: [aapl, { ...btc, previousCloseAt: null }] } });
+    fixture.detectChanges();
+
+    expect(clean()).toContain('+5.00% since its last daily close');
+    expect(clean().match(/since its last/g)).toHaveLength(1);
+    expect(clean()).not.toContain('AAPL · crypto');
+  });
+
+  it('takes a crypto pair for a watch and an alert, and says what a wrong one should look like', () => {
+    answerAll();
+    const wrong = 'A ticker (AAPL) or a crypto pair (BTC/USD)';
+    const input = (fixture.nativeElement as HTMLElement).querySelector(
+      'input[formControlName="symbol"]',
+    ) as HTMLInputElement;
+    const type = (value: string) => {
+      input.value = value;
+      input.dispatchEvent(new Event('input'));
+      input.dispatchEvent(new Event('blur'));
+      fixture.detectChanges();
+    };
+    type('BTC/');
+    expect(text()).toContain(wrong);
+    type('btc/usd');
+    expect(text()).not.toContain(wrong);
+
+    component['watch']();
+    const watched = backend.expectOne(
+      (r) => r.method === 'POST' && r.url === '/api/v1/market/watchlist',
+    );
+    expect(watched.request.body.symbol).toBe('BTC/USD');
+    watched.flush({ id: 1, securityId: 2, symbol: 'BTC/USD', crypto: true });
+    answerAll();
+
+    component['alertForm'].setValue({
+      symbol: 'btc/usd',
+      rule: 'below',
+      threshold: '90',
+      note: '',
+    });
+    component['addAlert']();
+    const alert = backend.expectOne(
+      (r) => r.method === 'POST' && r.url === '/api/v1/market/alerts',
+    );
+    expect(alert.request.body.symbol).toBe('BTC/USD');
+    alert.flush({});
+    answerAll();
   });
 });

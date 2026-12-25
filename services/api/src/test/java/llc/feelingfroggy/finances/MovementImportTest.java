@@ -188,4 +188,44 @@ class MovementImportTest extends PostgresIntegrationTest {
         assertThat(body.get("unlinkedAccounts")).hasSize(1);
         assertThat(body.get("unlinkedAccounts").get(0).get("key").asText()).isEqualTo("key-2");
     }
+
+    // ---------- days no file covers (V30) ----------
+
+    private List<String> importCovering(String first, String last, boolean stated, String... moveDays) {
+        var moved = java.util.Arrays.stream(moveDays)
+            .map(day -> move(day, "cash", null, "0", "5", "DIVIDEND RECEIVED MADE UP CORP (ZZTEST)")).toList();
+        when(aiService.parseCsv(any(), any(), any())).thenReturn(new ParseResult("fidelity_history", List.of(),
+            List.of("line 9: something else"), null, List.of(), moved, "0001",
+            new ParseResult.Coverage(LocalDate.parse(first), LocalDate.parse(last), stated)));
+        var r = api.postFile("/api/v1/imports", "file", "history.csv", "x".getBytes(StandardCharsets.UTF_8), Map.of());
+        assertThat(r.status()).as(r.body()).isEqualTo(201);
+        return java.util.stream.StreamSupport.stream(r.json().get("warnings").spliterator(), false)
+            .map(JsonNode::asText).filter(w -> w.startsWith("No history file")).toList();
+    }
+
+    @Test
+    @DisplayName("a stretch between two files is named in the import result until a file covers it")
+    void aGapBetweenFiles() {
+        // Quiet from January to March inside one file, which is not a gap.
+        assertThat(importCovering("2025-01-01", "2025-03-31", true, "2025-01-02", "2025-03-30")).isEmpty();
+        // Seven days uncovered, April 1 to 7, is let pass.
+        assertThat(importCovering("2025-04-08", "2025-04-30", true, "2025-04-10")).isEmpty();
+        // Eight, May 1 to 8, is not.
+        assertThat(importCovering("2025-05-09", "2025-05-31", true, "2025-05-10")).containsExactly(
+            "No history file for Example brokerage covers May 1, 2025 to May 8, 2025. Anything that happened then is"
+                + " missing. If you have a history for those days, import it.");
+        // A file inside one already here moves nothing, and one across the gap ends it.
+        assertThat(importCovering("2025-01-10", "2025-01-20", true, "2025-01-15")).hasSize(1);
+        assertThat(importCovering("2025-04-15", "2025-05-15", true, "2025-05-04")).isEmpty();
+    }
+
+    @Test
+    @DisplayName("files that state no range go by their rows, and the note says it may only have been quiet")
+    void aGapBetweenRows() {
+        importCovering("2025-01-02", "2025-03-28", false, "2025-01-02", "2025-03-28");
+
+        assertThat(importCovering("2025-04-14", "2025-06-30", false, "2025-04-14")).containsExactly(
+            "No history file for Example brokerage covers Mar 29, 2025 to Apr 13, 2025. Those files do not state a"
+                + " range, so it may only have been quiet. If you have a history for those days, import it.");
+    }
 }

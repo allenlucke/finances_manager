@@ -70,6 +70,11 @@ body {
   color: light-dark(#1b5e20, #7cc47f);
 }
 
+// A date, a masked number, a symbol: broken over two lines it reads as two things.
+.nowrap {
+  white-space: nowrap;
+}
+
 .muted {
   color: var(--mat-sys-on-surface-variant);
 }
@@ -156,6 +161,7 @@ body {
 
 // Dense tables: Material's 52px rows made a month of transactions several screens long.
 .mat-mdc-table {
+  width: 100%;
   --mat-table-row-item-container-height: 44px;
   --mat-table-header-container-height: 44px;
   --mat-table-footer-container-height: 44px;

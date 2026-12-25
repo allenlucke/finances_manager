@@ -176,17 +176,21 @@ class MultiAccountImportTest extends PostgresIntegrationTest {
     }
 
     @Test
-    @DisplayName("a named account overrides whatever account was passed in")
+    @DisplayName("in a file for several accounts, the one each row names overrides the one passed in")
     void theFileWinsOverTheCaller() {
         var joint = account("Long Term Investment", "1111");
         var minorOne = account("Minor One UTMA", "2222");
-        parserReturns(row("2222", "keyMinorOne", "Transfer Received", "50"));
+        var minorTwo = account("Minor Two UTMA", "3333");
+        parserReturns(row("2222", "keyMinorOne", "Transfer Received", "50"),
+            row("3333", "keyMinorTwo", "Transfer Received", "50"));
 
-        // The caller nominates the joint account; the row says it belongs to the first minor's.
+        // The caller nominates the joint account; no row belongs to it. A file for one other account
+        // is refused instead: ImportHttpTest.
         imports.importStatement(userId, joint, anyFile(), "Accounts_History.csv");
 
         assertThat(countFor(joint)).isZero();
         assertThat(countFor(minorOne)).isEqualTo(1);
+        assertThat(countFor(minorTwo)).isEqualTo(1);
     }
 
     @Test

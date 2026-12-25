@@ -46,6 +46,10 @@ public class Quote {
     @Column(name = "previous_close", precision = 19, scale = 6)
     private BigDecimal previousClose;
 
+    /** When that close was, for what trades around the clock. Null for what closes with the exchange. */
+    @Column(name = "previous_close_at")
+    private Instant previousCloseAt;
+
     /** The trading day this is the closing price of, or null when it is a trade. Shown as such. */
     @Column(name = "close_date")
     private LocalDate closeDate;
@@ -61,12 +65,13 @@ public class Quote {
     }
 
     public Quote(Long userId, Security security, Instant asOf, BigDecimal price,
-                 BigDecimal previousClose, LocalDate closeDate, String source) {
+                 BigDecimal previousClose, Instant previousCloseAt, LocalDate closeDate, String source) {
         this.userId = userId;
         this.security = security;
         this.asOf = asOf;
         this.price = price;
         this.previousClose = previousClose;
+        this.previousCloseAt = previousCloseAt;
         this.closeDate = closeDate;
         this.source = source;
     }
@@ -103,6 +108,10 @@ public class Quote {
 
     public BigDecimal getPreviousClose() {
         return previousClose;
+    }
+
+    public Instant getPreviousCloseAt() {
+        return previousCloseAt;
     }
 
     public LocalDate getCloseDate() {

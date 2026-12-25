@@ -322,4 +322,76 @@ class ImportHttpTest extends PostgresIntegrationTest {
         assertThat(response.status()).isEqualTo(400);
         assertThat(api.get("/api/v1/imports").json()).isEmpty();
     }
+
+    // ---------- a file for another account ----------
+
+    /** A file whose rows are {@code rows} and which says it is for an account ending in {@code mask}. */
+    private static ParseResult stating(String mask, ParsedTransaction... rows) {
+        return new ParseResult("made up", List.of(rows), List.of(), null, List.of(), List.of(), mask, null);
+    }
+
+    private ApiClient.Response uploadTo(long account, String filename) {
+        byte[] content = filename.endsWith(".pdf") ? "%PDF-1.4\n".getBytes(StandardCharsets.UTF_8) : A_FILE;
+        return api.postFile("/api/v1/imports", "file", filename, content, Map.of("accountId", String.valueOf(account)));
+    }
+
+    private int rowsKept() {
+        return jdbc.queryForObject("SELECT count(*) FROM transaction", Integer.class);
+    }
+
+    @Test
+    @DisplayName("a file that says it is for another account is refused, naming both last fours, in every format")
+    void aFileForAnotherAccount() {
+        long checking = api.postJson("/api/v1/accounts", Map.of("name", "Everyday checking",
+            "accountType", "CHECKING", "ledgerEntityId", entityId, "mask", "1234")).id();
+        var theirs = stating("5678", row("2026-08-14", "84.31", "KROGER"));
+        when(aiService.parsePdf(any(), any(), any())).thenReturn(theirs);
+        when(aiService.parseOfx(any(), any(), any())).thenReturn(theirs);
+        when(aiService.parseCsv(any(), any(), any())).thenReturn(
+            stating("5678", rowFor("key-5678", "5678", "Savings", "2026-08-14", "84.31", "KROGER")));
+
+        for (String name : List.of("august.pdf", "august.ofx", "august.qfx", "august.csv")) {
+            var refused = uploadTo(checking, name);
+            assertThat(refused.status()).as(name).isEqualTo(422);
+            assertThat(refused.json().get("detail").asText()).isEqualTo("This file says it is for an account ending in"
+                + " 5678, and Everyday checking ends in 1234. Nothing was imported. Choose the account it belongs to,"
+                + " or correct the last four on the Accounts screen.");
+        }
+
+        assertThat(rowsKept()).isZero();
+        // On record as well as on screen.
+        var history = api.get("/api/v1/imports").json();
+        assertThat(history).hasSize(4);
+        assertThat(history.get(0).get("status").asText()).isEqualTo("failed");
+        assertThat(history.get(0).get("error").asText()).contains("5678").contains("1234");
+    }
+
+    @Test
+    @DisplayName("a file is imported when the last fours agree, or either side does not say")
+    void nothingToRefuse() {
+        long checking = api.postJson("/api/v1/accounts", Map.of("name", "Everyday checking",
+            "accountType", "CHECKING", "ledgerEntityId", entityId, "mask", "1234")).id();
+
+        when(aiService.parsePdf(any(), any(), any())).thenReturn(stating("1234", row("2026-08-14", "1.00", "ONE")));
+        assertThat(uploadTo(checking, "same.pdf").status()).isEqualTo(201);
+        when(aiService.parsePdf(any(), any(), any())).thenReturn(stating(null, row("2026-08-14", "2.00", "TWO")));
+        assertThat(uploadTo(checking, "silent.pdf").status()).isEqualTo(201);
+        // The card has no last four on record, so nothing is known to differ.
+        when(aiService.parsePdf(any(), any(), any())).thenReturn(stating("5678", row("2026-08-14", "3.00", "THREE")));
+        assertThat(uploadTo(cardId, "unknown.pdf").status()).isEqualTo(201);
+
+        assertThat(rowsKept()).isEqualTo(3);
+    }
+
+    @Test
+    @DisplayName("an account already linked to the file's own number is that account, whatever its last four say")
+    void aLinkOutranksTheLastFour() {
+        long savings = api.postJson("/api/v1/accounts", Map.of("name", "Savings", "accountType", "SAVINGS",
+            "ledgerEntityId", entityId, "mask", "9999", "externalId", "key-5678")).id();
+        when(aiService.parseCsv(any(), any(), any())).thenReturn(
+            stating("5678", rowFor("key-5678", "5678", "Savings", "2026-08-14", "84.31", "KROGER")));
+
+        assertThat(uploadTo(savings, "august.csv").status()).isEqualTo(201);
+        assertThat(rowsKept()).isEqualTo(1);
+    }
 }

@@ -197,7 +197,13 @@
                 <th class="amount wide">Move</th>
                 <th class="amount wide">Cost</th>
                 <th class="amount">After costs</th>
-                <th class="amount">Held out</th>
+                <th
+                  class="amount"
+                  tabindex="0"
+                  matTooltip="The average trade after costs, over the last part of the period only. That part is kept apart to check the rule on."
+                >
+                  Held out
+                </th>
                 <th class="amount">Total</th>
                 <th class="amount">Hold</th>
                 @if (s.whole.maxDrawdownPct != null) {

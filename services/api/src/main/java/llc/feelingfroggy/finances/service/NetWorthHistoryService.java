@@ -64,7 +64,7 @@ public class NetWorthHistoryService {
      *     null when no account has a positions file, and then there is nothing to say of it
      * @param fillingIn that closing prices are still to come, and for which accounts; null when not
      * @param investmentNotes the accounts that line leaves out, and why, names waiting to be matched,
-     *     and the hour a crypto price is from, in sentences
+     *     days no history file covers, and the hour a crypto price is from, in sentences
      * @param notes what the lines leave out, in sentences; usually empty
      */
     public record History(Line banks, Line netWorth, Line investments, String fillingIn,
@@ -148,11 +148,14 @@ public class NetWorthHistoryService {
         """;
 
     private final HoldingsWalkService walks;
+    private final HistoryCoverageService coverage;
     private final JdbcTemplate jdbc;
     private final Clock clock;
 
-    public NetWorthHistoryService(HoldingsWalkService walks, JdbcTemplate jdbc, Clock clock) {
+    public NetWorthHistoryService(HoldingsWalkService walks, HistoryCoverageService coverage, JdbcTemplate jdbc,
+                                  Clock clock) {
         this.walks = walks;
+        this.coverage = coverage;
         this.jdbc = jdbc;
         this.clock = clock;
     }
@@ -296,6 +299,15 @@ public class NetWorthHistoryService {
 
     private List<String> investmentNotes(Long userId, List<Known> all) {
         var notes = leftOut(all);
+        // The walk goes on across a gap as if nothing happened in it. From the first positions file on
+        // the files say what was held, so a gap after that changes nothing here.
+        var gaps = coverage.gaps(userId);
+        for (Known k : all) {
+            gaps.getOrDefault(k.accountId(), List.of()).stream()
+                .filter(gap -> k.walk() != null && gap.from().isBefore(k.walk().fileDay()))
+                .forEach(gap -> notes.add("No history file for " + k.name() + " covers " + gap.days() + ", and before"
+                    + " its first positions file it is worked out as if nothing happened then. " + gap.advice()));
+        }
         // What trades around the clock has no closing bell, so its day ends when its source says.
         Set<Long> inLine = all.stream().filter(Known::goesBack).flatMap(k -> k.walk().needs().stream())
             .map(Need::securityId).collect(Collectors.toSet());

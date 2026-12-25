@@ -6,6 +6,7 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
 import java.util.regex.Pattern;
 import llc.feelingfroggy.finances.ai.MarketDataClient;
@@ -73,7 +74,8 @@ public class MarketService {
         this.clock = clock;
     }
 
-    /** Uppercased and checked: a ticker, not free text that reaches a vendor URL. */
+    /** Uppercased and checked: a ticker, not free text that reaches a vendor URL. Shares and funds
+     * only, which is all that can be ordered, backtested or studied. */
     public static String normalizeSymbol(String raw) {
         String symbol = raw == null ? "" : raw.strip().toUpperCase();
         if (!SYMBOL.matcher(symbol).matches()) {
@@ -82,17 +84,36 @@ public class MarketService {
         return symbol;
     }
 
-    /** The instrument for a symbol, created the first time it is watched or alerted on. */
+    /** What can be watched: a ticker as above, or a crypto pair as BTC/USD. */
+    static String normalizeWatched(String raw) {
+        String symbol = raw == null ? "" : raw.strip().toUpperCase(Locale.ROOT);
+        if (Symbols.crypto(symbol)) {
+            return symbol;
+        }
+        if (!SYMBOL.matcher(symbol).matches()) {
+            throw new DomainRuleViolation("'" + raw + "' is not a ticker symbol, or a crypto pair such as BTC/USD");
+        }
+        if (symbol.endsWith("-USD")) {
+            // It would pass for a share class, and then nobody would ever have a price for it.
+            throw new DomainRuleViolation("Write a crypto pair with a slash: " + symbol.replace("-USD", "/USD"));
+        }
+        return symbol;
+    }
+
+    /** The share or fund for a symbol, created the first time it is used. */
     @Transactional
     public Security securityFor(Long userId, String rawSymbol) {
-        String symbol = normalizeSymbol(rawSymbol);
+        return security(userId, normalizeSymbol(rawSymbol));
+    }
+
+    private Security security(Long userId, String symbol) {
         return securities.findByUserIdAndSymbol(userId, symbol)
             .orElseGet(() -> securities.save(new Security(userId, symbol, null, "unknown", false)));
     }
 
     @Transactional
     public WatchlistEntry watch(Long userId, String rawSymbol, String note) {
-        Security security = securityFor(userId, rawSymbol);
+        Security security = security(userId, normalizeWatched(rawSymbol));
         return watchlist.findByUserIdAndSecurityId(userId, security.getId())
             .map(existing -> {
                 if (note != null && !note.isBlank()) {
@@ -106,7 +127,7 @@ public class MarketService {
     @Transactional
     public PriceAlert addAlert(Long userId, String rawSymbol, String rule, java.math.BigDecimal threshold,
                                String note) {
-        Security security = securityFor(userId, rawSymbol);
+        Security security = security(userId, normalizeWatched(rawSymbol));
         return alerts.save(new PriceAlert(userId, security, rule, threshold, note));
     }
 
@@ -174,7 +195,7 @@ public class MarketService {
                 continue;
             }
             quotes.save(new Quote(userId, security.get(), wire.asOf(), wire.price(),
-                wire.previousClose(), wire.closeDate(), wire.source()));
+                wire.previousClose(), wire.previousCloseAt(), wire.closeDate(), wire.source()));
             stored++;
         }
         int fired = evaluateAlerts(userId);

@@ -793,6 +793,9 @@ def test_a_crypto_price_is_its_latest_trade_at_the_moment_it_traded():
         Decimal("2.0"),
     )
     assert price.as_of == datetime(2026, 12, 24, 14, 59, 58, 508607, tzinfo=UTC)
+    # The day before ended when its own bar says, and a share's has no hour of its own.
+    assert price.previous_close_at == datetime(2026, 12, 24, 6, tzinfo=UTC)
+    assert quotes[0].previous_close_at is None
     # A moment and not a close.
     assert (price.close_date, price.source) == (None, "alpaca")
     assert [(r.url.path, r.url.params["symbols"]) for r in seen] == [
@@ -836,6 +839,14 @@ def test_only_a_clean_no_says_a_pair_is_not_carried(status, body, carried):
     assert ("no price source carries this" in warnings[0]) == (carried is False)
 
 
+def test_a_day_before_with_no_readable_hour_keeps_its_close():
+    snapshot = coin()
+    snapshot["prevDailyBar"]["t"] = "soon"
+    provider = crypto_alpaca({"snapshots": {"ZZC/USD": snapshot}})
+    (price,), _, _ = provider.crypto_quotes(["ZZC/USD"], 10)
+    assert (price.previous_close, price.previous_close_at) == (Decimal("2.0"), None)
+
+
 def test_one_invalid_pair_does_not_cost_the_other_its_price():
     def handler(request):
         if "ZZX/USD" in request.url.params["symbols"]:
@@ -858,3 +869,5 @@ def test_the_quotes_endpoint_takes_a_crypto_pair(monkeypatch):
     body = client.get("/market/quotes", params={"symbols": "zzc/usd,AAPL"}).json()
     assert {q["symbol"] for q in body["quotes"]} == {"ZZC/USD", "AAPL"}
     assert all(q["close_date"] is None for q in body["quotes"])
+    ended = {q["symbol"]: q["previous_close_at"] for q in body["quotes"]}
+    assert ended["ZZC/USD"] is not None and ended["AAPL"] is None

@@ -594,4 +594,82 @@ class MarketTest extends PostgresIntegrationTest {
         assertThat(refreshed.json().get("stored").asInt()).isEqualTo(1);
         assertThat(refreshed.json().get("warnings").toString()).contains("ZZC/USD: its price is too small to keep");
     }
+
+    private static WireQuote coin(String price, String before, String endedAt, String asOf) {
+        return new WireQuote("BTC/USD", new BigDecimal(price), new BigDecimal(before),
+            endedAt == null ? null : Instant.parse(endedAt), Instant.parse(asOf), null, "alpaca");
+    }
+
+    @Test
+    @DisplayName("a crypto pair is watched, quoted against the hour its last day ended, and unwatched")
+    void watchingCrypto() {
+        var watched = api.postJson("/api/v1/market/watchlist", Map.of("symbol", " btc/usd "));
+        assertThat(watched.status()).as(watched.body()).isEqualTo(201);
+        assertThat(watched.json().get("symbol").asText()).isEqualTo("BTC/USD");
+        assertThat(watched.json().get("crypto").asBoolean()).isTrue();
+        api.postJson("/api/v1/market/watchlist", Map.of("symbol", "AAPL"));
+        bothSourcesAnswer(List.of(trade("AAPL", "10.50"),
+            coin("105", "100", "2026-12-24T06:00:00Z", "2026-12-24T15:00:00Z")), List.of());
+
+        assertThat(refresh().json().get("stored").asInt()).isEqualTo(2);
+
+        var row = row("/api/v1/market/quotes", "BTC/USD");
+        assertThat(row.get("crypto").asBoolean()).isTrue();
+        assertThat(new BigDecimal(row.get("changePct").asText())).isEqualByComparingTo("5");
+        assertThat(row.get("previousCloseAt").asText()).startsWith("2026-12-24T06:00:00");
+        // A moment, never a day's close.
+        assertThat(row.get("closeDate").isNull()).isTrue();
+        var share = row("/api/v1/market/quotes", "AAPL");
+        assertThat(share.get("crypto").asBoolean()).isFalse();
+        assertThat(share.get("previousCloseAt").isNull()).isTrue();
+
+        assertThat(api.delete("/api/v1/market/watchlist/" + watched.id()).status()).isEqualTo(204);
+        assertThat(api.get("/api/v1/market/watchlist").json()).hasSize(1);
+    }
+
+    @Test
+    @DisplayName("an alert on a crypto pair fires, and a percent move says since when")
+    void alertsOnCrypto() {
+        var above = api.postJson("/api/v1/market/alerts", Map.of("symbol", "BTC/USD", "rule", "above", "threshold", "104"));
+        assertThat(above.status()).as(above.body()).isEqualTo(201);
+        assertThat(above.json().get("crypto").asBoolean()).isTrue();
+        api.postJson("/api/v1/market/alerts", Map.of("symbol", "BTC/USD", "rule", "pct_move", "threshold", "5"));
+
+        bothSourcesAnswer(List.of(coin("105", "100", "2026-12-24T06:00:00Z", "2026-12-24T15:00:00Z")), List.of());
+        assertThat(refresh().json().get("alertsFired").asInt()).isEqualTo(2);
+        // A Saturday, a day later by its own clock, from a source that did not say the hour.
+        bothSourcesAnswer(List.of(coin("90", "100.5", null, "2026-12-26T15:00:00Z")), List.of());
+        assertThat(refresh().json().get("alertsFired").asInt()).isEqualTo(1);
+
+        assertThat(jdbc.queryForList("SELECT message FROM alert_event ORDER BY id", String.class)).containsExactly(
+            "BTC/USD is above 104: 105",
+            "BTC/USD moved more than 5% since its last daily close (Dec 24, 2026, 1:00 AM New York time): 105 against"
+                + " a close of 100",
+            "BTC/USD moved more than 5% since its last daily close: 90 against a close of 100.5");
+    }
+
+    @Test
+    @DisplayName("a pair nobody carries says so, a pair written with a dash is told how, and a coin is never ordered")
+    void whatIsNotAPair() {
+        api.postJson("/api/v1/market/watchlist", Map.of("symbol", "ZZNONE/USD"));
+        doAnswer(call -> new QuotesResponse("alpaca", List.of(), List.of(), null, List.of("ZZNONE/USD")))
+            .when(marketData).quotes(any(), any());
+        refresh();
+        assertThat(row("/api/v1/market/quotes", "ZZNONE/USD").get("noPriceNote").asText())
+            .isEqualTo("No price source carries this.");
+
+        for (String bad : List.of("BTC/", "/USD", "BTC/USD/X", "../USD", "BTC/US DOLLAR")) {
+            var refused = api.postJson("/api/v1/market/watchlist", Map.of("symbol", bad));
+            assertThat(refused.status()).as(bad).isEqualTo(422);
+            assertThat(refused.json().get("detail").asText()).contains("a crypto pair such as BTC/USD");
+        }
+        var dashed = api.postJson("/api/v1/market/alerts", Map.of("symbol", "btc-usd", "rule", "above", "threshold", "1"));
+        assertThat(dashed.status()).isEqualTo(422);
+        assertThat(dashed.json().get("detail").asText()).isEqualTo("Write a crypto pair with a slash: BTC/USD");
+
+        var order = api.postJson("/api/v1/orders", Map.of("symbol", "BTC/USD", "side", "buy", "quantity", "1",
+            "orderType", "market", "limitPrice", "1"));
+        assertThat(order.status()).isIn(400, 422);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM trade_order", Integer.class)).isZero();
+    }
 }

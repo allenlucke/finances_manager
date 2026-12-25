@@ -123,6 +123,15 @@ def legacy_account_hash(account_number: str) -> str:
     return hashlib.sha256(account_number.strip().encode("utf-8")).hexdigest()[:16]
 
 
+def last_four(account_number: str) -> str | None:
+    """The four digits a person knows an account by, or None when it does not end in four digits.
+
+    None and never a guess: this is what a file is refused on, and "AB34" is nobody's last four.
+    """
+    four = account_number.strip()[-4:]
+    return four if len(four) == 4 and four.isascii() and four.isdigit() else None
+
+
 def parse_money(value: str, *, decimal_separator: str = ".") -> Decimal:
     """Parse a human-formatted money figure. Raises ``ValueError`` for anything that is not one.
 

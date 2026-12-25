@@ -302,7 +302,7 @@
                         }
                         <input
                           #partAmount
-                          class="note-input part-amount"
+                          class="note-input amount part-amount"
                           inputmode="decimal"
                           placeholder="0.00"
                           [value]="part.amount"
@@ -313,6 +313,7 @@
                           mat-icon-button
                           type="button"
                           (click)="removePart($index)"
+                          matTooltip="Drop this part. Its amount goes back to the row's own category."
                           [attr.aria-label]="'Remove part ' + ($index + 1)"
                         >
                           <mat-icon aria-hidden="true" fontSet="material-symbols-outlined"
@@ -358,7 +359,7 @@
                     />
                     <input
                       #correctAmount
-                      class="note-input correct-amount"
+                      class="note-input amount correct-amount"
                       inputmode="decimal"
                       [value]="correctDraft().amount"
                       (input)="setCorrection({ amount: correctAmount.value })"
@@ -417,7 +418,7 @@
 
             <ng-container matColumnDef="account">
               <th mat-header-cell *matHeaderCellDef>Account</th>
-              <td mat-cell *matCellDef="let row" class="muted cell-side">
+              <td mat-cell *matCellDef="let row" class="muted nowrap cell-side">
                 <a class="name-link" [routerLink]="['/accounts', row.accountId]">{{
                   accountName(row.accountId)
                 }}</a>

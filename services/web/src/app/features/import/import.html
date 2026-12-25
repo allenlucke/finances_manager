@@ -21,13 +21,17 @@
         <form [formGroup]="form" (ngSubmit)="upload()" class="upload">
           <mat-form-field appearance="outline" floatLabel="always" subscriptSizing="dynamic">
             <mat-label>Account</mat-label>
-            <mat-select formControlName="accountId" placeholder="Let the file say">
-              <mat-option [value]="null">Let the file say</mat-option>
+            <mat-select formControlName="accountId" placeholder="Choose one">
+              <mat-option value="file">Let the file say</mat-option>
               @for (account of accountList(); track account.id) {
-                <mat-option [value]="account.id">{{ account.name }}</mat-option>
+                <mat-option [value]="account.id"
+                  >{{ account.name }}{{ account.mask ? ' (ending ' + account.mask + ')' : '' }}
+                </mat-option>
               }
             </mat-select>
-            <mat-hint>Ignored for exports that name an account on every row</mat-hint>
+            <mat-hint
+              >Let the file say is for a brokerage history, which names its own accounts</mat-hint
+            >
           </mat-form-field>
 
           <div class="file-picker">
@@ -52,7 +56,17 @@
             differently, so a month brought in both ways is counted twice. A scan cannot be read.
           </p>
 
-          <button mat-flat-button type="submit" [disabled]="!canUpload()">Import</button>
+          <div class="submit">
+            <button
+              mat-flat-button
+              type="submit"
+              [disabled]="!canUpload()"
+              aria-describedby="import-not-ready"
+            >
+              Import
+            </button>
+            <span class="muted" id="import-not-ready">{{ busy() ? '' : notReady() }}</span>
+          </div>
         </form>
       </mat-card-content>
     </mat-card>

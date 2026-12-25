@@ -2,12 +2,12 @@ package llc.feelingfroggy.finances.service;
 
 import java.util.Locale;
 import java.util.regex.Pattern;
+import llc.feelingfroggy.finances.domain.Security;
 
 /** What the text where a symbol should be is: a ticker, a crypto pair, a CUSIP, or a name. */
 final class Symbols {
 
     private static final Pattern TICKER = Pattern.compile("^[A-Z0-9][A-Z0-9.\\-]{0,15}$");
-    private static final Pattern CRYPTO = Pattern.compile("^[A-Z0-9]{2,10}/[A-Z]{3,4}$");
     private static final Pattern MONEY_FUND = Pattern.compile("^[A-Z]{3}XX$");
     private static final Pattern IN_BRACKETS = Pattern.compile("\\(([0-9A-Z]{9})\\)");
 
@@ -20,7 +20,7 @@ final class Symbols {
     }
 
     static boolean crypto(String symbol) {
-        return CRYPTO.matcher(symbol).matches();
+        return Security.isCrypto(symbol);
     }
 
     /** A dollar a share, always. */

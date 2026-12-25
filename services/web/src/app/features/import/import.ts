@@ -1,4 +1,5 @@
 import { Component, computed, inject, signal } from '@angular/core';
+import { toSignal } from '@angular/core/rxjs-interop';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
 import { MatCardModule } from '@angular/material/card';
@@ -137,17 +138,25 @@ export class ImportComponent {
   protected readonly reviewColumns = ['date', 'description', 'amount', 'category'];
 
   /**
-   * Nullable, and not required: an export that names an account on every row needs none, and
-   * the first import into an empty install has none to give. The control used to start at 0 with
-   * `required`, which a number satisfies, so an empty install sent `accountId=0` and got a 400 it
-   * could not read. Null is simply not sent, and a single-account file with no account chosen is
-   * refused by the API with a sentence that now reaches the screen.
+   * Starts as nothing chosen, and nothing is chosen for the person: the first account in the list
+   * used to be, and a statement went to it unread. `'file'` is the person saying that the file
+   * names its own accounts, as a brokerage history does; no account is sent then, and a file that
+   * names none is refused by the API with a sentence.
    */
   protected readonly form = this.forms.nonNullable.group({
-    accountId: [null as number | null],
+    accountId: [null as number | 'file' | null],
+  });
+  private readonly chosenAccount = toSignal(this.form.controls.accountId.valueChanges, {
+    initialValue: null,
   });
 
-  protected readonly canUpload = computed(() => !!this.file() && !this.busy());
+  /** Why Import cannot be pressed yet, in words beside it. Null when it can. */
+  protected readonly notReady = computed(() => {
+    const account = this.chosenAccount() !== null;
+    if (this.file()) return account ? null : 'Choose the account this file is for.';
+    return account ? 'Choose a file.' : 'Choose an account and a file.';
+  });
+  protected readonly canUpload = computed(() => this.notReady() === null && !this.busy());
   protected readonly canUploadPositions = computed(() => !!this.positionsFile() && !this.busy());
 
   /** The set of books new accounts land in: personal, which is what an import of yours means. */
@@ -157,11 +166,7 @@ export class ImportComponent {
   });
 
   constructor() {
-    this.accounts.run(this.api.accounts(), (accounts) => {
-      if (accounts.length && this.form.controls.accountId.value === null) {
-        this.form.patchValue({ accountId: accounts[0].id });
-      }
-    });
+    this.accounts.run(this.api.accounts());
     this.categories.run(this.api.categories());
     this.entities.run(this.api.entities());
     this.reload();
@@ -188,12 +193,13 @@ export class ImportComponent {
 
   protected upload(): void {
     const chosen = this.file();
-    if (!chosen || this.busy()) {
+    if (!chosen || !this.canUpload()) {
       return;
     }
     this.busy.set(true);
 
-    this.api.importStatement(this.form.getRawValue().accountId, chosen).subscribe({
+    const account = this.form.getRawValue().accountId;
+    this.api.importStatement(account === 'file' ? null : account, chosen).subscribe({
       next: (result) => {
         this.busy.set(false);
         this.lastKind.set('statement');

@@ -46,18 +46,10 @@
   min-width: 0;
 }
 
-table {
-  width: 100%;
-}
-
 form {
   display: flex;
   flex-direction: column;
   gap: 16px;
-}
-
-.nowrap {
-  white-space: nowrap;
 }
 
 .inactive {

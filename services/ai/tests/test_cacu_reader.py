@@ -237,3 +237,10 @@ def test_balances_that_do_not_add_up_on_a_same_day_file_record_no_checkpoint_and
     assert len(result.warnings) == 1
     assert "do not add up" in result.warnings[0]
     assert "closing or opening" in result.warnings[0]
+
+
+def test_the_file_says_which_account_it_is_for_by_its_last_four():
+    assert parse_csv(_CACU_PREAMBLE + _NEWEST).account_mask == "8901"
+    # A bank's own export is not a history of holdings, so there is no stretch for it to speak for.
+    assert parse_csv(_CACU_PREAMBLE + _NEWEST).covers is None
+    assert parse_csv("Date,Description,Amount\n06/10/2026,LUNCH,-9\n").account_mask is None

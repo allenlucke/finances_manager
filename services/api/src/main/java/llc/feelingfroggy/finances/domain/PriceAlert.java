@@ -9,6 +9,7 @@ import jakarta.persistence.Table;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.Instant;
+import java.time.ZoneId;
 import java.util.Set;
 
 /**
@@ -26,6 +27,8 @@ import java.util.Set;
 public class PriceAlert extends UserOwned {
 
     public static final Set<String> RULES = Set.of("above", "below", "pct_move");
+
+    private static final ZoneId NEW_YORK = ZoneId.of("America/New_York");
 
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "security_id", nullable = false)
@@ -129,11 +132,20 @@ public class PriceAlert extends UserOwned {
             case "below" -> symbol + " is below " + threshold.stripTrailingZeros().toPlainString()
                 + ": " + quote.getPrice().stripTrailingZeros().toPlainString();
             default -> symbol + " moved more than " + threshold.stripTrailingZeros().toPlainString()
-                + (close == null ? "% today: " : "% that day: ") + quote.getPrice().stripTrailingZeros().toPlainString()
+                + (close == null ? since(quote) : "% that day: ") + quote.getPrice().stripTrailingZeros().toPlainString()
                 + " against a close of "
                 + (quote.getPreviousClose() == null ? "?" : quote.getPreviousClose().stripTrailingZeros().toPlainString());
         };
         return close == null ? said : said + " (close of " + Dates.date(close) + ")";
+    }
+
+    /** A coin has no trading day, so its move is since an hour its source gives, and says which. */
+    private String since(Quote quote) {
+        if (!security.isCrypto()) {
+            return "% today: ";
+        }
+        return "% since its last daily close" + (quote.getPreviousCloseAt() == null ? ": "
+            : " (" + Dates.moment(quote.getPreviousCloseAt(), NEW_YORK) + " New York time): ");
     }
 
     public Security getSecurity() {

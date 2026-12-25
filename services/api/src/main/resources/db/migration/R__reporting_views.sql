@@ -506,7 +506,9 @@ SELECT DISTINCT ON (security_id)
             ELSE ((price - previous_close) / previous_close * 100)::NUMERIC(9,4)
        END AS change_pct,
        -- Set when the price is a day's close and not a trade (V25).
-       close_date
+       close_date,
+       -- When the close it is compared with was, for what trades around the clock (V31).
+       previous_close_at
 FROM quote
 ORDER BY security_id, as_of DESC, id DESC;
 

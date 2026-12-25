@@ -359,6 +359,19 @@ own, and is not part of the compose stack — Claude Code launches it.
   failure, and the theme's green tertiary is never used to mean "attention". A table that cannot
   fit a phone becomes a list there (the ledger) or drops its secondary columns, never a clipped
   table.
+- **A file that names its account is held to it.** A statement's own last four digits are compared
+  with the account chosen, and a mismatch is refused with both endings named and nothing saved. The
+  import form preselects nothing: the first account in a list is not a choice anyone made. A file
+  that states no number, or an account with no last four on record, imports as before.
+  `MultiAccountImportTest`.
+- **A stretch no history file covers is said, never assumed quiet.** (V30) `history_coverage` keeps
+  what each brokerage history covered, and a gap of more than 7 days between an account's files is
+  named with its dates in the import result and in the investments notes. It is a caution and does
+  not stop the walk. A quiet stretch inside one file is not a gap.
+- **Crypto moves "since" a time, never "today".** (V31) A pair is written with a slash (`BTC/USD`),
+  can be watched and alerted on, and its change is measured from when its last daily bar ended,
+  which is read from the bar and said on the screen. Orders, strategies and studies take share
+  tickers only.
 - **Browser tests run on their own stack, never the dev one.** `make e2e` builds a separate compose
   project (`finances-e2e`, ports 4201/8081) with its own volume, and Playwright's defaults point
   there. The suite truncates, and a truncate against a database in use destroys real statements with

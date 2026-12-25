@@ -21,9 +21,8 @@ export interface Slice {
   /** The class that colours it: s1 to s6, `other` or `none`. */
   tone: string;
   path: string;
-  /** Where the tooltip points, as percentages of the drawing. */
+  /** How far across the drawing the tooltip points, as a percentage. */
   x: number;
-  y: number;
 }
 
 /**
@@ -92,13 +91,11 @@ export class SpendingDonutComponent {
     return parts.map((part) => {
       const from = start;
       start += part.amount / whole;
-      const middle = point((from + start) / 2, (OUTER + INNER) / 2);
       return {
         ...part,
         share: this.share(part.amount),
         path: ring(from, start),
-        x: middle.x / 2,
-        y: middle.y / 2,
+        x: point((from + start) / 2, (OUTER + INNER) / 2).x / 2,
       };
     });
   });

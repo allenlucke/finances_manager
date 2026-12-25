@@ -109,8 +109,12 @@ describe('TrendsComponent', () => {
     const titles = [...svg.querySelectorAll('path title')].map((t) => t.textContent);
     expect(titles.some((t) => t?.includes('$2,150.00 went out'))).toBe(true);
     expect(titles.some((t) => t?.includes('$80.00 went out so far'))).toBe(true);
-    // The tallest bar reaches the top of the plot; nothing is drawn above it.
-    expect(text()).toContain('$4,000');
+    // The tallest bar reaches the line at the top, and the line's figure is not in what scrolls.
+    const chart = svg.closest('figure')!;
+    expect(chart.querySelector('.axis-top')?.textContent).toBe('$4,000');
+    expect(chart.querySelector('.chart-scroll')?.contains(svg)).toBe(true);
+    expect(chart.querySelector('.chart-scroll .axis-top')).toBeNull();
+    expect(svg.querySelectorAll('text:not(.month)')).toHaveLength(0);
   });
 
   it('leaves out the months before the first record and says so, instead of showing them as $0.00', () => {

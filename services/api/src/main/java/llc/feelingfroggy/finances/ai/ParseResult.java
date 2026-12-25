@@ -25,7 +25,21 @@ public record ParseResult(
      */
     List<StatementSummary> statements,
     /** Shares and cash moved, from a brokerage history. Empty for every other file. */
-    List<ParsedMovement> movements) {
+    List<ParsedMovement> movements,
+    /**
+     * The last four of the one account the file says it is for. Null when it does not say, or says
+     * more than one.
+     */
+    @JsonProperty("account_mask") String accountMask,
+    /** The days a brokerage history speaks for. Null for every other file. */
+    Coverage covers) {
+
+    /** A file that says neither whose it is nor which days it covers. */
+    public ParseResult(String sourceFormat, List<ParsedTransaction> transactions, List<String> warnings,
+                       StatementSummary statement, List<StatementSummary> statements,
+                       List<ParsedMovement> movements) {
+        this(sourceFormat, transactions, warnings, statement, statements, movements, null, null);
+    }
 
     /** A file that has no shares in it. */
     public ParseResult(String sourceFormat, List<ParsedTransaction> transactions, List<String> warnings,
@@ -47,6 +61,13 @@ public record ParseResult(
     /** Never null, whatever the parser sent. */
     public List<ParsedMovement> safeMovements() {
         return movements == null ? List.of() : movements;
+    }
+
+    /** @param stated the file gives the range itself; otherwise these are its first and last rows */
+    public record Coverage(
+        @JsonProperty("first_day") LocalDate firstDay,
+        @JsonProperty("last_day") LocalDate lastDay,
+        boolean stated) {
     }
 
     /** Reconciliation metadata, when the file carries it. CSV exports usually do not. */

@@ -33,7 +33,7 @@
             </g>
           </svg>
           @if (pointed(); as slice) {
-            <div class="tip" aria-hidden="true" [style.--x]="slice.x + '%'" [style.top.%]="slice.y">
+            <div class="tip" aria-hidden="true" [style.--x]="slice.x + '%'">
               <strong>{{ money(slice.amount) }}</strong>
               <span>{{ slice.share }}</span>
               <span class="tip-name"

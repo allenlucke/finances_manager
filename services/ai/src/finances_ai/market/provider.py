@@ -243,7 +243,11 @@ class FakeProvider:
     def crypto_quotes(
         self, pairs: list[str], seconds: float
     ) -> tuple[list[Quote], list[str], list[str]]:
-        return *self.quotes(pairs), []
+        quotes, warnings = self.quotes(pairs)
+        chicago = ZoneInfo("America/Chicago")
+        midnight = datetime.combine(datetime.now(chicago).date(), time.min, chicago)
+        ended = midnight.astimezone(UTC)
+        return [q.model_copy(update={"previous_close_at": ended}) for q in quotes], warnings, []
 
     @classmethod
     def _lacks(cls, symbol: str) -> bool:
@@ -513,13 +517,24 @@ class AlpacaProvider:
         if as_of.tzinfo is None:
             return None
         previous = snapshot.get("prevDailyBar")
+        close = _price(previous.get("c")) if isinstance(previous, dict) else None
         return Quote(
             symbol=pair,
             price=price,
-            previous_close=_price(previous.get("c")) if isinstance(previous, dict) else None,
+            previous_close=close,
+            previous_close_at=self._bar_ended(previous.get("t")) if close is not None else None,
             as_of=as_of,
             source=self.name,
         )
+
+    @staticmethod
+    def _bar_ended(stamp: object) -> datetime | None:
+        """None when the bar does not say when it began. The close still stands without its hour."""
+        try:
+            began = datetime.fromisoformat(str(stamp).replace("Z", "+00:00"))
+        except ValueError:
+            return None
+        return _day_ends(began) if began.tzinfo else None
 
     @staticmethod
     def _read(response: httpx.Response) -> dict:

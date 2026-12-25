@@ -349,6 +349,7 @@ export interface WatchlistEntry {
   name: string | null;
   note: string | null;
   createdAt: string;
+  crypto: boolean;
 }
 
 export interface QuoteRow {
@@ -357,6 +358,8 @@ export interface QuoteRow {
   name: string | null;
   price: number | null;
   previousClose: number | null;
+  /** When the previous close was, for a crypto pair. Null for what closes with the exchange. */
+  previousCloseAt: string | null;
   /** Today's move against the previous close, in percent. Null when unknown. */
   changePct: number | null;
   asOf: string | null;
@@ -368,6 +371,8 @@ export interface QuoteRow {
   noPriceNote: string | null;
   watched: boolean;
   held: boolean;
+  /** A pair such as BTC/USD. It trades every hour of every day, so it has no "today". */
+  crypto: boolean;
 }
 
 export interface RefreshResult {
@@ -399,6 +404,7 @@ export interface HoldingAtMarket {
   liveValue: number | null;
   /** Why there is no quote, once every source has said it has none. */
   noPriceNote: string | null;
+  crypto: boolean;
 }
 
 export type AlertRule = 'above' | 'below' | 'pct_move';
@@ -413,6 +419,7 @@ export interface PriceAlert {
   armed: boolean;
   lastFiredAt: string | null;
   note: string | null;
+  crypto: boolean;
 }
 
 export interface AlertEvent {

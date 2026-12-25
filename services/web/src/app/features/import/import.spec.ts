@@ -135,11 +135,68 @@ describe('ImportComponent', () => {
     expect(text).not.toContain('already present');
   });
 
-  it('sends no account at all when none is chosen', () => {
+  const submit = () =>
+    (fixture.nativeElement as HTMLElement).querySelector(
+      'button[type="submit"]',
+    ) as HTMLButtonElement;
+  const whyNot = () =>
+    (fixture.nativeElement as HTMLElement).querySelector('#import-not-ready')?.textContent?.trim();
+  const aFile = () => new File(['Date,Description,Amount\n'], 'x.csv');
+
+  it('chooses no account for the person, and says beside the button what is missing', () => {
+    component['accounts'].value.set([
+      { id: 4, name: 'Everyday checking', mask: '1234' },
+      { id: 5, name: 'Card', mask: null },
+    ]);
+    fixture.detectChanges();
+
+    expect(component['form'].getRawValue().accountId).toBeNull();
+    expect(submit().disabled).toBe(true);
+    expect(whyNot()).toBe('Choose an account and a file.');
+    expect(submit().getAttribute('aria-describedby')).toBe('import-not-ready');
+
+    component['file'].set(aFile());
+    fixture.detectChanges();
+    expect(whyNot()).toBe('Choose the account this file is for.');
+    // Nor by pressing Enter in the form.
+    component['upload']();
+    backend.expectNone('/api/v1/imports');
+
+    component['form'].setValue({ accountId: 4 });
+    fixture.detectChanges();
+    expect(submit().disabled).toBe(false);
+    expect(whyNot()).toBe('');
+
+    component['file'].set(null);
+    fixture.detectChanges();
+    expect(whyNot()).toBe('Choose a file.');
+  });
+
+  it('sends the account that was chosen, and shows why the server refused it', () => {
+    const said =
+      'This file says it is for an account ending in 5678, and Everyday checking ends in 1234.';
+    fixture.detectChanges();
+    component['file'].set(aFile());
+    component['form'].setValue({ accountId: 4 });
+    component['upload']();
+
+    const request = backend.expectOne('/api/v1/imports');
+    expect((request.request.body as FormData).get('accountId')).toBe('4');
+    request.flush({ detail: said }, { status: 422, statusText: 'Unprocessable' });
+    backend.match(() => true).forEach((r) => r.flush([]));
+    fixture.detectChanges();
+
+    expect(document.body.textContent).toContain(said);
+    // Both stay as they were, so putting it right is one choice and one press.
+    expect(component['file']()).not.toBeNull();
+    expect(submit().disabled).toBe(false);
+  });
+
+  it('sends no account at all when the file is to say', () => {
     // An id of 0 for "none" was a 400 the person could not read; an export that names its own
     // accounts, and the first import into an empty install, both have none to give.
-    component['file'].set(new File(['Date,Description,Amount\n'], 'x.csv'));
-    component['form'].setValue({ accountId: null });
+    component['file'].set(aFile());
+    component['form'].setValue({ accountId: 'file' });
     component['upload']();
 
     const request = backend.expectOne('/api/v1/imports');

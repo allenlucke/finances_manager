@@ -27,6 +27,7 @@ from ofxtools.Parser import OFXTree
 from finances_ai.ingest.common import (
     account_hash,
     dedupe_key,
+    last_four,
     legacy_account_hash,
     normalize_description,
 )
@@ -121,7 +122,14 @@ def parse_ofx(content: str | bytes, account_ref: str = "unknown") -> ParseResult
         warnings=warnings,
         statement=None if several else _map_statement(statements[0]),
         statements=per_account,
+        # The rows still go to the account the person chose. This is what lets the API refuse them
+        # when that account is known to end in something else.
+        account_mask=None if several else last_four(_acctid(statements[0])),
     )
+
+
+def _acctid(statement) -> str:
+    return str(getattr(getattr(statement, "account", None), "acctid", "") or "").strip()
 
 
 def _statement_account(statement) -> tuple[str, str, str | None, str] | None:
@@ -131,10 +139,10 @@ def _statement_account(statement) -> tuple[str, str, str | None, str] | None:
     The full account id is used to derive the keys and then dropped — never returned
     (docs/SECURITY.md). OFX carries no account name; the account type is the nearest thing.
     """
-    account = getattr(statement, "account", None)
-    acctid = str(getattr(account, "acctid", "") or "").strip()
+    acctid = _acctid(statement)
     if not acctid:
         return None
+    account = statement.account
     accttype = getattr(account, "accttype", None)
     name = str(accttype).title() if accttype else None
     if name is None and type(statement).__name__.startswith("CC"):

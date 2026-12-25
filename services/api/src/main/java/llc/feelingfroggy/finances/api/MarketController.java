@@ -14,6 +14,7 @@ import llc.feelingfroggy.finances.ai.MarketDataClient;
 import llc.feelingfroggy.finances.config.MarketProperties;
 import llc.feelingfroggy.finances.domain.AlertEvent;
 import llc.feelingfroggy.finances.domain.PriceAlert;
+import llc.feelingfroggy.finances.domain.Security;
 import llc.feelingfroggy.finances.domain.WatchlistEntry;
 import llc.feelingfroggy.finances.repo.AlertEventRepository;
 import llc.feelingfroggy.finances.repo.PriceAlertRepository;
@@ -117,7 +118,7 @@ public class MarketController {
         return jdbc.query("""
             SELECT s.id AS security_id, s.symbol, s.name,
                    q.price, q.previous_close, q.change_pct, q.as_of, q.source,
-                   q.close_date, (q.price IS NULL AND p.outcome = 'none')          AS not_carried,
+                   q.previous_close_at, q.close_date, (q.price IS NULL AND p.outcome = 'none')          AS not_carried,
                    EXISTS (SELECT 1 FROM watchlist w WHERE w.security_id = s.id) AS watched,
                    EXISTS (SELECT 1 FROM v_holding_live_value h
                            WHERE h.security_id = s.id AND NOT h.is_cash)         AS held
@@ -132,10 +133,11 @@ public class MarketController {
             """,
             (rs, row) -> new QuoteView(rs.getLong("security_id"), rs.getString("symbol"),
                 rs.getString("name"), rs.getBigDecimal("price"), rs.getBigDecimal("previous_close"),
+                instant(rs.getObject("previous_close_at", OffsetDateTime.class)),
                 rs.getBigDecimal("change_pct"), instant(rs.getObject("as_of", OffsetDateTime.class)),
                 rs.getObject("close_date", LocalDate.class), rs.getString("source"),
                 whyNoPrice(rs.getBoolean("not_carried"), rs.getBoolean("held")),
-                rs.getBoolean("watched"), rs.getBoolean("held")),
+                rs.getBoolean("watched"), rs.getBoolean("held"), Security.isCrypto(rs.getString("symbol"))),
             currentUser.id());
     }
 
@@ -176,7 +178,8 @@ public class MarketController {
                 rs.getBigDecimal("snapshot_value"), rs.getBigDecimal("live_price"),
                 instant(rs.getObject("quote_as_of", OffsetDateTime.class)),
                 rs.getObject("quote_close_date", LocalDate.class), rs.getString("quote_source"),
-                rs.getBigDecimal("live_value"), whyNoPrice(rs.getBoolean("not_carried"), true)),
+                rs.getBigDecimal("live_value"), whyNoPrice(rs.getBoolean("not_carried"), true),
+                Security.isCrypto(rs.getString("symbol"))),
             currentUser.id());
     }
 
@@ -252,21 +255,23 @@ public class MarketController {
     }
 
     public record WatchlistView(Long id, Long securityId, String symbol, String name, String note,
-                                Instant createdAt) {
+                                Instant createdAt, boolean crypto) {
         static WatchlistView of(WatchlistEntry w) {
             return new WatchlistView(w.getId(), w.getSecurity().getId(), w.getSecurity().getSymbol(),
-                w.getSecurity().getName(), w.getNote(), w.getCreatedAt());
+                w.getSecurity().getName(), w.getNote(), w.getCreatedAt(), w.getSecurity().isCrypto());
         }
     }
 
     /**
+     * @param previousCloseAt when the previous close was, for a crypto pair; null for the rest
      * @param changePct the move against the previous close, in percent; null when unknown
      * @param closeDate the day this is the closing price of; null when it is a trade
      * @param noPriceNote why there is no price, once no source carries the symbol; otherwise null
      */
     public record QuoteView(Long securityId, String symbol, String name, BigDecimal price,
-                            BigDecimal previousClose, BigDecimal changePct, Instant asOf,
-                            LocalDate closeDate, String source, String noPriceNote, boolean watched, boolean held) {
+                            BigDecimal previousClose, Instant previousCloseAt, BigDecimal changePct,
+                            Instant asOf, LocalDate closeDate, String source, String noPriceNote,
+                            boolean watched, boolean held, boolean crypto) {
     }
 
     /**
@@ -282,16 +287,16 @@ public class MarketController {
                                       BigDecimal snapshotPrice, BigDecimal snapshotValue,
                                       BigDecimal livePrice, Instant quoteAsOf,
                                       LocalDate quoteCloseDate, String quoteSource,
-                                      BigDecimal liveValue, String noPriceNote) {
+                                      BigDecimal liveValue, String noPriceNote, boolean crypto) {
     }
 
     public record AlertView(Long id, Long securityId, String symbol, String rule,
                             BigDecimal threshold, boolean active, boolean armed,
-                            Instant lastFiredAt, String note) {
+                            Instant lastFiredAt, String note, boolean crypto) {
         static AlertView of(PriceAlert a) {
             return new AlertView(a.getId(), a.getSecurity().getId(), a.getSecurity().getSymbol(),
                 a.getRule(), a.getThreshold(), a.isActive(), a.isArmed(), a.getLastFiredAt(),
-                a.getNote());
+                a.getNote(), a.getSecurity().isCrypto());
         }
     }
 

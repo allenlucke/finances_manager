@@ -22,6 +22,7 @@ import { MatIconModule } from '@angular/material/icon';
 import { MatInputModule } from '@angular/material/input';
 import { MatProgressBarModule } from '@angular/material/progress-bar';
 import { MatSelectModule } from '@angular/material/select';
+import { MatTooltipModule } from '@angular/material/tooltip';
 import { ApiClient } from '../../core/api';
 import { LoadState } from '../../core/load-state';
 import { StrategyInfo } from '../../core/models';
@@ -70,6 +71,7 @@ const pooledRow = (p: StudyPooled): SliceRow => ({
     MatButtonModule,
     MatIconModule,
     MatProgressBarModule,
+    MatTooltipModule,
     SidesTableComponent,
     SliceTableComponent,
   ],

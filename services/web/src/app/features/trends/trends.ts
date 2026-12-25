@@ -29,8 +29,9 @@ interface Bars {
 const SLOT = 44;
 const BAR = 16;
 const GAP = 2;
-const TOP = 16;
-const BASE = 136;
+// Room for the line at the top and no more: its figure sits outside the drawing, which scrolls.
+const TOP = 2;
+const BASE = 122;
 
 /**
  * Money over time: what came in, what went out and what was kept, a month at a time.

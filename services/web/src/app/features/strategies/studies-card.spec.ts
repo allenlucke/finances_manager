@@ -243,6 +243,16 @@ describe('StudiesCardComponent', () => {
     expect(body.indexOf(adds)).toBeGreaterThan(-1);
     expect(body.indexOf(adds)).toBeLessThan(body.indexOf('+0.034%'));
     expect(body).toContain('Made money on 0 of 1 symbol.');
+    const heading = [...element().querySelectorAll<HTMLElement>('.symbols th')].find(
+      (th) => th.textContent?.trim() === 'Held out',
+    )!;
+    expect(heading.tabIndex).toBe(0);
+    expect(document.querySelector('.mat-mdc-tooltip')).toBeNull();
+    heading.dispatchEvent(new Event('mouseenter'));
+    vi.advanceTimersByTime(50);
+    expect(document.querySelector('.mat-mdc-tooltip')?.textContent).toContain(
+      'over the last part of the period only',
+    );
     expect(ended).toHaveBeenCalledTimes(1);
     // It has ended, so nothing asks again.
     vi.advanceTimersByTime(20000);

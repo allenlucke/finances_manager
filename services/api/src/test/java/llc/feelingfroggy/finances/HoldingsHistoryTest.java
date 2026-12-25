@@ -531,4 +531,37 @@ class HoldingsHistoryTest extends PostgresIntegrationTest {
         assertThat(history().get("investments").isNull()).isTrue();
         assertThat(history().toString()).doesNotContain("Theirs");
     }
+
+    // ---------- days no file covers ----------
+
+    private void covered(long account, LocalDate first, LocalDate last) {
+        long batch = jdbc.queryForObject("INSERT INTO import_batch (user_id, source_format, status) "
+            + "VALUES (?, 'csv', 'applied') RETURNING id", Long.class, user);
+        jdbc.update("""
+            INSERT INTO history_coverage (user_id, account_id, import_batch_id, first_day, last_day, stated)
+            VALUES (?, ?, ?, ?, ?, FALSE)
+            """, user, account, batch, first, last);
+    }
+
+    @Test
+    @DisplayName("days no history file covers are named, and the walk goes on across them")
+    void aGapBetweenHistoryFiles() {
+        long id = brokerage();
+        split(id);
+        bothPriced();
+        refresh();
+        covered(id, june(1), june(4));
+        covered(id, june(13), june(20));
+        // After the first positions file the files say what is held, so this one changes nothing.
+        covered(id, LocalDate.of(2025, 9, 1), LocalDate.of(2025, 9, 30));
+
+        var history = history();
+
+        assertThat(texts(history.get("investmentNotes"))).containsExactly("No history file for Example brokerage covers"
+            + " Jun 5, 2025 to Jun 12, 2025, and before its first positions file it is worked out as if nothing happened"
+            + " then. Those files do not state a range, so it may only have been quiet. If you have a history for those"
+            + " days, import it.");
+        assertThat(history.get("investments").get("startsOn").asText()).isEqualTo("2025-06-02");
+        assertThat(walk().worthOn(june(3))).isEqualByComparingTo("1055.00");
+    }
 }

@@ -41,12 +41,14 @@ from finances_ai.ingest.common import (
     clean_symbol,
     decode_text,
     dedupe_key,
+    last_four,
     legacy_account_hash,
     normalize_description,
     parse_money,
     parse_optional_money,
 )
 from finances_ai.models import (
+    Coverage,
     ParsedMovement,
     ParsedTransaction,
     ParseResult,
@@ -318,6 +320,7 @@ def parse_csv(content: str | bytes, account_ref: str = "unknown") -> ParseResult
     balances: list[tuple[date, Decimal | None, Decimal]] = []
 
     paper_rows = 0
+    dated_rows: list[dict[str, str]] = []
     for line_number, values in body:
         row = dict(zip(header, values, strict=False))
         if (
@@ -326,6 +329,7 @@ def parse_csv(content: str | bytes, account_ref: str = "unknown") -> ParseResult
         ):
             # Narrower than the header and no date: footer prose, a download stamp, a note.
             continue
+        dated_rows.append(row)
 
         if _is_gain_on_paper(row, fmt):
             paper_rows += 1
@@ -392,7 +396,42 @@ def parse_csv(content: str | bytes, account_ref: str = "unknown") -> ParseResult
         warnings=warnings,
         statement=_statement_summary(preamble, transactions, balances, warnings),
         movements=movements,
+        account_mask=_only_account(transactions, movements),
+        covers=_coverage(
+            preamble, [row.get(fmt.date_column) or "" for row in dated_rows], date_formats
+        )
+        if fmt.quantity_column
+        else None,
     )
+
+
+def _only_account(
+    transactions: list[ParsedTransaction], movements: list[ParsedMovement]
+) -> str | None:
+    """The last four of the one account the file names, or None when it names none or several."""
+    named = {row.account_key: row.account_mask for row in (*transactions, *movements)}
+    if len(named) != 1:
+        return None
+    return last_four(next(iter(named.values())) or "")
+
+
+def _stated_range(preamble: dict[str, str]) -> tuple[date | None, date | None]:
+    first, dash, second = (preamble.get("Date Range") or "").partition("-")
+    return (_try_date(first.strip()), _try_date(second.strip())) if dash else (None, None)
+
+
+def _coverage(
+    preamble: dict[str, str], values: list[str], formats: tuple[str, ...]
+) -> Coverage | None:
+    """The days a history speaks for: its own range when it gives one, or its first and last rows.
+
+    Every row with a date counts, one that could not be read too: the file still had that day.
+    """
+    days = [day for value in values if (day := _try_any(value, formats)) is not None]
+    start, end = _stated_range(preamble)
+    if start and end and start <= end:
+        return Coverage(first_day=min([start, *days]), last_day=max([end, *days]), stated=True)
+    return Coverage(first_day=min(days), last_day=max(days), stated=False) if days else None
 
 
 def _sign_convention_note(transactions: list[ParsedTransaction]) -> str | None:
@@ -498,14 +537,7 @@ def _statement_summary(
     Most CSV exports carry nothing. Those that do — a stated date range, or a running balance —
     give the ledger something to prove itself against, which is the whole point of the checkpoint.
     """
-    start: date | None = None
-    end: date | None = None
-
-    stated_range = preamble.get("Date Range")
-    if stated_range and "-" in stated_range:
-        first, _, second = stated_range.partition("-")
-        start = _try_date(first.strip())
-        end = _try_date(second.strip())
+    start, end = _stated_range(preamble)
 
     if start is None and transactions:
         start = min(t.transaction_date for t in transactions)
