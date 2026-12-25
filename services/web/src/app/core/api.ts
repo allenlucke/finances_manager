@@ -51,8 +51,10 @@ import {
   NetWorthRow,
   Page,
   ReconciliationRow,
+  SpendingByCategory,
   SpendRow,
   Target,
+  TargetProposal,
   Transaction,
   WorkedHistory,
   YearReview,
@@ -205,6 +207,20 @@ export class ApiClient {
     return this.http.post<Target>(`${this.base}/targets`, body);
   }
 
+  /** Several targets, all of them or none. */
+  setTargets(
+    targets: { categoryId: number; ledgerEntityId: number; amount: string }[],
+  ): Observable<Target[]> {
+    return this.http.post<Target[]>(`${this.base}/targets/all`, { targets });
+  }
+
+  /** A monthly amount per category from the last full months. Reads only. */
+  targetProposal(months: number, ledgerEntityId: number | null): Observable<TargetProposal> {
+    let params = new HttpParams().set('months', months);
+    if (ledgerEntityId !== null) params = params.set('ledgerEntityId', ledgerEntityId);
+    return this.http.get<TargetProposal>(`${this.base}/targets/proposal`, { params });
+  }
+
   // --- transactions ---
 
   transactions(
@@ -222,6 +238,20 @@ export class ApiClient {
     if (filter.accountId) params = params.set('accountId', filter.accountId);
     if (filter.q) params = params.set('q', filter.q);
     return this.http.get<Page<Transaction>>(`${this.base}/transactions`, { params });
+  }
+
+  /** Where the money went, for the same dates, account and search as `transactions`. */
+  spendingByCategory(
+    from: string,
+    to: string,
+    filter: { accountId?: number | null; q?: string } = {},
+  ): Observable<SpendingByCategory> {
+    let params = new HttpParams().set('from', from).set('to', to);
+    if (filter.accountId) params = params.set('accountId', filter.accountId);
+    if (filter.q) params = params.set('q', filter.q);
+    return this.http.get<SpendingByCategory>(`${this.base}/reports/spending-by-category`, {
+      params,
+    });
   }
 
   needsReview(page = 0, size = 50): Observable<Page<Transaction>> {

@@ -89,6 +89,36 @@
           </mat-card>
         }
 
+        @if (showsSpending()) {
+          <mat-card class="spending">
+            <mat-card-header>
+              <mat-card-title><h2 class="card-title">Where it went</h2></mat-card-title>
+            </mat-card-header>
+            <mat-card-content>
+              <mat-form-field appearance="outline" floatLabel="always" class="month-pick">
+                <mat-label>Show spending in</mat-label>
+                <mat-select
+                  [value]="spendingMonth()"
+                  (valueChange)="pickSpending($event)"
+                  placeholder="The last 12 months"
+                >
+                  <mat-option [value]="null">The last 12 months</mat-option>
+                  @for (m of history.value()?.months ?? []; track m.month) {
+                    <mat-option [value]="m.month"
+                      >{{ monthLabel(m.month) }}{{ m.complete ? '' : ' so far' }}</mat-option
+                    >
+                  }
+                </mat-select>
+              </mat-form-field>
+              <app-spending-donut
+                [state]="spending"
+                [label]="spendingLabel()"
+                empty="Nothing was spent from this account in that time."
+              />
+            </mat-card-content>
+          </mat-card>
+        }
+
         <mat-card class="recent">
           <mat-card-header>
             <mat-card-title><h2 class="card-title">Recent transactions</h2></mat-card-title>

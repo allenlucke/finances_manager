@@ -18,6 +18,7 @@ import { counted } from '../../core/words';
 import { LoadState } from '../../core/load-state';
 import { amountClass, isoDate, money, monthLabel, shortDate } from '../../core/money';
 import { Category, CategoryKind, LedgerEntity, SpendRow, Target } from '../../core/models';
+import { StartBudgetComponent } from './start-budget';
 
 /**
  * Categories and targets.
@@ -40,6 +41,7 @@ import { Category, CategoryKind, LedgerEntity, SpendRow, Target } from '../../co
     MatIconModule,
     MatProgressBarModule,
     MatTooltipModule,
+    StartBudgetComponent,
   ],
   templateUrl: './budget.html',
   styleUrl: './budget.scss',
@@ -345,6 +347,11 @@ export class BudgetComponent {
           );
         },
       });
+  }
+
+  protected started(count: number): void {
+    this.reload();
+    this.snackBar.open(`${counted(count, 'target')} set.`, undefined, { duration: 3500 });
   }
 
   private reload(): void {

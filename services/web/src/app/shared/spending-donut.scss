@@ -1,0 +1,190 @@
+// Six colours, checked with every pair next to every other (not only neighbours, because slices are
+// in order of size) against this app's cards: worst pair for colour-blind readers 14.5 light and
+// 12.2 dark where 8 is the bar, 27.2 and 22.7 for everyone else where 15 is. Three of the light ones
+// are under 3:1 on the card, which is why the names and figures are always in the table beside them.
+// The two greys are no category: the rest put together, and what nobody has sorted yet.
+:host {
+  display: block;
+  --s1: light-dark(#0057d7, #0266c7);
+  --s2: light-dark(#ff7e01, #ee7537);
+  --s3: light-dark(#00c098, #41b1a2);
+  --s4: light-dark(#6d6000, #766608);
+  --s5: light-dark(#a90a84, #c01c7f);
+  --s6: light-dark(#bc91ff, #b37aff);
+  --other: light-dark(#828282, #5b5b5b);
+  --none: light-dark(#404040, #d6d6d6);
+}
+
+@each $tone in s1, s2, s3, s4, s5, s6, other, none {
+  .#{$tone} {
+    --tone: var(--#{$tone});
+  }
+}
+
+.donut {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px 32px;
+  align-items: flex-start;
+}
+
+.plot {
+  position: relative;
+  flex: 0 0 220px;
+  height: 220px;
+  margin: 0 auto;
+}
+
+svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+// The gap between slices is the card showing through, the same width everywhere.
+.slice {
+  fill: var(--tone);
+  fill-rule: evenodd;
+  stroke: var(--mat-sys-surface-container-low);
+  stroke-width: 2;
+  outline: none;
+
+  &.active {
+    opacity: 0.8;
+  }
+
+  &:focus-visible {
+    stroke: var(--mat-sys-on-surface);
+  }
+}
+
+text {
+  text-anchor: middle;
+  fill: var(--mat-sys-on-surface);
+  pointer-events: none;
+}
+
+.centre {
+  font: var(--mat-sys-title-medium);
+}
+
+.centre-label {
+  font: var(--mat-sys-body-small);
+  fill: var(--mat-sys-on-surface-variant);
+}
+
+// Kept inside the drawing's own width, so it never leaves the card or a phone.
+.tip {
+  --half: 80px;
+  position: absolute;
+  z-index: 1;
+  left: clamp(var(--half), var(--x), calc(100% - var(--half)));
+  width: calc(2 * var(--half));
+  padding: 6px 10px;
+  border-radius: 6px;
+  background: var(--mat-sys-inverse-surface);
+  color: var(--mat-sys-inverse-on-surface);
+  font: var(--mat-sys-body-small);
+  transform: translate(-50%, calc(-100% - 6px));
+  pointer-events: none;
+
+  strong {
+    margin-right: 6px;
+    font: var(--mat-sys-title-small);
+  }
+}
+
+.tip-name {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+
+  span {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+}
+
+.key {
+  flex: 0 0 12px;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--tone);
+}
+
+.figures {
+  flex: 1 1 280px;
+  min-width: 0;
+}
+
+table {
+  width: 100%;
+  max-width: 520px;
+  border-collapse: collapse;
+}
+
+th,
+td {
+  padding: 5px 0;
+  font: var(--mat-sys-body-medium);
+  text-align: left;
+  border-bottom: 1px solid var(--mat-sys-outline-variant);
+
+  + .amount {
+    padding-left: 12px;
+  }
+}
+
+thead th {
+  font: var(--mat-sys-label-medium);
+  color: var(--mat-sys-on-surface-variant);
+}
+
+.amount {
+  text-align: right;
+}
+
+tbody th {
+  overflow-wrap: anywhere;
+}
+
+tr.active {
+  background: var(--mat-sys-surface-container-high);
+}
+
+.within th {
+  padding-left: 18px;
+  color: var(--mat-sys-on-surface-variant);
+}
+
+.swatch {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  margin-right: 8px;
+  border-radius: 2px;
+  background: var(--tone);
+}
+
+.netted {
+  margin-top: 12px;
+
+  p {
+    margin: 0;
+  }
+
+  ul {
+    margin: 4px 0;
+    padding-left: 20px;
+  }
+}
+
+.small {
+  margin: 12px 0 0;
+  font: var(--mat-sys-body-small);
+}
+
+.nothing {
+  margin: 8px 0;
+}

@@ -68,6 +68,25 @@ table {
   width: 100%;
 }
 
+// The picture sits between the filters that shape it and the rows it adds up, and folds away.
+.where {
+  margin: 8px 0 16px;
+
+  summary {
+    padding: 8px 0;
+    cursor: pointer;
+  }
+
+  h3 {
+    display: inline;
+    font: var(--mat-sys-title-medium);
+  }
+
+  p {
+    margin: 0 0 8px;
+  }
+}
+
 // The list opened straight against its own button, and each Restore against the next.
 .deleted {
   .table-scroll,

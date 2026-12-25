@@ -1,0 +1,150 @@
+<mat-card class="start">
+  <mat-card-header>
+    <mat-card-title><h2 class="card-title">Start from what you actually spent</h2></mat-card-title>
+    <mat-card-subtitle>
+      A first budget without guessing: what you spent in an average month, one amount per category.
+      You can change any of them, and nothing is saved until you say so.
+    </mat-card-subtitle>
+  </mat-card-header>
+  <mat-card-content>
+    @if (!open()) {
+      <button mat-flat-button type="button" (click)="begin()">Show my average month</button>
+    } @else {
+      <div class="choices">
+        <mat-form-field appearance="outline">
+          <mat-label>Average of the last</mat-label>
+          <mat-select [value]="months()" (valueChange)="setMonths($event)">
+            @for (span of spans; track span) {
+              <mat-option [value]="span">{{ span }} full months</mat-option>
+            }
+          </mat-select>
+        </mat-form-field>
+        @if ((entities().value() ?? []).length > 1) {
+          <mat-form-field appearance="outline" floatLabel="always">
+            <mat-label>Budget for</mat-label>
+            <mat-select [value]="entityId()" (valueChange)="setEntity($event)">
+              @for (entity of entities().value() ?? []; track entity.id) {
+                <mat-option [value]="entity.id">{{ booksLabel(entity) }}</mat-option>
+              }
+            </mat-select>
+          </mat-form-field>
+        }
+      </div>
+
+      @if (proposal.loading()) {
+        <mat-progress-bar mode="indeterminate" aria-label="Working out averages"></mat-progress-bar>
+      }
+      @if (proposal.error()) {
+        <p class="state-error-inline" role="alert">{{ proposal.error() }}</p>
+        <button mat-button type="button" (click)="close()">Close</button>
+      } @else if (proposal.value(); as p) {
+        <p class="summary">{{ p.summary }}</p>
+        @if (p.uncategorizedCount > 0) {
+          <p class="warn">
+            {{ counted(p.uncategorizedCount, 'transaction') }} worth
+            {{ money(p.uncategorizedOut) }} in those months
+            {{ p.uncategorizedCount === 1 ? 'has' : 'have' }} no category yet, so
+            {{ p.uncategorizedCount === 1 ? 'it is' : 'they are' }} in none of these amounts.
+          </p>
+        }
+        @if (p.categories.length === 0) {
+          <p class="muted">There are no expense categories yet. Add one below first.</p>
+        }
+        @if (spent().length) {
+          <ul class="rows">
+            @for (c of spent(); track c.categoryId) {
+              <li>
+                <div class="what">
+                  <span class="name">{{ c.name }}</span>
+                  @if (c.parentName) {
+                    <span class="muted"> under {{ c.parentName }}</span>
+                  }
+                  <div class="muted small">
+                    Average {{ money(c.average) }}. By month:
+                    @for (month of monthsOf(c); track $index) {
+                      <span class="month">{{ month }}{{ $last ? '.' : ',' }}</span>
+                    }
+                  </div>
+                  @if (c.proposed === null) {
+                    <div class="small">
+                      Refunds came to as much as the spending, so no amount is suggested.
+                    </div>
+                  }
+                  @if (current(c); as now) {
+                    <div class="small">
+                      Its target is {{ now }} already. An amount here replaces it.
+                    </div>
+                  }
+                </div>
+                <label class="box"
+                  ><span aria-hidden="true">$</span>
+                  <input
+                    #box
+                    inputmode="decimal"
+                    [value]="amounts()[c.categoryId] ?? ''"
+                    (input)="setAmount(c, box.value)"
+                    [attr.aria-label]="'Monthly budget for ' + c.name"
+                /></label>
+              </li>
+            }
+          </ul>
+        }
+        @if (unspent().length) {
+          <h3>Nothing spent in those months</h3>
+          <p class="muted small">Left blank. Fill one in only if you want a target for it.</p>
+          <ul class="rows">
+            @for (c of unspent(); track c.categoryId) {
+              <li>
+                <div class="what">
+                  <span class="name">{{ c.name }}</span>
+                  @if (c.parentName) {
+                    <span class="muted"> under {{ c.parentName }}</span>
+                  }
+                  @if (current(c); as now) {
+                    <div class="small">
+                      Its target is {{ now }} already. An amount here replaces it.
+                    </div>
+                  }
+                </div>
+                <label class="box"
+                  ><span aria-hidden="true">$</span>
+                  <input
+                    #box
+                    inputmode="decimal"
+                    [value]="amounts()[c.categoryId] ?? ''"
+                    (input)="setAmount(c, box.value)"
+                    [attr.aria-label]="'Monthly budget for ' + c.name"
+                /></label>
+              </li>
+            }
+          </ul>
+        }
+
+        @if (problem(); as wrong) {
+          <p class="state-error-inline" role="alert">{{ wrong }}</p>
+        } @else if (count() > 0) {
+          <p class="confirm">
+            This sets {{ counted(count(), 'monthly target') }}, {{ money(total()) }} a month in all,
+            starting this month. A blank box sets nothing.
+          </p>
+        } @else {
+          <p class="muted">Every box is blank, so there is nothing to save.</p>
+        }
+        @if (saveError()) {
+          <p class="state-error-inline" role="alert">{{ saveError() }}</p>
+        }
+        <div class="actions">
+          <button
+            mat-flat-button
+            type="button"
+            [disabled]="!!problem() || count() === 0 || saving()"
+            (click)="save()"
+          >
+            Save this budget
+          </button>
+          <button mat-button type="button" (click)="close()">Close without saving</button>
+        </div>
+      }
+    }
+  </mat-card-content>
+</mat-card>

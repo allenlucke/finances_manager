@@ -311,7 +311,7 @@ public class TransactionController {
     }
 
     /** A typed search as a LIKE operand: lowercased, with its wildcards taken literally. */
-    private static String likeText(String q) {
+    static String likeText(String q) {
         return q.strip().toLowerCase(java.util.Locale.ROOT)
             .replace("!", "!!").replace("%", "!%").replace("_", "!_");
     }

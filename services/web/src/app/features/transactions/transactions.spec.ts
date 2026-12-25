@@ -36,7 +36,11 @@ describe('TransactionsComponent', () => {
       .flush({ content: [], totalElements: 0, totalPages: 0, number: 0, size: 200 });
   });
 
-  afterEach(() => backend.verify());
+  afterEach(() => {
+    // Asked for beside every ledger request; what it draws is read in the tests that are about it.
+    backend.match((r) => r.url === '/api/v1/reports/spending-by-category');
+    backend.verify();
+  });
 
   it('a cleared date does not throw, request, or blank the ledger', () => {
     // Regression: isoDate(null) threw inside the valueChanges subscription, tearing it down for

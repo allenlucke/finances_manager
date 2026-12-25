@@ -725,3 +725,9 @@ never taken as zero.
 *Why:* the exact gain on the shares sold is not in the brokerage's history file, and the year-end tax
 form that has it would count swaps, where one holding was sold to buy another and the money never
 left. The proportion needs only the positions already imported, and anyone can check it by hand.
+
+**The setup is three questions in plain words.** *(2026-12-25.)* The screen asked for a base, a
+category and a date in the app's own terms, and Allen could not tell what it wanted. It now asks what
+share and from when, which money coming in counts, and where the tithe is filed when it is paid, and
+reads the answers back in a sentence before anything is saved. The figure beside each kind of money
+is the last 12 full months on record. The rules above did not change.

@@ -769,3 +769,15 @@ def test_why_a_backtest_was_refused_reaches_the_answer_over_real_http(monkeypatc
         http.shutdown()
         http.server_close()
     assert answer == {"error": sentence, "status": 422}
+
+
+def test_a_budget_is_proposed_and_never_saved_by_asking(api):
+    server.propose_budget()
+    assert api.last.method == "GET" and api.last.url.path == "/api/v1/targets/proposal"
+    assert dict(api.last.url.params) == {"months": "3"}
+    server.propose_budget(12, ledger_entity_id=2)
+    assert dict(api.last.url.params) == {"months": "12", "ledgerEntityId": "2"}
+
+    tools = {t.name: t for t in server.mcp._tool_manager.list_tools()}
+    assert tools["propose_budget"].annotations.read_only_hint is True
+    assert "only after they agree" in tools["propose_budget"].description

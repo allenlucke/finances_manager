@@ -255,6 +255,59 @@ export interface MonthlyTotalsRow {
   transactionCount: number;
 }
 
+/** What went to one category in a range, refunds taken off. */
+export interface CategorySpending {
+  /** Null for money out that has no category yet. */
+  categoryId: number | null;
+  name: string | null;
+  /** Zero or below when refunds came to as much as the spending. */
+  amount: number;
+  count: number;
+  /** Its place among every category by all that was ever spent. Picks a colour, nothing else. */
+  position: number | null;
+}
+
+export interface SpendingByCategory {
+  from: string;
+  to: string;
+  accountId: number | null;
+  /** Every amount, the ones below zero included. */
+  total: number;
+  /** Only the amounts above zero: the whole that a share is a share of. */
+  charted: number;
+  /** Spent in books held for someone else, and in neither figure above. */
+  heldForOthers: number;
+  /** Largest first. */
+  categories: CategorySpending[];
+}
+
+/** A first budget from what was spent. Nothing in it is saved. */
+export interface TargetProposal {
+  months: number;
+  ledgerEntityId: number;
+  /** Oldest first. A month that is not on record is unknown, never $0.00. */
+  window: { month: string; onRecord: boolean }[];
+  countedMonths: number;
+  categories: ProposedTarget[];
+  uncategorizedOut: number;
+  uncategorizedCount: number;
+  summary: string;
+}
+
+export interface ProposedTarget {
+  categoryId: number;
+  name: string;
+  parentName: string | null;
+  /** One figure per month of the window, in order. */
+  amounts: number[];
+  /** Null when nothing was spent in any of the months. */
+  average: number | null;
+  /** Null when there is nothing to propose: no spending, or refunds came to as much. */
+  proposed: number | null;
+  currentTarget: number | null;
+  currentCadence: string | null;
+}
+
 export interface ReconciliationRow {
   statementId: number;
   accountId: number;
