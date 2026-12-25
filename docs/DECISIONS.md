@@ -774,3 +774,35 @@ category and a date in the app's own terms, and Allen could not tell what it wan
 share and from when, which money coming in counts, and where the tithe is filed when it is paid, and
 reads the answers back in a sentence before anything is saved. The figure beside each kind of money
 is the last 12 full months on record. The rules above did not change.
+
+### D-26 — PDF statements: read by `pypdf`, proved by their own balances
+*Settled 2026-12-25. Allen approved adding a PDF library; the choice of which is recorded here.*
+
+Older history for some accounts exists only as PDF statements.
+
+**The library is `pypdf` (BSD, pure Python, no dependencies), pinned by the lock and capped below 8.**
+Its layout mode writes a page as fixed-width text, and in trials with proportional type and
+right-aligned figures a column's right edge came out at the same character down the page, give or take
+a few where a long description pushed it. `pdfplumber` gives true coordinates but brings `pdfminer.six`,
+Pillow and `pypdfium2`, a compiled PDF engine, into the service that opens files from outside.
+*Why not that:* nothing tried needed it. If a real statement's columns cannot be told apart, this is the
+decision to revisit.
+
+**One generic reader, not one per bank.** A row is a line that begins with a date and has an amount.
+The direction comes from the column, the section heading, a mark on the figure or the running balance,
+in that order. A position is an estimate, so where the running balance moved by exactly the row's amount
+the other way, the balance is believed and a warning says so. When nothing decides, the row is left out
+and named. *Why:* a missing row shows as a difference in dollars, and a guessed one shows as nothing.
+
+**The proof is the statement's own.** Opening balance plus rows equals closing balance, or the import
+says by how much it does not. The rows are kept either way, and so are the bank's stated balances: the
+balance is right even when a row is missing, and reconciliation shows the gap.
+
+**Refused, each with a sentence:** a scan (no OCR), a password, AES encryption even without a password
+(reading it needs the `cryptography` package, which nobody has approved), more than 100 pages, rows with
+no year and no period to take one from, and a PDF with several opening and closing balances that fit no
+reading of its rows, because that is usually two accounts in one file.
+
+**A PDF does not match the same month from a CSV or OFX file.** The wording differs, so the identity
+does (`TransactionService.dedupeKey`). Matching on date and amount alone would drop real second
+purchases, so the import adds the rows, counts the ones that look alike and says to check them.

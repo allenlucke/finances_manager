@@ -102,6 +102,11 @@ public class Statement extends UserOwned {
         return openingBalance;
     }
 
+    /** Moves with the opening balance: the two describe the same moment. */
+    public void setPeriodStart(LocalDate periodStart) {
+        this.periodStart = periodStart;
+    }
+
     public void setOpeningBalance(BigDecimal openingBalance) {
         this.openingBalance = openingBalance;
     }

@@ -88,6 +88,21 @@ describe('ImportComponent', () => {
 
   afterEach(() => backend.verify());
 
+  it('offers PDF statements, and says when to use one', () => {
+    fixture.detectChanges();
+
+    const page = fixture.nativeElement as HTMLElement;
+    const picker = page.querySelector('input[aria-label="Statement file"]') as HTMLInputElement;
+    expect(picker.accept.split(',')).toEqual(expect.arrayContaining(['.pdf', 'application/pdf']));
+    expect(page.textContent).toContain('CSV, OFX, QFX or PDF.');
+    expect(page.textContent?.replace(/\s+/g, ' ')).toContain(
+      'a month brought in both ways is counted twice',
+    );
+    // A positions file is only ever a CSV.
+    const positions = page.querySelector('input[aria-label="Positions file"]') as HTMLInputElement;
+    expect(positions.accept).not.toContain('pdf');
+  });
+
   it('renders every note the parser wrote about the file, as text', () => {
     component['lastResult'].set({
       ...applied,

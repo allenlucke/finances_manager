@@ -111,6 +111,15 @@ class ImportTest extends PostgresIntegrationTest {
             .isEqualTo("ofx");
         assertThat(llc.feelingfroggy.finances.service.ImportService.formatFor("export.qfx").code())
             .isEqualTo("qfx");
+        assertThat(llc.feelingfroggy.finances.service.ImportService.formatFor("January.PDF").code())
+            .isEqualTo("pdf");
+        // A PDF is known by its first bytes, whatever it is called.
+        assertThat(llc.feelingfroggy.finances.service.ImportService
+            .formatFor("download", "%PDF-1.4\n".getBytes(StandardCharsets.ISO_8859_1)).code())
+            .isEqualTo("pdf");
+        assertThat(llc.feelingfroggy.finances.service.ImportService
+            .formatFor("export.qfx", "OFXHEADER:100".getBytes(StandardCharsets.ISO_8859_1)).code())
+            .isEqualTo("qfx");
         // "Export to spreadsheet" produces a dozen names; CSV is the sane fallback.
         assertThat(llc.feelingfroggy.finances.service.ImportService.formatFor("download").code())
             .isEqualTo("csv");

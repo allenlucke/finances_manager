@@ -139,6 +139,15 @@ own, and is not part of the compose stack — Claude Code launches it.
   was permanent. `_checkpoint_balances` walks each known balance back to a balance-before-everything
   under both orderings; the ordering where every balance agrees is the file's. When nothing
   resolves it, no balance is recorded and the file says so.
+- **A PDF row's direction is decided by evidence or the row is left out, and the statement's own
+  balances are the proof.** (D-26) The column, then the section heading, then a mark on the figure,
+  then the running balance; when none decides, the row is a warning with its page and line, never a
+  guess. The opening balance plus the rows must come to the closing balance, and the first warning
+  says whether it did or by how much not. The year comes from the statement's period, never from
+  today. Column positions hold within one page only. A scan is refused as a picture; there is no OCR.
+  A PDF words a purchase differently from the bank's CSV, so it is for months with no other file, and
+  the import counts the rows that look like ones already here. `test_pdf_reader.py` writes its own
+  PDFs: no real statement is ever a fixture.
 - **An order is proposed, confirmed by restating it, and bounded.** Nothing reaches a broker
   without a confirmation that echoes the draft's symbol, side, quantity and limit exactly; then the
   kill switch (`TRADING_ENABLED`, off by default) and the daily notional cap each refuse with a

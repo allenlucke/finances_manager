@@ -139,8 +139,12 @@ unmatched rows. No AI yet — deterministic parsing only.
 land correctly, twice in a row, with no duplicates.
 
 **Status (2026-08-26): CSV and OFX/QFX complete, end to end through the real Python parser.**
-Uploading the same statement twice adds nothing the second time, in both formats. PDF is still to
-come.
+Uploading the same statement twice adds nothing the second time, in both formats.
+
+**PDF, built 2026-12-25 (D-26).** One generic reader for bank and card statements that have a text
+layer, proved by the statement's own opening and closing balance. Tested only on made-up statements;
+the first real ones will show which layouts it cannot read. Not read: scans, and one PDF covering
+several accounts.
 
 OFX earns its place over CSV by removing guesses rather than by parsing more rows:
 
@@ -605,7 +609,7 @@ household put in, and filtering the ledger by account or text. V17.
 
 **Next:** real Chase and CommunityAmerica files; the Feeling Froggy pull (D-24); splitting one
 purchase; positions from other custodians; allocation, returns and dividends across accounts; a
-second login if it is wanted; PDF statements for the older years.
+second login if it is wanted.
 
 ## M11 — What a family asks of its books, started 2026-12-23
 

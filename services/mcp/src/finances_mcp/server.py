@@ -1571,7 +1571,7 @@ def restore_transaction(transaction_id: int) -> Any:
 # This exists because the first version would read and upload any file on the machine. The threat
 # is not the person at the keyboard; it is that statement descriptions are merchant-typed text
 # that flows into the model's context, and the model chooses the path.
-_STATEMENT_SUFFIXES = frozenset({".csv", ".ofx", ".qfx"})
+_STATEMENT_SUFFIXES = frozenset({".csv", ".ofx", ".qfx", ".pdf"})
 _MAX_STATEMENT_BYTES = 10 * 1024 * 1024  # matches the API's own limit
 
 
@@ -1607,7 +1607,10 @@ def _statement_path(file_path: str) -> Path | dict[str, Any]:
     if not path.is_file():
         return {"error": f"No file at {path}", "status": 400}
     if path.suffix.lower() not in _STATEMENT_SUFFIXES:
-        return {"error": f"{path.name} is not a statement file (csv, ofx or qfx).", "status": 400}
+        return {
+            "error": f"{path.name} is not a statement file (csv, ofx, qfx or pdf).",
+            "status": 400,
+        }
     if path.stat().st_size > _MAX_STATEMENT_BYTES:
         return {"error": f"{path.name} is larger than 10 MB, which no statement is.", "status": 400}
     return path
@@ -1615,7 +1618,7 @@ def _statement_path(file_path: str) -> Path | dict[str, Any]:
 
 @mcp.tool(annotations=WRITES)
 def import_statement(file_path: str, account_id: int | None = None) -> Any:
-    """Import a statement file (CSV, OFX or QFX) from this machine.
+    """Import a statement file (CSV, OFX, QFX or PDF) from this machine.
 
     Args:
         file_path: path to the file, e.g. "~/Downloads/cacu.csv". Expanded, so ``~`` works.
@@ -1629,6 +1632,11 @@ def import_statement(file_path: str, account_id: int | None = None) -> Any:
     ``transactionCount``) and nothing is guessed. Create each one with ``create_account`` passing
     that ``key`` as ``external_id`` along with the ``mask`` and ``name`` (a Fidelity history names
     brokerage accounts), then import the same file again.
+
+    A PDF always needs ``account_id``. Its first entry in ``warnings`` says whether the rows add up
+    to the statement's own opening and closing balance: pass that on, and when it does not add up
+    say by how much. Use a PDF only for months with no CSV, OFX or QFX file. It words a purchase
+    differently, so the same month imported both ways is counted twice.
     """
     path = _statement_path(file_path)
     if isinstance(path, dict):
@@ -1661,6 +1669,8 @@ def import_positions(file_path: str) -> Any:
     path = _statement_path(file_path)
     if isinstance(path, dict):
         return path
+    if path.suffix.lower() == ".pdf":
+        return {"error": "Positions are read from a CSV export, not from a PDF.", "status": 400}
     result = _guard(
         lambda: client().upload("/api/v1/imports/positions", path.name, path.read_bytes(), None)
     )

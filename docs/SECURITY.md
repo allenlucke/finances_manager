@@ -106,6 +106,7 @@ a wrong secret.
   "nothing else" is a rule rather than an enforced property; an internal-only network with a proxy
   is the homelab follow-up. The API's own outbound connection is to the ntfy topic in `NTFY_URL`,
   carrying a symbol and a price and nothing about accounts or balances.
+- A PDF is read here, by `pypdf`, and nothing in it leaves the machine (D-26).
 - If a hosted LLM is used for categorization or PDF extraction, understand exactly what leaves the
   machine. Sending a full statement to a third-party API is a real decision with a real answer —
   it is not automatically wrong, but it should be deliberate and documented here when made.

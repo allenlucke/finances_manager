@@ -118,6 +118,72 @@ class ImportHttpTest extends PostgresIntegrationTest {
     }
 
     @Test
+    @DisplayName("a PDF is read by its own parser, and its warnings stay with the import")
+    void aPdfIsReadAndItsWarningsAreKept() {
+        String verdict = "Checked: $500.00 owed at the start plus 1 row comes to $584.31 owed at the end, "
+            + "so every row was read.";
+        when(aiService.parsePdf(any(), any(), any())).thenReturn(new ParseResult("pdf",
+            List.of(row("2026-08-14", "84.31", "MAPLE STREET GROCERY")), List.of(verdict),
+            new ParseResult.StatementSummary(LocalDate.parse("2026-08-01"), LocalDate.parse("2026-08-31"),
+                new BigDecimal("-500.00"), new BigDecimal("-584.31"))));
+        byte[] pdf = "%PDF-1.4\n".getBytes(StandardCharsets.UTF_8);
+
+        // Named with no extension: the first bytes decide.
+        var response = api.postFile("/api/v1/imports", "file", "statement", pdf,
+            Map.of("accountId", String.valueOf(cardId)));
+
+        assertThat(response.status()).isEqualTo(201);
+        assertThat(response.json().get("appliedCount").asInt()).isEqualTo(1);
+        assertThat(response.json().get("warnings")).hasSize(1);
+        assertThat(response.json().get("warnings").get(0).asText()).isEqualTo(verdict);
+        assertThat(jdbc.queryForObject("SELECT warnings FROM import_batch", String.class)).isEqualTo(verdict);
+        assertThat(jdbc.queryForObject("SELECT source_format FROM import_batch", String.class)).isEqualTo("pdf");
+        assertThat(jdbc.queryForObject("SELECT difference FROM v_statement_reconciliation", BigDecimal.class))
+            .isEqualByComparingTo("0");
+    }
+
+    @Test
+    @DisplayName("a PDF over a month already here says which rows may be doubled")
+    void aPdfOverAMonthAlreadyHereSaysSo() {
+        parserReturns(row("2026-08-14", "84.31", "MAPLE ST GROC 0001"));
+        upload(Map.of("accountId", String.valueOf(cardId)));
+        when(aiService.parsePdf(any(), any(), any())).thenReturn(new ParseResult("pdf",
+            List.of(row("2026-08-14", "84.31", "MAPLE STREET GROCERY"), row("2026-08-15", "4.50", "COFFEE"),
+                row("2026-08-15", "4.50", "COFFEE")),
+            List.of("Checked."), null));
+
+        var response = api.postFile("/api/v1/imports", "file", "august.pdf",
+            "%PDF-1.4\n".getBytes(StandardCharsets.UTF_8), Map.of("accountId", String.valueOf(cardId)));
+
+        // Added all the same: two purchases can share a day and an amount.
+        assertThat(response.json().get("appliedCount").asInt()).isEqualTo(3);
+        assertThat(response.json().get("warnings").get(1).asText())
+            .startsWith("1 row was added with the same date and amount as one already here");
+    }
+
+    @Test
+    @DisplayName("a month's PDF after a longer file moves the checkpoint's start with its opening balance")
+    void theCheckpointsStartMovesWithItsOpeningBalance() {
+        var end = LocalDate.parse("2026-08-31");
+        when(aiService.parseCsv(any(), any(), any())).thenReturn(new ParseResult("cacu",
+            List.of(row("2026-07-10", "100.00", "JULY"), row("2026-08-14", "84.31", "AUGUST")), List.of(),
+            new ParseResult.StatementSummary(LocalDate.parse("2026-07-01"), end, new BigDecimal("-400.00"),
+                new BigDecimal("-584.31"))));
+        upload(Map.of("accountId", String.valueOf(cardId)));
+        when(aiService.parsePdf(any(), any(), any())).thenReturn(new ParseResult("pdf",
+            List.of(row("2026-08-14", "84.31", "AUGUST")), List.of("Checked."),
+            new ParseResult.StatementSummary(LocalDate.parse("2026-08-01"), end, new BigDecimal("-500.00"),
+                new BigDecimal("-584.31"))));
+
+        var response = api.postFile("/api/v1/imports", "file", "august.pdf",
+            "%PDF-1.4\n".getBytes(StandardCharsets.UTF_8), Map.of("accountId", String.valueOf(cardId)));
+
+        assertThat(response.json().get("warnings").toString()).contains("now starts on");
+        assertThat(jdbc.queryForObject("SELECT difference FROM v_statement_reconciliation", BigDecimal.class))
+            .isEqualByComparingTo("0");
+    }
+
+    @Test
     @DisplayName("a file that names an account this system lacks reports it, so the screen can create it")
     void unlinkedAccountsAreReportedThenResolvedByCreatingThem() {
         parserReturns(

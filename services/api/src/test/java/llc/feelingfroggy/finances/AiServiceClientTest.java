@@ -66,6 +66,57 @@ class AiServiceClientTest {
     }
 
     @Test
+    @DisplayName("a PDF goes to its own parser byte for byte, and what the parser says comes back")
+    void aPdfReachesItsOwnParser() throws IOException {
+        // Bytes that are not text in any encoding: a PDF is mostly these.
+        byte[] pdf = {'%', 'P', 'D', 'F', '-', '1', '.', '4', '\n', (byte) 0xff, 0, (byte) 0x80, '\r', '\n'};
+        var path = new java.util.concurrent.atomic.AtomicReference<String>();
+        var received = new java.util.concurrent.atomic.AtomicReference<String>();
+        var server = HttpServer.create(new InetSocketAddress("localhost", 0), 0);
+        server.createContext("/", exchange -> {
+            path.set(exchange.getRequestURI().toString());
+            received.set(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.ISO_8859_1));
+            byte[] body = """
+                {"source_format":"pdf","warnings":["Checked: it adds up."],
+                 "transactions":[{"transaction_date":"2026-12-14","description":"SHOP","amount":"84.31",
+                                  "direction":"debit","dedupe_key":"k","is_probable_transfer":false,
+                                  "is_probable_refund":false}],
+                 "statement":{"period_start":"2026-12-12","period_end":"2027-01-11",
+                              "opening_balance":"1000.00","closing_balance":"915.69"}}"""
+                .getBytes(StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().add("Content-Type", "application/json");
+            exchange.sendResponseHeaders(200, body.length);
+            exchange.getResponseBody().write(body);
+            exchange.close();
+        });
+        server.start();
+        try {
+            var client = new AiServiceClient(new AiServiceProperties(
+                "http://localhost:" + server.getAddress().getPort(), Duration.ofSeconds(5)), RestClient.builder());
+
+            var result = client.parsePdf(pdf, "january.pdf", "7");
+
+            assertThat(path.get()).isEqualTo("/parse/pdf?account_ref=7");
+            assertThat(received.get()).contains(new String(pdf, StandardCharsets.ISO_8859_1));
+            assertThat(result.warnings()).containsExactly("Checked: it adds up.");
+            assertThat(result.transactions()).hasSize(1);
+            assertThat(result.statement().openingBalance()).isEqualByComparingTo("1000.00");
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    @Test
+    @DisplayName("a refused PDF carries the parser's own sentence")
+    void aPdfRefusalCarriesTheParsersOwnSentence() throws IOException {
+        var client = parserAnswering(422, "{\"detail\":\"This PDF is locked with a password.\"}");
+
+        assertThatThrownBy(() -> client.parsePdf(A_FILE, "x.pdf", "1"))
+            .isInstanceOf(AiServiceClient.AiServiceException.class)
+            .hasMessage("This PDF is locked with a password.");
+    }
+
+    @Test
     @DisplayName("a server fault gets the fixed sentence, never the body")
     void aFaultGetsTheFixedSentence() throws IOException {
         var client = parserAnswering(500, "{\"detail\":\"Traceback (most recent call last) …\"}");

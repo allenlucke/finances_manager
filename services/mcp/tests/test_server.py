@@ -153,16 +153,29 @@ def test_importing_reads_the_file_and_posts_it(api, tmp_path, monkeypatch):
     assert b"cacu.csv" in api.last.read()
 
 
+def test_importing_a_pdf_posts_its_bytes_untouched(api, tmp_path, monkeypatch):
+    monkeypatch.setenv("FINANCES_IMPORT_ROOTS", str(tmp_path))
+    statement = tmp_path / "january.pdf"
+    statement.write_bytes(b"%PDF-1.4\n\xff\x00\r\nnot text")
+    api.reply("POST", "/api/v1/imports", 201, {"id": 1, "warnings": ["Checked: it adds up."]})
+
+    result = server.import_statement(str(statement), account_id=7)
+
+    assert result["warnings"] == ["Checked: it adds up."]
+    assert b"%PDF-1.4\n\xff\x00\r\nnot text" in api.last.read()
+
+
 def test_finding_statements_lists_only_importable_files(api, tmp_path, monkeypatch):
     monkeypatch.setenv("FINANCES_IMPORT_ROOTS", str(tmp_path))
     (tmp_path / "cacu.csv").write_text("x")
     (tmp_path / "statement.qfx").write_text("x")
+    (tmp_path / "January.PDF").write_text("x")
     (tmp_path / "holiday.jpg").write_text("x")
     (tmp_path / "notes.txt").write_text("x")
 
     found = server.find_statement_files(str(tmp_path))
 
-    assert {item["name"] for item in found} == {"cacu.csv", "statement.qfx"}
+    assert {item["name"] for item in found} == {"cacu.csv", "statement.qfx", "January.PDF"}
     # Nothing was read — this only reports metadata, so it is safe to run over a real Downloads
     # folder without pulling financial data into the conversation.
     assert api.calls == []
@@ -256,6 +269,16 @@ class TestFileToolsStayInsideTheAllowedFolders:
 
         assert result["status"] == 400
         assert api.calls == []
+
+
+def test_a_positions_file_is_never_a_pdf(api, tmp_path, monkeypatch):
+    monkeypatch.setenv("FINANCES_IMPORT_ROOTS", str(tmp_path))
+    (tmp_path / "positions.pdf").write_bytes(b"%PDF-1.4")
+
+    result = server.import_positions(str(tmp_path / "positions.pdf"))
+
+    assert "CSV" in result["error"]
+    assert api.calls == []
 
 
 def test_a_positions_import_says_updated_not_duplicate(api, tmp_path, monkeypatch):

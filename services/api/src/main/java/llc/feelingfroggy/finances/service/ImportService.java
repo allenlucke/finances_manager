@@ -49,6 +49,9 @@ public class ImportService {
     static final int MAX_WARNINGS = 50;
     static final int MAX_WARNING_LENGTH = 240;
 
+    /** Where a PDF's marker may be, the same distance the parser looks. */
+    private static final int PDF_SNIFF_BYTES = 1024;
+
     private final CategorizationService categorizations;
     private final TransferMatcher transferMatcher;
     private final MovementService movements;
@@ -81,9 +84,21 @@ public class ImportService {
     }
 
     /**
-     * Chooses a parser from the filename.
+     * Chooses a parser: a PDF by its first bytes, whatever it is called, and the rest by name.
      *
-     * <p>Extension rather than content sniffing: OFX and QFX are the same grammar under different
+     * <p>A PDF is the one format here with a marker of its own, and read as a CSV it would be
+     * refused in words about columns.
+     */
+    public static ImportFormat formatFor(String filename, byte[] content) {
+        String start = new String(content, 0, Math.min(content.length, PDF_SNIFF_BYTES),
+            java.nio.charset.StandardCharsets.ISO_8859_1);
+        return start.contains("%PDF-") ? ImportFormat.PDF : formatFor(filename);
+    }
+
+    /**
+     * Chooses a parser from the filename alone.
+     *
+     * <p>Extension rather than content sniffing for the text formats: OFX and QFX are the same grammar under different
      * names, and a CSV has no reliable magic bytes to sniff for anyway. An unknown extension is
      * treated as CSV, since that is what "export to spreadsheet" produces under a dozen names.
      */
@@ -95,11 +110,15 @@ public class ImportService {
         if (lower.endsWith(".qfx")) {
             return ImportFormat.QFX;
         }
+        if (lower.endsWith(".pdf")) {
+            // Named a PDF without being one: its own parser is the one that can say so.
+            return ImportFormat.PDF;
+        }
         return ImportFormat.CSV;
     }
 
     /**
-     * Imports a statement into an account, choosing the parser from the file's extension.
+     * Imports a statement into an account, choosing the parser with {@link #formatFor(String, byte[])}.
      *
      * <p><strong>Idempotent.</strong> Re-importing an overlapping statement adds only the rows that
      * are genuinely new. Duplicates are detected on the parser's {@code dedupe_key}, which the
@@ -172,7 +191,7 @@ public class ImportService {
     @Transactional
     public ImportOutcome importStatement(Long userId, Account account, byte[] content,
                                          String filename) {
-        ImportFormat format = formatFor(filename);
+        ImportFormat format = formatFor(filename, content);
 
         // Committed in its own transaction so the record survives whatever happens next.
         Long batchId = recorder.begin(userId, account, format, filename);
@@ -184,9 +203,11 @@ public class ImportService {
             // an account. For a file that names an account on every row the parser uses that
             // instead, so a placeholder here is correct rather than a fallback.
             String accountRef = account == null ? "multi" : String.valueOf(account.getId());
-            parsed = format == ImportFormat.CSV
-                ? aiService.parseCsv(content, filename, accountRef)
-                : aiService.parseOfx(content, filename, accountRef);
+            parsed = switch (format) {
+                case PDF -> aiService.parsePdf(content, filename, accountRef);
+                case OFX, QFX -> aiService.parseOfx(content, filename, accountRef);
+                default -> aiService.parseCsv(content, filename, accountRef);
+            };
         } catch (RuntimeException e) {
             recorder.fail(batchId, e.getMessage());
             throw e;
@@ -246,6 +267,7 @@ public class ImportService {
             checkpointOwner = owner.orElse(null);
         }
         int completedNames = 0;
+        int alike = 0;
         var seen = new java.util.HashMap<String, Integer>();
         for (var row : parsed.transactions()) {
             // A row that names its own account wins over whatever the caller nominated: a brokerage
@@ -298,9 +320,16 @@ public class ImportService {
                 continue;
             }
 
+            Direction direction = Direction.DEBIT.code().equals(row.direction())
+                ? Direction.DEBIT : Direction.CREDIT;
+            if (format == ImportFormat.PDF && transactions.existsLikeIt(target.getId(), row.amount(),
+                    direction, row.postedDate() == null ? List.of(row.transactionDate())
+                        : List.of(row.transactionDate(), row.postedDate()), batchId)) {
+                alike++;
+            }
+
             var transaction = new Transaction(userId, target, row.transactionDate(), row.amount(),
-                Direction.DEBIT.code().equals(row.direction()) ? Direction.DEBIT : Direction.CREDIT,
-                row.description(), dedupeKey);
+                direction, row.description(), dedupeKey);
             transaction.setPostedDate(row.postedDate());
             transaction.setMerchant(row.merchant());
             transaction.setExternalId(row.externalId());
@@ -353,6 +382,14 @@ public class ImportService {
         if (keeper.valued() > 0) {
             notes.add("Filled in what the shares were worth on " + keeper.valued()
                 + (keeper.valued() == 1 ? " movement" : " movements") + " already here.");
+        }
+
+        if (alike > 0) {
+            // Said and not skipped: two real purchases can share a day and an amount, and a row
+            // left out on a resemblance is money missing with nothing to show it.
+            notes.add(Math.min(1, notes.size()), alike + (alike == 1 ? " row was" : " rows were")
+                + " added with the same date and amount as one already here from another file or typed"
+                + " by hand. A PDF words a purchase differently, so check for doubles.");
         }
 
         if (completedNames > 0) {
@@ -622,6 +659,7 @@ public class ImportService {
         if (summary.periodEnd() == null) {
             return;
         }
+        boolean pdf = batch.getSourceFormat() == ImportFormat.PDF;
         var existing = statements.findByAccountIdAndPeriodEnd(account.getId(), summary.periodEnd());
         if (existing.isPresent()) {
             var current = existing.get();
@@ -630,6 +668,7 @@ public class ImportService {
                 current.setSource("import");
                 current.setClosingBalance(summary.closingBalance());
                 current.setOpeningBalance(summary.openingBalance());
+                current.setPeriodStart(startOf(summary));
                 current.setImportBatch(batch);
                 statements.save(current);
                 return;
@@ -641,12 +680,23 @@ public class ImportService {
             if (sameClosing && sameOpening) {
                 return;
             }
-            notes.add("Replaced the checkpoint for " + account.getName() + " for the period ending "
-                + Dates.date(summary.periodEnd()) + ": closing balance was " + current.getClosingBalance()
-                + ", now " + summary.closingBalance() + ". This file's running balances add up; "
-                + "the earlier figure came from a file read the wrong way round.");
+            if (sameClosing) {
+                // A month's statement after a file covering the quarter: the same end, and a
+                // different beginning.
+                notes.add("The checkpoint for " + account.getName() + " for the period ending "
+                    + Dates.date(summary.periodEnd()) + " now starts on "
+                    + Dates.date(startOf(summary)) + ", as this file says.");
+            } else {
+                notes.add("Replaced the checkpoint for " + account.getName() + " for the period ending "
+                    + Dates.date(summary.periodEnd()) + ": closing balance was " + current.getClosingBalance()
+                    + ", now " + summary.closingBalance() + (pdf
+                        ? ", the balance printed on this statement."
+                        : ". This file's running balances add up; "
+                            + "the earlier figure came from a file read the wrong way round."));
+            }
             current.setClosingBalance(summary.closingBalance());
             current.setOpeningBalance(summary.openingBalance());
+            current.setPeriodStart(startOf(summary));
             current.setImportBatch(batch);
             current.setReconciledAt(null);
             statements.save(current);
@@ -654,14 +704,17 @@ public class ImportService {
         }
 
         var statement = new Statement(userId, account,
-            summary.periodStart() == null ? summary.periodEnd() : summary.periodStart(),
-            summary.periodEnd(), summary.closingBalance());
+            startOf(summary), summary.periodEnd(), summary.closingBalance());
         // Without this, reconciliation can only sum the account's whole history against the
         // closing balance — which reports a large, spurious difference for any account not
         // imported from the day it opened. See v_statement_reconciliation.
         statement.setOpeningBalance(summary.openingBalance());
         statement.setImportBatch(batch);
         statements.save(statement);
+    }
+
+    private static java.time.LocalDate startOf(ParseResult.StatementSummary summary) {
+        return summary.periodStart() == null ? summary.periodEnd() : summary.periodStart();
     }
 
     /**

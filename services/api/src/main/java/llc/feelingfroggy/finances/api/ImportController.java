@@ -18,7 +18,7 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.server.ResponseStatusException;
 
-/** Statement upload (M2). CSV, OFX and QFX; PDF follows. */
+/** Statement upload (M2). CSV, OFX, QFX and PDF. */
 @RestController
 @RequestMapping("/api/v1/imports")
 public class ImportController {
@@ -51,7 +51,7 @@ public class ImportController {
     @ResponseStatus(HttpStatus.CREATED)
     public ImportResult upload(@RequestParam(value = "accountId", required = false) Long accountId,
                                @RequestParam("file") MultipartFile file) {
-        // The parser is chosen from the file's extension inside ImportService.
+        // The parser is chosen inside ImportService: a PDF by its first bytes, the rest by extension.
         Long userId = currentUser.id();
 
         // Optional, because some exports name an account on every row — a brokerage history covers
