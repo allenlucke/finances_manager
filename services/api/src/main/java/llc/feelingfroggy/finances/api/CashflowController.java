@@ -51,6 +51,24 @@ public class CashflowController {
     public record Mute(String key, String label, boolean muted) {
     }
 
+    /** "This one is ending": so many more, or nothing after a day. {@code ending} false takes it back. */
+    @org.springframework.web.bind.annotation.PutMapping("/cashflow/ending")
+    public RecurringService.Report setEnding(
+            @jakarta.validation.Valid @org.springframework.web.bind.annotation.RequestBody EndingSaid request) {
+        if (request.ending()) {
+            recurring.setEnding(currentUser.id(), request.key(), request.expectMore(), request.nothingAfter(),
+                request.saidBy() == null ? "person" : request.saidBy());
+        } else {
+            recurring.clearEnding(currentUser.id(), request.key());
+        }
+        return recurring.report(currentUser.id(), 30);
+    }
+
+    public record EndingSaid(@jakarta.validation.constraints.NotBlank String key, boolean ending, Integer expectMore,
+                             LocalDate nothingAfter,
+                             @jakarta.validation.constraints.Pattern(regexp = "person|assistant") String saidBy) {
+    }
+
     @GetMapping("/reports/net-worth/history")
     public List<SnapshotService.Point> netWorthHistory(@RequestParam(defaultValue = "90") int days) {
         return snapshots.history(currentUser.id(), days);

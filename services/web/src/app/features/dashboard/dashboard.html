@@ -6,7 +6,7 @@
       type="button"
       (click)="refresh()"
       aria-label="Refresh"
-      matTooltip="Refresh"
+      matTooltip="Load the figures again"
       [disabled]="loading()"
     >
       <mat-icon aria-hidden="true" fontSet="material-symbols-outlined">refresh</mat-icon>
@@ -114,6 +114,7 @@
                   ' ending ' +
                   shortDate(row.periodEnd)
                 "
+                matTooltip="A checkpoint is a balance the bank stated on a day. Remove it only if it is wrong; no transaction is touched."
               >
                 Remove checkpoint
               </button>
@@ -128,7 +129,10 @@
     <mat-card>
       <mat-card-header>
         <mat-card-title><h2 class="card-title">Accounts</h2></mat-card-title>
-        <mat-card-subtitle>Negative means owed</mat-card-subtitle>
+        <mat-card-subtitle
+          >What each one holds. Negative means owed. Open one to see how it got
+          there.</mat-card-subtitle
+        >
       </mat-card-header>
       <mat-card-content>
         @if (accounts.error()) {
@@ -175,7 +179,10 @@
     <mat-card>
       <mat-card-header>
         <mat-card-title><h2 class="card-title">Spending</h2></mat-card-title>
-        <mat-card-subtitle>{{ currentMonthLabel() }}</mat-card-subtitle>
+        <mat-card-subtitle
+          >{{ currentMonthLabel() }} so far, by category, against any target you
+          set.</mat-card-subtitle
+        >
       </mat-card-header>
       <mat-card-content>
         @if (thisMonthTotals(); as totals) {

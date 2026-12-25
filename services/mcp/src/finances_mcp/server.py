@@ -835,8 +835,35 @@ def needs_a_look() -> Any:
     orders waiting on a decision or refused, reminders coming due, categories over their target
     this month, accounts nobody has imported for a while, undelivered alerts, strategies that could
     not be evaluated. Each item is a sentence with the number in it, worst first, and a screen to
-    go to. The same list the daily digest pushes. Start a session here."""
+    go to. The same list the daily digest pushes. What the person has hidden is not in it: see
+    ``hidden_items``. Start a session here."""
     return _guard(lambda: client().get("/api/v1/digest/preview"))
+
+
+@mcp.tool(annotations=READS)
+def hidden_items() -> Any:
+    """The needs-a-look items that were seen and hidden and are still the same finding, each with
+    its note, who hid it and when. One that has changed materially is back in ``needs_a_look``
+    and not here."""
+    return _guard(lambda: client().get("/api/v1/digest/hidden"))
+
+
+@mcp.tool(annotations=WRITES)
+def hide_item(key: str, note: str | None = None) -> Any:
+    """Hide one needs-a-look item the person has said they have seen. ``key`` is the item's key
+    from ``needs_a_look``, or an anomaly's from ``recurring_charges``. It leaves the dashboard,
+    this tool's list and the daily push together, and comes back by itself when the facts change
+    materially. Only on the person's word: it is recorded as hidden by the assistant. Put their
+    reason in ``note`` (300 characters at most). Returns what is hidden now."""
+    body = {"key": key, "hidden": True, "note": note, "by": "assistant"}
+    return _guard(lambda: client().put("/api/v1/digest/hidden", body))
+
+
+@mcp.tool(annotations=WRITES)
+def unhide_item(key: str) -> Any:
+    """Bring a hidden item back to the needs-a-look list. ``key`` is from ``hidden_items``."""
+    body = {"key": key, "hidden": False, "by": "assistant"}
+    return _guard(lambda: client().put("/api/v1/digest/hidden", body))
 
 
 @mcp.tool(annotations=WRITES)
@@ -929,12 +956,14 @@ def delete_reminder(reminder_id: int) -> Any:
 def recurring_charges(days: int = 30) -> Any:
     """Recurring charges found in the ledger (three or more occurrences at a steady interval),
     each with its evidence — cadence, typical amount, how many times, last seen, next expected —
-    and a status: upcoming, on track, missing (one due date has passed) or ended (two have:
-    it stopped, and is in no forecast). Also what is expected in the next ``days`` with
-    totals in and out; the monthly rate of what recurs, the liquid cash on hand and the runway in
-    weeks; anomalies (possible double charges, amounts far from usual); and the series the person
-    has muted. Nothing is declared by hand; transfers are left out, and so are books held for
-    someone else."""
+    and a status: upcoming, on track, missing (one due date has passed), ended (two have:
+    it stopped, and is in no forecast) or ended as expected (the person said it would stop, see
+    ``end_recurring``; ``ending`` has what they said and how many are left). Also what is
+    expected in the next ``days`` with totals in and out; the monthly rate of what recurs, the
+    liquid cash on hand and the runway in weeks; anomalies (possible double charges, amounts far
+    from usual; ``hidden`` on one the person has already answered); and the series the person has
+    muted. Nothing is declared by hand; transfers are left out, and so are books held for someone
+    else."""
     return _guard(lambda: client().get("/api/v1/cashflow", days=days))
 
 
@@ -960,6 +989,34 @@ def mute_recurring(key: str, muted: bool = True, label: str | None = None) -> An
     return _guard(
         lambda: client().put("/api/v1/cashflow/mute", {"key": key, "label": label, "muted": muted})
     )
+
+
+@mcp.tool(annotations=WRITES)
+def end_recurring(
+    key: str,
+    expect_more: int | None = None,
+    nothing_after: str | None = None,
+    undo: bool = False,
+) -> Any:
+    """Say that a recurring series will stop, on the person's word. Until it does it is forecast
+    as usual, but only for the occurrences still expected; after that it is "ended as expected",
+    never missing and never in needs-a-look. For something that is not recurring at all, use
+    ``mute_recurring``. Returns the refreshed report.
+
+    Args:
+        key: the series' key from ``recurring_charges``.
+        expect_more: how many more will come after the last one on record, 0 to 60.
+        nothing_after: or the last day one is expected, YYYY-MM-DD. Give one of the two.
+        undo: true to take back what was said, giving neither.
+    """
+    body = {
+        "key": key,
+        "ending": not undo,
+        "expectMore": expect_more,
+        "nothingAfter": nothing_after,
+        "saidBy": "assistant",
+    }
+    return _guard(lambda: client().put("/api/v1/cashflow/ending", body))
 
 
 @mcp.tool(annotations=READS)
@@ -1669,15 +1726,18 @@ def what_to_fetch_next() -> Any:
 
 
 @mcp.tool(annotations=READS)
-def money_over_time(months: int = 12, ledger_entity_id: int | None = None) -> Any:
+def money_over_time(
+    months: int = 12, ledger_entity_id: int | None = None, every_month: bool = False
+) -> Any:
     """Income, spending and what was kept for each of the last ``months`` full months and the
     month under way, with every category's month-by-month figures, averages over the full months
     only, and one summary sentence. For one set of books or all (books held for someone else only
     when asked for by id); ask for the household's own
     books to leave a business's spending out. Transfers are neither income nor spending, so money
     moved to savings or investments is part of what was kept. What is still uncategorized is in
-    none of the figures and is reported apart: say it first when it is not zero."""
-    params: dict[str, Any] = {"months": months}
+    none of the figures and is reported apart: say it first when it is not zero. With
+    ``every_month`` it goes back to the first month on record and ``months`` is not read."""
+    params: dict[str, Any] = {"all": "true"} if every_month else {"months": months}
     if ledger_entity_id is not None:
         params["ledgerEntityId"] = ledger_entity_id
     return _guard(lambda: client().get("/api/v1/reports/over-time", **params))

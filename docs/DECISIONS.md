@@ -509,6 +509,13 @@ included. Amounts are optional and, as everywhere, never floats.
 **Thresholds are preferences, not constants.** How long before an account counts as stale, how
 long a draft may wait — these are the person's patience, kept in `notice_preference`.
 
+**Addendum: an item can be answered (2026-12-25, asked for by the owner).** "Seen, hide this" takes an
+item off the one list, so it leaves the card, the MCP tool and the push together. It lasts while the
+finding is the same one. Each kind has a key and says in `DigestService` what changes it: a statement's
+difference by any amount, a budget by a further quarter of its target, a stale account only once
+something has been brought in and it has gone quiet again. Rising severity always brings an item back.
+Hidden items are counted, listed with who, when and why, and can be brought back (V29).
+
 ### D-21 — The ledger's rhythm: recurring charges found, not declared; net worth kept by day
 *Decided 2026-09-26 with Allen, as the next step of "complete financial awareness".*
 
@@ -535,6 +542,12 @@ needs-a-look list (D-20) with the numbers in them.
 on each date, taken once a day by the housekeeping tick and on request, combined and per set of
 books. History, never a balance: the ledger remains the source, and the snapshot table is never
 read for a current figure.
+
+**Addendum: a series that will stop (2026-12-25, asked for by the owner).** Series are still found and
+not declared, and a person can add that one is ending: so many more, or nothing after a day (V29). The
+forecast has only what is still expected. When it runs out it is "ended as expected", also when the
+last one never came: the person said it was nearly over, and the screen says how many came. A miss with
+another still to come is still called missing.
 
 **Addendum: investments before their first positions file (2026-12-24, asked for by the owner).** The
 worked-out history began, for an investment account, at its first positions file: a value was never

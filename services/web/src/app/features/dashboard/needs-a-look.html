@@ -2,9 +2,13 @@
   <mat-card class="look">
     <mat-card-header>
       <mat-card-title><h2 class="card-title">Needs a look</h2></mat-card-title>
-      @if (phoneConnected()) {
-        <mat-card-subtitle>The same list the daily digest sends</mat-card-subtitle>
-      }
+      <mat-card-subtitle>
+        What the app noticed that may want something from you. Go there to deal with it, or hide it
+        once you have seen it.
+        @if (phoneConnected()) {
+          The same list the daily digest sends.
+        }
+      </mat-card-subtitle>
     </mat-card-header>
     <mat-card-content>
       @if (notice(); as notice) {
@@ -13,10 +17,12 @@
       @if (items.error()) {
         <p class="state-error-inline" role="alert">{{ items.error() }}</p>
       } @else if (items.isEmpty()) {
-        <p class="muted">Nothing needs a look.</p>
+        <p class="muted">
+          {{ hidden.value()?.length ? 'Nothing else needs a look.' : 'Nothing needs a look.' }}
+        </p>
       } @else if (items.value(); as list) {
         <ul class="items">
-          @for (item of list; track item.text) {
+          @for (item of list; track item.key) {
             <li [class]="'sev-' + item.severity">
               <span class="dot" aria-hidden="true"></span>
               <span class="sev-word">{{ item.severity }}</span>
@@ -25,11 +31,18 @@
                 mat-button
                 [routerLink]="item.link"
                 [attr.aria-label]="'Go to ' + screenName(item.link)"
+                [matTooltip]="'Go to ' + screenName(item.link)"
                 >Go</a
               >
+              <app-hide-finding [key]="item.key" [what]="item.text" (changed)="reloadItems()" />
             </li>
           }
         </ul>
+      }
+      @if (hidden.error()) {
+        <p class="state-error-inline" role="alert">{{ hidden.error() }}</p>
+      } @else if (hidden.value(); as list) {
+        <app-hidden-list [items]="list" (changed)="reloadItems()" />
       }
       @if (phoneConnected()) {
         <div class="toolbar">
@@ -53,7 +66,10 @@
   <mat-card class="reminders">
     <mat-card-header>
       <mat-card-title><h2 class="card-title">Reminders</h2></mat-card-title>
-      <mat-card-subtitle>Dated things you asked to be told about</mat-card-subtitle>
+      <mat-card-subtitle>
+        Dated things you asked to be told about. Add one here and it joins Needs a look when it is
+        nearly due.
+      </mat-card-subtitle>
     </mat-card-header>
     <mat-card-content>
       <form
@@ -121,6 +137,7 @@
                 type="button"
                 (click)="remove(r)"
                 [attr.aria-label]="'Remove reminder ' + r.title"
+                matTooltip="Remove this reminder"
               >
                 <mat-icon aria-hidden="true" fontSet="material-symbols-outlined">delete</mat-icon>
               </button>
@@ -139,6 +156,7 @@
                 type="button"
                 (click)="remove(r)"
                 [attr.aria-label]="'Remove reminder ' + r.title"
+                matTooltip="Remove this reminder"
               >
                 <mat-icon aria-hidden="true" fontSet="material-symbols-outlined">delete</mat-icon>
               </button>

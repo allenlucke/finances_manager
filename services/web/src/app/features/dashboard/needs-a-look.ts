@@ -8,12 +8,21 @@ import { MatIconModule } from '@angular/material/icon';
 import { MatInputModule } from '@angular/material/input';
 import { MatSelectModule } from '@angular/material/select';
 import { MatSnackBar } from '@angular/material/snack-bar';
+import { MatTooltipModule } from '@angular/material/tooltip';
 import { RouterLink } from '@angular/router';
 import { ApiClient } from '../../core/api';
 import { counted } from '../../core/words';
 import { LoadState } from '../../core/load-state';
 import { money, shortDate, today } from '../../core/money';
-import { DigestItem, DigestSettings, Reminder, ReminderCadence } from '../../core/models';
+import {
+  DigestItem,
+  DigestSettings,
+  HiddenItem,
+  Reminder,
+  ReminderCadence,
+} from '../../core/models';
+import { HiddenListComponent } from '../findings/hidden-list';
+import { HideFindingComponent } from '../findings/hide-finding';
 
 type Detail = { error?: { detail?: string | null } | null };
 
@@ -35,6 +44,9 @@ type Detail = { error?: { detail?: string | null } | null };
     MatSelectModule,
     MatButtonModule,
     MatIconModule,
+    MatTooltipModule,
+    HiddenListComponent,
+    HideFindingComponent,
   ],
   templateUrl: './needs-a-look.html',
   styleUrl: './needs-a-look.scss',
@@ -45,6 +57,7 @@ export class NeedsALookComponent {
   private readonly snackBar = inject(MatSnackBar);
 
   protected readonly items = new LoadState<DigestItem[]>('Could not work out what needs a look.');
+  protected readonly hidden = new LoadState<HiddenItem[]>('Could not load what is hidden.');
   protected readonly reminders = new LoadState<Reminder[]>('Could not load reminders.');
   protected readonly settings = new LoadState<DigestSettings>(
     'Could not check whether a phone is connected.',
@@ -86,8 +99,13 @@ export class NeedsALookComponent {
   }
 
   protected reload(): void {
-    this.items.run(this.api.digestPreview());
+    this.reloadItems();
     this.reminders.run(this.api.reminders());
+  }
+
+  protected reloadItems(): void {
+    this.items.run(this.api.digestPreview());
+    this.hidden.run(this.api.hiddenItems());
   }
 
   protected send(): void {

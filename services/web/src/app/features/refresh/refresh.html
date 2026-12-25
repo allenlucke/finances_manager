@@ -29,6 +29,10 @@
       <mat-card>
         <mat-card-header>
           <mat-card-title><h2 class="card-title">The request for Cowork</h2></mat-card-title>
+          <mat-card-subtitle
+            >Written for you from the accounts below. Copy it whole and paste it into
+            Cowork.</mat-card-subtitle
+          >
         </mat-card-header>
         <mat-card-content>
           <div class="copy-row">
@@ -67,7 +71,13 @@
                 <tr>
                   <th scope="col">Account</th>
                   <th scope="col">Last brought up to date</th>
-                  <th scope="col">Standing</th>
+                  <th
+                    scope="col"
+                    tabindex="0"
+                    matTooltip="Due means it is time to fetch a new file for it"
+                  >
+                    Standing
+                  </th>
                 </tr>
               </thead>
               <tbody>

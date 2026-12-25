@@ -9,6 +9,7 @@ import { MatInputModule } from '@angular/material/input';
 import { MatSelectModule } from '@angular/material/select';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { MatTableModule } from '@angular/material/table';
+import { MatTooltipModule } from '@angular/material/tooltip';
 import { ApiClient } from '../../core/api';
 import { counted } from '../../core/words';
 import { LoadState } from '../../core/load-state';
@@ -44,6 +45,7 @@ type Detail = { status?: number; error?: { detail?: string | null } | null };
     MatSelectModule,
     MatButtonModule,
     MatIconModule,
+    MatTooltipModule,
   ],
   templateUrl: './orders-card.html',
   styleUrl: './orders-card.scss',

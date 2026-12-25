@@ -32,6 +32,7 @@ describe('NeedsALookComponent', () => {
       .forEach((r) => r.flush({ digestEnabled: true, notifierConfigured: connected }));
     const answers: Record<string, Answer> = {
       '/api/v1/digest/preview': { body: [] },
+      '/api/v1/digest/hidden': { body: [] },
       '/api/v1/reminders': { body: [] },
       ...overrides,
     };
@@ -73,12 +74,14 @@ describe('NeedsALookComponent', () => {
             severity: 'high',
             text: 'Everyday checking: the statement ending Aug 7, 2026 disagrees with the ledger by $150.00',
             link: '/dashboard',
+            key: 'reconciliation:4',
           },
           {
             kind: 'budget',
             severity: 'medium',
             text: 'Groceries is $60.00 over its $100.00 target this month',
             link: '/budget',
+            key: 'budget:1:5',
           },
         ],
       },
@@ -223,5 +226,91 @@ describe('NeedsALookComponent', () => {
 
     expect(text()).toContain('Pay the card: done on Sep 26, 2026');
     expect(button('Done')).toBeUndefined();
+  });
+
+  const groceries = {
+    kind: 'budget',
+    severity: 'medium',
+    text: 'Groceries is $60.00 over its $100.00 target this month',
+    link: '/budget',
+    key: 'budget:1:5',
+  };
+  const hiddenGroceries = {
+    ...groceries,
+    note: 'Guests all week',
+    hiddenBy: 'person',
+    hiddenAt: '2026-12-25T15:00:00Z',
+  };
+  const labelled = (label: string) =>
+    element().querySelector(`button[aria-label="${label}"]`) as HTMLButtonElement | null;
+  /** The list and what is hidden, asked for again after an answer. */
+  const again = (preview: unknown[], hidden: unknown[]) => {
+    backend.expectOne('/api/v1/digest/preview').flush(preview);
+    backend.expectOne('/api/v1/digest/hidden').flush(hidden);
+    fixture.detectChanges();
+  };
+
+  it('hides an item with a note, counts it, shows who hid it and why, and brings it back', () => {
+    answerAll({ '/api/v1/digest/preview': { body: [groceries] } });
+    fixture.detectChanges();
+    expect(text()).not.toContain('hidden');
+
+    labelled('Seen, hide this: ' + groceries.text)!.click();
+    fixture.detectChanges();
+    (element().querySelector('app-hide-finding input') as HTMLInputElement).value =
+      ' Guests all week ';
+    button('Seen, hide this')!.click();
+    const hide = backend.expectOne('/api/v1/digest/hidden');
+    expect(hide.request.method).toBe('PUT');
+    expect(hide.request.body).toEqual({
+      key: 'budget:1:5',
+      hidden: true,
+      note: 'Guests all week',
+    });
+    hide.flush([hiddenGroceries]);
+    again([], [hiddenGroceries]);
+
+    expect(text()).toContain('Nothing else needs a look.');
+    expect(text()).not.toContain('Groceries is $60.00 over');
+    const toggle = button('1 hidden, show')!;
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    toggle.click();
+    fixture.detectChanges();
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+    expect(text()).toContain('Groceries is $60.00 over');
+    expect(text()).toContain('Hidden by you on Dec 25, 2026: Guests all week');
+
+    labelled('Bring back: ' + groceries.text)!.click();
+    const back = backend.expectOne('/api/v1/digest/hidden');
+    expect(back.request.body).toEqual({ key: 'budget:1:5', hidden: false, note: null });
+    back.flush([]);
+    again([groceries], []);
+    expect(text()).toContain('Groceries is $60.00 over');
+    expect(text()).not.toContain('1 hidden');
+  });
+
+  it('a refusal to hide is said beside the item, in the words the server used', () => {
+    answerAll({ '/api/v1/digest/preview': { body: [groceries] } });
+    fixture.detectChanges();
+    labelled('Seen, hide this: ' + groceries.text)!.click();
+    fixture.detectChanges();
+    expect(element().querySelector('app-hide-finding [role="alert"]')).toBeNull();
+    button('Seen, hide this')!.click();
+    backend
+      .expectOne('/api/v1/digest/hidden')
+      .flush({ detail: 'That is no longer on the list.' }, { status: 422, statusText: 'No' });
+    fixture.detectChanges();
+
+    expect(element().querySelector('app-hide-finding [role="alert"]')?.textContent).toContain(
+      'That is no longer on the list.',
+    );
+    expect(text()).toContain('Groceries is $60.00 over');
+  });
+
+  it('says so when what is hidden cannot be loaded, and never that nothing is', () => {
+    answerAll({ '/api/v1/digest/hidden': { body: null, status: 500 } });
+    fixture.detectChanges();
+
+    expect(text()).toContain('Could not load what is hidden.');
   });
 });

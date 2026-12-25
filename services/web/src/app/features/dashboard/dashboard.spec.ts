@@ -61,6 +61,7 @@ describe('DashboardComponent', () => {
     fixture.detectChanges();
     const answers: Record<string, Answer> = {
       '/api/v1/digest/preview': ok([]),
+      '/api/v1/digest/hidden': ok([]),
       '/api/v1/digest/settings': ok({ notifierConfigured: true }),
       '/api/v1/reminders': ok([]),
       '/api/v1/entities': ok([]),

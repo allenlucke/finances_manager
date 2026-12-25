@@ -48,7 +48,21 @@
     flex: 0 0 auto;
   }
   .text {
-    flex: 1 1 auto;
+    flex: 1 1 0;
+    min-width: 0;
+  }
+  li {
+    flex-wrap: wrap;
+  }
+}
+
+// On a phone the sentence has the line to itself and its two buttons sit under it.
+@media (max-width: 700px) {
+  .items .text {
+    flex-basis: calc(100% - 7em);
+  }
+  .items li > a {
+    margin-left: auto;
   }
 }
 

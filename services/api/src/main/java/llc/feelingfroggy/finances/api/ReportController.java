@@ -28,6 +28,9 @@ public class ReportController {
     private static final String NOT_HELD =
         " AND ledger_entity_id NOT IN (SELECT id FROM ledger_entity WHERE kind = 'held')\n";
 
+    /** Fifty years: more than any ledger here has, and small enough to build in memory. */
+    private static final int MOST_MONTHS = 600;
+
     private final JdbcTemplate jdbc;
     private final CurrentUser currentUser;
     private final Clock clock;
@@ -274,12 +277,21 @@ public class ReportController {
      * expense categories, refunds taken off. Transfers are neither, so money moved to savings or
      * a brokerage is part of what was kept. What is still uncategorized is in none of it and is
      * reported apart, by month and in total.
+     *
+     * <p>With {@code all}, the window begins at the first month on record for those books and
+     * {@code months} is not read. Either way it is at most {@link #MOST_MONTHS}, so one row dated
+     * in the year 202 cannot ask for twenty thousand months.
      */
     @GetMapping("/over-time")
     public OverTime overTime(@RequestParam(defaultValue = "12") int months,
+                             @RequestParam(defaultValue = "false") boolean all,
                              @RequestParam(required = false) Long ledgerEntityId) {
-        int span = Math.min(Math.max(months, 1), 60);
         LocalDate thisMonth = LocalDate.now(clock).withDayOfMonth(1);
+        LocalDate recordsFrom = firstMonthOnRecord(thisMonth, ledgerEntityId);
+        // Compared as a long before it is narrowed: a row dated in year 1 is 24,000 months back.
+        long asked = !all ? Math.max(months, 1)
+            : recordsFrom == null ? 0 : java.time.temporal.ChronoUnit.MONTHS.between(recordsFrom, thisMonth);
+        int span = (int) Math.min(asked, MOST_MONTHS);
         LocalDate first = thisMonth.minusMonths(span);
         var index = new java.util.HashMap<LocalDate, Integer>();
         for (int i = 0; i <= span; i++) {
@@ -349,16 +361,6 @@ public class ReportController {
             },
             waitingArgs.toArray());
 
-        // A month before the first row on record is not a month of nothing; it is a month nobody
-        // knows about. Averaged in as zeros, five real months of $6,000 read as "$2,500 a month".
-        LocalDate firstRecord = jdbc.queryForObject(
-            "SELECT MIN(transaction_date) FROM v_transaction_resolved WHERE user_id = ? AND transaction_date < ?"
-                + entityClause,
-            LocalDate.class,
-            ledgerEntityId == null
-                ? new Object[] {currentUser.id(), thisMonth.plusMonths(1)}
-                : new Object[] {currentUser.id(), thisMonth.plusMonths(1), ledgerEntityId});
-        LocalDate recordsFrom = firstRecord == null ? null : firstRecord.withDayOfMonth(1);
         int counted = 0;
 
         var rows = new java.util.ArrayList<MonthOverTime>();
@@ -395,6 +397,21 @@ public class ReportController {
                 : "which is " + dollars(averageKept.negate()) + " more than came in.");
         return new OverTime(ledgerEntityId, rows, List.copyOf(series.values()), averageIncome, averageSpending,
             averageKept, waitingOut, waitingIn, waiting, summary);
+    }
+
+    /**
+     * A month before the first row on record is not a month of nothing; it is a month nobody knows
+     * about. Averaged in as zeros, five real months of $6,000 read as "$2,500 a month".
+     */
+    private LocalDate firstMonthOnRecord(LocalDate thisMonth, Long ledgerEntityId) {
+        LocalDate first = jdbc.queryForObject(
+            "SELECT MIN(transaction_date) FROM v_transaction_resolved WHERE user_id = ? AND transaction_date < ?"
+                + (ledgerEntityId == null ? NOT_HELD : " AND ledger_entity_id = ?"),
+            LocalDate.class,
+            ledgerEntityId == null
+                ? new Object[] {currentUser.id(), thisMonth.plusMonths(1)}
+                : new Object[] {currentUser.id(), thisMonth.plusMonths(1), ledgerEntityId});
+        return first == null ? null : first.withDayOfMonth(1);
     }
 
     private static String dollars(BigDecimal amount) {

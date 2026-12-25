@@ -8,6 +8,7 @@
         [href]="csvHref()"
         download
         aria-label="Download this year as a CSV file"
+        matTooltip="Download this year as a file for a spreadsheet"
         >CSV</a
       >
       <mat-form-field appearance="outline" class="pick">
@@ -89,7 +90,10 @@
       <mat-card>
         <mat-card-header>
           <mat-card-title><h2 class="card-title">Spending by category</h2></mat-card-title>
-          <mat-card-subtitle>Refunds reduce their category</mat-card-subtitle>
+          <mat-card-subtitle
+            >Where the money went this year, largest first. Refunds reduce their
+            category.</mat-card-subtitle
+          >
         </mat-card-header>
         <mat-card-content>
           @if (expenses().length === 0) {
@@ -107,7 +111,15 @@
                   <td mat-cell *matCellDef="let row">{{ row.name }}</td>
                 </ng-container>
                 <ng-container matColumnDef="count">
-                  <th mat-header-cell *matHeaderCellDef class="amount">Rows</th>
+                  <th
+                    mat-header-cell
+                    *matHeaderCellDef
+                    class="amount"
+                    tabindex="0"
+                    matTooltip="How many transactions are in it"
+                  >
+                    Rows
+                  </th>
                   <td mat-cell *matCellDef="let row" class="amount muted">{{ row.count }}</td>
                 </ng-container>
                 <ng-container matColumnDef="amount">
@@ -123,6 +135,7 @@
       <mat-card>
         <mat-card-header>
           <mat-card-title><h2 class="card-title">Income by category</h2></mat-card-title>
+          <mat-card-subtitle>Where the money came from this year.</mat-card-subtitle>
         </mat-card-header>
         <mat-card-content>
           @if (income().length === 0) {
@@ -140,7 +153,15 @@
                   <td mat-cell *matCellDef="let row">{{ row.name }}</td>
                 </ng-container>
                 <ng-container matColumnDef="count">
-                  <th mat-header-cell *matHeaderCellDef class="amount">Rows</th>
+                  <th
+                    mat-header-cell
+                    *matHeaderCellDef
+                    class="amount"
+                    tabindex="0"
+                    matTooltip="How many transactions are in it"
+                  >
+                    Rows
+                  </th>
                   <td mat-cell *matCellDef="let row" class="amount muted">{{ row.count }}</td>
                 </ng-container>
                 <ng-container matColumnDef="amount">
@@ -159,7 +180,8 @@
     <mat-card-header>
       <mat-card-title><h2 class="card-title">Paid for the business from home</h2></mat-card-title>
       <mat-card-subtitle>
-        Purchases on personal accounts that you moved to a business's books, all years
+        Purchases on personal accounts that you moved to a business's books, all years. For your
+        records and your tax preparer.
       </mat-card-subtitle>
     </mat-card-header>
     <mat-card-content>

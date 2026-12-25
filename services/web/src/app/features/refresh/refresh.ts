@@ -3,6 +3,7 @@ import { MatButtonModule } from '@angular/material/button';
 import { MatCardModule } from '@angular/material/card';
 import { MatIconModule } from '@angular/material/icon';
 import { MatProgressBarModule } from '@angular/material/progress-bar';
+import { MatTooltipModule } from '@angular/material/tooltip';
 import { RouterLink } from '@angular/router';
 import { ApiClient } from '../../core/api';
 import { LoadState } from '../../core/load-state';
@@ -15,7 +16,14 @@ import { RefreshPlan } from '../../core/models';
  */
 @Component({
   selector: 'app-refresh',
-  imports: [MatCardModule, MatButtonModule, MatIconModule, MatProgressBarModule, RouterLink],
+  imports: [
+    MatCardModule,
+    MatButtonModule,
+    MatIconModule,
+    MatTooltipModule,
+    MatProgressBarModule,
+    RouterLink,
+  ],
   templateUrl: './refresh.html',
   styleUrl: './refresh.scss',
 })

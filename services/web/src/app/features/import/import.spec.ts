@@ -449,4 +449,59 @@ describe('ImportComponent', () => {
     expect(text()).toContain('Could not load how the suggestions have done.');
     expect(text()).not.toContain('So far:');
   });
+
+  const rowsOf = (selector: string) =>
+    (fixture.nativeElement as HTMLElement).querySelectorAll(`${selector} tr.mat-mdc-row`).length;
+  const toggleOf = (list: string) =>
+    (fixture.nativeElement as HTMLElement).querySelector(
+      `button[aria-controls="${list}"]`,
+    ) as HTMLButtonElement | null;
+  const words = (e: Element | null) => (e?.textContent ?? '').replace(/\s+/g, ' ').trim();
+
+  it('shows the newest five imports, says how many there are, and opens the rest', () => {
+    component['batches'].value.set(
+      Array.from({ length: 8 }, (_, i) => ({
+        ...applied,
+        id: 100 - i,
+        filename: `file-${i}.csv`,
+        status: i === 6 ? 'failed' : 'applied',
+      })),
+    );
+    fixture.detectChanges();
+
+    expect(words(fixture.nativeElement)).toContain('Import history (8)');
+    expect(rowsOf('#import-history')).toBe(5);
+    expect(words(fixture.nativeElement)).not.toContain('file-6.csv');
+    const toggle = toggleOf('import-history')!;
+    // A failure out of sight is said on the button that would show it.
+    expect(words(toggle)).toContain('Show 3 older imports (1 failed)');
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+
+    toggle.click();
+    fixture.detectChanges();
+    expect(rowsOf('#import-history')).toBe(8);
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+    expect(words(toggle)).toContain('Show only the newest 5');
+
+    component['batches'].value.set([applied]);
+    fixture.detectChanges();
+    expect(toggleOf('import-history')).toBeNull();
+  });
+
+  it('shows the first ten rows waiting for a category, with the whole count in the heading', () => {
+    component['reviewPage'].value.set({
+      ...page(Array.from({ length: 12 }, (_, i) => ({ ...reviewRow(null), id: i + 1 }))),
+      totalElements: 130,
+    });
+    fixture.detectChanges();
+
+    expect(words(fixture.nativeElement)).toContain('Needs a category (130)');
+    expect(words(fixture.nativeElement)).toContain('The first 12 of 130 are here.');
+    expect(rowsOf('#review-list')).toBe(10);
+    const toggle = toggleOf('review-list')!;
+    expect(words(toggle)).toContain('Show 2 more');
+    toggle.click();
+    fixture.detectChanges();
+    expect(rowsOf('#review-list')).toBe(12);
+  });
 });

@@ -238,4 +238,39 @@ describe('TrendsComponent', () => {
     expect((fixture.nativeElement as HTMLElement).querySelector('figure.chart svg')).toBeNull();
     expect(text()).toContain('Nothing is categorized in these months yet.');
   });
+
+  it('"All" asks for every month on record, and a long chart names quarters and years', () => {
+    backend.expectOne('/api/v1/entities').flush(entities);
+    expectReport().flush(report);
+    component['setSpan']('all');
+    const all = expectReport();
+    expect(all.request.params.get('all')).toBe('true');
+    expect(all.request.params.has('months')).toBe(false);
+    // Twenty-eight months, September 2024 to December 2026, the last under way.
+    const months = Array.from({ length: 28 }, (_, i) => {
+      const at = 8 + i;
+      const iso = `${2024 + Math.floor(at / 12)}-${`${(at % 12) + 1}`.padStart(2, '0')}-01`;
+      return month(iso, 100, 50, i < 27);
+    });
+    all.flush({ ...report, months, categories: [] });
+    fixture.detectChanges();
+
+    const svg = (fixture.nativeElement as HTMLElement).querySelector('figure.chart svg')!;
+    const labels = [...svg.querySelectorAll('text.month')].map((t) => t.textContent);
+    expect(labels.filter(Boolean)).toEqual([
+      'Oct',
+      '2025',
+      'Apr',
+      'Jul',
+      'Oct',
+      '2026',
+      'Apr',
+      'Jul',
+      'Oct',
+      'Dec',
+    ]);
+    expect(text()).toContain('December 2026 so far');
+    expect(text()).toContain('September 2024');
+    expect(text()).not.toContain('Nothing is on record');
+  });
 });

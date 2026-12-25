@@ -591,6 +591,47 @@ def test_muting_a_series_sends_its_key_and_the_verdict(api):
     }
 
 
+def test_an_ending_says_how_many_or_until_when_and_can_be_taken_back(api):
+    server.end_recurring("1|credit|EXAMPLE PAYROLL", expect_more=2)
+    assert api.last.method == "PUT" and api.last.url.path == "/api/v1/cashflow/ending"
+    assert json.loads(api.last.content) == {
+        "key": "1|credit|EXAMPLE PAYROLL",
+        "ending": True,
+        "expectMore": 2,
+        "saidBy": "assistant",
+    }
+
+    server.end_recurring("k", nothing_after="2027-02-01")
+    assert json.loads(api.last.content)["nothingAfter"] == "2027-02-01"
+
+    server.end_recurring("k", undo=True)
+    assert json.loads(api.last.content)["ending"] is False
+
+
+def test_an_item_is_hidden_and_brought_back_by_its_key_and_as_the_assistant(api):
+    server.hide_item("budget:1:5", note="Guests all week")
+    assert api.last.method == "PUT" and api.last.url.path == "/api/v1/digest/hidden"
+    assert json.loads(api.last.content) == {
+        "key": "budget:1:5",
+        "hidden": True,
+        "note": "Guests all week",
+        "by": "assistant",
+    }
+
+    server.unhide_item("budget:1:5")
+    assert json.loads(api.last.content) == {
+        "key": "budget:1:5",
+        "hidden": False,
+        "by": "assistant",
+    }
+
+    server.hidden_items()
+    assert api.last.method == "GET" and api.last.url.path == "/api/v1/digest/hidden"
+    tools = {t.name: t for t in server.mcp._tool_manager.list_tools()}
+    assert tools["hidden_items"].annotations.read_only_hint is True
+    assert "hidden_items" in tools["needs_a_look"].description
+
+
 def test_system_status_is_a_read(api):
     server.system_status()
     assert api.last.method == "GET" and api.last.url.path == "/api/v1/system/status"
@@ -674,6 +715,9 @@ def test_money_over_time_asks_for_a_span_and_only_names_books_when_given(api):
 
     server.money_over_time(months=24, ledger_entity_id=1)
     assert api.last.url.params["months"] == "24" and api.last.url.params["ledgerEntityId"] == "1"
+
+    server.money_over_time(every_month=True)
+    assert api.last.url.params["all"] == "true" and "months" not in api.last.url.params
 
 
 def test_split_transaction_sends_each_part_as_text_and_an_empty_list_to_undo(api):

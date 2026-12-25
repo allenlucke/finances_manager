@@ -4,19 +4,33 @@ import { MatButtonToggleModule } from '@angular/material/button-toggle';
 import { MatCardModule } from '@angular/material/card';
 import { MatIconModule } from '@angular/material/icon';
 import { MatTableModule } from '@angular/material/table';
+import { MatTooltipModule } from '@angular/material/tooltip';
 import { ApiClient } from '../../core/api';
 import { LoadState } from '../../core/load-state';
 import { money, shortDate, toneClass } from '../../core/money';
 import { CashflowReport, RecurringSeries } from '../../core/models';
+import { HiddenLine, HiddenListComponent } from '../findings/hidden-list';
+import { HideFindingComponent } from '../findings/hide-finding';
+import { EndingFormComponent } from './ending-form';
 
 /**
  * The ledger's rhythm (M9, D-21): recurring charges found in the history, with their evidence;
- * what is expected in the weeks ahead; and what looks wrong. Nothing here is declared by hand and
- * nothing is stored; it is a way of reading the ledger.
+ * what is expected in the weeks ahead; and what looks wrong. It is a way of reading the ledger. What
+ * a person adds is their word on it: not recurring, ending, or seen.
  */
 @Component({
   selector: 'app-cashflow',
-  imports: [MatCardModule, MatTableModule, MatButtonModule, MatButtonToggleModule, MatIconModule],
+  imports: [
+    MatCardModule,
+    MatTableModule,
+    MatButtonModule,
+    MatButtonToggleModule,
+    MatIconModule,
+    MatTooltipModule,
+    HiddenListComponent,
+    HideFindingComponent,
+    EndingFormComponent,
+  ],
   templateUrl: './cashflow.html',
   styleUrl: './cashflow.scss',
 })
@@ -48,13 +62,29 @@ export class CashflowComponent {
   protected readonly ended = computed(() =>
     (this.report.value()?.series ?? []).filter((s) => s.status === 'ended'),
   );
+  protected readonly endedAsExpected = computed(() =>
+    (this.report.value()?.series ?? []).filter((s) => s.status === 'ended as expected'),
+  );
+  protected readonly wrong = computed(() =>
+    (this.report.value()?.anomalies ?? []).filter((a) => !a.hidden),
+  );
+  protected readonly hiddenWrong = computed<HiddenLine[]>(() =>
+    (this.report.value()?.anomalies ?? []).flatMap((a) =>
+      a.hidden ? [{ key: a.key, text: a.text, ...a.hidden }] : [],
+    ),
+  );
+  /** The series whose "it is ending" form is open. */
+  protected readonly endingFor = signal<string | null>(null);
+  protected readonly isEndingFor = (_: number, s: RecurringSeries) => s.key === this.endingFor();
   /**
    * What needs a person first, what has stopped last. By next date alone, a charge that stopped
    * months ago stayed at the top for a year, above the one that went missing last week.
    */
   protected readonly series = computed(() => {
+    // The table chooses its rows again only for a new list, so opening the form has to make one.
+    this.endingFor();
     const rank = (s: RecurringSeries) =>
-      s.status === 'missing' ? 0 : s.status === 'ended' ? 2 : 1;
+      s.status === 'missing' ? 0 : s.status.startsWith('ended') ? 2 : 1;
     return [...(this.report.value()?.series ?? [])].sort((a, b) => rank(a) - rank(b));
   });
   protected readonly net = computed(() => {
@@ -82,6 +112,18 @@ export class CashflowComponent {
     });
   }
 
+  protected endingSaved(): void {
+    this.endingFor.set(null);
+    this.reload();
+  }
+
+  protected clearEnding(s: RecurringSeries): void {
+    this.api.setEnding(s.key, null).subscribe({
+      next: () => this.reload(),
+      error: () => this.report.error.set('Could not change that series.'),
+    });
+  }
+
   protected runwayText(r: CashflowReport): string {
     if (r.runwayWeeks === null) {
       return r.monthlyRecurringOut > 0
@@ -97,11 +139,24 @@ export class CashflowComponent {
 
   /** A date that has gone by is not the next one; the status says when it was expected. */
   protected lapsed(s: RecurringSeries): boolean {
-    return s.status === 'missing' || s.status === 'ended';
+    return s.status === 'missing' || s.status.startsWith('ended');
   }
 
   protected statusWords(s: RecurringSeries): string {
+    const said = s.status.startsWith('ended') ? '' : endingWords(s);
+    return this.standing(s) + (said && `, ${said}`);
+  }
+
+  private standing(s: RecurringSeries): string {
     switch (s.status) {
+      case 'ended as expected': {
+        const e = s.ending;
+        const short = e && e.expectMore !== null && e.seenSince < e.expectMore;
+        return (
+          `ended as expected: last seen ${shortDate(s.lastDate)}` +
+          (short ? `, ${e.seenSince} of the ${e.expectMore} expected came` : '')
+        );
+      }
       case 'missing':
         return `missing: expected around ${shortDate(s.nextExpected)}, not seen since ${shortDate(s.lastDate)}`;
       case 'ended':
@@ -112,4 +167,16 @@ export class CashflowComponent {
         return 'on track';
     }
   }
+}
+
+/** What the person said about its end, and how that stands. Nothing when nobody said anything. */
+function endingWords(s: RecurringSeries): string {
+  const e = s.ending;
+  if (!e) return '';
+  if (e.keptGoing) {
+    return `you said it would end and it came again on ${shortDate(s.lastDate)}`;
+  }
+  return e.nothingAfter !== null
+    ? `none expected after ${shortDate(e.nothingAfter)}`
+    : `${e.left} more expected`;
 }
