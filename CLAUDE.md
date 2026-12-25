@@ -241,6 +241,16 @@ own, and is not part of the compose stack — Claude Code launches it.
   keeps reading the resolved view (or filters `split_id IS NULL`), because the line view has one
   line per part. `SplitTest` works
   a month by hand.
+- **"Where it went" is one figure from one place.** `SpendingController` over `v_spending_line` is the
+  only source of the spending donut on Transactions and on an account: transfers are out, a refund
+  comes off its own category, a split goes to its parts, and books held for someone else are left out
+  unless their account is the one named. `SpendingDonut` draws it. A category that came to nothing or
+  less is listed under the chart and never a slice. The table beside the chart is its legend, and a
+  category keeps its colour by its all-time place, not by its size in the month being looked at.
+  `SpendingByCategoryTest` works a month by hand.
+- **A starting budget is proposed, never set.** `BudgetProposalService` averages full months only, says
+  how many it had, and leaves blank what has no spending or already has a target. Nothing is a target
+  until a person saves it, and then all are saved or none.
 - **A month under way is not a month.** Money over time marks the current month incomplete, draws
   it fainter, and leaves it out of every average: three weeks of December is not a cheap December.
   What was kept is income less spending, and a transfer is neither, so money moved to savings or a

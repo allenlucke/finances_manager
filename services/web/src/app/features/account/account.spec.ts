@@ -99,7 +99,14 @@ describe('AccountComponent', () => {
   const error = { status: 500, statusText: 'Error' };
   const recentRequest = () => backend.expectOne((r) => r.url === '/api/v1/transactions');
 
-  afterEach(() => backend.verify());
+  const spendingRequest = () =>
+    backend.expectOne((r) => r.url === '/api/v1/reports/spending-by-category');
+
+  afterEach(() => {
+    // Asked for with every account; what it draws is read in the tests that are about it.
+    backend.match((r) => r.url === '/api/v1/reports/spending-by-category');
+    backend.verify();
+  });
 
   it('shows the balance and why, the months, the balances and files on record, and recent rows', () => {
     open();
@@ -244,5 +251,61 @@ describe('AccountComponent', () => {
     expect(text()).not.toContain('$949.50');
     expect(text()).not.toContain('december.csv');
     backend.expectOne('/api/v1/accounts/8').flush(null, { status: 404, statusText: 'Not Found' });
+  });
+
+  const spent = {
+    from: '2026-01-01',
+    to: '2026-12-25',
+    accountId: 7,
+    total: 100,
+    charted: 100,
+    heldForOthers: 0,
+    categories: [{ categoryId: 3, name: 'Groceries', amount: 100, count: 2, position: 1 }],
+  };
+
+  it('shows where this account’s money went, over a year and then in a month', () => {
+    open();
+    backend.expectOne('/api/v1/accounts/7').flush(checking);
+    backend.expectOne('/api/v1/accounts/7/history').flush(history);
+    recentRequest().flush(transactions);
+    const year = spendingRequest();
+    expect(year.request.params.get('accountId')).toBe('7');
+    expect(year.request.params.get('to')).toBe(today());
+    expect(year.request.params.get('from')).toMatch(/-01$/);
+    year.flush(spent);
+    fixture.detectChanges();
+    expect(textOf('.spending')).toContain('Where it went');
+    expect(textOf('.spending')).toContain('Groceries$100.00100.0%');
+
+    (fixture.componentInstance as unknown as Record<string, any>)['pickSpending']('2026-11-01');
+    const month = spendingRequest();
+    expect(month.request.params.get('from')).toBe('2026-11-01');
+    expect(month.request.params.get('to')).toBe('2026-11-30');
+    month.flush({ ...spent, total: 0, charted: 0, categories: [] });
+    fixture.detectChanges();
+    expect(textOf('.spending')).toContain('Nothing was spent from this account in that time.');
+    expect(textOf('.spending')).not.toContain('Groceries');
+  });
+
+  it('spending that could not be loaded is a failure, and an investment account with none has no card', () => {
+    open('9');
+    backend
+      .expectOne('/api/v1/accounts/9')
+      .flush({ ...checking, id: 9, accountType: 'brokerage', balanceSource: 'holdings' });
+    backend.expectOne('/api/v1/accounts/9/history').flush(history);
+    recentRequest().flush(transactions);
+    backend.expectOne('/api/v1/holdings/account/9').flush([]);
+    spendingRequest().flush({ ...spent, categories: [], total: 0, charted: 0 });
+    fixture.detectChanges();
+    expect(root().querySelector('.spending')).toBeNull();
+
+    params.next(convertToParamMap({ id: '7' }));
+    backend.expectOne('/api/v1/accounts/7').flush(checking);
+    backend.expectOne('/api/v1/accounts/7/history').flush(history);
+    recentRequest().flush(transactions);
+    spendingRequest().flush(null, error);
+    fixture.detectChanges();
+    expect(textOf('.spending [role="alert"]')).toContain('Could not load spending by category.');
+    expect(textOf('.spending')).not.toContain('Nothing was spent');
   });
 });

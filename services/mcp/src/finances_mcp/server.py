@@ -1291,6 +1291,28 @@ def set_target(
     )
 
 
+@mcp.tool(annotations=READS)
+def propose_budget(months: int = 3, ledger_entity_id: int | None = None) -> Any:
+    """A first budget worked out from what was actually spent. Reads only: nothing is saved.
+
+    Args:
+        months: average over the last 3, 6 or 12 full months. The month under way is never in it.
+        ledger_entity_id: which set of books; defaults to the household's own.
+
+    Each entry in ``categories`` has ``amounts``, one per month of ``window``, the ``average`` and
+    the ``proposed`` monthly amount. A null ``proposed`` means there is nothing to suggest: nothing
+    was spent, or refunds came to as much. ``currentTarget`` is a target already in effect. A window
+    month with ``onRecord`` false is unknown, not zero, and is in no average (``countedMonths`` says
+    how many are). ``uncategorizedOut`` is money out in those months that is in none of the amounts:
+    say so. Show the person the amounts with the months they came from, and call ``set_target`` for
+    each only after they agree to it.
+    """
+    params: dict[str, Any] = {"months": months}
+    if ledger_entity_id is not None:
+        params["ledgerEntityId"] = ledger_entity_id
+    return _guard(lambda: client().get("/api/v1/targets/proposal", **params))
+
+
 @mcp.tool(annotations=WRITES)
 def record_transaction(
     account_id: int,

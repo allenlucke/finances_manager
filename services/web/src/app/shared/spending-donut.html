@@ -1,0 +1,121 @@
+@if (state().loading()) {
+  <mat-progress-bar mode="indeterminate" aria-label="Loading spending"></mat-progress-bar>
+}
+@if (state().error()) {
+  <p class="state-error-inline" role="alert">{{ state().error() }}</p>
+} @else if (state().value(); as report) {
+  @if (report.categories.length === 0) {
+    <p class="muted nothing">{{ empty() }}</p>
+  } @else {
+    <div class="donut">
+      @if (slices().length) {
+        <div class="plot" (pointerleave)="active.set(null)">
+          <svg viewBox="0 0 200 200" role="group" [attr.aria-label]="label()">
+            @for (slice of slices(); track slice.key) {
+              <path
+                tabindex="0"
+                role="img"
+                [attr.class]="'slice ' + slice.tone"
+                [class.active]="active() === slice.key"
+                [attr.d]="slice.path"
+                [attr.aria-label]="
+                  slice.name + ': ' + money(slice.amount) + ', ' + slice.share + ' of spending'
+                "
+                (pointerenter)="active.set(slice.key)"
+                (focus)="active.set(slice.key)"
+                (blur)="active.set(null)"
+                (keydown.escape)="active.set(null)"
+              />
+            }
+            <g aria-hidden="true">
+              <text class="centre-label" x="100" y="90">Spent</text>
+              <text class="centre" x="100" y="112">{{ money(report.charted) }}</text>
+            </g>
+          </svg>
+          @if (pointed(); as slice) {
+            <div class="tip" aria-hidden="true" [style.--x]="slice.x + '%'" [style.top.%]="slice.y">
+              <strong>{{ money(slice.amount) }}</strong>
+              <span>{{ slice.share }}</span>
+              <span class="tip-name"
+                ><i [class]="'key ' + slice.tone"></i><span>{{ slice.name }}</span></span
+              >
+            </div>
+          }
+        </div>
+      }
+      <div class="figures">
+        @if (slices().length) {
+          <table>
+            <caption class="visually-hidden">
+              {{
+                label()
+              }}
+            </caption>
+            <thead>
+              <tr>
+                <th scope="col">Category</th>
+                <th scope="col" class="amount">Spent</th>
+                <th scope="col" class="amount">Share</th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (slice of slices(); track slice.key) {
+                <tr
+                  [class.active]="active() === slice.key"
+                  (pointerenter)="active.set(slice.key)"
+                  (pointerleave)="active.set(null)"
+                >
+                  <th scope="row">
+                    <i [class]="'swatch ' + slice.tone" aria-hidden="true"></i>
+                    <span>{{ slice.name }}</span>
+                  </th>
+                  <td class="amount">{{ money(slice.amount) }}</td>
+                  <td class="amount muted">{{ slice.share }}</td>
+                </tr>
+                @if (slice.key === 'other' && showOther()) {
+                  @for (c of others(); track c.categoryId) {
+                    <tr class="within">
+                      <th scope="row">{{ c.name }}</th>
+                      <td class="amount">{{ money(c.amount) }}</td>
+                      <td class="amount muted">{{ share(c.amount) }}</td>
+                    </tr>
+                  }
+                }
+              }
+            </tbody>
+          </table>
+          @if (others().length) {
+            <button
+              mat-button
+              type="button"
+              [attr.aria-expanded]="showOther()"
+              (click)="showOther.set(!showOther())"
+            >
+              {{ showOther() ? 'Hide what is in Other' : 'Show what is in Other' }}
+            </button>
+          }
+        }
+        @if (netted().length) {
+          <div class="netted">
+            <p>
+              Refunds came to as much as the spending here, or more, so
+              {{ netted().length === 1 ? 'this is not a slice' : 'these are not slices' }}:
+            </p>
+            <ul>
+              @for (c of netted(); track c.categoryId) {
+                <li>{{ c.name }} {{ money(c.amount) }}</li>
+              }
+            </ul>
+            <p>With refunds taken off, spending comes to {{ money(report.total) }}.</p>
+          </div>
+        }
+        <p class="muted small">
+          Refunds are taken off the category they are filed under. Transfers are not spending.
+          @if (report.heldForOthers !== 0) {
+            {{ money(report.heldForOthers) }} spent in books held for someone else is left out.
+          }
+        </p>
+      </div>
+    </div>
+  }
+}

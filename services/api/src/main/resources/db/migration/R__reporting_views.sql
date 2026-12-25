@@ -653,3 +653,46 @@ LEFT JOIN (SELECT account_id, MIN(COALESCE(posted_date, transaction_date)) AS fi
 CROSS JOIN LATERAL (
     SELECT a.account_type IN ('brokerage', 'retirement') OR held.first_day IS NOT NULL AS investment
 ) x;
+
+
+-- ---------------------------------------------------------------------------------------------
+-- Where the money went
+-- ---------------------------------------------------------------------------------------------
+
+-- One line per piece of spending, for the donut: any dates, one account, a search. The reader sums
+-- it, so this is the one place that says what counts as spending there.
+--
+-- Reads the LINES, because it is summed by category. Positive is money out and a refund is negative,
+-- so a category comes out net of its refunds. Transfers are not spending. A line with no category
+-- counts only when it is money out: uncategorized money in may be pay, and nobody has said it is a
+-- refund. The same choice v_monthly_totals makes for uncategorized_out.
+--
+-- description and note are here so a search on the Transactions screen can be applied to the sum.
+CREATE OR REPLACE VIEW v_spending_line AS
+SELECT l.id AS transaction_id,
+       l.user_id,
+       l.account_id,
+       l.ledger_entity_id,
+       l.transaction_date,
+       l.category_id,
+       c.name                            AS category_name,
+       (-l.signed_amount)::NUMERIC(19,4) AS spent,
+       l.description,
+       t.note
+FROM v_transaction_line l
+JOIN transaction t ON t.id = l.id
+LEFT JOIN category c ON c.id = l.category_id
+WHERE l.is_transfer = FALSE
+  AND (c.kind = 'expense' OR (l.category_id IS NULL AND l.direction = 'debit'));
+
+
+-- Where each category comes among all of a person's categories, by everything ever spent under it.
+-- It decides a colour and nothing else: the largest six own the chart's six colours, so a category
+-- looks the same whatever the dates, the account or the search. Never shown as a figure.
+CREATE OR REPLACE VIEW v_category_position AS
+SELECT s.user_id,
+       s.category_id,
+       (ROW_NUMBER() OVER (PARTITION BY s.user_id ORDER BY SUM(s.spent) DESC, s.category_id))::INT AS position
+FROM v_spending_line s
+WHERE s.category_id IS NOT NULL
+GROUP BY s.user_id, s.category_id;

@@ -169,6 +169,18 @@
         </p>
       }
 
+      @if (!ledger.value() || rows().length > 0) {
+        <details class="where" open>
+          <summary><h3>Where it went</h3></summary>
+          @if (truncated()) {
+            <p class="muted">
+              This covers all {{ total() }} transactions that match, not only the ones listed below.
+            </p>
+          }
+          <app-spending-donut [state]="spending" [label]="spendingLabel(spending.value())" />
+        </details>
+      }
+
       @if (ledger.loading()) {
         <mat-progress-bar mode="indeterminate" aria-label="Loading transactions"></mat-progress-bar>
       }

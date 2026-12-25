@@ -1,6 +1,8 @@
 <div class="page">
   <h1 class="page-title">Budget</h1>
 
+  <app-start-budget class="start-budget" [entities]="entities" (saved)="started($event)" />
+
   <div class="grid">
     <mat-card class="targets">
       <mat-card-header>
@@ -13,7 +15,10 @@
         @if (targets.error()) {
           <p class="state-error-inline" role="alert">{{ targets.error() }}</p>
         } @else if (targets.value() && activeTargets().length === 0) {
-          <p class="muted">No targets set. Spending is still tracked without them.</p>
+          <p class="muted">
+            No targets set. Spending is still tracked without them. To set several at once, use
+            "Start from what you actually spent" above.
+          </p>
         } @else if (targets.value()) {
           <div class="table-scroll">
             <table mat-table class="phone-list" [dataSource]="activeTargets()">

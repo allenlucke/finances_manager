@@ -1,4 +1,4 @@
-/** Formatting helpers. Deliberately no arithmetic — see the note in models.ts. */
+/** Formatting helpers. Deliberately no arithmetic but `sumMoney`. See the note in models.ts. */
 
 const CURRENCY = new Intl.NumberFormat('en-US', {
   style: 'currency',
@@ -19,6 +19,14 @@ export function money(value: number | null | undefined): string {
     return '—';
   }
   return CURRENCY.format(value === 0 ? 0 : value);
+}
+
+/**
+ * The one sum this app does in the browser: amounts already on the screen, added in whole
+ * ten-thousandths of a dollar, the places the server keeps, so no cent is lost on the way.
+ */
+export function sumMoney(amounts: number[]): number {
+  return amounts.reduce((sum, amount) => sum + Math.round(amount * 10000), 0) / 10000;
 }
 
 /** Class name carrying the sign, paired with the leading "-" rather than replacing it. */

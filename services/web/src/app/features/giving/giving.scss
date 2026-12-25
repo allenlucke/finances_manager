@@ -22,43 +22,72 @@ table {
 .plan {
   margin-top: 16px;
 
-  form {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 16px 12px;
-    align-items: start;
-  }
-
   mat-form-field {
-    width: min(280px, 100%);
+    width: min(320px, 100%);
   }
 
   .narrow {
-    width: min(160px, 100%);
-  }
-
-  .withdrawals-choice {
-    width: 100%;
-
-    p {
-      margin: 0 0 8px 40px;
-    }
-  }
-
-  @media (max-width: 700px) {
-    mat-form-field {
-      width: 100%;
-    }
-
-    .narrow {
-      width: calc(50% - 6px);
-    }
+    width: min(170px, calc(50% - 6px));
   }
 
   .actions {
     display: flex;
+    flex-wrap: wrap;
     gap: 8px;
     align-items: center;
-    width: 100%;
+  }
+}
+
+.step {
+  margin-bottom: 24px;
+
+  h3 {
+    margin: 0;
+    font: var(--mat-sys-title-medium);
+  }
+
+  p {
+    max-width: 70ch;
+    margin: 4px 0 12px;
+  }
+
+  summary {
+    padding: 8px 0;
+    cursor: pointer;
+  }
+}
+
+.fields {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.choices {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.withdrawals-choice p {
+  margin: 0 0 0 40px;
+}
+
+.confirm p {
+  margin: 0 0 8px;
+}
+
+.read-back {
+  margin-bottom: 12px;
+
+  p {
+    margin: 0;
+  }
+
+  .sentence {
+    padding: 12px 16px;
+    border-radius: 8px;
+    background: var(--mat-sys-surface-container-high);
+    font: var(--mat-sys-body-large);
   }
 }

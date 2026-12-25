@@ -20,7 +20,16 @@ import { ApiClient } from '../../core/api';
 import { booksLabel } from '../../core/books';
 import { LoadState } from '../../core/load-state';
 import { amountClass, isoDate, money, shortDate } from '../../core/money';
-import { Account, Category, Direction, LedgerEntity, Page, Transaction } from '../../core/models';
+import {
+  Account,
+  Category,
+  Direction,
+  LedgerEntity,
+  Page,
+  SpendingByCategory,
+  Transaction,
+} from '../../core/models';
+import { SpendingDonutComponent } from '../../shared/spending-donut';
 
 /** The ledger: browse a date range, add entries, recategorize, delete, and undo a delete. */
 @Component({
@@ -39,6 +48,7 @@ import { Account, Category, Direction, LedgerEntity, Page, Transaction } from '.
     MatProgressBarModule,
     MatTooltipModule,
     RouterLink,
+    SpendingDonutComponent,
   ],
   templateUrl: './transactions.html',
   styleUrl: './transactions.scss',
@@ -53,6 +63,10 @@ export class TransactionsComponent {
   protected readonly pageSize = 200;
 
   protected readonly ledger = new LoadState<Page<Transaction>>('Could not load transactions.');
+  /** By category, for exactly what the ledger is asked for: every match, not only the rows listed. */
+  protected readonly spending = new LoadState<SpendingByCategory>(
+    'Could not load spending by category.',
+  );
   protected readonly deleted = new LoadState<Transaction[]>('Could not load deleted transactions.');
   // Behind LoadState like everything else on the screen. A bare `.subscribe()` with no error
   // branch left the account select empty and every ledger row's account a dash when the request
@@ -212,6 +226,12 @@ export class TransactionsComponent {
     this.reload();
   }
 
+  protected spendingLabel(report: SpendingByCategory | null): string {
+    return report
+      ? `Spending by category, ${shortDate(report.from)} to ${shortDate(report.to)}`
+      : 'Spending by category';
+  }
+
   protected accountName(id: number | null): string {
     if (id === null) return '—';
     return this.accountList().find((account) => account.id === id)?.name ?? '—';
@@ -235,7 +255,9 @@ export class TransactionsComponent {
       return;
     }
     this.rangeError.set(null);
-    this.ledger.run(this.api.transactions(start, end, 0, this.pageSize, this.filter.getRawValue()));
+    const filter = this.filter.getRawValue();
+    this.ledger.run(this.api.transactions(start, end, 0, this.pageSize, filter));
+    this.spending.run(this.api.spendingByCategory(start, end, filter));
     if (this.showDeleted()) {
       this.deleted.run(this.api.deletedTransactions());
     }

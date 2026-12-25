@@ -1,6 +1,7 @@
 package llc.feelingfroggy.finances.api;
 
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.PositiveOrZero;
 import java.math.BigDecimal;
@@ -12,12 +13,14 @@ import llc.feelingfroggy.finances.domain.Target;
 import llc.feelingfroggy.finances.repo.CategoryRepository;
 import llc.feelingfroggy.finances.repo.LedgerEntityRepository;
 import llc.feelingfroggy.finances.repo.TargetRepository;
+import llc.feelingfroggy.finances.service.BudgetProposalService;
 import org.springframework.http.HttpStatus;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
@@ -38,15 +41,17 @@ public class TargetController {
     private final LedgerEntityRepository entities;
     private final CurrentUser currentUser;
     private final java.time.Clock clock;
+    private final BudgetProposalService proposals;
 
     public TargetController(TargetRepository targets, CategoryRepository categories,
                             LedgerEntityRepository entities, CurrentUser currentUser,
-                            java.time.Clock clock) {
+                            java.time.Clock clock, BudgetProposalService proposals) {
         this.targets = targets;
         this.categories = categories;
         this.entities = entities;
         this.currentUser = currentUser;
         this.clock = clock;
+        this.proposals = proposals;
     }
 
     @GetMapping
@@ -78,7 +83,8 @@ public class TargetController {
         targets.findOpen(userId, category.getId(), entity.getId()).ifPresent(open -> {
             if (!open.getEffectiveFrom().isBefore(from)) {
                 throw new ResponseStatusException(HttpStatus.CONFLICT,
-                    "A target for this category already starts on or after " + Dates.date(from));
+                    "A target for " + category.getName() + " already starts on or after " + Dates.date(from)
+                        + ". Pick a later start date to replace it.");
             }
             open.closeOn(from);
             targets.save(open);
@@ -92,6 +98,27 @@ public class TargetController {
         }
         target.setNote(request.note());
         return TargetView.of(targets.save(target));
+    }
+
+    /** A monthly amount per category from the last full months. Reads only: nothing is saved. */
+    @GetMapping("/proposal")
+    public BudgetProposalService.Proposal proposal(@RequestParam(defaultValue = "3") int months,
+                                                   @RequestParam(required = false) Long ledgerEntityId) {
+        return proposals.propose(currentUser.id(), months, ledgerEntityId);
+    }
+
+    /**
+     * Several targets at once, each by the rules of {@link #set}. All of them or none: a budget
+     * half saved is one nobody can tell from a finished one.
+     */
+    @PostMapping("/all")
+    @ResponseStatus(HttpStatus.CREATED)
+    @Transactional
+    public List<TargetView> setAll(@Valid @RequestBody SetTargets request) {
+        return request.targets().stream().map(this::set).toList();
+    }
+
+    public record SetTargets(@NotEmpty List<@Valid SetTarget> targets) {
     }
 
     public record TargetView(Long id, Long categoryId, Long ledgerEntityId, BigDecimal amount,

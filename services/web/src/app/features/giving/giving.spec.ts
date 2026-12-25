@@ -19,6 +19,20 @@ describe('GivingComponent', () => {
     { id: 2, name: 'Giving', kind: 'expense', parentId: null, active: true },
     { id: 3, name: 'Groceries', kind: 'expense', parentId: null, active: true },
   ];
+  /** Two full months and a part of one, which is in no total. */
+  const year = {
+    ledgerEntityId: null,
+    months: [
+      { month: '2026-09-01', complete: true, onRecord: false },
+      { month: '2026-10-01', complete: true, onRecord: true },
+      { month: '2026-11-01', complete: true, onRecord: true },
+      { month: '2026-12-01', complete: false, onRecord: true },
+    ],
+    categories: [
+      { categoryId: 1, name: 'Paycheck', kind: 'income', amounts: [0, 4000.1, 4000.2, 999] },
+      { categoryId: 2, name: 'Giving', kind: 'expense', amounts: [0, 150, 200, 75] },
+    ],
+  };
   const plan = {
     percent: 10,
     startsOn: '2027-01-01',
@@ -68,6 +82,7 @@ describe('GivingComponent', () => {
     component = fixture.componentInstance as unknown as Record<string, any>;
     backend = TestBed.inject(HttpTestingController);
     backend.expectOne('/api/v1/categories').flush(categories);
+    backend.expectOne((r) => r.url === '/api/v1/reports/over-time').flush(year);
   });
 
   afterEach(() => backend.verify());
@@ -83,7 +98,7 @@ describe('GivingComponent', () => {
 
     const body = text();
     expect(body).toContain('$12.70 short.');
-    expect(body).toContain('what was spent under Giving and its sub-categories');
+    expect(body).toContain('payments filed under Giving and its sub-categories');
     expect(body).toContain('$5,476.58');
     expect(body).toContain('$615.04');
     expect(body).toContain('Since the start');
@@ -93,8 +108,11 @@ describe('GivingComponent', () => {
     expect(body).toContain('Remove the plan');
     // The owner's word, everywhere but in the category, whose name is the person's own.
     expect(body).toContain('Tithed');
-    expect(body.replaceAll('under Giving', '').replaceAll('Giving is booked', 'x')).not.toMatch(
-      /giving|\bshare\b/i,
+    expect(
+      body.replaceAll(/under Giving|Giving (?=Also|<|$)/g, '').match(/giving/gi) ?? [],
+    ).toEqual(
+      // Once more: its checkbox, among the categories pay could be filed under.
+      ['Giving'],
     );
   });
 
@@ -103,7 +121,7 @@ describe('GivingComponent', () => {
     fixture.detectChanges();
 
     expect(text()).toContain('No tithing plan is set.');
-    expect(text()).toContain('Set a tithing plan');
+    expect(text()).toContain('Set up tithing in three steps');
     expect(text()).not.toContain('Month by month');
     expect(text()).not.toContain('$0.00');
     expect(text()).not.toContain('Remove the plan');
@@ -114,7 +132,7 @@ describe('GivingComponent', () => {
     fixture.detectChanges();
 
     expect(text()).toContain('Could not load the tithing plan.');
-    expect(text()).not.toContain('Set a tithing plan');
+    expect(text()).not.toContain('Set up tithing in three steps');
     expect(text()).not.toContain('No tithing plan is set.');
   });
 
@@ -213,7 +231,7 @@ describe('GivingComponent', () => {
     expect(text()).not.toContain('Taken out of investments');
     expect(text()).not.toContain('Nothing has been taken out');
     // The choice is offered, with what it means.
-    expect(text()).toContain('Count the gain when money is taken out of investments');
+    expect(text()).toContain('Also count money I take out of investments');
     expect(text()).toContain('a retirement account counts in full.');
   });
 
@@ -252,7 +270,7 @@ describe('GivingComponent', () => {
     // A control inside a form is wired up a tick after it is drawn.
     await fixture.whenStable();
     const box = (fixture.nativeElement as HTMLElement).querySelector<HTMLInputElement>(
-      'mat-checkbox input',
+      '.withdrawals-choice input',
     );
     box!.click();
     component['save']();
@@ -277,16 +295,154 @@ describe('GivingComponent', () => {
     expect(text()).not.toContain('Month by month');
   });
 
-  it('with no categories to choose from it says where to add them', () => {
+  const step = (n: number) =>
+    ((fixture.nativeElement as HTMLElement).querySelector(`[data-step="${n}"]`)?.textContent ?? '')
+      .replace(/\s+/g, ' ')
+      .trim();
+  const button = (label: string) =>
+    [...(fixture.nativeElement as HTMLElement).querySelectorAll('button')].find(
+      (b) => b.textContent?.trim() === label,
+    );
+  const readBack = () =>
+    ((fixture.nativeElement as HTMLElement).querySelector('.read-back')?.textContent ?? '').trim();
+
+  it('step 1 says what the percentage means, with the number as typed', () => {
     flushGiving(none);
     fixture.detectChanges();
-    expect(text()).not.toContain('there are none yet');
+    expect(step(1)).toContain('What share do you tithe, and from when?');
+    expect(step(1)).toContain('10% means $10 of every $100 that counts.');
+
+    component['percent'].set('12.5');
+    fixture.detectChanges();
+    expect(step(1)).toContain('12.5% means $12.50 of every $100 that counts.');
+    expect(step(1)).not.toContain('10% means');
+  });
+
+  it('starts on the first of next month until it is changed', () => {
+    flushGiving(none);
+    const next = new Date();
+    next.setDate(1);
+    next.setMonth(next.getMonth() + 1);
+    expect(component['startsOn']()).toBe(
+      `${next.getFullYear()}-${String(next.getMonth() + 1).padStart(2, '0')}-01`,
+    );
+  });
+
+  it('step 2 lists the income categories with what came in, over full months on record', async () => {
+    flushGiving(none);
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    expect(step(2)).toContain('Which money coming in counts?');
+    expect(step(2)).toContain('a paycheck usually counts');
+    // 4,000.10 + 4,000.20. Not the month under way, nor one nobody has records for.
+    expect(step(2)).toContain('Paycheck $8,000.30 in the 2 full months on record');
+    expect(step(2)).toContain('Pay that is filed somewhere else');
+    const list = (fixture.nativeElement as HTMLElement).querySelector('[data-step="2"] .choices')!;
+    expect(list.textContent).not.toContain('Groceries');
+
+    list.querySelector<HTMLInputElement>('input')!.click();
+    expect(component['incomeCategoryIds']()).toEqual([1]);
+    list.querySelector<HTMLInputElement>('input')!.click();
+    expect(component['incomeCategoryIds']()).toEqual([]);
+  });
+
+  it('step 3 says what the category is for, and what is already filed there', () => {
+    flushGiving(none);
+    fixture.detectChanges();
+    expect(step(3)).toContain('Where do you file the tithe when you pay it?');
+    expect(step(3)).toContain('you give that payment this category, and $200 counts as tithed');
+    expect(step(3)).not.toContain('was filed under');
+
+    component['givingCategoryId'].set(2);
+    fixture.detectChanges();
+    expect(step(3)).toContain('$350.00 was filed under Giving in the 2 full months on record.');
+  });
+
+  it('creates a category named Tithing only after asking, and picks it', () => {
+    flushGiving(none);
+    fixture.detectChanges();
+    button('None of these fit? Add a category named Tithing')!.click();
+    fixture.detectChanges();
+    expect(step(3)).toContain('This adds an expense category named Tithing to your list.');
+    backend.expectNone('/api/v1/categories');
+
+    button('Create Tithing')!.click();
+    const request = backend.expectOne({ method: 'POST', url: '/api/v1/categories' });
+    expect(request.request.body).toEqual({ name: 'Tithing', kind: 'expense' });
+    request.flush({ id: 8, name: 'Tithing', kind: 'expense', parentId: null, active: true });
+    fixture.detectChanges();
+    expect(component['givingCategoryId']()).toBe(8);
+    expect(step(3)).not.toContain('None of these fit?');
+    expect(step(3)).not.toContain('Create it?');
+  });
+
+  it('says why the category could not be created', () => {
+    flushGiving(none);
+    component['confirmingCategory'].set(true);
+    fixture.detectChanges();
+    expect(step(3)).not.toContain('Could not create the category.');
+    button('Create Tithing')!.click();
+    backend
+      .expectOne({ method: 'POST', url: '/api/v1/categories' })
+      .flush(null, { status: 500, statusText: 'Error' });
+    fixture.detectChanges();
+    expect(step(3)).toContain('Could not create the category.');
+    expect(component['givingCategoryId']()).toBeNull();
+  });
+
+  it('says what is still needed, then reads the plan back before it can be saved', () => {
+    flushGiving(none);
+    component['startsOn'].set('2027-01-01');
+    fixture.detectChanges();
+    expect(readBack()).toBe(
+      'Still needed: at least one kind of money coming in in step 2 and a category for the payments in step 3.',
+    );
+    expect(button('Start this tithing plan')!.disabled).toBe(true);
+
+    component['categories'].value.set([
+      ...categories,
+      { id: 4, name: 'Bonus', kind: 'income', parentId: null, active: true },
+      { id: 8, name: 'Tithing', kind: 'expense', parentId: null, active: true },
+    ]);
+    component['incomeCategoryIds'].set([1, 4]);
+    component['givingCategoryId'].set(8);
+    fixture.detectChanges();
+    expect(readBack()).toBe(
+      'From Jan 1, 2027: 10% of Paycheck and Bonus. Payments filed under Tithing count as tithed.',
+    );
+    expect(button('Start this tithing plan')!.disabled).toBe(false);
+
+    component['countWithdrawals'].set(true);
+    component['percent'].set('0');
+    fixture.detectChanges();
+    expect(readBack()).toBe('Still needed: a percentage above 0 and at most 100 in step 1.');
+    component['percent'].set('10');
+    fixture.detectChanges();
+    expect(readBack()).toContain('Growth taken out of investments counts too.');
+  });
+
+  it('with no income categories it says where to add one', () => {
+    flushGiving(none);
+    fixture.detectChanges();
+    expect(step(2)).not.toContain('There are no income categories yet.');
 
     component['categories'].value.set([]);
     fixture.detectChanges();
-    expect(text()).toContain('A plan needs a category for your pay and one for tithing');
+    expect(step(2)).toContain('There are no income categories yet.');
     expect(
       (fixture.nativeElement as HTMLElement).querySelector('a[href="/budget"]'),
     ).not.toBeNull();
+  });
+
+  it('works without the past totals, and says they could not be loaded', () => {
+    flushGiving(none);
+    component['past'].value.set(null);
+    component['past'].error.set('Could not load what came in under each category.');
+    fixture.detectChanges();
+    expect(step(2)).toContain('Could not load what came in under each category.');
+    expect(step(2)).toContain('Paycheck');
+    expect(step(2)).not.toContain('nothing in');
+    expect(step(2)).not.toContain('$0.00');
   });
 });

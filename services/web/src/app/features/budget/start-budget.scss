@@ -1,0 +1,86 @@
+.choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 12px;
+
+  mat-form-field {
+    width: min(240px, 100%);
+  }
+}
+
+.summary,
+.confirm {
+  margin: 12px 0;
+}
+
+.warn {
+  color: var(--app-warn);
+}
+
+h3 {
+  margin: 20px 0 0;
+  font: var(--mat-sys-title-small);
+}
+
+.small {
+  font: var(--mat-sys-body-small);
+}
+
+.rows {
+  max-width: 760px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+
+  li {
+    display: flex;
+    gap: 12px;
+    align-items: center;
+    justify-content: space-between;
+    padding: 8px 0;
+    border-bottom: 1px solid var(--mat-sys-outline-variant);
+  }
+}
+
+.what {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.name {
+  font-weight: 500;
+}
+
+// A month and its amount stay on one line; the list of them wraps between.
+.month {
+  display: inline-block;
+  margin-right: 8px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.box {
+  display: flex;
+  flex: 0 0 auto;
+  gap: 4px;
+  align-items: center;
+
+  input {
+    width: 96px;
+    padding: 8px;
+    font: inherit;
+    font-variant-numeric: tabular-nums;
+    text-align: right;
+    color: inherit;
+    background: var(--mat-sys-surface);
+    border: 1px solid var(--mat-sys-outline);
+    border-radius: 4px;
+  }
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
