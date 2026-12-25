@@ -17,6 +17,7 @@ import llc.feelingfroggy.finances.domain.Dates;
 import llc.feelingfroggy.finances.domain.DomainRuleViolation;
 import llc.feelingfroggy.finances.domain.Reminder;
 import llc.feelingfroggy.finances.repo.ReminderRepository;
+import llc.feelingfroggy.finances.service.HiddenFindings.Finding;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -37,7 +38,21 @@ public class DigestService {
     private static final Logger log = LoggerFactory.getLogger(DigestService.class);
     private static final int ANOMALY_DAYS = 30;
 
-    public record Item(String kind, String severity, String text, String link) {
+    /** @param key what it is about, without the figures in its sentence: the handle to hide it by */
+    public record Item(String kind, String severity, String text, String link, String key) {
+    }
+
+    /** An item the person has seen and hidden, and that is still the same finding. */
+    public record HiddenItem(String kind, String severity, String text, String link, String key, String note,
+                             String hiddenBy, Instant hiddenAt) {
+    }
+
+    /** An item with what it rests on, which decides how long hiding it lasts. */
+    private record Found(Item item, Finding finding) {
+
+        static Found of(String kind, String text, String link, Finding finding) {
+            return new Found(new Item(kind, finding.severity(), text, link, finding.key()), finding);
+        }
     }
 
     public record Preferences(boolean digestEnabled, LocalTime digestTime, int staleAfterDays,
@@ -56,9 +71,12 @@ public class DigestService {
     private final Clock clock;
     private final GivingService giving;
     private final RefreshService refresh;
+    private final HiddenFindings hiddenFindings;
 
     public DigestService(JdbcTemplate jdbc, ReminderRepository reminders, RecurringService recurring,
-                         Notifier notifier, Clock clock, GivingService giving, RefreshService refresh) {
+                         Notifier notifier, Clock clock, GivingService giving, RefreshService refresh,
+                         HiddenFindings hiddenFindings) {
+        this.hiddenFindings = hiddenFindings;
         this.giving = giving;
         this.refresh = refresh;
         this.jdbc = jdbc;
@@ -105,12 +123,55 @@ public class DigestService {
 
     // --- composing -------------------------------------------------------------------------
 
-    /** Everything that needs a look right now, worst first. */
+    /**
+     * Everything that needs a look right now, worst first, without what the person has seen and
+     * hidden. The dashboard, the MCP tool and the push all read this, so hiding a thing hides it
+     * in all three.
+     */
     public List<Item> compose(Long userId) {
+        var hidden = hiddenFindings.active(userId);
+        return find(userId).stream().filter(f -> !isHidden(hidden, f)).map(Found::item).toList();
+    }
+
+    /** What {@link #compose} left out. Something hidden that is no longer found is not here. */
+    public List<HiddenItem> hidden(Long userId) {
+        var hidden = hiddenFindings.active(userId);
+        return find(userId).stream().filter(f -> isHidden(hidden, f)).map(f -> {
+            Item i = f.item();
+            var h = hidden.get(i.key());
+            return new HiddenItem(i.kind(), i.severity(), i.text(), i.link(), i.key(), h.note(), h.hiddenBy(),
+                h.hiddenAt());
+        }).toList();
+    }
+
+    private static boolean isHidden(Map<String, HiddenFindings.Hiding> hidden, Found found) {
+        var h = hidden.get(found.finding().key());
+        return h != null && h.covers(found.finding());
+    }
+
+    /** "Seen, hide this", for a line of this list or an older one under Looks wrong on Cash flow. */
+    @Transactional
+    public void hide(Long userId, String key, String note, String by) {
+        var found = new ArrayList<>(find(userId));
+        recurring.report(userId, 7).anomalies().forEach(a -> found.add(anomaly(a)));
+        Found f = found.stream().filter(x -> x.item().key().equals(key)).findFirst()
+            .orElseThrow(() -> new DomainRuleViolation("That is no longer on the list, so there is nothing to hide."));
+        hiddenFindings.hide(userId, f.finding(), f.item().text(), note, by);
+    }
+
+    public void bringBack(Long userId, String key, String by) {
+        hiddenFindings.bringBack(userId, key, by);
+    }
+
+    /*
+     * Each kind below gives its finding a key and says, where it is made, what makes it a different
+     * one. A finding that has become more severe always comes back; see HiddenFindings.covers.
+     */
+    private List<Found> find(Long userId) {
         Preferences p = preferences(userId);
         LocalDate today = LocalDate.now(clock);
         Instant now = Instant.now(clock);
-        var items = new ArrayList<Item>();
+        var items = new ArrayList<Found>();
         items.addAll(mismatchedStatements(userId));
         items.addAll(troubledOrders(userId, now, p));
         items.addAll(dueReminders(userId, today));
@@ -119,20 +180,26 @@ public class DigestService {
         items.addAll(undeliveredAlerts(userId, now));
         items.addAll(strategiesInTrouble(userId));
         items.addAll(cashflow(userId));
-        refresh.reminder(userId).ifPresent(text -> items.add(new Item("refresh", "low", text, "/new-files")));
-        giving.shortfall(userId).ifPresent(text -> items.add(new Item("giving", "low", text, "/tithing")));
+        // Comes back when an account that was not due then is due now, or one was brought up to date
+        // and is due again. The same accounts a day later are the same finding.
+        refresh.reminder(userId).ifPresent(plan -> items.add(Found.of("refresh", plan.summary(), "/new-files",
+            Finding.of("refresh", "low", plan.accounts().stream().filter(RefreshService.AccountStatus::due)
+                .map(a -> a.accountId() + " since " + a.lastChecked()).toList()))));
+        // Comes back when another month has closed, or when it is short by over a tenth more.
+        giving.shortfall(userId).ifPresent(s -> items.add(Found.of("giving", s.text(), "/tithing",
+            Finding.sized("giving", "low", s.shortBy(), s.shortBy().movePointLeft(1), s.through()))));
         items.addAll(waitingForACategory(userId));
         return items;
     }
 
     /** The review queue's size: rows in none of the spend figures until someone decides. */
-    private List<Item> waitingForACategory(Long userId) {
-        int[] counts = jdbc.queryForObject("""
-            SELECT count(*), count(*) FILTER (WHERE set_aside) FROM transaction
+    private List<Found> waitingForACategory(Long userId) {
+        long[] counts = jdbc.queryForObject("""
+            SELECT count(*), count(*) FILTER (WHERE set_aside), COALESCE(max(id), 0) FROM transaction
             WHERE user_id = ? AND deleted_at IS NULL AND category_id IS NULL AND is_transfer = false
-            """, (rs, i) -> new int[] {rs.getInt(1), rs.getInt(2)}, userId);
-        int n = counts == null ? 0 : counts[0];
-        int aside = counts == null ? 0 : counts[1];
+            """, (rs, i) -> new long[] {rs.getLong(1), rs.getLong(2), rs.getLong(3)}, userId);
+        long n = counts == null ? 0 : counts[0];
+        long aside = counts == null ? 0 : counts[1];
         if (n == 0) {
             return List.of();
         }
@@ -140,44 +207,68 @@ public class DigestService {
         // that has not moved in a month does not hide the three rows that arrived yesterday.
         String text = (n == 1 ? "1 transaction needs a category" : n + " transactions need a category")
             + (aside == 0 ? "" : aside == n ? ", all set aside for later" : ", " + aside + " of them set aside for later");
-        return List.of(new Item("review", "low", text, "/import"));
+        // Comes back when a row newer than any of these is waiting: ids only go up, so the highest
+        // one waiting says so. The same rows, or fewer of them, are the same finding.
+        return List.of(Found.of("review", text, "/import",
+            Finding.sized("review", "low", BigDecimal.valueOf(counts[2]), BigDecimal.ZERO)));
     }
 
     /** What the ledger's rhythm says: a charge that stopped, a duplicate, a spike, the week ahead. */
-    private List<Item> cashflow(Long userId) {
-        var items = new ArrayList<Item>();
+    private List<Found> cashflow(Long userId) {
+        var items = new ArrayList<Found>();
         RecurringService.Report report = recurring.report(userId, 7);
         // An anomaly is something to act on while it can still be disputed. One from last spring is
         // history: it stays on the Cashflow screen and leaves this list.
         LocalDate recent = LocalDate.now(clock).minusDays(ANOMALY_DAYS);
         for (var a : report.anomalies()) {
             if (!a.date().isBefore(recent)) {
-                items.add(new Item(a.kind(), a.severity(), a.text(), "/cashflow"));
+                items.add(anomaly(a));
             }
         }
         for (var s : report.series()) {
             if ("missing".equals(s.status())) {
-                items.add(new Item("missing_charge", "medium", s.label() + " (" + dollars(s.typicalAmount()) + " "
+                // Comes back when it has been seen again and then goes missing again.
+                items.add(Found.of("missing_charge", s.label() + " (" + dollars(s.typicalAmount()) + " "
                     + s.cadence() + ") has not appeared since " + Dates.date(s.lastDate()) + "; expected around "
-                    + Dates.date(s.nextExpected()), "/cashflow"));
+                    + Dates.date(s.nextExpected()), "/cashflow",
+                    Finding.of("missing_charge:" + s.key(), "medium", s.lastDate())));
             }
         }
         if (report.runwayWeeks() != null && report.runwayWeeks().compareTo(new BigDecimal("4")) < 0) {
-            items.add(new Item("runway", report.runwayWeeks().compareTo(new BigDecimal("2")) < 0 ? "high" : "medium",
-                "Cash on hand (" + dollars(report.liquidCash()) + ") covers about " + report.runwayWeeks().toPlainString()
-                    + " weeks of recurring charges at " + dollars(report.monthlyRecurringOut()) + " a month", "/cashflow"));
+            // Comes back when there is a week less of it, when it falls under two weeks (which makes it
+            // high), or when a new month begins: being short of cash is worth hearing about again.
+            // Size is weeks short of the four that are enough, so that larger is worse.
+            items.add(Found.of("runway", "Cash on hand (" + dollars(report.liquidCash()) + ") covers about " + report.runwayWeeks().toPlainString()
+                    + " weeks of recurring charges at " + dollars(report.monthlyRecurringOut()) + " a month", "/cashflow",
+                Finding.sized("runway", report.runwayWeeks().compareTo(new BigDecimal("2")) < 0 ? "high" : "medium",
+                    new BigDecimal("4").subtract(report.runwayWeeks()), BigDecimal.ONE,
+                    LocalDate.now(clock).withDayOfMonth(1))));
         }
         if (!report.upcoming().isEmpty()) {
             long debits = report.upcoming().stream().filter(e -> "debit".equals(e.direction())).count();
             if (debits > 0) {
-                items.add(new Item("upcoming", "low", debits + " recurring charge" + (debits == 1 ? "" : "s")
-                    + " expected in the next 7 days, about " + dollars(report.expectedOut()), "/cashflow"));
+                // Comes back when a charge that was not among these comes within the week. Their total
+                // moves as they are paid, and that is the same week.
+                var due = report.series().stream()
+                    .filter(s -> "debit".equals(s.direction())
+                        && ("upcoming".equals(s.status()) || "on track".equals(s.status()))
+                        && !s.nextExpected().isAfter(LocalDate.now(clock).plusDays(7)))
+                    .map(s -> s.key() + " on " + s.nextExpected()).toList();
+                items.add(Found.of("upcoming", debits + " recurring charge" + (debits == 1 ? "" : "s")
+                    + " expected in the next 7 days, about " + dollars(report.expectedOut()), "/cashflow",
+                    Finding.of("upcoming", "low", due)));
             }
         }
         return items;
     }
 
-    private List<Item> mismatchedStatements(Long userId) {
+    /** The same rows for the same money; RecurringService.Anomaly.finding says so. */
+    private static Found anomaly(RecurringService.Anomaly a) {
+        return Found.of(a.kind(), a.text(), "/cashflow", a.finding());
+    }
+
+    /** Comes back when the difference is any other amount: every cent of it is a row not found. */
+    private List<Found> mismatchedStatements(Long userId) {
         return jdbc.query("""
             SELECT r.statement_id, a.name, r.period_end, r.difference
             FROM v_statement_reconciliation r JOIN account a ON a.id = r.account_id
@@ -185,15 +276,17 @@ public class DigestService {
               AND r.reconciled_at IS NULL
             ORDER BY r.period_end DESC
             """,
-            (rs, i) -> new Item("reconciliation", "high",
+            (rs, i) -> Found.of("reconciliation",
                 rs.getString("name") + ": the statement ending " + Dates.date(rs.getObject("period_end", LocalDate.class))
                     + " disagrees with the ledger by " + dollars(rs.getBigDecimal("difference")),
-                "/dashboard"),
+                "/dashboard", Finding.of("reconciliation:" + rs.getLong("statement_id"), "high",
+                    rs.getBigDecimal("difference").stripTrailingZeros().toPlainString())),
             userId);
     }
 
-    private List<Item> troubledOrders(Long userId, Instant now, Preferences p) {
-        var items = new ArrayList<Item>();
+    /** Comes back when the order's status changes. The hours a draft has waited are the same wait. */
+    private List<Found> troubledOrders(Long userId, Instant now, Preferences p) {
+        var items = new ArrayList<Found>();
         Timestamp waitedSince = Timestamp.from(now.minus(Duration.ofHours(p.draftWaitHours())));
         items.addAll(jdbc.query("""
             SELECT o.id, o.status, o.side, o.quantity, s.symbol, o.venue, o.created_at, o.confirmed_at, o.last_error
@@ -218,35 +311,47 @@ public class DigestService {
                     text = "Order #" + rs.getLong("id") + " (" + what + ") was " + status
                         + (rs.getString("last_error") == null ? "" : ": " + rs.getString("last_error"));
                 }
-                return new Item("order", "draft".equals(status) ? "medium" : "high", text, "/markets");
+                return Found.of("order", text, "/markets",
+                    Finding.of("order:" + rs.getLong("id"), "draft".equals(status) ? "medium" : "high", status));
             },
             userId, waitedSince, waitedSince, Timestamp.from(now.minus(Duration.ofHours(24)))));
         return items;
     }
 
-    private List<Item> dueReminders(Long userId, LocalDate today) {
-        var items = new ArrayList<Item>();
+    /**
+     * Comes back when it becomes overdue (which makes it high), or for its next occurrence. The days
+     * left until it, or since, are the same reminder.
+     */
+    private List<Found> dueReminders(Long userId, LocalDate today) {
+        var items = new ArrayList<Found>();
         for (Reminder r : reminders.findByUserIdAndActiveTrueOrderByDueOnAsc(userId)) {
             if (r.isDue(today)) {
-                items.add(new Item("reminder", r.getDueOn().isBefore(today) ? "high" : "medium",
-                    r.describe(today), "/dashboard"));
+                items.add(Found.of("reminder", r.describe(today), "/dashboard", Finding.of("reminder:" + r.getId(),
+                    r.getDueOn().isBefore(today) ? "high" : "medium", r.getDueOn())));
             }
         }
         return items;
     }
 
-    private List<Item> overBudget(Long userId, LocalDate today) {
+    /**
+     * Comes back in a new month, when the target is changed, or when it is over by a further quarter
+     * of the target. One more small purchase in a month already over is the same finding.
+     */
+    private List<Found> overBudget(Long userId, LocalDate today) {
         return jdbc.query("""
-            SELECT category_name, net_amount, target_amount, remaining
+            SELECT ledger_entity_id, category_id, month, category_name, net_amount, target_amount, remaining
             FROM v_spend_vs_target
             WHERE user_id = ? AND month = date_trunc('month', ?::date) AND category_kind = 'expense'
               AND remaining IS NOT NULL AND remaining < 0
             ORDER BY remaining
             """,
-            (rs, i) -> new Item("budget", "medium",
+            (rs, i) -> Found.of("budget",
                 rs.getString("category_name") + " is " + dollars(rs.getBigDecimal("remaining").negate())
                     + " over its " + dollars(rs.getBigDecimal("target_amount")) + " target this month",
-                "/budget"),
+                "/budget", Finding.sized("budget:" + rs.getLong("ledger_entity_id") + ":" + rs.getLong("category_id"),
+                    "medium", rs.getBigDecimal("remaining").negate(),
+                    rs.getBigDecimal("target_amount").multiply(new BigDecimal("0.25")),
+                    rs.getObject("month", LocalDate.class), rs.getBigDecimal("target_amount"))),
             userId, today);
     }
 
@@ -254,10 +359,13 @@ public class DigestService {
      * An account nothing has been brought in for in a long while. A file imported yesterday counts
      * even when it held nothing new: a savings account with no activity since September, loaded
      * yesterday, was reported as 113 days stale because only its last statement date was read.
+     *
+     * <p>Comes back when something was brought in and it has gone stale again. More days of the same
+     * silence are the same finding, so an account that is finished with stays hidden.
      */
-    private List<Item> staleAccounts(Long userId, LocalDate today, Preferences p) {
+    private List<Found> staleAccounts(Long userId, LocalDate today, Preferences p) {
         return jdbc.query("""
-            SELECT a.name,
+            SELECT a.id, a.name,
                    GREATEST((SELECT max(period_end) FROM statement s WHERE s.account_id = a.id),
                             (SELECT max(as_of) FROM holding h WHERE h.account_id = a.id),
                             (SELECT max((b.completed_at AT TIME ZONE ?)::date) FROM import_batch b
@@ -277,33 +385,38 @@ public class DigestService {
                 if (days < p.staleAfterDays()) {
                     return null;
                 }
-                return new Item("stale", "low", rs.getString("name") + ": nothing imported since "
-                    + Dates.date(lastSeen) + " (" + days + " days)", "/import");
+                return Found.of("stale", rs.getString("name") + ": nothing imported since "
+                    + Dates.date(lastSeen) + " (" + days + " days)", "/import",
+                    Finding.of("stale:" + rs.getLong("id"), "low", lastSeen));
             },
             clock.getZone().getId(), clock.getZone().getId(), userId)
             .stream().filter(java.util.Objects::nonNull).toList();
     }
 
-    private List<Item> undeliveredAlerts(Long userId, Instant now) {
-        Integer count = jdbc.queryForObject("""
-            SELECT count(*) FROM alert_event WHERE user_id = ? AND delivered = false AND fired_at > ?
-            """, Integer.class, userId, Timestamp.from(now.minus(Duration.ofHours(24))));
-        if (count == null || count == 0) {
+    /** Comes back when another alert could not be delivered. */
+    private List<Found> undeliveredAlerts(Long userId, Instant now) {
+        List<String> events = jdbc.queryForList("""
+            SELECT id::text FROM alert_event WHERE user_id = ? AND delivered = false AND fired_at > ?
+            """, String.class, userId, Timestamp.from(now.minus(Duration.ofHours(24))));
+        int count = events.size();
+        if (count == 0) {
             return List.of();
         }
-        return List.of(new Item("alerts", "low",
+        return List.of(Found.of("alerts",
             count + " price alert" + (count == 1 ? "" : "s") + " fired in the last day but could not be delivered",
-            "/markets"));
+            "/markets", Finding.of("alerts", "low", events)));
     }
 
-    private List<Item> strategiesInTrouble(Long userId) {
+    /** Comes back when it cannot be evaluated for another reason. */
+    private List<Found> strategiesInTrouble(Long userId) {
         return jdbc.query("""
-            SELECT name, last_evaluation FROM strategy
+            SELECT id, name, last_evaluation FROM strategy
             WHERE user_id = ? AND active AND last_evaluation LIKE 'could not evaluate%'
             ORDER BY name
             """,
-            (rs, i) -> new Item("strategy", "medium",
-                "Strategy \"" + rs.getString("name") + "\" " + rs.getString("last_evaluation"), "/strategies"),
+            (rs, i) -> Found.of("strategy",
+                "Strategy \"" + rs.getString("name") + "\" " + rs.getString("last_evaluation"), "/strategies",
+                Finding.of("strategy:" + rs.getLong("id"), "medium", rs.getString("last_evaluation"))),
             userId);
     }
 

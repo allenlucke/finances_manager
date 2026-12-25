@@ -26,6 +26,9 @@ import {
 } from '../../core/models';
 import { amountClass, money, shortDate, shortMoment } from '../../core/money';
 
+const REVIEW_FIRST = 10;
+const BATCHES_FIRST = 5;
+
 /**
  * Statement import, positions import, and the queue of rows the importer could not categorize.
  *
@@ -78,6 +81,29 @@ export class ImportComponent {
   protected readonly suggesting = signal(false);
   protected readonly reviewTotal = computed(() => this.reviewPage.value()?.totalElements ?? 0);
   protected readonly asideCount = computed(() => this.review().filter((r) => r.setAside).length);
+
+  /**
+   * Both lists open on their first few rows. Each says how many there are and how many are out of
+   * sight, so a short list is never mistaken for a short history.
+   */
+  protected readonly allReview = signal(false);
+  protected readonly allBatches = signal(false);
+  protected readonly shownReview = computed(() =>
+    this.allReview() ? this.review() : this.review().slice(0, REVIEW_FIRST),
+  );
+  protected readonly moreReview = computed(() => Math.max(0, this.review().length - REVIEW_FIRST));
+  /** Newest first, as the server sends them. */
+  protected readonly shownBatches = computed(() => {
+    const all = this.batches.value() ?? [];
+    return this.allBatches() ? all : all.slice(0, BATCHES_FIRST);
+  });
+  private readonly olderBatches = computed(() => (this.batches.value() ?? []).slice(BATCHES_FIRST));
+  protected readonly moreBatches = computed(() => this.olderBatches().length);
+  protected readonly olderFailed = computed(
+    () => this.olderBatches().filter((b) => b.status === 'failed').length,
+  );
+  protected readonly reviewFirst = REVIEW_FIRST;
+  protected readonly batchesFirst = BATCHES_FIRST;
 
   protected readonly linking = signal(false);
   protected readonly file = signal<File | null>(null);

@@ -5,6 +5,7 @@ import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatIconModule } from '@angular/material/icon';
 import { MatSelectModule } from '@angular/material/select';
 import { MatTableModule } from '@angular/material/table';
+import { MatTooltipModule } from '@angular/material/tooltip';
 import { RouterLink } from '@angular/router';
 import { ApiClient } from '../../core/api';
 import { allBooksLabel, booksLabel } from '../../core/books';
@@ -49,6 +50,7 @@ const BASE = 136;
     MatFormFieldModule,
     MatSelectModule,
     MatIconModule,
+    MatTooltipModule,
   ],
   templateUrl: './trends.html',
   styleUrl: './trends.scss',
@@ -58,10 +60,10 @@ export class TrendsComponent {
 
   protected readonly entities = new LoadState<LedgerEntity[]>('Could not load the sets of books.');
   protected readonly report = new LoadState<OverTime>('Could not load money over time.');
-  protected readonly span = signal(12);
+  protected readonly span = signal<number | 'all'>(12);
   protected readonly entityId = signal<number | null>(null);
   protected readonly categoryId = signal<number | null>(null);
-  protected readonly spans = [6, 12, 24];
+  protected readonly spans: (number | 'all')[] = [6, 12, 24, 'all'];
   protected readonly money = money;
   protected readonly counted = counted;
   protected readonly booksLabel = booksLabel;
@@ -95,14 +97,16 @@ export class TrendsComponent {
   protected readonly bars = computed<Bars[]>(() => {
     const months = this.recorded();
     const peak = this.peak();
-    const everyOther = months.length > 13;
+    // Past a year or so, names for every month collide and say nothing about which year. Then it is
+    // one name a quarter, with the year in place of January, and the newest month.
+    const long = months.length > 13;
     return months.map((m, i) => {
       const x = i * SLOT + (SLOT - 2 * BAR - GAP) / 2;
       const name = monthLabel(m.month);
       const soFar = m.complete ? '' : ' so far';
       return {
         month: m.month,
-        label: everyOther && (months.length - 1 - i) % 2 === 1 ? '' : name.slice(0, 3),
+        label: long ? sparseLabel(m.month, name, i === months.length - 1) : name.slice(0, 3),
         x: i * SLOT + SLOT / 2,
         income: bar(x, m.income, peak),
         spending: bar(x + BAR + GAP, m.spending, peak),
@@ -151,7 +155,7 @@ export class TrendsComponent {
     });
   }
 
-  protected setSpan(span: number): void {
+  protected setSpan(span: number | 'all'): void {
     this.span.set(span);
     this.reload();
   }
@@ -176,6 +180,12 @@ export class TrendsComponent {
       }
     });
   }
+}
+
+function sparseLabel(iso: string, name: string, newest: boolean): string {
+  const month = Number(iso.slice(5, 7));
+  if (month === 1) return iso.slice(0, 4);
+  return newest || month % 3 === 1 ? name.slice(0, 3) : '';
 }
 
 /** A bar growing from the baseline: square at the bottom, 4px rounded at the top. */

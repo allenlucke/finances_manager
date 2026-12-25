@@ -6,7 +6,7 @@
         <mat-label>Months</mat-label>
         <mat-select [ngModel]="span()" (ngModelChange)="setSpan($event)">
           @for (s of spans; track s) {
-            <mat-option [value]="s">{{ s }}</mat-option>
+            <mat-option [value]="s">{{ s === 'all' ? 'All' : s }}</mat-option>
           }
         </mat-select>
       </mat-form-field>
@@ -68,6 +68,10 @@
     <mat-card>
       <mat-card-header>
         <mat-card-title><h2 class="card-title">Month by month</h2></mat-card-title>
+        <mat-card-subtitle
+          >What came in, what went out and what was left, a month at a time. Pick how far back
+          above.</mat-card-subtitle
+        >
       </mat-card-header>
       <mat-card-content>
         @if (peak() > 0) {
@@ -83,6 +87,7 @@
                 [attr.width]="chartWidth()"
                 [attr.height]="chartHeight"
                 [style.max-width.px]="chartWidth() * 1.8"
+                [style.min-width.px]="chartWidth()"
                 role="img"
                 aria-labelledby="trend-chart-title"
               >
@@ -159,7 +164,15 @@
                 </td>
               </ng-container>
               <ng-container matColumnDef="kept">
-                <th mat-header-cell *matHeaderCellDef class="amount">Kept</th>
+                <th
+                  mat-header-cell
+                  *matHeaderCellDef
+                  class="amount"
+                  tabindex="0"
+                  matTooltip="What came in less what went out"
+                >
+                  Kept
+                </th>
                 <td mat-cell *matCellDef="let row" class="amount">{{ money(row.kept) }}</td>
                 <td mat-footer-cell *matFooterCellDef class="amount">
                   <strong>{{ money(r.averageKept) }}</strong>
@@ -177,6 +190,9 @@
     <mat-card class="one">
       <mat-card-header>
         <mat-card-title><h2 class="card-title">One category over time</h2></mat-card-title>
+        <mat-card-subtitle
+          >Pick a category to see whether it is growing or shrinking.</mat-card-subtitle
+        >
       </mat-card-header>
       <mat-card-content>
         @if (r.categories.length === 0) {

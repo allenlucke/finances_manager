@@ -779,7 +779,18 @@ export interface DigestItem {
   /** A sentence with the number in it. The push and the dashboard show the same one. */
   text: string;
   link: string;
+  /** What it is about, without the figures: the handle to hide it by. */
+  key: string;
 }
+
+/** A person's "seen, hide this", for as long as it is the same finding. */
+export interface HiddenAnswer {
+  note: string | null;
+  hiddenBy: 'person' | 'assistant';
+  hiddenAt: string;
+}
+
+export interface HiddenItem extends DigestItem, HiddenAnswer {}
 
 export interface DigestRun {
   id: number;
@@ -859,7 +870,22 @@ export interface WorkedHistory {
   notes: string[];
 }
 
-export type RecurringStatus = 'upcoming' | 'on track' | 'missing' | 'ended';
+export type RecurringStatus = 'upcoming' | 'on track' | 'missing' | 'ended' | 'ended as expected';
+
+/** What was said about a series that will stop: so many more, or nothing after a day. */
+export interface RecurringEnding {
+  expectMore: number | null;
+  nothingAfter: string | null;
+  countedFrom: string;
+  /** How many have come since it was said. */
+  seenSince: number;
+  /** How many are still expected; null when a day was given. */
+  left: number | null;
+  /** It came again after it should have stopped, so it is forecast as usual. */
+  keptGoing: boolean;
+  saidBy: 'person' | 'assistant';
+  saidAt: string;
+}
 
 /** A recurring charge found in the ledger, with its evidence. */
 export interface RecurringSeries {
@@ -875,6 +901,8 @@ export interface RecurringSeries {
   nextExpected: string | null;
   occurrences: number;
   status: RecurringStatus;
+  /** Null until somebody says it is ending. */
+  ending: RecurringEnding | null;
 }
 
 export interface ExpectedCharge {
@@ -890,6 +918,10 @@ export interface CashflowAnomaly {
   severity: 'high' | 'medium' | 'low';
   text: string;
   date: string;
+  key: string;
+  amount: number;
+  /** Null unless it was seen and hidden. */
+  hidden: HiddenAnswer | null;
 }
 
 export interface CashflowReport {

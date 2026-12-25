@@ -270,6 +270,13 @@ own, and is not part of the compose stack — Claude Code launches it.
   push all call it, so a new kind of item is added once and they can never disagree. Items are
   sentences with the number in them and a link. A run is recorded whether or not it was delivered.
   `DigestTest` pins the sentences.
+- **Hidden means hidden while it is the same finding.** (V29) An item's key is its kind and its
+  subject, never its sentence. `HiddenFindings.covers` is the one rule: a new fact, a higher severity,
+  or worse by more than its slack brings it back. `DigestService` says per kind what those are, so a
+  new kind of item must say it too. Hiding again or bringing back ends a row and never deletes it.
+- **A series said to be ending is never missing once it has run out.** (V29) It is forecast for what is
+  still expected and then "ended as expected". One missed with another still to come is news, and one
+  that comes after its end is forecast as usual again. `CashflowTest` works it by hand.
 - **A backtest is a claim, and a strategy proposes.** (D-19) The backtester fills on the next
   bar's open, charges slippage and commission, sizes in whole shares, computes buy and hold over
   the same bars with the same costs, holds the last part of the period out of sample, and returns

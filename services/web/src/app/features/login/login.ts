@@ -16,6 +16,7 @@ import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatIconModule } from '@angular/material/icon';
 import { MatInputModule } from '@angular/material/input';
 import { MatProgressBarModule } from '@angular/material/progress-bar';
+import { MatTooltipModule } from '@angular/material/tooltip';
 import { ApiClient } from '../../core/api';
 import { Auth } from '../../core/auth';
 import { Passkeys, passkeyFailureMessage } from '../../core/passkeys';
@@ -37,6 +38,7 @@ import { offerToSaveCredentials } from '../../core/passwords';
     MatInputModule,
     MatButtonModule,
     MatIconModule,
+    MatTooltipModule,
     MatProgressBarModule,
   ],
   templateUrl: './login.html',

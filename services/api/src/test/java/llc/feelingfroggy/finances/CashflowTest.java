@@ -257,4 +257,160 @@ class CashflowTest extends PostgresIntegrationTest {
         assertThat(never.status()).isEqualTo(404);
         assertThat(never.body()).contains("No net worth was recorded on");
     }
+
+    /** A payment every two weeks, the last ten days ago: the next are due in 4, 18, 32, 46 and 60 days. */
+    private void fortnightlyPay() {
+        for (int n = 5; n >= 0; n--) {
+            credit(today.minusDays(10 + 14L * n), "500.00");
+        }
+    }
+
+    private void credit(LocalDate on, String amount) {
+        var r = api.postJson("/api/v1/transactions", Map.of("accountId", checking, "transactionDate", on.toString(),
+            "amount", amount, "direction", "credit", "description", "EXAMPLE STAFFING PAYROLL"));
+        assertThat(r.status()).as(r.body()).isEqualTo(201);
+    }
+
+    private tools.jackson.databind.JsonNode report(int days) {
+        return api.get("/api/v1/cashflow?days=" + days).json();
+    }
+
+    private static String dates(tools.jackson.databind.JsonNode report) {
+        var found = new java.util.ArrayList<String>();
+        report.get("upcoming").forEach(e -> found.add(e.get("date").asText()));
+        return String.join(" ", found);
+    }
+
+    private static BigDecimal in(tools.jackson.databind.JsonNode report) {
+        return new BigDecimal(report.get("expectedIn").asText());
+    }
+
+    private void ending(Map<String, Object> said) {
+        var r = api.putJson("/api/v1/cashflow/ending", said);
+        assertThat(r.status()).as(r.body()).isEqualTo(200);
+    }
+
+    @Test
+    @DisplayName("a series said to have two more is forecast twice, counts down as they come, and ends without being missing")
+    void endingAfterSoMany() {
+        fortnightlyPay();
+        var usual = report(60);
+        String key = usual.get("series").get(0).get("key").asText();
+        // Five in sixty days: 5 x 500.
+        assertThat(in(usual)).isEqualByComparingTo("2500.00");
+        assertThat(usual.get("series").get(0).get("ending").isNull()).isTrue();
+
+        ending(Map.of("key", key, "ending", true, "expectMore", 2, "saidBy", "assistant"));
+        var two = report(60);
+        assertThat(in(two)).isEqualByComparingTo("1000.00");
+        assertThat(dates(two)).isEqualTo(today.plusDays(4) + " " + today.plusDays(18));
+        var said = two.get("series").get(0).get("ending");
+        assertThat(two.get("series").get(0).get("status").asText()).isEqualTo("upcoming");
+        assertThat(said.get("left").asInt()).isEqualTo(2);
+        assertThat(said.get("countedFrom").asText()).isEqualTo(today.minusDays(10).toString());
+        assertThat(said.get("saidBy").asText()).isEqualTo("assistant");
+        assertThat(said.get("saidAt").asText()).isNotBlank();
+
+        // One comes, five days early. One is left, two weeks after it: 500.
+        credit(today.minusDays(1), "500.00");
+        var one = report(60);
+        assertThat(one.get("series").get(0).get("ending").get("left").asInt()).isEqualTo(1);
+        assertThat(in(one)).isEqualByComparingTo("500.00");
+        assertThat(dates(one)).isEqualTo(today.plusDays(13).toString());
+
+        // The other comes. Nothing more is expected, and that is not news.
+        credit(today, "500.00");
+        var done = report(60);
+        assertThat(done.get("series").get(0).get("status").asText()).isEqualTo("ended as expected");
+        assertThat(in(done)).isEqualByComparingTo("0.00");
+        assertThat(done.get("upcoming")).isEmpty();
+        assertThat(api.get("/api/v1/digest/preview").json().toString()).doesNotContain("has not appeared");
+
+        // Taken back, it is forecast without a stop: due in 14, 28, 42 and 56 days, 4 x 500.
+        ending(Map.of("key", key, "ending", false));
+        assertThat(in(report(60))).isEqualByComparingTo("2000.00");
+        assertThat(api.putJson("/api/v1/cashflow/ending", Map.of("key", key, "ending", false)).body())
+            .contains("Nobody has said that one is ending.");
+    }
+
+    @Test
+    @DisplayName("nothing after a day counts that day in; one that comes after its end is forecast as usual again")
+    void endingAfterADay() {
+        fortnightlyPay();
+        String key = report(60).get("series").get(0).get("key").asText();
+
+        ending(Map.of("key", key, "ending", true, "nothingAfter", today.plusDays(32).toString()));
+        assertThat(in(report(60))).isEqualByComparingTo("1500.00");
+        ending(Map.of("key", key, "ending", true, "nothingAfter", today.plusDays(31).toString()));
+        assertThat(in(report(60))).isEqualByComparingTo("1000.00");
+        ending(Map.of("key", key, "ending", true, "nothingAfter", today.toString()));
+        assertThat(report(60).get("series").get(0).get("status").asText()).isEqualTo("ended as expected");
+
+        // Said to be over, and it came again: the word no longer fits what is happening.
+        ending(Map.of("key", key, "ending", true, "expectMore", 0));
+        assertThat(in(report(60))).isEqualByComparingTo("0.00");
+        credit(today, "500.00");
+        var again = report(60);
+        assertThat(again.get("series").get(0).get("ending").get("keptGoing").asBoolean()).isTrue();
+        assertThat(again.get("series").get(0).get("status").asText()).isIn("upcoming", "on track");
+        assertThat(in(again)).isEqualByComparingTo("2000.00");
+
+        // What cannot be meant is refused with a sentence.
+        var both = api.putJson("/api/v1/cashflow/ending", Map.of("key", key, "ending", true, "expectMore", 1,
+            "nothingAfter", today.toString()));
+        assertThat(both.status()).isEqualTo(422);
+        assertThat(both.body()).contains("not both");
+        assertThat(api.putJson("/api/v1/cashflow/ending", Map.of("key", key, "ending", true, "nothingAfter",
+            today.minusDays(1).toString())).body()).contains("was last seen on " + today.format(SAID));
+        assertThat(api.putJson("/api/v1/cashflow/ending", Map.of("key", "no such", "ending", true, "expectMore", 1)).body())
+            .contains("not one of the recurring series");
+    }
+
+    @Test
+    @DisplayName("the last one expected not coming is an end, and a miss with more still to come is news")
+    void endingThatNeverCame() {
+        // Last seen 45 days ago, so one due date has gone by and the next is still ahead.
+        LocalDate gym = today.minusDays(45);
+        for (int m = 4; m >= 0; m--) {
+            debit(gym.minusMonths(m), "40.00", "PLANET FITNESS CLUB 0412");
+        }
+        String key = report(30).get("series").get(0).get("key").asText();
+        assertThat(api.get("/api/v1/digest/preview").json().toString()).contains("has not appeared since");
+
+        ending(Map.of("key", key, "ending", true, "expectMore", 1));
+        assertThat(report(30).get("series").get(0).get("status").asText()).isEqualTo("ended as expected");
+        assertThat(api.get("/api/v1/digest/preview").json().toString()).doesNotContain("PLANET FITNESS");
+
+        ending(Map.of("key", key, "ending", true, "expectMore", 3));
+        assertThat(report(30).get("series").get(0).get("status").asText()).isEqualTo("missing");
+        assertThat(api.get("/api/v1/digest/preview").json().toString()).contains("has not appeared since");
+
+        ending(Map.of("key", key, "ending", false));
+        assertThat(report(30).get("series").get(0).get("status").asText()).isEqualTo("missing");
+    }
+
+    @Test
+    @DisplayName("a line under Looks wrong can be hidden, stays marked there, and leaves the list")
+    void hidingAnAnomaly() {
+        debit(today.minusDays(2), "6.25", "CORNER COFFEE 118");
+        debit(today.minusDays(1), "6.25", "CORNER COFFEE 118");
+        // Too old for the needs-a-look list, and still under Looks wrong.
+        debit(today.minusDays(91), "8.00", "OLD BAKERY");
+        debit(today.minusDays(90), "8.00", "OLD BAKERY");
+        for (var a : report(30).get("anomalies")) {
+            assertThat(a.get("hidden").isNull()).isTrue();
+            var r = api.putJson("/api/v1/digest/hidden", Map.of("key", a.get("key").asText(), "hidden", true,
+                "note", "Two cups"));
+            assertThat(r.status()).as(r.body()).isEqualTo(200);
+        }
+
+        var anomalies = report(30).get("anomalies");
+        assertThat(anomalies).hasSize(2);
+        assertThat(anomalies).allSatisfy(a -> {
+            assertThat(a.get("hidden").get("note").asText()).isEqualTo("Two cups");
+            assertThat(a.get("hidden").get("hiddenBy").asText()).isEqualTo("person");
+        });
+        assertThat(api.get("/api/v1/digest/preview").json().toString()).doesNotContain("Possible duplicate");
+        assertThat(api.get("/api/v1/digest/hidden").json()).hasSize(1);
+    }
 }

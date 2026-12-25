@@ -18,6 +18,7 @@ import {
   DigestItem,
   DigestRun,
   DigestSettings,
+  HiddenItem,
   GivingReport,
   RefreshPlan,
   HoldingAtMarket,
@@ -592,6 +593,16 @@ export class ApiClient {
     return this.http.get<DigestItem[]>(`${this.base}/digest/preview`);
   }
 
+  /** What was found, seen and hidden, and is still the same finding. */
+  hiddenItems(): Observable<HiddenItem[]> {
+    return this.http.get<HiddenItem[]>(`${this.base}/digest/hidden`);
+  }
+
+  /** "Seen, hide this", or bring it back. */
+  setHidden(key: string, hidden: boolean, note: string | null): Observable<HiddenItem[]> {
+    return this.http.put<HiddenItem[]>(`${this.base}/digest/hidden`, { key, hidden, note });
+  }
+
   sendDigest(): Observable<DigestRun> {
     return this.http.post<DigestRun>(`${this.base}/digest/send`, {});
   }
@@ -637,6 +648,18 @@ export class ApiClient {
     return this.http.put<CashflowReport>(`${this.base}/cashflow/mute`, { key, label, muted });
   }
 
+  /** "This one is ending", or null to take that back. Returns the refreshed report. */
+  setEnding(
+    key: string,
+    said: { expectMore: number } | { nothingAfter: string } | null,
+  ): Observable<CashflowReport> {
+    return this.http.put<CashflowReport>(`${this.base}/cashflow/ending`, {
+      key,
+      ending: said !== null,
+      ...said,
+    });
+  }
+
   workedNetWorthHistory(): Observable<WorkedHistory> {
     return this.http.get<WorkedHistory>(`${this.base}/reports/net-worth/worked-history`);
   }
@@ -661,9 +684,13 @@ export class ApiClient {
     return this.http.get<YearReview>(`${this.base}/reports/year`, { params });
   }
 
-  /** The last `months` full months and the one under way, for one set of books or all. */
-  overTime(months: number, ledgerEntityId: number | null): Observable<OverTime> {
-    let params = new HttpParams().set('months', months);
+  /**
+   * The last `months` full months and the one under way, or every month on record, for one set of
+   * books or all.
+   */
+  overTime(months: number | 'all', ledgerEntityId: number | null): Observable<OverTime> {
+    let params =
+      months === 'all' ? new HttpParams().set('all', true) : new HttpParams().set('months', months);
     if (ledgerEntityId !== null) params = params.set('ledgerEntityId', ledgerEntityId);
     return this.http.get<OverTime>(`${this.base}/reports/over-time`, { params });
   }

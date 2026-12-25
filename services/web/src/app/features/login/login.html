@@ -36,6 +36,7 @@
                 type="button"
                 (click)="toggleReveal()"
                 [attr.aria-label]="revealed() ? 'Hide passphrase' : 'Show passphrase'"
+                [matTooltip]="revealed() ? 'Hide passphrase' : 'Show passphrase'"
               >
                 <mat-icon aria-hidden="true" fontSet="material-symbols-outlined">
                   {{ revealed() ? 'visibility_off' : 'visibility' }}
@@ -122,6 +123,7 @@
                 type="button"
                 (click)="toggleReveal()"
                 [attr.aria-label]="revealed() ? 'Hide passphrase' : 'Show passphrase'"
+                [matTooltip]="revealed() ? 'Hide passphrase' : 'Show passphrase'"
               >
                 <mat-icon aria-hidden="true" fontSet="material-symbols-outlined">
                   {{ revealed() ? 'visibility_off' : 'visibility' }}

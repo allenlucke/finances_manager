@@ -16,6 +16,7 @@ import { MatSelectModule } from '@angular/material/select';
 import { MatSlideToggleModule } from '@angular/material/slide-toggle';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { MatTableModule } from '@angular/material/table';
+import { MatTooltipModule } from '@angular/material/tooltip';
 import { ApiClient } from '../../core/api';
 import { counted } from '../../core/words';
 import { LoadState, RELOAD } from '../../core/load-state';
@@ -54,6 +55,7 @@ type Detail = { status?: number; error?: { detail?: string | null } | null };
     MatSelectModule,
     MatButtonModule,
     MatIconModule,
+    MatTooltipModule,
     MatProgressBarModule,
     MatSlideToggleModule,
     StudiesCardComponent,

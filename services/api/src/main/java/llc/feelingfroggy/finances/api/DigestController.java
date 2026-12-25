@@ -3,6 +3,7 @@ package llc.feelingfroggy.finances.api;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -42,6 +43,28 @@ public class DigestController {
     @GetMapping("/digest/preview")
     public List<DigestService.Item> preview() {
         return service.compose(currentUser.id());
+    }
+
+    /** What is still found and was hidden, with who hid it, when and why. */
+    @GetMapping("/digest/hidden")
+    public List<DigestService.HiddenItem> hidden() {
+        return service.hidden(currentUser.id());
+    }
+
+    /** "Seen, hide this", or bring it back. Returns what is hidden now. */
+    @PutMapping("/digest/hidden")
+    public List<DigestService.HiddenItem> setHidden(@Valid @RequestBody Hide request) {
+        String by = request.by() == null ? "person" : request.by();
+        if (request.hidden()) {
+            service.hide(currentUser.id(), request.key(), request.note(), by);
+        } else {
+            service.bringBack(currentUser.id(), request.key(), by);
+        }
+        return service.hidden(currentUser.id());
+    }
+
+    public record Hide(@NotBlank String key, boolean hidden, String note,
+                       @Pattern(regexp = "person|assistant") String by) {
     }
 
     @PostMapping("/digest/send")

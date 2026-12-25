@@ -106,10 +106,10 @@ public class RefreshService {
         return new Plan(!overdue.isEmpty(), summary(accounts, overdue), accounts, prompt(found, today));
     }
 
-    /** The one line for "needs a look", or nothing when every account is inside its week or month. */
-    public Optional<String> reminder(Long userId) {
+    /** The plan when something is due, whose summary is the line for "needs a look"; otherwise nothing. */
+    public Optional<Plan> reminder(Long userId) {
         Plan plan = plan(userId);
-        return plan.due() ? Optional.of(plan.summary()) : Optional.empty();
+        return plan.due() ? Optional.of(plan) : Optional.empty();
     }
 
     private static String summary(List<AccountStatus> accounts, List<AccountStatus> overdue) {

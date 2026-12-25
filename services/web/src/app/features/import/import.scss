@@ -162,3 +162,8 @@ details.detail summary {
   background: var(--mat-sys-surface-container-high);
   font: var(--mat-sys-label-small);
 }
+
+// The way to the rest of a list, under its last row.
+.more {
+  margin-top: 8px;
+}

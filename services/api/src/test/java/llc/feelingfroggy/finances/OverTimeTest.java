@@ -194,4 +194,35 @@ class OverTimeTest extends PostgresIntegrationTest {
         assertThat(year.get("summary").asText()).isEqualTo("Over the one full month on record, an average of "
             + "$1,000.00 came in and $1,300.00 went out each month, which is $300.00 more than came in.");
     }
+
+    @Test
+    @DisplayName("every month on record is as far back as the books go, further than five years")
+    void everyMonthOnRecord() {
+        assertThat(api.get("/api/v1/reports/over-time?all=true").json().get("months")).hasSize(1);
+
+        long checking = account(personal, "Checking", "checking");
+        LocalDate oldest = thisMonth.minusMonths(70);
+        row(checking, oldest.plusDays(9), "700.00", "credit", "Pay", category("Salary", "income"));
+        // The month under way is on record and in no average.
+        row(checking, thisMonth, "80.00", "debit", "Market", category("Groceries", "expense"));
+
+        var all = api.get("/api/v1/reports/over-time?all=true").json();
+        assertThat(all.get("months")).hasSize(71);
+        assertThat(all.get("months").get(0).get("month").asText()).isEqualTo(oldest.toString());
+        assertThat(all.get("months")).allSatisfy(m -> assertThat(m.get("onRecord").asBoolean()).isTrue());
+        assertThat(all.get("months").get(70).get("complete").asBoolean()).isFalse();
+        // 700 over seventy full months is 10 a month.
+        assertThat(money(all, "averageIncome")).isEqualByComparingTo("10.00");
+        assertThat(money(all, "averageSpending")).isEqualByComparingTo("0.00");
+        assertThat(all.get("summary").asText()).startsWith("Over the last 70 full months, ");
+
+        // A business with nothing in its books has no months on record, whatever the household has.
+        assertThat(api.get("/api/v1/reports/over-time?all=true&ledgerEntityId=" + business).json().get("months"))
+            .hasSize(1).allSatisfy(m -> assertThat(m.get("onRecord").asBoolean()).isFalse());
+
+        // One mistyped date cannot ask for a thousand years.
+        jdbc.update("UPDATE transaction SET transaction_date = DATE '1026-01-05' WHERE description = 'Pay'");
+        assertThat(api.get("/api/v1/reports/over-time?all=true").json().get("months")).hasSize(601);
+        assertThat(api.get("/api/v1/reports/over-time?months=999999").json().get("months")).hasSize(601);
+    }
 }

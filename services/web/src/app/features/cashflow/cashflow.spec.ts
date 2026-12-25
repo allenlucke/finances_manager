@@ -35,6 +35,7 @@ describe('CashflowComponent', () => {
         nextExpected: '2026-10-15',
         occurrences: 6,
         status: 'upcoming',
+        ending: null as unknown,
       },
       {
         key: 'b',
@@ -49,6 +50,7 @@ describe('CashflowComponent', () => {
         nextExpected: '2026-07-03',
         occurrences: 5,
         status: 'missing',
+        ending: null as unknown,
       },
       {
         key: 'd',
@@ -63,6 +65,7 @@ describe('CashflowComponent', () => {
         nextExpected: '2026-04-10',
         occurrences: 5,
         status: 'ended',
+        ending: null as unknown,
       },
       {
         key: 'c',
@@ -77,6 +80,7 @@ describe('CashflowComponent', () => {
         nextExpected: '2026-10-20',
         occurrences: 6,
         status: 'on track',
+        ending: null as unknown,
       },
     ],
     upcoming: [
@@ -101,6 +105,9 @@ describe('CashflowComponent', () => {
         severity: 'medium',
         text: 'CITY POWER was $310.00 on Sep 20, 2026, usually about $120.00',
         date: '2026-09-20',
+        key: 'unusual_amount:9',
+        amount: 310,
+        hidden: null as unknown,
       },
     ],
   };
@@ -239,5 +246,136 @@ describe('CashflowComponent', () => {
     expect(
       (fixture.nativeElement as HTMLElement).querySelector('.amount--negative, .amount--positive'),
     ).toBeNull();
+  });
+
+  const element = () => fixture.nativeElement as HTMLElement;
+  const labelled = (label: string) =>
+    element().querySelector(`button[aria-label="${label}"]`) as HTMLButtonElement;
+  const named = (name: string) =>
+    [...element().querySelectorAll('button')].find((b) => b.textContent?.trim() === name)!;
+
+  it('takes "two more" for a series that is ending, and says how that stands', () => {
+    flush(report);
+    fixture.detectChanges();
+    expect(element().querySelector('app-ending-form')).toBeNull();
+
+    labelled('It is ending: NETFLIX.COM').click();
+    fixture.detectChanges();
+    expect(element().querySelectorAll('app-ending-form')).toHaveLength(1);
+    expect(text()).toContain('The last one on record is Sep 15, 2026.');
+    const answer = element().querySelector('app-ending-form input') as HTMLInputElement;
+
+    // Nothing is sent until there is a number, and the screen says what is wanted.
+    named('Save').click();
+    fixture.detectChanges();
+    expect(text()).toContain('Give a whole number from 0 to 60.');
+
+    answer.value = '2';
+    named('Save').click();
+    const saved = backend.expectOne('/api/v1/cashflow/ending');
+    expect(saved.request.method).toBe('PUT');
+    expect(saved.request.body).toEqual({ key: 'a', ending: true, expectMore: 2 });
+    saved.flush(report);
+    const ending = {
+      expectMore: 2,
+      nothingAfter: null,
+      countedFrom: '2026-09-15',
+      seenSince: 0,
+      left: 2,
+      keptGoing: false,
+      saidBy: 'person',
+      saidAt: '2026-09-20T12:00:00Z',
+    };
+    flush({ ...report, series: [{ ...report.series[0], ending }, ...report.series.slice(1)] });
+    fixture.detectChanges();
+    expect(element().querySelector('app-ending-form')).toBeNull();
+    expect(text()).toContain('due soon, 2 more expected');
+
+    labelled('Not ending after all: NETFLIX.COM').click();
+    const undone = backend.expectOne('/api/v1/cashflow/ending');
+    expect(undone.request.body).toEqual({ key: 'a', ending: false });
+    undone.flush(report);
+    flush(report);
+    fixture.detectChanges();
+    expect(text()).not.toContain('more expected');
+  });
+
+  it('takes a last day instead, and shows a refusal in the words the server used', () => {
+    flush(report);
+    fixture.detectChanges();
+    labelled('It is ending: CITY POWER').click();
+    fixture.detectChanges();
+    named('Until a day').click();
+    fixture.detectChanges();
+    const answer = element().querySelector('app-ending-form input') as HTMLInputElement;
+    expect(answer.type).toBe('date');
+    answer.value = '2026-12-31';
+    named('Save').click();
+    const saved = backend.expectOne('/api/v1/cashflow/ending');
+    expect(saved.request.body).toEqual({ key: 'c', ending: true, nothingAfter: '2026-12-31' });
+    saved.flush({ detail: 'Choose that day or a later one.' }, { status: 422, statusText: 'No' });
+    fixture.detectChanges();
+
+    expect(element().querySelector('app-ending-form [role="alert"]')?.textContent).toContain(
+      'Choose that day or a later one.',
+    );
+  });
+
+  it('one that ended as expected is quiet, last, and says what came; one that kept going says so', () => {
+    const [netflix, gym, , power] = report.series;
+    const said = {
+      expectMore: 2,
+      nothingAfter: null,
+      countedFrom: '2026-04-03',
+      seenSince: 1,
+      left: 1,
+      keptGoing: false,
+      saidBy: 'person',
+      saidAt: '2026-04-05T12:00:00Z',
+    };
+    flush({
+      ...report,
+      series: [
+        { ...gym, status: 'ended as expected', ending: said },
+        { ...netflix, ending: { ...said, seenSince: 3, left: 0, keptGoing: true } },
+        { ...power, ending: { ...said, expectMore: null, left: null, nothingAfter: '2026-12-31' } },
+      ],
+    });
+    fixture.detectChanges();
+
+    expect(text()).toContain('ended as expected: last seen Jun 3, 2026, 1 of the 2 expected came');
+    expect(text()).toContain('3 found · 1 ended as expected');
+    expect(text()).not.toContain('missing:');
+    expect(text()).toContain('you said it would end and it came again on Sep 15, 2026');
+    expect(text()).toContain('on track, none expected after Dec 31, 2026');
+    const names = [...element().querySelectorAll('td.mat-column-what strong')];
+    expect(names.map((n) => n.textContent)).toEqual([
+      'NETFLIX.COM',
+      'CITY POWER',
+      'PLANET FITNESS',
+    ]);
+  });
+
+  it('a line under Looks wrong can be hidden, and the card then says it is hidden', () => {
+    flush(report);
+    fixture.detectChanges();
+    const wrong = report.anomalies[0];
+    expect(element().querySelector('.doubt')).not.toBeNull();
+    labelled('Seen, hide this: ' + wrong.text).click();
+    fixture.detectChanges();
+    named('Seen, hide this').click();
+    const hide = backend.expectOne('/api/v1/digest/hidden');
+    expect(hide.request.body).toEqual({ key: 'unusual_amount:9', hidden: true, note: null });
+    hide.flush([]);
+    const hidden = { note: null, hiddenBy: 'assistant', hiddenAt: '2026-09-26T15:00:00Z' };
+    flush({ ...report, anomalies: [{ ...wrong, hidden }] });
+    fixture.detectChanges();
+
+    expect(text()).not.toContain('CITY POWER was $310.00');
+    expect(element().querySelector('.doubt')).toBeNull();
+    named('1 hidden, show').click();
+    fixture.detectChanges();
+    expect(text()).toContain('CITY POWER was $310.00');
+    expect(text()).toContain('Hidden by the assistant on Sep 26, 2026');
   });
 });

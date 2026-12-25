@@ -12,6 +12,7 @@ import java.time.format.DateTimeFormatter;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import llc.feelingfroggy.finances.service.HiddenFindings;
 import llc.feelingfroggy.finances.service.Notifier;
 import llc.feelingfroggy.finances.support.ApiClient;
 import llc.feelingfroggy.finances.support.PostgresIntegrationTest;
@@ -186,5 +187,152 @@ class DigestTest extends PostgresIntegrationTest {
         assertThat(run.get("sent").asBoolean()).isFalse();
         assertThat(run.get("deliveryError").asText()).contains("NTFY_URL");
         verify(notifier, never()).send(anyString(), anyString());
+    }
+
+    private java.util.List<String> texts(String path) {
+        var found = new java.util.ArrayList<String>();
+        api.get(path).json().forEach(i -> found.add(i.get("text").asText()));
+        return found;
+    }
+
+    private String keyOf(String kind) {
+        for (var i : api.get("/api/v1/digest/preview").json()) {
+            if (kind.equals(i.get("kind").asText())) {
+                return i.get("key").asText();
+            }
+        }
+        throw new AssertionError("Nothing of kind " + kind);
+    }
+
+    private void hide(String key, String note, String by) {
+        var r = api.putJson("/api/v1/digest/hidden", Map.of("key", key, "hidden", true, "note", note, "by", by));
+        assertThat(r.status()).as(r.body()).isEqualTo(200);
+    }
+
+    @Test
+    @DisplayName("a hidden item leaves the list and the push, and comes back when it is materially worse")
+    void hiding() {
+        long checking = account("Everyday checking");
+        LocalDate today = LocalDate.now(java.time.ZoneId.of("America/Chicago"));
+        long groceries = api.postJson("/api/v1/categories", Map.of("name", "Groceries", "kind", "expense"))
+            .json().get("id").asLong();
+        api.postJson("/api/v1/targets", Map.of("categoryId", groceries, "ledgerEntityId", entityId,
+            "amount", "100", "cadence", "monthly", "effectiveFrom", today.withDayOfMonth(1).toString()));
+        java.util.function.BiConsumer<String, String> spend = (amount, what) -> assertThat(
+            api.postJson("/api/v1/transactions", Map.of("accountId", checking, "transactionDate", today.toString(),
+                "amount", amount, "direction", "debit", "description", what, "categoryId", groceries)).status())
+            .isEqualTo(201);
+        spend.accept("160.00", "Big shop");
+        api.postJson("/api/v1/reminders", Map.of("title", "Renew the permit", "dueOn", today.toString()));
+        assertThat(texts("/api/v1/digest/preview")).containsExactlyInAnyOrder("Renew the permit: due today",
+            "Groceries is $60.00 over its $100.00 target this month");
+
+        hide(keyOf("budget"), "  Guests all week ", "person");
+
+        assertThat(texts("/api/v1/digest/preview")).containsExactly("Renew the permit: due today");
+        var hidden = api.get("/api/v1/digest/hidden").json();
+        assertThat(hidden).hasSize(1);
+        assertThat(hidden.get(0).get("note").asText()).isEqualTo("Guests all week");
+        assertThat(hidden.get(0).get("hiddenBy").asText()).isEqualTo("person");
+        assertThat(hidden.get(0).get("hiddenAt").asText()).isNotBlank();
+        // The push reads the same list.
+        var run = api.postJson("/api/v1/digest/send", Map.of()).json();
+        assertThat(run.get("items").asInt()).isEqualTo(1);
+        assertThat(run.get("body").asText()).doesNotContain("Groceries");
+
+        // Hidden at $60 over. A quarter of the target is $25, so $80 is the same finding and $90 is not.
+        spend.accept("20.00", "Milk");
+        assertThat(texts("/api/v1/digest/preview")).hasSize(1);
+        assertThat(texts("/api/v1/digest/hidden"))
+            .containsExactly("Groceries is $80.00 over its $100.00 target this month");
+        spend.accept("10.00", "Bread");
+        assertThat(texts("/api/v1/digest/preview")).contains("Groceries is $90.00 over its $100.00 target this month");
+        assertThat(texts("/api/v1/digest/hidden")).isEmpty();
+
+        // Hidden again by the assistant, then brought back. Neither answer is erased.
+        String key = keyOf("budget");
+        hide(key, "", "assistant");
+        assertThat(texts("/api/v1/digest/preview")).hasSize(1);
+        assertThat(api.putJson("/api/v1/digest/hidden", Map.of("key", key, "hidden", false)).json()).isEmpty();
+        assertThat(texts("/api/v1/digest/preview")).hasSize(2);
+        assertThat(jdbc.queryForList("SELECT hidden_by || ' then ' || ended_by FROM hidden_finding ORDER BY id", String.class))
+            .containsExactly("person then assistant", "assistant then person");
+
+        // A reminder hidden for today is not hidden for the day it is moved to.
+        hide(keyOf("reminder"), "", "person");
+        assertThat(texts("/api/v1/digest/preview")).hasSize(1);
+        jdbc.update("UPDATE reminder SET due_on = due_on + 1");
+        assertThat(texts("/api/v1/digest/preview")).contains("Renew the permit: due tomorrow");
+
+        var gone = api.putJson("/api/v1/digest/hidden", Map.of("key", "budget:0:0", "hidden", true));
+        assertThat(gone.status()).isEqualTo(422);
+        assertThat(gone.body()).contains("no longer on the list");
+        assertThat(api.putJson("/api/v1/digest/hidden", Map.of("key", "budget:0:0", "hidden", false)).body())
+            .contains("That is not hidden.");
+        assertThat(api.putJson("/api/v1/digest/hidden", Map.of("key", key, "hidden", true, "note", "x".repeat(301))).body())
+            .contains("at most 300 characters");
+    }
+
+    @Test
+    @DisplayName("a mismatch comes back at any other amount, and a stale account when it has been quiet since a newer import")
+    void hidingStatements() {
+        long checking = account("Everyday checking");
+        LocalDate today = LocalDate.now(java.time.ZoneId.of("America/Chicago"));
+        jdbc.update("""
+            INSERT INTO statement (user_id, account_id, period_start, period_end, opening_balance, closing_balance)
+            VALUES ((SELECT id FROM app_user LIMIT 1), ?, ?, ?, 100.0000, 250.0000)
+            """, checking, today.minusDays(80), today.minusDays(50));
+        hide(keyOf("stale"), "Closed", "person");
+        hide(keyOf("reconciliation"), "", "person");
+        assertThat(texts("/api/v1/digest/preview")).isEmpty();
+
+        assertThat(texts("/api/v1/digest/hidden")).hasSize(2);
+        jdbc.update("UPDATE statement SET closing_balance = 249.99");
+        assertThat(texts("/api/v1/digest/preview")).containsExactly("Everyday checking: the statement ending "
+            + today.minusDays(50).format(SAID) + " disagrees with the ledger by $149.99");
+
+        // Something was brought in since, and it has gone quiet again: that is a new silence.
+        jdbc.update("""
+            INSERT INTO import_batch (user_id, account_id, source_format, status, completed_at)
+            VALUES ((SELECT id FROM app_user LIMIT 1), ?, 'qfx', 'applied', now() - INTERVAL '40 days')
+            """, checking);
+        assertThat(texts("/api/v1/digest/preview")).hasSize(2);
+    }
+
+    @Test
+    @DisplayName("the same waiting rows stay hidden, and a newer one brings the line back")
+    void hidingTheReviewQueue() {
+        long checking = account("Everyday checking");
+        LocalDate today = LocalDate.now(java.time.ZoneId.of("America/Chicago"));
+        java.util.function.Consumer<String> waiting = what -> api.postJson("/api/v1/transactions", Map.of("accountId",
+            checking, "transactionDate", today.toString(), "amount", "12.00", "direction", "debit", "description", what));
+        waiting.accept("Mystery one");
+        waiting.accept("Mystery two");
+        hide(keyOf("review"), "", "person");
+        assertThat(texts("/api/v1/digest/preview")).isEmpty();
+
+        jdbc.update("UPDATE transaction SET deleted_at = now() WHERE description = 'Mystery one'");
+        assertThat(texts("/api/v1/digest/preview")).isEmpty();
+        assertThat(texts("/api/v1/digest/hidden")).containsExactly("1 transaction needs a category");
+
+        waiting.accept("Mystery three");
+        assertThat(texts("/api/v1/digest/preview")).containsExactly("2 transactions need a category");
+    }
+
+    @Test
+    @DisplayName("what counts as the same finding: no new fact, no higher severity, no more than its slack")
+    void sameFinding() {
+        var seen = new HiddenFindings.Hiding("k", "", "medium", java.util.Set.of("a", "b"), new BigDecimal("10"),
+            null, "person", java.time.Instant.EPOCH);
+        java.util.function.Function<HiddenFindings.Finding, Boolean> covers = f -> HiddenFindings.covers(seen, f);
+        BigDecimal ten = BigDecimal.TEN;
+        BigDecimal two = new BigDecimal("2");
+
+        assertThat(covers.apply(new HiddenFindings.Finding("k", "medium", java.util.Set.of("a", "b"), ten, two))).isTrue();
+        assertThat(covers.apply(new HiddenFindings.Finding("k", "low", java.util.Set.of("a"), two, two))).isTrue();
+        assertThat(covers.apply(new HiddenFindings.Finding("k", "medium", java.util.Set.of("a"), new BigDecimal("12"), two))).isTrue();
+        assertThat(covers.apply(new HiddenFindings.Finding("k", "medium", java.util.Set.of("a"), new BigDecimal("12.01"), two))).isFalse();
+        assertThat(covers.apply(new HiddenFindings.Finding("k", "medium", java.util.Set.of("a", "c"), ten, two))).isFalse();
+        assertThat(covers.apply(new HiddenFindings.Finding("k", "high", java.util.Set.of("a"), ten, two))).isFalse();
     }
 }

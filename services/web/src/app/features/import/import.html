@@ -6,7 +6,8 @@
       <mat-card-header>
         <mat-card-title><h2 class="card-title">Statement</h2></mat-card-title>
         <mat-card-subtitle
-          >CSV, OFX or QFX. Importing the same file twice is safe.</mat-card-subtitle
+          >Bring in what your bank or card gives you to download: CSV, OFX or QFX. Importing the
+          same file twice is safe.</mat-card-subtitle
         >
       </mat-card-header>
       <mat-card-content>
@@ -56,7 +57,8 @@
       <mat-card-header>
         <mat-card-title><h2 class="card-title">Brokerage positions</h2></mat-card-title>
         <mat-card-subtitle>
-          A holdings snapshot, not a statement: it records what you own, not money moving
+          Bring in the list of what a brokerage account holds. It records what you own, not money
+          moving.
         </mat-card-subtitle>
       </mat-card-header>
       <mat-card-content>
@@ -183,12 +185,19 @@
 
   <mat-card class="section">
     <mat-card-header>
-      <mat-card-title><h2 class="card-title">Needs a category</h2></mat-card-title>
+      <mat-card-title>
+        <h2 class="card-title">
+          Needs a category{{
+            reviewPage.value() && reviewTotal() ? ' (' + reviewTotal() + ')' : ''
+          }}
+        </h2>
+      </mat-card-title>
       <mat-card-subtitle>
         @if (reviewTotal() > review().length) {
-          Showing {{ review().length }} of {{ reviewTotal() }}.
+          The first {{ review().length }} of {{ reviewTotal() }} are here.
         }
-        Card payments and transfers are not listed; they are not spending
+        Say what each of these was for and it joins your spending figures. Card payments and
+        transfers are not listed; they are not spending
         @if (asideCount() > 0) {
           · {{ asideCount() }} set aside for later, shown last
         }
@@ -228,8 +237,8 @@
           <a routerLink="/dashboard">Back to the dashboard</a>.
         </p>
       } @else if (reviewPage.value()) {
-        <div class="table-scroll">
-          <table mat-table class="phone-list" [dataSource]="review()">
+        <div class="table-scroll" id="review-list">
+          <table mat-table class="phone-list" [dataSource]="shownReview()">
             <tr mat-header-row *matHeaderRowDef="reviewColumns"></tr>
             <tr mat-row *matRowDef="let row; columns: reviewColumns"></tr>
 
@@ -344,6 +353,11 @@
                   [attr.aria-label]="
                     (row.setAside ? 'Bring back: ' : 'Set aside for later: ') + row.description
                   "
+                  [matTooltip]="
+                    row.setAside
+                      ? 'Put it back among the ones to answer now'
+                      : 'Come back to it later. It moves to the end of this list and still counts as uncategorized.'
+                  "
                 >
                   {{ row.setAside ? 'Bring back' : 'Set aside' }}
                 </button>
@@ -351,13 +365,37 @@
             </ng-container>
           </table>
         </div>
+        @if (moreReview() > 0) {
+          <button
+            mat-button
+            class="more"
+            type="button"
+            (click)="allReview.set(!allReview())"
+            [attr.aria-expanded]="allReview()"
+            aria-controls="review-list"
+          >
+            <mat-icon aria-hidden="true" fontSet="material-symbols-outlined">{{
+              allReview() ? 'expand_less' : 'expand_more'
+            }}</mat-icon>
+            {{
+              allReview() ? 'Show only the first ' + reviewFirst : 'Show ' + moreReview() + ' more'
+            }}
+          </button>
+        }
       }
     </mat-card-content>
   </mat-card>
 
   <mat-card class="section">
     <mat-card-header>
-      <mat-card-title><h2 class="card-title">Import history</h2></mat-card-title>
+      <mat-card-title>
+        <h2 class="card-title">
+          Import history{{ batches.value()?.length ? ' (' + batches.value()!.length + ')' : '' }}
+        </h2>
+      </mat-card-title>
+      <mat-card-subtitle
+        >Every file you brought in, newest first, and what each one added.</mat-card-subtitle
+      >
     </mat-card-header>
     <mat-card-content>
       @if (batches.error()) {
@@ -367,8 +405,8 @@
           No imports yet. Each file you bring in is listed here with what it added.
         </p>
       } @else if (batches.value()) {
-        <div class="table-scroll">
-          <table mat-table class="phone-list history" [dataSource]="batches.value()!">
+        <div class="table-scroll" id="import-history">
+          <table mat-table class="phone-list history" [dataSource]="shownBatches()">
             <tr mat-header-row *matHeaderRowDef="batchColumns"></tr>
             <tr mat-row *matRowDef="let row; columns: batchColumns"></tr>
 
@@ -430,7 +468,15 @@
               </td>
             </ng-container>
             <ng-container matColumnDef="duplicates">
-              <th mat-header-cell *matHeaderCellDef class="amount">Skipped</th>
+              <th
+                mat-header-cell
+                *matHeaderCellDef
+                class="amount"
+                tabindex="0"
+                matTooltip="Rows that were already here, so they were not added again"
+              >
+                Skipped
+              </th>
               <td
                 mat-cell
                 *matCellDef="let row"
@@ -442,6 +488,28 @@
             </ng-container>
           </table>
         </div>
+        @if (moreBatches() > 0) {
+          <button
+            mat-button
+            class="more"
+            type="button"
+            (click)="allBatches.set(!allBatches())"
+            [attr.aria-expanded]="allBatches()"
+            aria-controls="import-history"
+          >
+            <mat-icon aria-hidden="true" fontSet="material-symbols-outlined">{{
+              allBatches() ? 'expand_less' : 'expand_more'
+            }}</mat-icon>
+            @if (allBatches()) {
+              Show only the newest {{ batchesFirst }}
+            } @else {
+              Show {{ counted(moreBatches(), 'older import') }}
+              @if (olderFailed() > 0) {
+                ({{ olderFailed() }} failed)
+              }
+            }
+          </button>
+        }
       }
     </mat-card-content>
   </mat-card>

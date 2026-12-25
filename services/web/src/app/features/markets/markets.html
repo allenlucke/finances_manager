@@ -72,7 +72,8 @@
       <mat-card-header>
         <mat-card-title><h2 class="card-title">Watchlist</h2></mat-card-title>
         <mat-card-subtitle
-          >Latest quote and the day's move. Held symbols are quoted too.</mat-card-subtitle
+          >Prices you want to keep an eye on: the latest one and the day's move. What you own is
+          here too.</mat-card-subtitle
         >
       </mat-card-header>
       <mat-card-content>
@@ -185,7 +186,8 @@
       <mat-card-header>
         <mat-card-title><h2 class="card-title">Price alerts</h2></mat-card-title>
         <mat-card-subtitle>
-          Fires once when the condition becomes true, then re-arms when it is false again
+          Be told when a price crosses a line. An alert fires once, then waits until the condition
+          is false before it can fire again.
         </mat-card-subtitle>
       </mat-card-header>
       <mat-card-content>
@@ -253,7 +255,14 @@
                 </td>
               </ng-container>
               <ng-container matColumnDef="state">
-                <th mat-header-cell *matHeaderCellDef>State</th>
+                <th
+                  mat-header-cell
+                  *matHeaderCellDef
+                  tabindex="0"
+                  matTooltip="Armed means it is watching. Once it fires it waits until the condition is false before it can fire again."
+                >
+                  State
+                </th>
                 <td mat-cell *matCellDef="let row" class="muted" data-label="State:">
                   @if (!row.active) {
                     paused
@@ -282,12 +291,18 @@
                     [checked]="row.active"
                     (change)="toggleAlert(row, $event.checked)"
                     [aria-label]="(row.active ? 'Pause ' : 'Resume ') + row.symbol + ' alert'"
+                    [matTooltip]="
+                      row.active
+                        ? 'On. Switch off to pause it.'
+                        : 'Paused. Switch on to watch again.'
+                    "
                   ></mat-slide-toggle>
                   <button
                     mat-icon-button
                     type="button"
                     (click)="deleteAlert(row)"
                     [attr.aria-label]="'Remove ' + row.symbol + ' alert'"
+                    matTooltip="Remove this alert"
                   >
                     <mat-icon aria-hidden="true" fontSet="material-symbols-outlined"
                       >delete</mat-icon
@@ -343,14 +358,30 @@
               </td>
             </ng-container>
             <ng-container matColumnDef="snapshot">
-              <th mat-header-cell *matHeaderCellDef class="amount">Snapshot value</th>
+              <th
+                mat-header-cell
+                *matHeaderCellDef
+                class="amount"
+                tabindex="0"
+                matTooltip="What your last positions file said it was worth. Balances and net worth use this one."
+              >
+                Snapshot value
+              </th>
               <td mat-cell *matCellDef="let row" class="amount cell-figure">
                 {{ money(row.snapshotValue) }}
                 <div class="muted as-of">as of {{ shortDate(row.snapshotAsOf) }}</div>
               </td>
             </ng-container>
             <ng-container matColumnDef="live">
-              <th mat-header-cell *matHeaderCellDef class="amount">At last quote</th>
+              <th
+                mat-header-cell
+                *matHeaderCellDef
+                class="amount"
+                tabindex="0"
+                matTooltip="The same shares at the latest price"
+              >
+                At last quote
+              </th>
               <td
                 mat-cell
                 *matCellDef="let row"
@@ -415,7 +446,14 @@
               <td mat-cell *matCellDef="let row" class="cell-main">{{ row.message }}</td>
             </ng-container>
             <ng-container matColumnDef="delivered">
-              <th mat-header-cell *matHeaderCellDef>Delivered</th>
+              <th
+                mat-header-cell
+                *matHeaderCellDef
+                tabindex="0"
+                matTooltip="Whether the message got to your phone"
+              >
+                Delivered
+              </th>
               <td mat-cell *matCellDef="let row" class="muted" data-label="Delivered:">
                 @if (row.delivered) {
                   yes

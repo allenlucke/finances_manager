@@ -306,7 +306,7 @@ public class GivingService {
      * a month still under way is not behind, it is unfinished.
      */
     @Transactional(readOnly = true)
-    public Optional<String> shortfall(Long userId) {
+    public Optional<Shortfall> shortfall(Long userId) {
         Report report = report(userId);
         if (report.plan() == null || report.months().size() < 2) {
             return Optional.empty();
@@ -318,8 +318,12 @@ public class GivingService {
             return Optional.empty();
         }
         LocalDate last = closed.get(closed.size() - 1).month();
-        return Optional.of("Tithing is " + dollars(shortBy) + " short of " + percentText(report.plan().percent())
-            + " of what came in through " + last.format(MONTH_NAME));
+        return Optional.of(new Shortfall("Tithing is " + dollars(shortBy) + " short of "
+            + percentText(report.plan().percent()) + " of what came in through " + last.format(MONTH_NAME), shortBy, last));
+    }
+
+    /** @param through the last full month it is measured to */
+    public record Shortfall(String text, BigDecimal shortBy, LocalDate through) {
     }
 
     @Transactional
