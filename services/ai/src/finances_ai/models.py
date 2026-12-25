@@ -440,6 +440,11 @@ class BacktestRequest(BaseModel):
     out_of_sample_fraction: Decimal = Field(default=Decimal("0.3"), ge=0, lt=1)
 
 
+class StudyRequest(BacktestRequest):
+    # The key of a named list (``market/universe.py``). None: the default one.
+    universe: str | None = Field(default=None, max_length=40)
+
+
 class BacktestTrade(BaseModel):
     entered_at: datetime
     exited_at: datetime | None = None
@@ -480,7 +485,8 @@ class EquityPoint(BaseModel):
 class BacktestResult(BaseModel):
     provider: str
     strategy: str
-    params: dict[str, Decimal]
+    # Numbers, and the name of the list a study ran on when that was not the default one.
+    params: dict[str, Decimal | str]
     symbol: str
     timeframe: str
     start: date

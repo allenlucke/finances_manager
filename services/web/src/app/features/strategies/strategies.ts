@@ -21,6 +21,7 @@ import { ApiClient } from '../../core/api';
 import { counted } from '../../core/words';
 import { LoadState, RELOAD } from '../../core/load-state';
 import { barTime, isoDate, money, shortDate, shortMoment, today } from '../../core/money';
+import { sizeOfList } from '../../core/study-models';
 import { StudiesCardComponent } from './studies-card';
 import { StudyReportComponent } from './study-report';
 import {
@@ -99,6 +100,7 @@ export class StrategiesComponent {
 
   protected readonly money = money;
   protected readonly counted = counted;
+  protected readonly sizeOfList = sizeOfList;
   protected readonly barTime = barTime;
   protected readonly shortMoment = shortMoment;
   protected readonly shortDate = shortDate;
@@ -186,25 +188,26 @@ export class StrategiesComponent {
     const did = q.beatHold ? 'beat' : 'did not beat';
     return (
       `${this.describeRule(q.kind, q.params)}${q.provider === 'fake' ? ' (fake bars)' : ''} ` +
-      `${did} holding all ${q.portfolio.size} equally: ${this.pct(q.medianReturnPct)} against ` +
+      `${did} holding all ${sizeOfList(q.portfolio)} equally: ${this.pct(q.medianReturnPct)} against ` +
       `${this.pct(q.medianBenchmarkReturnPct)}, and ${this.pct(q.portfolio.marketReturnPct)} for SPY.`
     );
   }
 
   /** What a question was put to: a symbol, a number of them, or a few held out of the list. */
   protected whatOf(q: BacktestQuestion): string {
-    if (q.portfolio) return `top ${q.portfolio.top} of ${q.portfolio.size}, held together`;
+    if (q.portfolio) return `top ${q.portfolio.top} of ${sizeOfList(q.portfolio)}, held together`;
     return q.symbol ?? counted(q.symbols, 'symbol');
   }
 
-  protected sizeOf(run: BacktestRun): number | null {
-    return run.result?.study?.portfolio?.size ?? null;
+  protected sizeOf(run: BacktestRun): string | null {
+    const held = run.result?.study?.portfolio;
+    return held ? sizeOfList(held) : null;
   }
 
   /** The rule and what it held. A portfolio's symbol is only what its run is kept under. */
   protected titleOf(run: BacktestRun): string {
     const held = run.result?.study?.portfolio;
-    const on = held ? `, top ${held.top} of ${held.size}` : ` on ${run.symbol}`;
+    const on = held ? `, top ${held.top} of ${sizeOfList(held)}` : ` on ${run.symbol}`;
     return this.labelOf(run.kind) + on;
   }
   protected readonly allowedTimeframes = computed(() =>
@@ -490,6 +493,8 @@ export class StrategiesComponent {
 
   /** "fast 5", or a choice in its own words: "1" says nothing. */
   private describeParam(kind: string, name: string, value: string): string {
+    // Kept among the settings because it is part of the question. Absent for the default list.
+    if (name === 'universe') return `list ${value}`;
     const spec = (this.catalog.value() ?? [])
       .find((c) => c.kind === kind)
       ?.params.find((p) => p.name === name);

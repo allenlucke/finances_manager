@@ -593,7 +593,7 @@
                 <span [class]="pctClass(row.medianReturnPct)">{{ pct(row.medianReturnPct) }}</span>
                 <span class="muted"> / {{ pct(row.medianBenchmarkReturnPct) }}</span>
                 @if (row.portfolio; as held) {
-                  <div class="muted small">all {{ held.size }} equally</div>
+                  <div class="muted small">all {{ sizeOfList(held) }} equally</div>
                 } @else if (row.symbols > 1) {
                   <div class="muted small">typical</div>
                 }

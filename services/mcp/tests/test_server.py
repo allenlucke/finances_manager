@@ -469,7 +469,7 @@ def test_a_study_of_the_whole_list_sends_no_symbols_and_lets_the_rule_choose_its
 
     body = json.loads(api.last.content)
     assert api.last.url.path == "/api/v1/studies" and api.last.method == "POST"
-    assert "symbols" not in body
+    assert "symbols" not in body and "universe" not in body
     # Left out, so the API fills in what the rule reads and what it starts with.
     assert "timeframe" not in body and "initialCash" not in body
     assert body["params"] == {"after_hours": "2"}
@@ -490,6 +490,26 @@ def test_a_study_of_the_whole_list_sends_no_symbols_and_lets_the_rule_choose_its
     assert "trend_200" in description and "with SPY" in description
 
 
+def test_a_study_names_its_list_and_never_writes_it_out(api):
+    import json
+
+    server.start_study(
+        "momentum_rotation",
+        "2016-01-04",
+        "2026-12-22",
+        universe="funds_2016",
+        params={"top": "3"},
+    )
+
+    body = json.loads(api.last.content)
+    assert body["universe"] == "funds_2016" and body["params"] == {"top": "3"}
+    assert "symbols" not in body
+    tools = {t.name: t for t in server.mcp._tool_manager.list_tools()}
+    described = tools["start_study"].description
+    assert "funds_2016" in described and "hindsight" in described
+    assert "start_study" in tools["study_universe"].description
+
+
 def test_the_other_study_tools_ask_where_the_api_answers(api):
     server.study_progress()
     assert (api.last.method, api.last.url.path) == ("GET", "/api/v1/studies/current")
@@ -498,7 +518,7 @@ def test_the_other_study_tools_ask_where_the_api_answers(api):
     server.study_summary(11)
     assert api.last.url.path == "/api/v1/studies/summary/11"
     server.study_universe()
-    assert api.last.url.path == "/api/v1/studies/universe"
+    assert api.last.url.path == "/api/v1/studies/universes"
     tools = {t.name: t for t in server.mcp._tool_manager.list_tools()}
     assert "warnings" in tools["study_summary"].description
     assert "Nothing here proposes" in tools["start_study"].description

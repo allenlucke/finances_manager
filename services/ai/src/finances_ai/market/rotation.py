@@ -1,7 +1,7 @@
 """Momentum rotation (D-19): the first rule that holds many symbols at once.
 
-It cannot be asked one symbol at a time, because which five to hold depends on all fifty. So one
-request reads the whole list's daily bars, and one result comes back. It is kept under SPY, the
+It cannot be asked one symbol at a time, because which five to hold depends on all of the list. So
+one request reads the whole list's daily bars, and one result comes back. It is kept under SPY, the
 market it is shown beside. Its benchmark is not SPY but **the whole list held equally**, traded on
 the same days at the same costs: that is the same shares without the choosing, so the difference
 is what the choosing was worth.
@@ -355,6 +355,8 @@ class Rotation:
 
 
 def survivorship(universe: StudyUniverse) -> str:
+    if universe.by_rule:
+        return universe.caution
     return (
         f"The {len(universe.symbols)} names were written down in {universe.chosen_on.year} from "
         "what trades most today. Names that were big at the start and fell out of the top are "
@@ -437,9 +439,9 @@ def _part_notes(book: Book, everything: Book, prices: Prices, choices: Choices) 
     return out
 
 
-def _handling(provider: str, size: int, lookback: int, first: str) -> list[str]:
+def _handling(provider: str, members: str, lookback: int, first: str) -> list[str]:
     return [
-        f"One bar a day for each of the {size} symbols"
+        f"One bar a day for each of the {members}"
         + (", from all US exchanges (the SIP feed)." if provider == "alpaca" else "."),
         "Prices are adjusted for splits, dividends and spin-offs, on every side alike.",
         f"The choice is made after a month's last close and fills at the next open. The first is "
@@ -471,8 +473,13 @@ def run_rotation(
         )
     top, lookback = int(params["top"]), int(params["lookback"])
     size = len(universe.symbols)
-    if top >= size:
-        raise BacktestError(f"Holding {top} of {size} is not a choice. Hold fewer.")
+    # "21 funds", or only the number for the default list.
+    count = f"{size} {universe.holds}" if universe.holds else str(size)
+    if size < 2 * top:
+        raise BacktestError(
+            f"Holding {top} of {count} is not a choice, because it is more than half of them. "
+            f"Hold at most {size // 2}."
+        )
     bars = _read(universe.symbols, request, history)
     prices = Prices.of(bars)
     choices = choose(prices, top, lookback)
@@ -489,7 +496,7 @@ def run_rotation(
     book, everything = study.rule(whole), study.everything(whole)
     summary = study.slice(whole, book)
     metrics = study.metrics(whole, book)
-    equally = f"holding all {size} equally"
+    equally = f"holding all {count} equally"
 
     warnings: list[str] = [FAKE] if history.name == "fake" else []
     warnings.append(survivorship(universe))
@@ -544,7 +551,7 @@ def run_rotation(
         warnings=warnings,
         study=StudyReport(
             rule=(
-                f"At each month's end, rank all {size} by their return over the last {lookback} "
+                f"At each month's end, rank all {count} by their return over the last {lookback} "
                 f"months without the latest one, and hold the top {top} equally for the next month."
             ),
             slippage_bps=request.slippage_bps,
@@ -554,12 +561,18 @@ def run_rotation(
             out_of_sample=study.slice(parts[1]) if parts else None,
             years=[study.slice(year) for year in by_year(days, first)],
             days=[DayCount(label=k, days=n) for k, n in chosen.most_common()],
-            handling=_handling(history.name, size, lookback, said_date(days[first].day)),
+            handling=_handling(
+                history.name,
+                f"{size} {universe.holds or 'symbols'}",
+                lookback,
+                said_date(days[first].day),
+            ),
             # The first is said before anything else, here and wherever the study is summed up.
             cautions=[survivorship(universe), *cautions],
             portfolio=PortfolioReport(
                 size=size,
                 top=top,
+                holds=universe.holds,
                 picks=[
                     MonthPicks(bought_on=days[i].day, symbols=names)
                     for i, names in sorted(choices.best.items())

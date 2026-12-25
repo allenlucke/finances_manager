@@ -40,24 +40,37 @@ export interface StudyReport {
   portfolio?: {
     size: number;
     top: number;
+    holds?: string | null;
     picks: { bought_on: string; symbols: string[] }[];
   } | null;
   requests: number;
 }
 
+/**
+ * How many a list has, and which list where it is not the default: "50", or "21 funds". The two lists
+ * give different answers to the same rule, so a figure never appears without this.
+ */
+export const sizeOfList = (list: { size: number; holds?: string | null }): string =>
+  list.holds ? `${list.size} ${list.holds}` : `${list.size}`;
+
 export interface StudyUniverse {
+  key: string;
   name: string;
   chosen_on: string;
   how: string;
   caution: string;
   symbols: string[];
+  /** What its members are called, or null for the default list. */
+  holds?: string | null;
 }
 
 export interface StartStudy {
   kind: string;
   params: Record<string, string>;
-  /** Null for the whole fixed list. */
+  /** Null for a whole fixed list. */
   symbols: string[] | null;
+  /** Which list, by its key. Null for the default, or when one symbol is asked. */
+  universe: string | null;
   timeframe: '1Min' | '5Min' | '15Min' | '1Day';
   start: string;
   end: string;
@@ -125,6 +138,7 @@ export interface StudySummaryRow {
 export interface StudyPortfolio {
   size: number;
   top: number;
+  holds?: string | null;
   returnPct: number;
   returnBeforeCostsPct: number;
   wholeListReturnPct: number;
@@ -146,4 +160,6 @@ export interface StudySummary {
   readings: StudyPooled[];
   symbols: StudySummaryRow[];
   portfolio?: StudyPortfolio | null;
+  /** The list it ran on, or null for the default one. */
+  universe?: string | null;
 }

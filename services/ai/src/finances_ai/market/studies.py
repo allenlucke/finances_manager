@@ -60,8 +60,9 @@ from finances_ai.market.study_money import (
     timing_doubt,
     warm_up_note,
 )
+from finances_ai.market.universe import UNIVERSE
 from finances_ai.models import BacktestRequest, BacktestResult
-from finances_ai.study_models import DayCount, StudyReport, StudySlice
+from finances_ai.study_models import DayCount, StudyReport, StudySlice, StudyUniverse
 
 WHOLE_SESSION, LAST_HOUR = 1, 2
 THROUGH_MORNING, EVENING_ONLY = 1, 2
@@ -406,7 +407,35 @@ def _readings(
     ]
 
 
-def run_study(request: BacktestRequest, history: History) -> BacktestResult:
+def run_study(
+    request: BacktestRequest, history: History, universe: StudyUniverse = UNIVERSE
+) -> BacktestResult:
+    """One study, on one symbol of a named list or on all of the list held together.
+
+    A list other than the default is part of the question, so it is named in the result's settings.
+    The default is not: results kept from before there were two have to stay the same question.
+    """
+    if universe.key == UNIVERSE.key:
+        return _run(request, history, universe)
+    if request.symbol not in universe.symbols:
+        raise BacktestError(f"{request.symbol} is not on the list {universe.key}.")
+    result = _run(request, history, universe)
+    study = result.study.model_copy(update={"universe": universe.key})
+    warnings = result.warnings
+    if study.portfolio is None:
+        # A portfolio has said it already, before anything else.
+        study.cautions = [*study.cautions, universe.caution]
+        warnings = [*warnings, universe.caution]
+    return result.model_copy(
+        update={
+            "params": {**result.params, "universe": universe.key},
+            "study": study,
+            "warnings": warnings,
+        }
+    )
+
+
+def _run(request: BacktestRequest, history: History, universe: StudyUniverse) -> BacktestResult:
     params = resolve_params(request.strategy, request.params)
     info = catalog_entry(request.strategy)
     if not info.study:
@@ -416,8 +445,9 @@ def run_study(request: BacktestRequest, history: History) -> BacktestResult:
     if info.timeframe is not None:
         if request.timeframe != info.timeframe:
             raise BacktestError(f"{info.label} reads {info.timeframe} bars.")
-        run = run_rotation if info.portfolio else run_daily
-        return run(request, params, history)
+        if info.portfolio:
+            return run_rotation(request, params, history, universe)
+        return run_daily(request, params, history)
     if request.timeframe not in SPACING:
         raise BacktestError(
             f"{info.label} reads {', '.join(SPACING)} bars. 15Min gives the same prices as 1Min "

@@ -558,6 +558,38 @@ describe('StrategiesComponent', () => {
       expect(text()).toContain('did not beat holding all 50 equally on these bars');
     });
 
+    it('the same rule on two lists is two lines, and each says which list', () => {
+      const rotation = {
+        ...asked,
+        kind: 'momentum_rotation',
+        params: { top: '5' },
+        provider: 'alpaca',
+        symbol: 'SPY',
+      };
+      showing(
+        {
+          ...rotation,
+          runId: 91,
+          params: { top: '5', universe: 'funds_2016' },
+          portfolio: { size: 21, top: 5, holds: 'funds', marketReturnPct: 9 },
+        },
+        {
+          ...rotation,
+          runId: 90,
+          portfolio: { size: 50, top: 5, holds: null, marketReturnPct: 9 },
+        },
+        { ...onFifty, symbols: 21, params: { fast: '20', universe: 'funds_2016' } },
+      );
+      expect(rows()[0]).toContain('momentum_rotation (top 5, list funds_2016)');
+      expect(rows()[0]).toContain('top 5 of 21 funds, held together');
+      expect(rows()[0]).toContain('all 21 funds equally');
+      expect(rows()[1]).toContain('top 5 of 50, held together');
+      expect(rows()[1]).not.toContain('funds');
+      expect(rows()[2]).toContain('list funds_2016');
+      expect(text()).toContain('did not beat holding all 21 funds equally:');
+      expect(text()).toContain('did not beat holding all 50 equally:');
+    });
+
     it('a portfolio that lost to the whole list says so by itself', () => {
       showing({
         ...asked,
@@ -643,7 +675,7 @@ describe('StrategiesComponent', () => {
       '/api/v1/backtests/questions': { body: [asked, study] },
     });
     fixture.detectChanges();
-    backend.expectOne('/api/v1/studies/universe').flush(null);
+    backend.expectOne('/api/v1/studies/universes').flush(null);
     backend.expectOne('/api/v1/studies/current').flush(null);
     backend.expectOne('/api/v1/studies/summary/9').flush(null);
     fixture.detectChanges();
@@ -717,7 +749,7 @@ describe('StrategiesComponent', () => {
         '/api/v1/backtests/questions': { body: [study, asked] },
       });
       fixture.detectChanges();
-      backend.expectOne('/api/v1/studies/universe').flush(null);
+      backend.expectOne('/api/v1/studies/universes').flush(null);
       backend.expectOne('/api/v1/studies/current').flush(null);
       backend.expectOne('/api/v1/studies/summary/9').flush(summary);
       fixture.detectChanges();

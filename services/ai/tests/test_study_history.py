@@ -13,7 +13,7 @@ from finances_ai.market import AlpacaProvider, FakeProvider, MarketDataError
 from finances_ai.market.history import AlpacaHistory, FakeHistory, last_finished_day
 from finances_ai.market.sessions import early_close, reduce_days
 from finances_ai.market.studies import run_study
-from finances_ai.market.universe import UNIVERSE
+from finances_ai.market.universe import FUNDS_2016, FUNDS_2016_BEGAN, UNIVERSE, UNIVERSES
 from study_days import NEW_YORK, HandBuilt, request, session
 
 client = TestClient(app)
@@ -195,10 +195,27 @@ def test_a_long_fake_study_adds_up(kind):
 
 def test_the_universe_is_fifty_different_symbols_with_its_story():
     assert len(UNIVERSE.symbols) == len(set(UNIVERSE.symbols)) == 50
-    body = client.get("/studies/universe").json()
+    body = client.get("/studies/universes").json()[0]
+    assert body["key"] == "traded_2026" and body["holds"] is None
     assert body["chosen_on"] == "2026-12-24" and body["symbols"][0] == "SPY"
     assert "before either strategy had been run" in body["how"]
     assert "lasted and grew" in body["caution"]
+
+
+def test_the_funds_are_fixed_by_a_rule_that_reads_nothing_after_2015():
+    assert FUNDS_2016.symbols == [
+        *("XLB", "XLE", "XLF", "XLI", "XLK", "XLP", "XLU", "XLV", "XLY"),
+        *("SPY", "QQQ", "IWM", "DIA", "EFA", "EEM", "TLT", "IEF", "LQD", "HYG", "GLD", "VNQ"),
+    ]
+    assert max(FUNDS_2016_BEGAN.values()) == 2007
+    body = client.get("/studies/universes").json()[1]
+    assert (body["key"], body["holds"], body["by_rule"]) == ("funds_2016", "funds", True)
+    assert "Chosen by a rule and not by how they did" in body["how"]
+    assert "XLRE and XLC are left out" in body["how"]
+    assert "it is not zero" in body["caution"]
+    # A portfolio is kept under SPY and shown beside it, so every list needs it.
+    assert all("SPY" in u.symbols for u in UNIVERSES)
+    assert len({u.key for u in UNIVERSES}) == len(UNIVERSES)
 
 
 BODY = {
@@ -251,3 +268,25 @@ def test_an_empty_answer_names_the_symbol():
     with pytest.raises(BacktestError, match="Only 0 trading days of bars for SPY"):
         run_study(request(), HandBuilt([]))
     assert session(date(2026, 9, 21), 1)[0].ts.tzinfo is not None
+
+
+def test_a_study_of_one_symbol_says_which_list_it_was_for(monkeypatch):
+    monkeypatch.setenv("MARKET_DATA_PROVIDER", "fake")
+    asked = {**BODY, "symbol": "XLB"}
+    plain = client.post("/studies", json=asked).json()
+    assert "universe" not in plain["params"] and plain["study"]["universe"] is None
+    listed = client.post("/studies", json={**asked, "universe": "funds_2016"}).json()
+    assert listed["params"] == {**plain["params"], "universe": "funds_2016"}
+    assert listed["study"]["universe"] == "funds_2016"
+    assert listed["study"]["whole"] == plain["study"]["whole"]
+    assert FUNDS_2016.caution in listed["warnings"]
+    assert FUNDS_2016.caution in listed["study"]["cautions"]
+    default = client.post("/studies", json={**asked, "universe": "traded_2026"}).json()
+    assert default["params"] == plain["params"]
+
+    absent = client.post("/studies", json={**BODY, "universe": "funds_2016"})
+    assert absent.status_code == 422
+    assert absent.json()["detail"] == "AAPL is not on the list funds_2016."
+    unknown = client.post("/studies", json={**BODY, "universe": "winners"})
+    assert unknown.status_code == 422
+    assert "The lists are traded_2026, funds_2016." in unknown.json()["detail"]

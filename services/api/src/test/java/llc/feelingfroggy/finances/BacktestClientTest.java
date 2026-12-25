@@ -57,7 +57,7 @@ class BacktestClientTest {
 
     private static BacktestClient.WireBacktestRequest request() {
         return new BacktestClient.WireBacktestRequest("ibs_dip", Map.of("threshold", "0.2"), "SPY", "15Min",
-            LocalDate.of(2016, 1, 4), LocalDate.of(2026, 12, 23), "10000", "5", "0", "0.30");
+            LocalDate.of(2016, 1, 4), LocalDate.of(2026, 12, 23), "10000", "5", "0", "0.30", "funds_2016");
     }
 
     @Test
@@ -91,14 +91,20 @@ class BacktestClientTest {
     }
 
     @Test
-    @DisplayName("the universe arrives with its date and its caution")
-    void universe() throws IOException {
-        var universe = clientFor(200, """
-            {"name":"50","chosen_on":"2026-12-24","how":"h","caution":"c","symbols":["SPY","AAPL"]}
-            """).universe();
+    @DisplayName("the lists arrive in order, each with its name, its date and its caution")
+    void universes() throws IOException {
+        var universes = clientFor(200, """
+            [{"key":"traded_2026","name":"50","chosen_on":"2026-12-24","how":"h","caution":"c",
+              "symbols":["SPY","AAPL"],"by_rule":false,"holds":null},
+             {"key":"funds_2016","name":"21","chosen_on":"2026-12-25","how":"h","caution":"c",
+              "symbols":["XLB"],"by_rule":true,"holds":"funds"}]
+            """).universes();
 
-        assertThat(universe.chosenOn()).isEqualTo(LocalDate.of(2026, 12, 24));
-        assertThat(universe.symbols()).containsExactly("SPY", "AAPL");
+        assertThat(universes).extracting("key").containsExactly("traded_2026", "funds_2016");
+        assertThat(universes.getFirst().chosenOn()).isEqualTo(LocalDate.of(2026, 12, 24));
+        assertThat(universes.getFirst().symbols()).containsExactly("SPY", "AAPL");
+        assertThat(universes.getFirst().holds()).isNull();
+        assertThat(universes.getLast().holds()).isEqualTo("funds");
     }
 
     /** The real client, service, controller and handler, with only the Python service's answer made up. */

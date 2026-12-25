@@ -67,9 +67,10 @@ public class BacktestClient {
         return Backtest.of(raw);
     }
 
-    /** The fixed list of symbols a whole-list study runs on. */
-    public WireUniverse universe() {
-        return call(() -> restClient.get().uri("/studies/universe").retrieve().body(WireUniverse.class));
+    /** The fixed, named lists of symbols a whole-list study runs on. The first is the default. */
+    public List<WireUniverse> universes() {
+        return call(() -> restClient.get().uri("/studies/universes").retrieve()
+            .body(new ParameterizedTypeReference<List<WireUniverse>>() { }));
     }
 
     public WireEvaluateResult evaluate(WireEvaluateRequest request) {
@@ -128,18 +129,25 @@ public class BacktestClient {
                                    List<WireStrategyParam> params) {
     }
 
-    /** Mirrors {@code finances_ai.study_models.StudyUniverse}. */
-    public record WireUniverse(String name, @JsonProperty("chosen_on") LocalDate chosenOn, String how,
-                               String caution, List<String> symbols) {
+    /**
+     * Mirrors {@code finances_ai.study_models.StudyUniverse}. {@code key} is what it is asked for by;
+     * {@code holds} is what to call its members, or null for the default list.
+     */
+    public record WireUniverse(String key, String name, @JsonProperty("chosen_on") LocalDate chosenOn, String how,
+                               String caution, List<String> symbols, String holds) {
     }
 
-    /** Mirrors {@code finances_ai.models.BacktestRequest}. Decimals go as strings. */
+    /**
+     * Mirrors {@code finances_ai.models.BacktestRequest}, and {@code StudyRequest} with its
+     * {@code universe}: the key of a named list, or null for the default. Decimals go as strings.
+     */
     public record WireBacktestRequest(String strategy, Map<String, String> params, String symbol,
                                       String timeframe, LocalDate start, LocalDate end,
                                       @JsonProperty("initial_cash") String initialCash,
                                       @JsonProperty("slippage_bps") String slippageBps,
                                       @JsonProperty("commission_per_order") String commissionPerOrder,
-                                      @JsonProperty("out_of_sample_fraction") String outOfSampleFraction) {
+                                      @JsonProperty("out_of_sample_fraction") String outOfSampleFraction,
+                                      String universe) {
     }
 
     /** Mirrors {@code finances_ai.models.EvaluateRequest}. */

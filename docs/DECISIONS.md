@@ -513,6 +513,22 @@ fell out of the top are missing, and that flatters it.
 not eight pieces of evidence. A winner here is a reason to look at the held out part and then at paper
 trading, never a reason to trade.
 
+**Addendum: a second list, with little hindsight (2026-12-25).** Momentum rotation beat holding all fifty
+names, but the fifty were picked in 2026 from what trades most now, so the names that became huge were
+on the list before the test began. `funds_2016` is 21 broad funds fixed by a rule about 2015, written in
+`market/universe.py`: the nine original sector funds and one heavily traded fund for each broad market,
+all begun by 2007.
+
+*A list is asked for by name and never written out,* so choosing the list is still not choosing the result.
+Its benchmark is all of that list held equally, with SPY beside it. Holding more than half of a list is
+refused, because that is hardly a choice.
+
+*The two lists are two questions.* The name of a list is kept in the run's settings, except for the
+default, so results from before there were two still match their question and there was no migration.
+
+*Each list says its own hindsight.* The fund list's is small and not zero: the rule was written in 2026,
+funds that closed are missing, and a fund dilutes the big winners inside it.
+
 ### D-20 — The app speaks up: one list, said once a day
 *Decided 2026-09-26 with Allen, who asked whether there were reminders. There were not.*
 

@@ -660,9 +660,10 @@ def delete_backtest(backtest_id: int) -> Any:
 
 @mcp.tool(annotations=READS)
 def study_universe() -> Any:
-    """The fixed list of symbols a whole-list study runs on, the day it was written down, how it
-    was chosen, and what to be careful of. It is never changed to suit a result."""
-    return _guard(lambda: client().get("/api/v1/studies/universe"))
+    """The fixed lists of symbols a whole-list study runs on, the default first: each one's ``key``
+    (what ``start_study`` takes as ``universe``), the day it was written down, how it was chosen,
+    and what to be careful of. None is ever changed to suit a result."""
+    return _guard(lambda: client().get("/api/v1/studies/universes"))
 
 
 @mcp.tool(annotations=WRITES)
@@ -671,6 +672,7 @@ def start_study(
     start: str,
     end: str,
     symbols: list[str] | None = None,
+    universe: str | None = None,
     params: dict[str, str] | None = None,
     timeframe: str | None = None,
     initial_cash: str | None = None,
@@ -689,12 +691,17 @@ def start_study(
             equally and with SPY.
         start: first day, YYYY-MM-DD. Alpaca's history begins in 2016.
         end: last day, YYYY-MM-DD. A day still under way is left out.
-        symbols: tickers, or leave out for the whole fixed list. ``momentum_rotation`` always
-            takes the whole list and refuses any.
+        symbols: tickers, or leave out for a whole fixed list. ``momentum_rotation`` always
+            takes a whole list and refuses any.
+        universe: which fixed list, by its key from ``study_universe``; not together with
+            ``symbols``. Left out, ``traded_2026``: 50 names picked from what trades most today,
+            which is hindsight. ``funds_2016`` is 21 broad funds fixed by a rule about 2015, so it
+            is the fairer test. A result on it has ``universe`` in its params, and the two lists
+            are never one question: say which one a figure is from.
         params: parameter name → value as a string; for a choice, the option's value.
         timeframe: leave out. The rule knows whether it reads 15Min or 1Day bars.
         initial_cash: starting cash, as a string. Left out, the rule's own: 10000, and 1000000 for
-            ``momentum_rotation``, whose whole shares of fifty names need more.
+            ``momentum_rotation``, whose whole shares of many names need more.
         slippage_bps: basis points paid on every fill. The open is the worst moment of the day.
         again: ask again for symbols already kept. Otherwise the same study carries on where it
             stopped and asks only for what is missing.
@@ -706,6 +713,7 @@ def start_study(
     body = {
         "kind": kind,
         "symbols": symbols,
+        "universe": universe,
         "params": params or {},
         "timeframe": timeframe,
         "start": start,

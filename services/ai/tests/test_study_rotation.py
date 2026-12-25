@@ -15,7 +15,7 @@ from finances_ai.market.history import AlpacaHistory, FakeHistory
 from finances_ai.market.rotation import run_rotation
 from finances_ai.market.studies import run_study
 from finances_ai.market.trading_days import trading_days
-from finances_ai.market.universe import UNIVERSE
+from finances_ai.market.universe import FUNDS_2016, UNIVERSE
 from finances_ai.study_models import StudyUniverse
 from study_days import Market, daily, request
 
@@ -49,7 +49,12 @@ def run(bars, *, universe=None, top=1, lookback=2, **overrides):
         **overrides,
     }
     listed = StudyUniverse(
-        name="made up", chosen_on=date(2026, 12, 24), how="", caution="", symbols=names
+        key="made_up",
+        name="made up",
+        chosen_on=date(2026, 12, 24),
+        how="",
+        caution="",
+        symbols=names,
     )
     params = {"top": Decimal(top), "lookback": Decimal(lookback)}
     return run_rotation(request("momentum_rotation", **fields), params, Market(bars), listed)
@@ -160,8 +165,8 @@ def test_what_cannot_be_rotated_is_a_sentence():
         run(bars, symbol="AAPL")
     with pytest.raises(BacktestError, match="Only 4 finished months .* needs at least 13"):
         run(bars, lookback=12)
-    with pytest.raises(BacktestError, match="Holding 3 of 3 is not a choice"):
-        run(bars, top=3)
+    with pytest.raises(BacktestError, match="Holding 2 of 3 is not a choice.* Hold at most 1"):
+        run(bars, top=2)
 
 
 def test_the_whole_fixed_list_on_fake_bars_adds_up():
@@ -191,6 +196,51 @@ def test_the_whole_fixed_list_on_fake_bars_adds_up():
     assert not any("more starting cash" in w for w in result.warnings)
 
 
+FUNDS_REQUEST = request(
+    "momentum_rotation",
+    timeframe="1Day",
+    start=date(2023, 1, 3),
+    end=date(2025, 12, 30),
+    initial_cash=Decimal(1_000_000),
+)
+
+
+def test_the_funds_are_their_own_benchmark_and_say_how_they_were_chosen():
+    history = FakeHistory(FakeProvider())
+    result = run_study(FUNDS_REQUEST, history, FUNDS_2016)
+    held = result.study.portfolio
+    assert (held.size, held.top, held.holds) == (21, 5, "funds")
+    assert {s for p in held.picks for s in p.symbols} <= set(FUNDS_2016.symbols)
+    assert result.params["universe"] == result.study.universe == "funds_2016"
+    # The benchmark is this list and not the choosing: another ``top`` leaves it alone, and the
+    # other list does not. SPY is SPY on both.
+    top_1 = FUNDS_REQUEST.model_copy(update={"params": {"top": Decimal(1)}})
+    again = run_study(top_1, history, FUNDS_2016)
+    whole = result.study.whole
+    assert whole.benchmark_return_pct == again.study.whole.benchmark_return_pct
+    on_fifty = run_study(FUNDS_REQUEST, history)
+    assert whole.benchmark_return_pct != on_fifty.study.whole.benchmark_return_pct
+    assert whole.spy_return_pct == on_fifty.study.whole.spy_return_pct
+
+    text = " ".join(result.warnings)
+    assert result.warnings[1] == FUNDS_2016.caution and text.count(FUNDS_2016.caution) == 1
+    assert "hindsight is small, but it is not zero" in text and "closed since are missing" in text
+    assert "what trades most today" not in text
+    assert "olding all 21 funds equally" in text
+    assert "rank all 21 funds by" in result.study.rule
+    # The default is not named, so runs kept from before there were two lists match it.
+    assert "universe" not in on_fifty.params and on_fifty.study.universe is None
+    assert on_fifty.study.portfolio.holds is None
+
+
+def test_more_than_half_of_the_funds_is_refused_before_anything_is_read():
+    asked = FUNDS_REQUEST.model_copy(update={"params": {"top": Decimal(11)}})
+    history = FakeHistory(FakeProvider())
+    with pytest.raises(BacktestError, match="Holding 11 of 21 funds .* Hold at most 10"):
+        run_study(asked, history, FUNDS_2016)
+    assert history.requests == 0
+
+
 def test_a_refusal_names_the_symbol_it_stopped_at():
     class Broken(Market):
         def pages(self, symbol, timeframe, start, end):
@@ -199,7 +249,12 @@ def test_a_refusal_names_the_symbol_it_stopped_at():
             yield self.bars[symbol]
 
     listed = StudyUniverse(
-        name="", chosen_on=date(2026, 12, 24), how="", caution="", symbols=["SPY", "AAA"]
+        key="made_up",
+        name="",
+        chosen_on=date(2026, 12, 24),
+        how="",
+        caution="",
+        symbols=["SPY", "AAA"],
     )
     with pytest.raises(MarketDataError, match="AAA, 2 of 2: Alpaca answered 503"):
         run_rotation(

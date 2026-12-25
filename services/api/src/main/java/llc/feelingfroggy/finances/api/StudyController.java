@@ -35,10 +35,10 @@ public class StudyController {
         this.currentUser = currentUser;
     }
 
-    /** The fixed list of symbols, when it was written down, and how. */
-    @GetMapping("/universe")
-    public BacktestClient.WireUniverse universe() {
-        return service.universe();
+    /** The fixed lists of symbols, when each was written down, and how. The first is the default. */
+    @GetMapping("/universes")
+    public List<BacktestClient.WireUniverse> universes() {
+        return service.universes();
     }
 
     /** Answers at once with the progress so far; ask {@code /current} for the rest. */
@@ -46,7 +46,7 @@ public class StudyController {
     @ResponseStatus(HttpStatus.ACCEPTED)
     public StudyService.Progress start(@Valid @RequestBody Start r) {
         return service.start(currentUser.id(), new StudyService.StartRequest(r.kind(), r.params(), r.symbols(),
-            r.timeframe(), r.start(), r.end(), r.initialCash(), r.slippageBps(), r.commission(),
+            r.universe(), r.timeframe(), r.start(), r.end(), r.initialCash(), r.slippageBps(), r.commission(),
             r.outOfSampleFraction(), Boolean.TRUE.equals(r.again())));
     }
 
@@ -75,8 +75,9 @@ public class StudyController {
         service.delete(currentUser.id(), backtestId, kind, symbols);
     }
 
-    public record Start(@NotBlank String kind, Map<String, String> params, List<String> symbols, String timeframe,
-                        @NotNull LocalDate start, @NotNull LocalDate end, BigDecimal initialCash,
+    /** {@code universe}: the key of a named list, never a list of symbols. Null for the default one. */
+    public record Start(@NotBlank String kind, Map<String, String> params, List<String> symbols, String universe,
+                        String timeframe, @NotNull LocalDate start, @NotNull LocalDate end, BigDecimal initialCash,
                         BigDecimal slippageBps, BigDecimal commission, BigDecimal outOfSampleFraction,
                         Boolean again) {
     }

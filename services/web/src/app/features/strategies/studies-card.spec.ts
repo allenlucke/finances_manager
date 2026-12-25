@@ -83,11 +83,22 @@ describe('StudiesCardComponent', () => {
     },
   ];
   const universe = {
-    name: 'fifty',
+    key: 'traded_2026',
+    name: 'Fifty names',
     chosen_on: '2026-12-24',
     how: 'Written down first.',
     caution: 'They lasted.',
     symbols: ['SPY', 'AAPL'],
+    holds: null,
+  };
+  const funds = {
+    key: 'funds_2016',
+    name: 'Broad funds',
+    chosen_on: '2026-12-25',
+    how: 'Chosen by a rule.',
+    caution: 'Hindsight is small, but it is not zero.',
+    symbols: ['XLB', 'SPY', 'GLD'],
+    holds: 'funds',
   };
   const running = {
     state: 'running',
@@ -155,7 +166,7 @@ describe('StudiesCardComponent', () => {
     component = fixture.componentInstance as unknown as Record<string, any>;
     fixture.componentRef.setInput('rules', rules);
     fixture.detectChanges();
-    backend.expectOne('/api/v1/studies/universe').flush(universe);
+    backend.expectOne('/api/v1/studies/universes').flush([universe, funds]);
     backend
       .expectOne('/api/v1/studies/current')
       .flush(progress as never, { status, statusText: status === 200 ? 'OK' : 'Error' });
@@ -317,6 +328,66 @@ describe('StudiesCardComponent', () => {
     await choose('trend_200');
     expect(component['form'].controls['initialCash'].value).toBe('10000');
     expect(text()).toContain('Run on');
+  });
+
+  it('runs on the other list by its name, and says how that one was chosen', async () => {
+    open();
+    await choose('momentum_rotation');
+    expect(text()).toContain('Fifty names');
+    expect(text()).toContain('Written down first.');
+    component['form'].controls['universe'].setValue('funds_2016');
+    await Promise.resolve();
+    fixture.detectChanges();
+    expect(text()).toContain('3 symbols, fixed on Dec 25, 2026');
+    expect(text()).toContain('Chosen by a rule. Hindsight is small, but it is not zero.');
+    expect(text()).not.toContain('Written down first.');
+    button('Start study')!.click();
+    const request = backend.expectOne('/api/v1/studies');
+    expect(request.request.body).toMatchObject({ universe: 'funds_2016', symbols: null });
+    request.flush({ detail: 'No.' }, { status: 422, statusText: 'Unprocessable' });
+
+    // One symbol by name is on no list.
+    await choose('trend_200');
+    component['form'].patchValue({ scope: 'one', symbol: 'AAPL' });
+    fixture.detectChanges();
+    expect(text()).not.toContain('Chosen by a rule.');
+    button('Start study')!.click();
+    const one = backend.expectOne('/api/v1/studies');
+    expect(one.request.body).toMatchObject({ universe: null, symbols: ['AAPL'] });
+    one.flush({ detail: 'No.' }, { status: 422, statusText: 'Unprocessable' });
+  });
+
+  it('says which list a study was of, unless it was the default one', () => {
+    open();
+    const show = (id: number, extra: object) => {
+      fixture.componentRef.setInput('runId', id);
+      fixture.detectChanges();
+      backend.expectOne(`/api/v1/studies/summary/${id}`).flush({ ...summary, ...extra });
+      fixture.detectChanges();
+    };
+    show(12, {});
+    expect(text()).toContain('1 symbol together');
+    expect(text()).not.toContain('from the list');
+    show(13, { universe: 'funds_2016' });
+    expect(text()).toContain('1 symbol together, from the list funds_2016');
+    show(14, {
+      universe: 'funds_2016',
+      portfolio: {
+        size: 21,
+        top: 5,
+        holds: 'funds',
+        returnPct: 90,
+        returnBeforeCostsPct: 95,
+        wholeListReturnPct: 100,
+        marketReturnPct: 240,
+        maxDrawdownPct: 20,
+        wholeListMaxDrawdownPct: 25,
+        marketMaxDrawdownPct: 33,
+      },
+    });
+    expect(text()).toContain('The top 5 of 21 funds, held as one portfolio');
+    expect(text()).toContain('Top 5 of 21 funds, after costs');
+    expect(text()).toContain('All 21 funds equally');
   });
 
   it('a portfolio is shown beside the whole list and SPY, and not as one symbol', () => {
@@ -509,5 +580,14 @@ describe('StudyReportComponent', () => {
     expect(body).not.toContain('Buy and hold');
     expect(body).toMatch(/SPY\s*\+240\.00% -34\.10% 100%/);
     expect(body).toContain('Feb 1, 2017: NVDA, AMD');
+
+    TestBed.resetTestingModule();
+    const onFunds = render({
+      ...study,
+      whole,
+      portfolio: { size: 21, top: 5, holds: 'funds', picks: [] },
+    });
+    expect(onFunds).toContain('Top 5 of 21 funds, after costs');
+    expect(onFunds).toContain('All 21 funds equally');
   });
 });

@@ -560,8 +560,9 @@ export class ApiClient {
 
   // --- day studies (D-19): started here, run in the background, kept as backtests ---
 
-  studyUniverse(): Observable<StudyUniverse> {
-    return this.http.get<StudyUniverse>(`${this.base}/studies/universe`);
+  /** The fixed lists. The first is the default. */
+  studyUniverses(): Observable<StudyUniverse[]> {
+    return this.http.get<StudyUniverse[]>(`${this.base}/studies/universes`);
   }
 
   startStudy(body: StartStudy): Observable<StudyProgress> {

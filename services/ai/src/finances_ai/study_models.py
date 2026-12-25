@@ -9,13 +9,19 @@ from pydantic import BaseModel, Field
 
 
 class StudyUniverse(BaseModel):
-    """The fixed list of symbols, and how it came to be."""
+    """A fixed list of symbols, and how it came to be."""
 
+    # What it is asked for by, and what a kept result names it by.
+    key: str
     name: str
     chosen_on: date
     how: str
     caution: str
     symbols: list[str]
+    # Chosen by a rule that reads nothing after the study begins, and not from what trades today.
+    by_rule: bool = False
+    # What to call its members where that says which list it is. None: only their number is said.
+    holds: str | None = None
 
 
 class StudySlice(BaseModel):
@@ -68,6 +74,8 @@ class PortfolioReport(BaseModel):
 
     size: int
     top: int
+    # What the list is made of, as "funds". None for the default list.
+    holds: str | None = None
     # What was held each month, best ranked first.
     picks: list[MonthPicks]
 
@@ -90,6 +98,8 @@ class StudyReport(BaseModel):
     handling: list[str]
     # What to doubt about the rule itself, whatever the symbol. Also in the result's warnings.
     cautions: list[str] = Field(default_factory=list)
+    # The key of the named list it ran on. None for the default list or a symbol asked by name.
+    universe: str | None = None
     portfolio: PortfolioReport | None = None
     # Requests made to the price source for this symbol.
     requests: int

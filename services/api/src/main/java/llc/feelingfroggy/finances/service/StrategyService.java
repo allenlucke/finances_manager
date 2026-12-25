@@ -107,7 +107,7 @@ public class StrategyService {
         try {
             result = client.run(new BacktestClient.WireBacktestRequest(r.kind(), params,
                 security.getSymbol(), r.timeframe(), r.start(), r.end(), cash.toPlainString(),
-                slippage.toPlainString(), commission.toPlainString(), oos.toPlainString()));
+                slippage.toPlainString(), commission.toPlainString(), oos.toPlainString(), null));
         } catch (AiServiceClient.AiServiceException refused) {
             throw new DomainRuleViolation(refused.getMessage());
         }

@@ -37,6 +37,10 @@ import tools.jackson.databind.ObjectMapper;
  * <p>A portfolio rule chooses among the whole list, so it is one request and one run. That run is kept
  * under SPY, the market it is shown beside, and which symbols it held is in its result.
  *
+ * <p>A list is asked for by name. One that is not the default is part of the question, so its name is
+ * kept with the rule's settings ({@link #UNIVERSE}); the default is left out of them, because the runs
+ * kept from before there were two lists have to stay the same question.
+ *
  * <p>Only the progress lives in memory. A restart loses that and nothing else, and starting the
  * same study again asks only for the symbols it does not have yet.
  */
@@ -49,6 +53,8 @@ public class StudyService {
     static final int MOST_SYMBOLS = 60;
     /** What a portfolio's one run is kept under. */
     static final String MARKET = "SPY";
+    /** The setting that names the list a study ran on, when that is not the default. */
+    static final String UNIVERSE = "universe";
     /** This many symbols failing in a row is the source or the settings, not the symbols. */
     static final int FAILURES_IN_A_ROW = 3;
 
@@ -71,10 +77,15 @@ public class StudyService {
         this.clock = clock;
     }
 
-    /** {@code symbols} null or empty means the whole fixed list. {@code again} asks even for what is kept. */
-    public record StartRequest(String kind, Map<String, String> params, List<String> symbols, String timeframe,
-                               LocalDate start, LocalDate end, BigDecimal initialCash, BigDecimal slippageBps,
-                               BigDecimal commission, BigDecimal outOfSampleFraction, boolean again) {
+    /**
+     * {@code symbols} null or empty means the whole of a fixed list: the one {@code universe} names, or
+     * the default when that is null. Once checked, the list is in {@code params}. {@code again} asks
+     * even for what is kept.
+     */
+    public record StartRequest(String kind, Map<String, String> params, List<String> symbols, String universe,
+                               String timeframe, LocalDate start, LocalDate end, BigDecimal initialCash,
+                               BigDecimal slippageBps, BigDecimal commission, BigDecimal outOfSampleFraction,
+                               boolean again) {
     }
 
     /** {@code kept}: this symbol had already been answered, so it was not asked for again. */
@@ -115,9 +126,10 @@ public class StudyService {
         }
     }
 
-    public BacktestClient.WireUniverse universe() {
+    /** The first is the default. */
+    public List<BacktestClient.WireUniverse> universes() {
         try {
-            return client.universe();
+            return client.universes();
         } catch (AiServiceClient.AiServiceException e) {
             throw new DomainRuleViolation(e.getMessage());
         }
@@ -218,21 +230,39 @@ public class StudyService {
         }
         boolean named = r.symbols() != null && !r.symbols().isEmpty();
         if (info.portfolio() && named) {
-            throw new DomainRuleViolation(info.label() + " chooses among the whole fixed list, so it takes no "
+            throw new DomainRuleViolation(info.label() + " chooses among the whole of a fixed list, so it takes no "
                 + "symbols. Choosing the list would be choosing the result.");
         }
-        var asked = info.portfolio() ? List.of(MARKET) : named ? r.symbols() : universe().symbols();
+        boolean list = r.universe() != null && !r.universe().isBlank();
+        if (list && named) {
+            throw new DomainRuleViolation("Name a list or name symbols, not both. A list is always run whole.");
+        }
+        List<String> asked = named ? r.symbols() : List.of(MARKET);
+        if (list || !named && !info.portfolio()) {
+            var universes = universes();
+            var universe = list ? listCalled(r.universe().strip(), universes) : universes.getFirst();
+            if (!universe.equals(universes.getFirst())) {
+                params.put(UNIVERSE, universe.key());
+            }
+            asked = info.portfolio() ? asked : universe.symbols();
+        }
         var symbols = new LinkedHashSet<String>();
         asked.forEach(symbol -> symbols.add(MarketService.normalizeSymbol(symbol)));
         if (symbols.size() > MOST_SYMBOLS) {
             throw new DomainRuleViolation("A study takes at most " + MOST_SYMBOLS + " symbols.");
         }
         BigDecimal cash = info.initialCash() == null ? new BigDecimal("10000") : info.initialCash();
-        return new StartRequest(r.kind(), params, List.copyOf(symbols), timeframe, r.start(), r.end(),
-            r.initialCash() == null ? cash : r.initialCash(),
+        return new StartRequest(r.kind(), params, List.copyOf(symbols), params.get(UNIVERSE), timeframe,
+            r.start(), r.end(), r.initialCash() == null ? cash : r.initialCash(),
             r.slippageBps() == null ? new BigDecimal("5") : r.slippageBps(),
             r.commission() == null ? BigDecimal.ZERO : r.commission(),
             r.outOfSampleFraction() == null ? new BigDecimal("0.30") : r.outOfSampleFraction(), r.again());
+    }
+
+    private static BacktestClient.WireUniverse listCalled(String key, List<BacktestClient.WireUniverse> lists) {
+        return lists.stream().filter(u -> key.equals(u.key())).findFirst()
+            .orElseThrow(() -> new DomainRuleViolation("There is no list called '" + key + "'. The lists are "
+                + String.join(", ", lists.stream().map(BacktestClient.WireUniverse::key).toList()) + "."));
     }
 
     private BacktestClient.WireStrategyInfo ruleOf(String kind) {
@@ -316,9 +346,12 @@ public class StudyService {
                 return new Done(symbol, kept.getFirst(), true);
             }
         }
-        var result = client.study(new BacktestClient.WireBacktestRequest(r.kind(), r.params(), symbol,
+        // The list has a field of its own there: a rule's settings are numbers.
+        var settings = new TreeMap<>(r.params());
+        settings.remove(UNIVERSE);
+        var result = client.study(new BacktestClient.WireBacktestRequest(r.kind(), settings, symbol,
             r.timeframe(), r.start(), r.end(), r.initialCash().toPlainString(), r.slippageBps().toPlainString(),
-            r.commission().toPlainString(), r.outOfSampleFraction().toPlainString()));
+            r.commission().toPlainString(), r.outOfSampleFraction().toPlainString(), r.universe()));
         var run = new BacktestRun(mine.userId, null, r.kind(), params, market.securityFor(mine.userId, symbol),
             r.timeframe(), r.start(), r.end(), r.initialCash(), r.slippageBps(), r.commission(),
             r.outOfSampleFraction());

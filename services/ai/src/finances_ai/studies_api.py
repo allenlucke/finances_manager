@@ -20,29 +20,30 @@ from finances_ai.market.provider import (
 )
 from finances_ai.market.strategies import StrategyError, catalog_entry
 from finances_ai.market.studies import run_study
-from finances_ai.market.universe import UNIVERSE
-from finances_ai.models import BacktestRequest, BacktestResult
+from finances_ai.market.universe import UNIVERSES, universe_called
+from finances_ai.models import BacktestResult, StudyRequest
 from finances_ai.study_models import StudyUniverse
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
 
 
-@router.get("/studies/universe", response_model=StudyUniverse)
-def study_universe() -> StudyUniverse:
-    """The fixed list of symbols, when it was written down, and how."""
-    return UNIVERSE
+@router.get("/studies/universes", response_model=list[StudyUniverse])
+def study_universes() -> list[StudyUniverse]:
+    """The fixed lists of symbols, when each was written down, and how. The first is the default."""
+    return UNIVERSES
 
 
 @router.post("/studies", response_model=BacktestResult)
-def study_endpoint(request: BacktestRequest) -> BacktestResult:
+def study_endpoint(request: StudyRequest) -> BacktestResult:
     """Run a day study on one symbol. 422 when it cannot be run as asked, 503 when no provider is
     configured, 502 with how far it got when the provider refused."""
     try:
+        universe = universe_called(request.universe)
         history = history_for(
             provider_from_env(), together=catalog_entry(request.strategy).portfolio
         )
-        result = run_study(request, history)
+        result = run_study(request, history, universe)
     except MarketDataUnavailable as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except MarketDataError as exc:

@@ -26,7 +26,13 @@ import { ApiClient } from '../../core/api';
 import { LoadState } from '../../core/load-state';
 import { StrategyInfo } from '../../core/models';
 import { shortDate, today } from '../../core/money';
-import { StudyPooled, StudyProgress, StudySummary, StudyUniverse } from '../../core/study-models';
+import {
+  StudyPooled,
+  StudyProgress,
+  StudySummary,
+  StudyUniverse,
+  sizeOfList,
+} from '../../core/study-models';
 import { counted } from '../../core/words';
 import { Side, SidesTableComponent } from './sides-table';
 import { SliceRow, SliceTableComponent, finePct } from './slice-table';
@@ -86,7 +92,7 @@ export class StudiesCardComponent {
 
   protected readonly progress = new LoadState<StudyProgress | null>('Could not check the study.');
   protected readonly summary = new LoadState<StudySummary>('Could not compare the symbols.');
-  protected readonly universe = new LoadState<StudyUniverse>('Could not load the symbol list.');
+  protected readonly universes = new LoadState<StudyUniverse[]>('Could not load the symbol lists.');
   protected readonly notice = signal<string | null>(null);
   protected readonly sending = signal(false);
   private timer: ReturnType<typeof setTimeout> | null = null;
@@ -94,6 +100,8 @@ export class StudiesCardComponent {
   protected readonly form = this.forms.nonNullable.group({
     kind: ['', Validators.required],
     scope: ['all' as 'all' | 'one', Validators.required],
+    /** The key of a fixed list. Empty until the lists are here, which means the default. */
+    universe: [''],
     symbol: ['SPY', [Validators.required, Validators.pattern(/^[A-Za-z][A-Za-z0-9.\-]{0,15}$/)]],
     start: ['2016-01-04', Validators.required],
     end: [today(), Validators.required],
@@ -115,7 +123,7 @@ export class StudiesCardComponent {
   protected readonly sides = computed<Side[]>(() => {
     const p = this.summary.value()?.portfolio;
     if (!p) return [];
-    const name = `Top ${p.top} of ${p.size}`;
+    const name = `Top ${p.top} of ${sizeOfList(p)}`;
     return [
       {
         label: `${name}, after costs`,
@@ -130,7 +138,7 @@ export class StudiesCardComponent {
         inPct: null,
       },
       {
-        label: `All ${p.size} equally`,
+        label: `All ${sizeOfList(p)} equally`,
         returnPct: p.wholeListReturnPct,
         dropPct: p.wholeListMaxDrawdownPct,
         inPct: 100,
@@ -141,6 +149,7 @@ export class StudiesCardComponent {
   protected readonly years = computed(() => this.summary.value()?.years.map(pooledRow) ?? []);
   protected readonly readings = computed(() => this.summary.value()?.readings.map(pooledRow) ?? []);
   protected readonly finePct = finePct;
+  protected readonly sizeOfList = sizeOfList;
   protected readonly shortDate = shortDate;
   protected readonly counted = counted;
 
@@ -155,7 +164,9 @@ export class StudiesCardComponent {
       if (id !== null) this.summary.run(this.api.studySummary(id));
       else this.summary.clear();
     });
-    this.universe.run(this.api.studyUniverse());
+    this.universes.run(this.api.studyUniverses(), (lists) =>
+      this.form.controls.universe.setValue(lists?.[0]?.key ?? ''),
+    );
     this.check();
     inject(DestroyRef).onDestroy(() => this.timer !== null && clearTimeout(this.timer));
   }
@@ -198,6 +209,11 @@ export class StudiesCardComponent {
     return this.form.controls.scope.value === 'one' && !this.current()?.portfolio;
   }
 
+  /** The list the form names. */
+  protected list(): StudyUniverse | undefined {
+    return this.universes.value()?.find((u) => u.key === this.form.controls.universe.value);
+  }
+
   protected blocked(): boolean {
     const one = this.one();
     const controls = Object.entries(this.form.controls);
@@ -222,6 +238,7 @@ export class StudiesCardComponent {
         kind: v.kind,
         params,
         symbols: this.one() ? [v.symbol.toUpperCase()] : null,
+        universe: this.one() ? null : v.universe || null,
         // A rule that reads the inside of a day reads it on quarter hours, so shorter bars than
         // 15Min add nothing. The rest say which bars they read.
         timeframe: (this.current()?.timeframe as '1Day' | null | undefined) ?? '15Min',

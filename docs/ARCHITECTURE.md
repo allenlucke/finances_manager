@@ -142,7 +142,9 @@ entries with `study: true`). They do not fit one request or one list of bars, so
   same rule, settings, bars, dates and costs. Progress is in memory; after a restart, starting the
   same study again asks only for what is missing. `GET /studies/summary/{backtestId}` pools them,
   and `DELETE /studies/{backtestId}?kind=&symbols=` removes them all once both are said back.
-- `market/universe.py` is the fixed list of symbols, dated, and written before any result.
+- `market/universe.py` has the fixed, named lists of symbols, each dated and written before any result
+  on it. A study takes a list by name (`universe`) and never a list of its own. A list that is not the
+  default is kept in the run's `params`, so the same rule on two lists is two questions.
 
 ## The app speaks up (M8, D-20)
 

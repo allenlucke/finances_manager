@@ -50,8 +50,11 @@ public class BacktestQuestionService {
                            Portfolio portfolio) {
     }
 
-    /** How many were held out of how many, and what SPY alone returned over the same days. */
-    public record Portfolio(int size, int top, BigDecimal marketReturnPct) {
+    /**
+     * How many were held out of how many, and what SPY alone returned over the same days. {@code holds}
+     * is what the list is made of, as "funds", or null for the default list.
+     */
+    public record Portfolio(int size, int top, String holds, BigDecimal marketReturnPct) {
     }
 
     /** Every question ever kept, the one asked last first. */
@@ -60,6 +63,7 @@ public class BacktestQuestionService {
             SELECT q.*,
                    (one.study #>> '{portfolio,size}')::int            AS portfolio_size,
                    (one.study #>> '{portfolio,top}')::int             AS portfolio_top,
+                   (one.study #>> '{portfolio,holds}')                AS portfolio_holds,
                    (one.study #>> '{whole,spy_return_pct}')::numeric  AS market_return_pct
             FROM v_backtest_question q
             LEFT JOIN LATERAL (SELECT r.result::jsonb -> 'study' AS study FROM backtest_run r
@@ -97,6 +101,6 @@ public class BacktestQuestionService {
             rs.getString("symbol"), rs.getBigDecimal("out_of_sample_return_pct"),
             !one ? null : warnings == null || warnings.isBlank() ? List.of() : List.of(warnings.split("\n")),
             rs.getObject("portfolio_size") == null ? null : new Portfolio(rs.getInt("portfolio_size"),
-                rs.getInt("portfolio_top"), rs.getBigDecimal("market_return_pct")));
+                rs.getInt("portfolio_top"), rs.getString("portfolio_holds"), rs.getBigDecimal("market_return_pct")));
     }
 }

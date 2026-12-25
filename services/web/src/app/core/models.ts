@@ -754,7 +754,7 @@ export interface BacktestQuestion {
    * Only for one run that held many symbols at once. Then `symbol` is what it is kept under, and
    * holding means the whole list held equally.
    */
-  portfolio?: { size: number; top: number; marketReturnPct: number } | null;
+  portfolio?: { size: number; top: number; holds?: string | null; marketReturnPct: number } | null;
 }
 
 export interface RunBacktest {

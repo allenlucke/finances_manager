@@ -81,8 +81,11 @@ class StudyTest extends PostgresIntegrationTest {
                 new BigDecimal("1000000"), List.of(
                     new WireStrategyParam("top", "", "int", "", "5", "1", "25", List.of()),
                     new WireStrategyParam("lookback", "", "int", "", "12", "2", "24", List.of())))));
-        when(backtests.universe()).thenReturn(new WireUniverse("Two", LocalDate.of(2026, 12, 24), "how",
-            "caution", List.of("AAPL", "MSFT")));
+        when(backtests.universes()).thenReturn(List.of(
+            new WireUniverse("traded_2026", "Two", LocalDate.of(2026, 12, 24), "how", "caution",
+                List.of("AAPL", "MSFT"), null),
+            new WireUniverse("funds_2016", "Two funds", LocalDate.of(2026, 12, 25), "how", "caution",
+                List.of("SPY", "MSFT"), "funds")));
     }
 
     /** No study may outlive its test: the next one empties the tables under it. */
@@ -510,6 +513,93 @@ class StudyTest extends PostgresIntegrationTest {
         assertThat(new BigDecimal(question.get("portfolio").get("marketReturnPct").asString())).isEqualByComparingTo("44.00");
 
         assertThat(remove(runId, "momentum_rotation", 1).status()).isEqualTo(204);
+    }
+
+    private List<JsonNode> questions() {
+        return java.util.stream.StreamSupport.stream(
+            api.get("/api/v1/backtests/questions").json().spliterator(), false).toList();
+    }
+
+    @Test
+    @DisplayName("a portfolio on the two lists is two questions, and only the other list is named in its settings")
+    void portfolioOnTwoLists() {
+        doAnswer(call -> {
+            boolean funds = "funds_2016".equals(((WireBacktestRequest) call.getArgument(0)).universe());
+            return told(daily("35.00", "30.00", "100.00", "12.00", "25.00"), funds
+                ? ",\"universe\":\"funds_2016\",\"portfolio\":{\"size\":21,\"top\":5,\"holds\":\"funds\",\"picks\":[]}"
+                : ",\"portfolio\":{\"size\":50,\"top\":5,\"picks\":[]}");
+        }).when(backtests).study(any());
+
+        long old = study("kind", "momentum_rotation").get("done").get(0).get("runId").asLong();
+        // Naming the default is the same as not naming it, so the kept run is its answer.
+        var named = study("kind", "momentum_rotation", "universe", "traded_2026");
+        assertThat(named.get("done").get(0).get("kept").asBoolean()).isTrue();
+        assertThat(named.get("done").get(0).get("runId").asLong()).isEqualTo(old);
+        var funds = study("kind", "momentum_rotation", "universe", "funds_2016");
+        assertThat(funds.get("done").get(0).get("kept").asBoolean()).isFalse();
+        long other = funds.get("done").get(0).get("runId").asLong();
+
+        var sent = ArgumentCaptor.forClass(WireBacktestRequest.class);
+        verify(backtests, times(2)).study(sent.capture());
+        assertThat(sent.getAllValues()).extracting("universe").containsExactly(null, "funds_2016");
+        // The name goes in its own field, because the service reads settings as numbers.
+        assertThat(sent.getAllValues()).allSatisfy(asked -> {
+            assertThat(asked.params()).isEqualTo(Map.of("lookback", "12", "top", "5"));
+            assertThat(asked.symbol()).isEqualTo("SPY");
+        });
+
+        var asked = questions();
+        assertThat(asked).hasSize(2);
+        assertThat(asked.get(0).get("params").get("universe").asString()).isEqualTo("funds_2016");
+        assertThat(asked.get(0).get("portfolio").get("size").asInt()).isEqualTo(21);
+        assertThat(asked.get(0).get("portfolio").get("holds").asString()).isEqualTo("funds");
+        assertThat(asked.get(1).get("params").has("universe")).isFalse();
+        assertThat(asked.get(1).get("portfolio").get("holds").isNull()).isTrue();
+        assertThat(jdbc.queryForObject("SELECT params FROM backtest_run WHERE id = ?", String.class, old))
+            .isEqualTo("{\"lookback\":\"12\",\"top\":\"5\"}");
+
+        var summary = api.get("/api/v1/studies/summary/" + other).json();
+        assertThat(summary.get("universe").asString()).isEqualTo("funds_2016");
+        assertThat(summary.get("portfolio").get("holds").asString()).isEqualTo("funds");
+        assertThat(api.get("/api/v1/studies/summary/" + old).json().get("universe").isNull()).isTrue();
+        // Removing one leaves the other.
+        assertThat(remove(other, "momentum_rotation", 1).status()).isEqualTo(204);
+        assertThat(questions()).singleElement().satisfies(q -> assertThat(q.get("runId").asLong()).isEqualTo(old));
+    }
+
+    @Test
+    @DisplayName("a rule asked one symbol at a time runs the whole of the named list, apart from the default one")
+    void symbolsOfANamedList() {
+        doAnswer(call -> told(daily("6.00", "4.00", "60.00", "10.00", "30.00"),
+            ((WireBacktestRequest) call.getArgument(0)).universe() == null ? "" : ",\"universe\":\"funds_2016\""))
+            .when(backtests).study(any());
+
+        long old = study("kind", "trend_200").get("done").get(0).get("runId").asLong();
+        var done = study("kind", "trend_200", "universe", "funds_2016").get("done");
+
+        // MSFT is on both lists and is asked again: it is another question there.
+        assertThat(done).extracting(d -> d.get("symbol").asString()).containsExactly("SPY", "MSFT");
+        assertThat(done).allSatisfy(d -> assertThat(d.get("kept").asBoolean()).isFalse());
+        assertThat(questions()).hasSize(2).allSatisfy(q -> assertThat(q.get("symbols").asInt()).isEqualTo(2));
+        String picked = "picked knowing they lasted until now";
+        assertThat(api.get("/api/v1/studies/summary/" + old).body()).contains(picked);
+        // The other list says in its own caution how it was chosen.
+        assertThat(api.get("/api/v1/studies/summary/" + done.get(0).get("runId").asLong()).body())
+            .doesNotContain(picked).contains("It claims smaller losses.");
+    }
+
+    @Test
+    @DisplayName("a list is named and never written out, and one that does not exist is a sentence")
+    void listRefusals() {
+        assertThat(api.postJson("/api/v1/studies", body("kind", "momentum_rotation", "universe", "winners")).body())
+            .contains("There is no list called 'winners'. The lists are traded_2026, funds_2016.");
+        assertThat(api.postJson("/api/v1/studies", body("universe", "funds_2016", "symbols", List.of("SPY"))).body())
+            .contains("Name a list or name symbols, not both.");
+        assertThat(api.postJson("/api/v1/studies", body("params", Map.of("universe", "funds_2016"))).body())
+            .contains("has no parameter 'universe'");
+        verify(backtests, never()).study(any());
+        assertThat(api.get("/api/v1/studies/universes").json()).extracting(u -> u.get("key").asString())
+            .containsExactly("traded_2026", "funds_2016");
     }
 
     @Test

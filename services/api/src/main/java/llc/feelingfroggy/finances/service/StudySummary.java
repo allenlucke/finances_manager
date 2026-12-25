@@ -20,10 +20,11 @@ import tools.jackson.databind.ObjectMapper;
  * many trades each made, and a share of days or a largest drop is the middle symbol's.
  * {@code warnings} come first for a person, as everywhere. {@code portfolio} is there only for a rule
  * that held many symbols at once, which has one run and no symbols to put side by side.
+ * {@code universe} names the list it ran on, and is null for the default one.
  */
 public record StudySummary(String kind, String rule, String provider, List<String> warnings, Pooled whole,
                            Pooled inSample, Pooled outOfSample, List<Pooled> years, List<Pooled> readings,
-                           List<Row> symbols, Portfolio portfolio) {
+                           List<Row> symbols, Portfolio portfolio, String universe) {
 
     private static final ObjectMapper JSON = new ObjectMapper();
     private static final int PLACES = 3;
@@ -38,7 +39,7 @@ public record StudySummary(String kind, String rule, String provider, List<Strin
     }
 
     /** One portfolio beside the whole list held equally, and beside SPY. Drops are positive. */
-    public record Portfolio(int size, int top, BigDecimal returnPct, BigDecimal returnBeforeCostsPct,
+    public record Portfolio(int size, int top, String holds, BigDecimal returnPct, BigDecimal returnBeforeCostsPct,
                             BigDecimal wholeListReturnPct, BigDecimal marketReturnPct,
                             BigDecimal maxDrawdownPct, BigDecimal wholeListMaxDrawdownPct,
                             BigDecimal marketMaxDrawdownPct) {
@@ -81,13 +82,15 @@ public record StudySummary(String kind, String rule, String provider, List<Strin
             warnings, whole,
             one("In sample", studies, s -> s.path("in_sample")),
             one("Out of sample", studies, s -> s.path("out_of_sample")), many(studies, "years"),
-            many(studies, "readings"), rows, portfolio);
+            many(studies, "readings"), rows, portfolio,
+            text(studies.getFirst(), "universe"));
     }
 
     private static Portfolio portfolio(JsonNode study) {
         JsonNode held = study.path("portfolio");
         JsonNode whole = study.path("whole");
         return !held.isObject() ? null : new Portfolio(held.path("size").asInt(), held.path("top").asInt(),
+            text(held, "holds"),
             number(whole, "total_return_pct"), number(whole, "total_gross_return_pct"),
             number(whole, "benchmark_return_pct"), number(whole, "spy_return_pct"),
             number(whole, "max_drawdown_pct"), number(whole, "benchmark_max_drawdown_pct"),
@@ -132,8 +135,11 @@ public record StudySummary(String kind, String rule, String provider, List<Strin
             out.add("Stocks rise and fall together, so " + whole.trades() + " trades over " + whole.symbols()
                 + " symbols are worth far fewer than " + whole.trades() + " separate tries.");
             out.add("The best symbol in a list looks better than it is. Do not pick one from this table.");
-            out.add("These symbols were picked knowing they lasted until now. That helps any rule that only "
-                + "buys, and buy and hold too.");
+            // Another list has said how it was chosen, in its cautions.
+            if (text(study, "universe") == null) {
+                out.add("These symbols were picked knowing they lasted until now. That helps any rule that only "
+                    + "buys, and buy and hold too.");
+            }
         }
         return out;
     }
@@ -201,6 +207,11 @@ public record StudySummary(String kind, String rule, String provider, List<Strin
             }
         }
         return weights.signum() == 0 ? null : sum.divide(weights, PLACES, RoundingMode.HALF_UP);
+    }
+
+    private static String text(JsonNode node, String field) {
+        JsonNode value = node.path(field);
+        return value.isMissingNode() || value.isNull() ? null : value.asString();
     }
 
     private static BigDecimal number(JsonNode node, String field) {

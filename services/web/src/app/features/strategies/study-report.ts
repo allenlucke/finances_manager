@@ -1,5 +1,5 @@
 import { Component, computed, input } from '@angular/core';
-import { StudyReport, StudySlice } from '../../core/study-models';
+import { StudyReport, StudySlice, sizeOfList } from '../../core/study-models';
 import { shortDate } from '../../core/money';
 import { counted } from '../../core/words';
 import { Side, SidesTableComponent } from './sides-table';
@@ -101,13 +101,13 @@ export class StudyReportComponent {
   protected readonly shortDate = shortDate;
   protected readonly holdLabel = computed(() => {
     const held = this.study().portfolio;
-    return held ? `All ${held.size} equally` : 'Buy and hold';
+    return held ? `All ${sizeOfList(held)} equally` : 'Buy and hold';
   });
   /** Null for a result kept from before the drops were measured. */
   protected readonly sides = computed<Side[] | null>(() => {
     const { whole, portfolio } = this.study();
     if (whole.max_drawdown_pct == null) return null;
-    const name = portfolio ? `Top ${portfolio.top} of ${portfolio.size}` : 'The rule';
+    const name = portfolio ? `Top ${portfolio.top} of ${sizeOfList(portfolio)}` : 'The rule';
     const out: Side[] = [
       {
         label: `${name}, after costs`,
