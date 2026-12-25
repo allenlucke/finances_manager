@@ -28,11 +28,14 @@ import tools.jackson.databind.ObjectMapper;
 /**
  * Runs a day study over many symbols, one at a time, off the request (D-19).
  *
- * <p>One symbol is years of extended-hours bars and can take minutes, and fifty of them can take
+ * <p>One symbol can be years of extended-hours bars and take minutes, and fifty of them can take
  * an hour, so no request waits for one. Starting a study answers at once; a single background
  * thread asks the Python service for one symbol after another and keeps each result as an ordinary
  * {@link BacktestRun} the moment it arrives. A study therefore needs no table of its own: it is
  * the runs that asked the same question of different symbols.
+ *
+ * <p>A portfolio rule chooses among the whole list, so it is one request and one run. That run is kept
+ * under SPY, the market it is shown beside, and which symbols it held is in its result.
  *
  * <p>Only the progress lives in memory. A restart loses that and nothing else, and starting the
  * same study again asks only for the symbols it does not have yet.
@@ -44,6 +47,8 @@ public class StudyService {
     private static final ObjectMapper JSON = new ObjectMapper();
     private static final Set<String> TIMEFRAMES = Set.of("1Min", "5Min", "15Min");
     static final int MOST_SYMBOLS = 60;
+    /** What a portfolio's one run is kept under. */
+    static final String MARKET = "SPY";
     /** This many symbols failing in a row is the source or the settings, not the symbols. */
     static final int FAILURES_IN_A_ROW = 3;
 
@@ -79,15 +84,20 @@ public class StudyService {
     public record Failed(String symbol, String reason) {
     }
 
-    /** {@code state}: running, finished, stopped (it gave up, see {@code note}) or cancelled. */
+    /**
+     * {@code state}: running, finished, stopped (it gave up, see {@code note}) or cancelled.
+     * {@code portfolio}: the whole list is one request, so there is one thing to finish and not fifty.
+     */
     public record Progress(String state, String kind, Map<String, String> params, String timeframe,
                            LocalDate start, LocalDate end, int total, String current, List<Done> done,
-                           List<Failed> failed, String note, Instant startedAt, Instant finishedAt) {
+                           List<Failed> failed, String note, Instant startedAt, Instant finishedAt,
+                           boolean portfolio) {
     }
 
     private static final class Job {
         private final Long userId;
         private final StartRequest request;
+        private final boolean portfolio;
         private final Instant startedAt;
         private final List<Done> done = new ArrayList<>();
         private final List<Failed> failed = new ArrayList<>();
@@ -97,9 +107,10 @@ public class StudyService {
         private boolean cancelled;
         private Instant finishedAt;
 
-        private Job(Long userId, StartRequest request, Instant startedAt) {
+        private Job(Long userId, StartRequest request, boolean portfolio, Instant startedAt) {
             this.userId = userId;
             this.request = request;
+            this.portfolio = portfolio;
             this.startedAt = startedAt;
         }
     }
@@ -113,12 +124,13 @@ public class StudyService {
     }
 
     public Progress start(Long userId, StartRequest asked) {
-        StartRequest request = checked(asked);
+        var info = ruleOf(asked.kind());
+        StartRequest request = checked(asked, info);
         synchronized (this) {
             if (job != null && "running".equals(job.state)) {
                 throw new DomainRuleViolation("A study is already running. Wait for it, or stop it first.");
             }
-            job = new Job(userId, request, Instant.now(clock));
+            job = new Job(userId, request, info.portfolio(), Instant.now(clock));
             var mine = job;
             worker.submit(() -> run(mine));
             return progress(mine);
@@ -181,14 +193,13 @@ public class StudyService {
     }
 
     /** Defaults filled in and written one way, so the same question is always the same text. */
-    private StartRequest checked(StartRequest r) {
-        var info = catalog().stream().filter(c -> c.kind().equals(r.kind())).findFirst()
-            .orElseThrow(() -> new DomainRuleViolation("No strategy called '" + r.kind() + "'"));
-        if (!info.study()) {
-            throw new DomainRuleViolation(info.label() + " runs as a backtest, not a study.");
+    private StartRequest checked(StartRequest r, BacktestClient.WireStrategyInfo info) {
+        String only = info.timeframe();
+        String timeframe = r.timeframe() != null ? r.timeframe() : only != null ? only : "15Min";
+        if (only != null && !only.equals(timeframe)) {
+            throw new DomainRuleViolation(info.label() + " reads " + only + " bars.");
         }
-        String timeframe = r.timeframe() == null ? "15Min" : r.timeframe();
-        if (!TIMEFRAMES.contains(timeframe)) {
+        if (only == null && !TIMEFRAMES.contains(timeframe)) {
             throw new DomainRuleViolation("A study reads 1Min, 5Min or 15Min bars. 15Min gives the same "
                 + "prices as 1Min with far fewer requests.");
         }
@@ -205,17 +216,32 @@ public class StudyService {
                 params.put(name, plain(name, value));
             });
         }
-        var asked = r.symbols() == null || r.symbols().isEmpty() ? universe().symbols() : r.symbols();
+        boolean named = r.symbols() != null && !r.symbols().isEmpty();
+        if (info.portfolio() && named) {
+            throw new DomainRuleViolation(info.label() + " chooses among the whole fixed list, so it takes no "
+                + "symbols. Choosing the list would be choosing the result.");
+        }
+        var asked = info.portfolio() ? List.of(MARKET) : named ? r.symbols() : universe().symbols();
         var symbols = new LinkedHashSet<String>();
         asked.forEach(symbol -> symbols.add(MarketService.normalizeSymbol(symbol)));
         if (symbols.size() > MOST_SYMBOLS) {
             throw new DomainRuleViolation("A study takes at most " + MOST_SYMBOLS + " symbols.");
         }
+        BigDecimal cash = info.initialCash() == null ? new BigDecimal("10000") : info.initialCash();
         return new StartRequest(r.kind(), params, List.copyOf(symbols), timeframe, r.start(), r.end(),
-            r.initialCash() == null ? new BigDecimal("10000") : r.initialCash(),
+            r.initialCash() == null ? cash : r.initialCash(),
             r.slippageBps() == null ? new BigDecimal("5") : r.slippageBps(),
             r.commission() == null ? BigDecimal.ZERO : r.commission(),
             r.outOfSampleFraction() == null ? new BigDecimal("0.30") : r.outOfSampleFraction(), r.again());
+    }
+
+    private BacktestClient.WireStrategyInfo ruleOf(String kind) {
+        var info = catalog().stream().filter(c -> c.kind().equals(kind)).findFirst()
+            .orElseThrow(() -> new DomainRuleViolation("No strategy called '" + kind + "'"));
+        if (!info.study()) {
+            throw new DomainRuleViolation(info.label() + " runs as a backtest, not a study.");
+        }
+        return info;
     }
 
     private List<BacktestClient.WireStrategyInfo> catalog() {
@@ -316,6 +342,6 @@ public class StudyService {
         var r = j.request;
         return new Progress(j.state, r.kind(), r.params(), r.timeframe(), r.start(), r.end(),
             r.symbols().size(), j.current, List.copyOf(j.done), List.copyOf(j.failed), j.note, j.startedAt,
-            j.finishedAt);
+            j.finishedAt, j.portfolio);
     }
 }

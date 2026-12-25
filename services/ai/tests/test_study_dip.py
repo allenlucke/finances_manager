@@ -5,7 +5,7 @@ from decimal import Decimal
 
 import pytest
 
-from finances_ai.market import StrategyError
+from finances_ai.market import BacktestError, StrategyError
 from finances_ai.market.studies import run_study
 from study_days import MON, TUE, WED, HandBuilt, bar, request
 
@@ -161,3 +161,60 @@ def test_it_says_what_this_test_cannot_see_and_that_dividends_are_in_both_sides(
     assert not any("every morning" in w or "The open is" in w for w in result.warnings)
     assert result.study.whole.every_day_trades is None
     assert result.study.readings == []
+
+
+# --- only in an uptrend ---------------------------------------------------------------------------
+
+# With a 2-day average, Tuesday's is halfway between Monday's close and Tuesday's 3:45 price of 93.
+LOW_MONDAY = day_with(MON, 70, 90, 80, 80, 80)  # the average is 86.50, and 93 is above it
+HIGH_MONDAY = day_with(MON, 90, 110, 100, 100, 100)  # the average is 96.50, and 93 is below it
+THU = date(2026, 9, 24)
+TUESDAY_DIP = day_with(TUE, 90, 110, 93, 94, 91)
+LAST = [day_with(WED, 90, 110, 100, 98, 99), day_with(THU, 90, 110, 100, 100, 100)]
+
+
+def uptrend(*days, average=2, **overrides):
+    params = {"average": Decimal(average)}
+    history = HandBuilt(*days)
+    return run_study(request("dip_in_uptrend", end=THU, params=params, **overrides), history)
+
+
+def test_a_dip_is_bought_only_above_the_average():
+    result = uptrend(LOW_MONDAY, TUESDAY_DIP, *LAST)
+    (trade,) = result.trades
+    # The same fills as the plain rule: 10 at 94.094, sold at 97.902.
+    assert trade.pnl == Decimal("36.08")
+    assert trade.entered_at == datetime(2026, 9, 22, 19, 45, tzinfo=UTC)
+    # Monday only fills the average. Hold buys Tuesday's 94 too.
+    assert result.study.whole.days == 3
+    assert result.metrics.benchmark_return_pct == Decimal("5.81")
+    assert result.study.whole.exposure_pct == Decimal("33.33")
+
+    below = uptrend(HIGH_MONDAY, TUESDAY_DIP, *LAST)
+    assert below.trades == []
+    assert counts(below)["Below the threshold, but not above the average: did not buy"] == 1
+
+
+def test_the_average_is_as_it_stood_at_345_and_not_at_the_close():
+    # Tuesday closes at 40. Its close is below any average with 80 in it, but 3:45 is not 4:00.
+    collapse = day_with(TUE, 90, 110, 93, 94, 40)
+    assert len(uptrend(LOW_MONDAY, collapse, *LAST).trades) == 1
+    # And a leap to 200 after 3:45 does not put 93 above the average.
+    leap = day_with(TUE, 90, 110, 93, 94, 200)
+    assert uptrend(HIGH_MONDAY, leap, *LAST).trades == []
+
+
+def test_the_filter_is_shown_beside_every_dip():
+    result = uptrend(HIGH_MONDAY, TUESDAY_DIP, *LAST)
+    only, every = result.study.readings
+    assert (only.label, only.trades) == ("Only above the average", 0)
+    assert (every.label, every.trades) == ("Every dip, no average", 1)
+    assert any("second try" in w for w in result.warnings)
+    assert "above its 2-day average" in result.study.rule
+
+
+def test_too_few_days_for_the_average_is_refused_and_a_late_start_is_said():
+    with pytest.raises(BacktestError, match="Only 4 trading days .* needs at least 202"):
+        uptrend(LOW_MONDAY, TUESDAY_DIP, *LAST, average=200)
+    warnings = uptrend(LOW_MONDAY, TUESDAY_DIP, *LAST).warnings
+    assert any("needs 2 days of prices first, so the test begins on Sep 22" in w for w in warnings)

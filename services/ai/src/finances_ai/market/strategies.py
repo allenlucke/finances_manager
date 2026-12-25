@@ -419,6 +419,108 @@ CATALOG: list[StrategyInfo] = [
             ),
         ],
     ),
+    StrategyInfo(
+        kind="dip_in_uptrend",
+        label="Buy the dip, only in an uptrend",
+        description=(
+            "The same trade as Buy the dip, taken only when the price at 3:45 pm is above its "
+            "200-day average. Buy a weak day in a rising stock, and sell at 3:45 pm the next "
+            "session."
+        ),
+        intraday=True,
+        study=True,
+        params=[
+            _param(
+                "threshold",
+                "Buy below",
+                "decimal",
+                "0.2",
+                "Internal bar strength, 0 to 1",
+                "0.01",
+                1,
+            ),
+            _param("average", "Long average", "int", 200, "Days in the average", 2, 400),
+        ],
+    ),
+    StrategyInfo(
+        kind="rsi2_reversion",
+        label="Two-day RSI pullback",
+        description=(
+            "When a stock above its 200-day average falls hard for a day or two (2-day RSI closes "
+            "below 10), buy the next open. Sell at the next open after it closes above its 5-day "
+            "average."
+        ),
+        intraday=False,
+        study=True,
+        timeframe="1Day",
+        params=[
+            _param("period", "RSI days", "int", 2, "Days in Wilder's RSI", 2, 50),
+            _param("oversold", "Buy below", "decimal", 10, "RSI level, 0 to 100", 1, 99),
+            _param("average", "Long average", "int", 200, "Buy only above it; days", 2, 400),
+            _param("exit_average", "Exit average", "int", 5, "Sell above it; days", 2, 100),
+        ],
+    ),
+    StrategyInfo(
+        kind="overnight_hold",
+        label="Hold overnight only",
+        description=(
+            "Buy every close and sell the next open, every day. Shown beside its mirror, which "
+            "buys the open and sells the close. Known to look good before costs and to lose the "
+            "gain to them, so both are shown."
+        ),
+        intraday=False,
+        study=True,
+        timeframe="1Day",
+        params=[],
+    ),
+    StrategyInfo(
+        kind="turn_of_month",
+        label="Turn of the month",
+        description=(
+            "Hold from the close of a month's last trading day through the close of the third "
+            "trading day of the next. In cash the rest of the time."
+        ),
+        intraday=False,
+        study=True,
+        timeframe="1Day",
+        params=[
+            _param("days_in", "Days into the month", "int", 3, "Trading day to sell on", 1, 10),
+        ],
+    ),
+    StrategyInfo(
+        kind="trend_200",
+        label="Hold above the 200-day average",
+        description=(
+            "Look once, at each month's end. Hold for the next month if the close is above its "
+            "200-day average, and sit in cash if not. What it claims is smaller losses, not a "
+            "higher return."
+        ),
+        intraday=False,
+        study=True,
+        timeframe="1Day",
+        params=[
+            _param("average", "Long average", "int", 200, "Days in the average", 2, 400),
+        ],
+    ),
+    StrategyInfo(
+        kind="momentum_rotation",
+        label="Momentum rotation",
+        description=(
+            "One portfolio out of the whole list. Each month's end, rank every symbol by its "
+            "return over the last 12 months, leaving out the latest one, and hold the top 5 "
+            "equally for the next month. Compared with holding the whole list equally, and with "
+            "SPY."
+        ),
+        intraday=False,
+        study=True,
+        timeframe="1Day",
+        portfolio=True,
+        initial_cash=Decimal(1_000_000),
+        params=[
+            _param("top", "How many to hold", "int", 5, "The best ranked", 1, 25),
+            _param("lookback", "Months to look back", "int", 12, "The latest is left out", 2, 24),
+        ],
+    ),
 ]
 
 _BUILDERS = {
@@ -459,12 +561,12 @@ def resolve_params(kind: str, given: dict[str, Decimal]) -> dict[str, Decimal]:
 
 
 def refuse_a_study(kind: str) -> None:
-    """A study reads years of extended-hours bars, so it runs in the background and never live."""
+    """A study reads years of bars, so it runs in the background and never live."""
     info = catalog_entry(kind)
     if info.study:
         raise StrategyError(
-            f"{info.label} reads years of extended-hours bars, which takes minutes. Start it as a "
-            "study. It cannot run live."
+            f"{info.label} reads years of bars in the background. Start it as a study. It cannot "
+            "run live."
         )
 
 

@@ -40,11 +40,36 @@ class StudySlice(BaseModel):
     every_day_avg_gross_pct: Decimal | None = None
     every_day_avg_net_pct: Decimal | None = None
     every_day_return_pct: Decimal | None = None
+    # The same trades with no slippage and no commission.
+    total_gross_return_pct: Decimal | None = None
+    # The share of days it held any shares. Buy and hold is always 100.
+    exposure_pct: Decimal | None = None
+    # The largest fall from a high to a later low, at daily closes, for each side.
+    max_drawdown_pct: Decimal | None = None
+    benchmark_max_drawdown_pct: Decimal | None = None
+    # Only for a portfolio rule, whose benchmark is the whole list held equally.
+    spy_return_pct: Decimal | None = None
+    spy_max_drawdown_pct: Decimal | None = None
 
 
 class DayCount(BaseModel):
     label: str
     days: int
+
+
+class MonthPicks(BaseModel):
+    # The day the holdings were bought, at its open.
+    bought_on: date
+    symbols: list[str]
+
+
+class PortfolioReport(BaseModel):
+    """What a rule over the whole list held. Its slices' benchmark is all of the list, equally."""
+
+    size: int
+    top: int
+    # What was held each month, best ranked first.
+    picks: list[MonthPicks]
 
 
 class StudyReport(BaseModel):
@@ -63,5 +88,8 @@ class StudyReport(BaseModel):
     days: list[DayCount]
     # How half days, gaps, splits and dividends were handled.
     handling: list[str]
+    # What to doubt about the rule itself, whatever the symbol. Also in the result's warnings.
+    cautions: list[str] = Field(default_factory=list)
+    portfolio: PortfolioReport | None = None
     # Requests made to the price source for this symbol.
     requests: int

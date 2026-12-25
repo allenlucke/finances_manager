@@ -17,24 +17,37 @@ import tools.jackson.databind.ObjectMapper;
  * One study across its symbols, read from the kept results (D-19).
  *
  * <p>Nothing is worked out again: an average here is the symbols' own averages weighted by how
- * many trades each made. {@code warnings} come first for a person, as everywhere.
+ * many trades each made, and a share of days or a largest drop is the middle symbol's.
+ * {@code warnings} come first for a person, as everywhere. {@code portfolio} is there only for a rule
+ * that held many symbols at once, which has one run and no symbols to put side by side.
  */
 public record StudySummary(String kind, String rule, String provider, List<String> warnings, Pooled whole,
                            Pooled inSample, Pooled outOfSample, List<Pooled> years, List<Pooled> readings,
-                           List<Row> symbols) {
+                           List<Row> symbols, Portfolio portfolio) {
 
     private static final ObjectMapper JSON = new ObjectMapper();
     private static final int PLACES = 3;
+    /** In on fewer days than this, a rule is not carrying what buy and hold carries. */
+    private static final BigDecimal ALWAYS_IN = new BigDecimal(95);
 
     /** Per-trade averages in percent. {@code everyDay…} is null for a rule with no such baseline. */
     public record Pooled(String label, int symbols, int trades, BigDecimal avgGrossPct, BigDecimal avgCostPct,
                          BigDecimal avgNetPct, BigDecimal everyDayAvgNetPct, int madeMoney, int beatHold,
-                         Integer beatEveryDay) {
+                         Integer beatEveryDay, Integer madeMoneyBeforeCosts, BigDecimal exposurePct,
+                         BigDecimal maxDrawdownPct, BigDecimal holdMaxDrawdownPct) {
+    }
+
+    /** One portfolio beside the whole list held equally, and beside SPY. Drops are positive. */
+    public record Portfolio(int size, int top, BigDecimal returnPct, BigDecimal returnBeforeCostsPct,
+                            BigDecimal wholeListReturnPct, BigDecimal marketReturnPct,
+                            BigDecimal maxDrawdownPct, BigDecimal wholeListMaxDrawdownPct,
+                            BigDecimal marketMaxDrawdownPct) {
     }
 
     public record Row(String symbol, Long runId, int trades, BigDecimal avgGrossPct, BigDecimal avgCostPct,
                       BigDecimal avgNetPct, BigDecimal everyDayAvgNetPct, BigDecimal heldOutAvgNetPct,
-                      BigDecimal totalReturnPct, BigDecimal benchmarkReturnPct) {
+                      BigDecimal totalReturnPct, BigDecimal benchmarkReturnPct, BigDecimal exposurePct,
+                      BigDecimal maxDrawdownPct, BigDecimal holdMaxDrawdownPct) {
     }
 
     /** {@code newestFirst}: every run of one question. The newest of each symbol counts. */
@@ -54,15 +67,31 @@ public record StudySummary(String kind, String rule, String provider, List<Strin
             rows.add(new Row(run.getSecurity().getSymbol(), run.getId(), whole.path("trades").asInt(),
                 number(whole, "avg_gross_pct"), number(whole, "avg_cost_pct"), number(whole, "avg_net_pct"),
                 number(whole, "every_day_avg_net_pct"), number(study.path("out_of_sample"), "avg_net_pct"),
-                number(whole, "total_return_pct"), number(whole, "benchmark_return_pct")));
+                number(whole, "total_return_pct"), number(whole, "benchmark_return_pct"),
+                number(whole, "exposure_pct"), number(whole, "max_drawdown_pct"),
+                number(whole, "benchmark_max_drawdown_pct")));
         }
         Pooled whole = one("Whole period", studies, s -> s.path("whole"));
         var first = bySymbol.values().iterator().next();
+        Portfolio portfolio = portfolio(studies.getFirst());
+        // A portfolio is one run, so what that run said of itself is all there is to say.
+        var warnings = portfolio == null ? warnings(first.getProvider(), whole, studies.getFirst())
+            : first.getWarnings() == null ? List.<String>of() : List.of(first.getWarnings().split("\n"));
         return new StudySummary(first.getKind(), studies.getFirst().path("rule").asString(), first.getProvider(),
-            warnings(first.getProvider(), whole, studies.getFirst()), whole,
+            warnings, whole,
             one("In sample", studies, s -> s.path("in_sample")),
             one("Out of sample", studies, s -> s.path("out_of_sample")), many(studies, "years"),
-            many(studies, "readings"), rows);
+            many(studies, "readings"), rows, portfolio);
+    }
+
+    private static Portfolio portfolio(JsonNode study) {
+        JsonNode held = study.path("portfolio");
+        JsonNode whole = study.path("whole");
+        return !held.isObject() ? null : new Portfolio(held.path("size").asInt(), held.path("top").asInt(),
+            number(whole, "total_return_pct"), number(whole, "total_gross_return_pct"),
+            number(whole, "benchmark_return_pct"), number(whole, "spy_return_pct"),
+            number(whole, "max_drawdown_pct"), number(whole, "benchmark_max_drawdown_pct"),
+            number(whole, "spy_max_drawdown_pct"));
     }
 
     private static List<String> warnings(String provider, Pooled whole, JsonNode study) {
@@ -82,6 +111,21 @@ public record StudySummary(String kind, String rule, String provider, List<Strin
             out.add("The move does not cover its cost: the average trade moved " + whole.avgGrossPct()
                 + "% before costs, and costs took " + whole.avgCostPct() + "%.");
         }
+        if (whole.madeMoneyBeforeCosts() != null && whole.madeMoneyBeforeCosts() > whole.madeMoney()) {
+            out.add("Before costs it made money on " + whole.madeMoneyBeforeCosts() + " of " + whole.symbols()
+                + (whole.symbols() == 1 ? " symbol" : " symbols") + ", and after costs on " + whole.madeMoney() + ".");
+        }
+        String middle = whole.symbols() > 1 ? " on the middle symbol" : "";
+        if (whole.exposurePct() != null && whole.exposurePct().compareTo(ALWAYS_IN) < 0) {
+            out.add("It held shares on " + whole.exposurePct() + "% of the days" + middle + " and was in cash on "
+                + "the rest, which earns nothing here. Buy and hold is always in, so the two did not carry the "
+                + "same risk.");
+        }
+        if (whole.maxDrawdownPct() != null) {
+            out.add("The largest drop from a high was " + whole.maxDrawdownPct() + "%" + middle + ", against "
+                + whole.holdMaxDrawdownPct() + "% for buy and hold.");
+        }
+        study.path("cautions").forEach(caution -> out.add(caution.asString()));
         out.add("Each fill is assumed to be " + number(study, "slippage_bps").toPlainString()
             + " bps worse than the price that printed.");
         if (whole.symbols() > 1) {
@@ -118,7 +162,27 @@ public record StudySummary(String kind, String rule, String provider, List<Strin
             count(slices, s -> number(s, "total_return_pct").signum() > 0),
             count(slices, s -> number(s, "total_return_pct").compareTo(number(s, "benchmark_return_pct")) > 0),
             everyDay == null ? null : count(slices, s -> number(s, "avg_net_pct") != null
-                && number(s, "avg_net_pct").compareTo(number(s, "every_day_avg_net_pct")) > 0));
+                && number(s, "avg_net_pct").compareTo(number(s, "every_day_avg_net_pct")) > 0),
+            // Results kept from before these were measured do not have them, and that is not a zero.
+            slices.stream().anyMatch(s -> number(s, "total_gross_return_pct") == null) ? null
+                : count(slices, s -> number(s, "total_gross_return_pct").signum() > 0),
+            median(slices, "exposure_pct"), median(slices, "max_drawdown_pct"),
+            median(slices, "benchmark_max_drawdown_pct"));
+    }
+
+    /** The middle symbol's, or halfway between the middle two. Null when any symbol does not have it. */
+    private static BigDecimal median(List<JsonNode> slices, String figure) {
+        var values = new ArrayList<BigDecimal>();
+        for (var slice : slices) {
+            BigDecimal value = number(slice, figure);
+            if (value == null) {
+                return null;
+            }
+            values.add(value);
+        }
+        values.sort(null);
+        int n = values.size();
+        return values.get((n - 1) / 2).add(values.get(n / 2)).divide(BigDecimal.TWO, 2, RoundingMode.HALF_UP);
     }
 
     private static int count(List<JsonNode> slices, Predicate<JsonNode> test) {

@@ -500,6 +500,75 @@ describe('StrategiesComponent', () => {
       expect(text()).not.toContain('Beat buying and holding');
     });
 
+    it('a portfolio is one line with the whole list and SPY beside it, and not a symbol', () => {
+      const rotation = {
+        ...asked,
+        runId: 90,
+        kind: 'momentum_rotation',
+        params: { top: '5', lookback: '12' },
+        provider: 'alpaca',
+        medianReturnPct: 310.5,
+        medianBenchmarkReturnPct: 280,
+        beatHold: 1,
+        symbol: 'SPY',
+        portfolio: { size: 50, top: 5, marketReturnPct: 240.75 },
+      };
+      showing(rotation, onFifty);
+      expect(rows()[0]).toContain('top 5 of 50, held together');
+      expect(rows()[0]).toContain('+310.50% / +280.00%');
+      expect(rows()[0]).toContain('all 50 equally');
+      expect(rows()[0]).toContain('SPY +240.75%');
+      // It is not a count of symbols, so it changes nothing said about them.
+      expect(text()).toContain(nothing);
+      expect(text()).toContain(
+        'beat holding all 50 equally: +310.50% against +280.00%, and +240.75% for SPY.',
+      );
+
+      element().querySelector<HTMLButtonElement>('[aria-label="Show backtest 90"]')!.click();
+      const study = {
+        rule: 'Hold the top 5.',
+        slippage_bps: '5',
+        commission_per_order: '0',
+        whole: {
+          label: 'Whole period',
+          trades: 9,
+          total_return_pct: '310.50',
+          benchmark_return_pct: '280.00',
+          every_day_trades: null,
+          every_day_avg_net_pct: null,
+        },
+        in_sample: null,
+        out_of_sample: null,
+        years: [],
+        readings: [],
+        days: [],
+        handling: [],
+        portfolio: { size: 50, top: 5, picks: [] },
+      };
+      backend.expectOne('/api/v1/backtests/90').flush({
+        ...run,
+        id: 90,
+        kind: 'momentum_rotation',
+        symbol: 'SPY',
+        result: { ...run.result, study },
+      });
+      fixture.detectChanges();
+      expect(text()).toContain('momentum_rotation, top 5 of 50, 1Day bars');
+      expect(text()).toContain('All 50 equally, same bars');
+      expect(text()).toContain('did not beat holding all 50 equally on these bars');
+    });
+
+    it('a portfolio that lost to the whole list says so by itself', () => {
+      showing({
+        ...asked,
+        portfolio: { size: 50, top: 5, marketReturnPct: 9 },
+      });
+      expect(text()).toContain(
+        '(fake bars) did not beat holding all 50 equally: +3.10% against +8.25%, and +9.00% for SPY.',
+      );
+      expect(text()).not.toContain(nothing);
+    });
+
     it('opens to its symbols, each with its hold return, and closes again', () => {
       showing(onFifty, asked);
       button('Symbols')!.click();

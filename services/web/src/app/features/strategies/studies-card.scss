@@ -25,6 +25,10 @@
 .buttons {
   display: flex;
   gap: 12px;
+
+  &.after {
+    margin-top: 12px;
+  }
 }
 
 .small {

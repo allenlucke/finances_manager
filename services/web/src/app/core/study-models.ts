@@ -1,4 +1,4 @@
-/** Day studies (D-19): a rule over years of extended-hours bars, one symbol at a time. */
+/** Day studies (D-19): a rule over years of bars, one symbol at a time or the whole list at once. */
 
 /** One stretch of days for one symbol, from the Python service. Decimals as strings. */
 export interface StudySlice {
@@ -16,6 +16,14 @@ export interface StudySlice {
   every_day_avg_gross_pct: string | null;
   every_day_avg_net_pct: string | null;
   every_day_return_pct: string | null;
+  /** Results kept from before these were measured do not have them. */
+  total_gross_return_pct?: string | null;
+  exposure_pct?: string | null;
+  max_drawdown_pct?: string | null;
+  benchmark_max_drawdown_pct?: string | null;
+  /** Only for a portfolio, whose benchmark is the whole list held equally. */
+  spy_return_pct?: string | null;
+  spy_max_drawdown_pct?: string | null;
 }
 
 export interface StudyReport {
@@ -29,6 +37,11 @@ export interface StudyReport {
   readings: StudySlice[];
   days: { label: string; days: number }[];
   handling: string[];
+  portfolio?: {
+    size: number;
+    top: number;
+    picks: { bought_on: string; symbols: string[] }[];
+  } | null;
   requests: number;
 }
 
@@ -45,7 +58,7 @@ export interface StartStudy {
   params: Record<string, string>;
   /** Null for the whole fixed list. */
   symbols: string[] | null;
-  timeframe: '1Min' | '5Min' | '15Min';
+  timeframe: '1Min' | '5Min' | '15Min' | '1Day';
   start: string;
   end: string;
   initialCash: string;
@@ -68,6 +81,8 @@ export interface StudyProgress {
   note: string | null;
   startedAt: string;
   finishedAt: string | null;
+  /** The whole list is one request, so there is one thing to finish. */
+  portfolio?: boolean;
 }
 
 /** The symbols of one study put together, each weighed by its trades. */
@@ -82,6 +97,12 @@ export interface StudyPooled {
   madeMoney: number;
   beatHold: number;
   beatEveryDay: number | null;
+  /** These four are null when a symbol was kept from before they were measured. */
+  madeMoneyBeforeCosts?: number | null;
+  /** The middle symbol's. */
+  exposurePct?: number | null;
+  maxDrawdownPct?: number | null;
+  holdMaxDrawdownPct?: number | null;
 }
 
 export interface StudySummaryRow {
@@ -95,6 +116,22 @@ export interface StudySummaryRow {
   heldOutAvgNetPct: number | null;
   totalReturnPct: number;
   benchmarkReturnPct: number;
+  exposurePct?: number | null;
+  maxDrawdownPct?: number | null;
+  holdMaxDrawdownPct?: number | null;
+}
+
+/** One portfolio beside the whole list held equally, and beside SPY. Drops are positive. */
+export interface StudyPortfolio {
+  size: number;
+  top: number;
+  returnPct: number;
+  returnBeforeCostsPct: number;
+  wholeListReturnPct: number;
+  marketReturnPct: number;
+  maxDrawdownPct: number;
+  wholeListMaxDrawdownPct: number;
+  marketMaxDrawdownPct: number;
 }
 
 export interface StudySummary {
@@ -108,4 +145,5 @@ export interface StudySummary {
   years: StudyPooled[];
   readings: StudyPooled[];
   symbols: StudySummaryRow[];
+  portfolio?: StudyPortfolio | null;
 }

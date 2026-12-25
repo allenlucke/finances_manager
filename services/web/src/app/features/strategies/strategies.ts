@@ -156,7 +156,15 @@ export class StrategiesComponent {
    * says nothing about "most symbols", so it is left out of the sentence and stays in the table.
    */
   protected readonly scoreVerdict = computed(() => {
-    const many = (this.questions.value() ?? []).filter((q) => q.symbols > 1);
+    const asked = this.questions.value() ?? [];
+    const many = asked.filter((q) => q.symbols > 1);
+    const together = asked.map((q) => this.portfolioVerdict(q)).filter((said) => said !== null);
+    return (
+      [this.symbolVerdict(many), ...together].filter((said) => said !== null).join(' ') || null
+    );
+  });
+
+  private symbolVerdict(many: BacktestQuestion[]): string | null {
     if (!many.length) return null;
     const good = many.filter((q) => q.beatHold * 2 >= q.symbols);
     if (!good.length) {
@@ -168,7 +176,35 @@ export class StrategiesComponent {
         `${shortDate(q.start)} to ${shortDate(q.end)}${q.provider === 'fake' ? ' (fake bars)' : ''}`,
     );
     return `Beat buying and holding on at least half the symbols: ${named.join('; ')}.`;
-  });
+  }
+
+  /** A portfolio is one result and not a count of symbols, so it is said with all three returns. */
+  private portfolioVerdict(q: BacktestQuestion): string | null {
+    if (!q.portfolio) return null;
+    const did = q.beatHold ? 'beat' : 'did not beat';
+    return (
+      `${this.describeRule(q.kind, q.params)}${q.provider === 'fake' ? ' (fake bars)' : ''} ` +
+      `${did} holding all ${q.portfolio.size} equally: ${this.pct(q.medianReturnPct)} against ` +
+      `${this.pct(q.medianBenchmarkReturnPct)}, and ${this.pct(q.portfolio.marketReturnPct)} for SPY.`
+    );
+  }
+
+  /** What a question was put to: a symbol, a number of them, or a few held out of the list. */
+  protected whatOf(q: BacktestQuestion): string {
+    if (q.portfolio) return `top ${q.portfolio.top} of ${q.portfolio.size}, held together`;
+    return q.symbol ?? counted(q.symbols, 'symbol');
+  }
+
+  protected sizeOf(run: BacktestRun): number | null {
+    return run.result?.study?.portfolio?.size ?? null;
+  }
+
+  /** The rule and what it held. A portfolio's symbol is only what its run is kept under. */
+  protected titleOf(run: BacktestRun): string {
+    const held = run.result?.study?.portfolio;
+    const on = held ? `, top ${held.top} of ${held.size}` : ` on ${run.symbol}`;
+    return this.labelOf(run.kind) + on;
+  }
   protected readonly allowedTimeframes = computed(() =>
     this.current()?.intraday ? this.timeframes.filter((t) => t !== '1Day') : this.timeframes,
   );
@@ -435,8 +471,12 @@ export class StrategiesComponent {
     });
   }
 
+  protected infoOf(kind: string): StrategyInfo | undefined {
+    return (this.catalog.value() ?? []).find((c) => c.kind === kind);
+  }
+
   protected labelOf(kind: string): string {
-    return (this.catalog.value() ?? []).find((c) => c.kind === kind)?.label ?? kind;
+    return this.infoOf(kind)?.label ?? kind;
   }
 
   protected describeRule(kind: string, params: Record<string, string>): string {
@@ -497,10 +537,12 @@ export class StrategiesComponent {
 
   /** Beats or trails: the sentence beside the two returns. */
   protected verdict(run: BacktestRun): string {
+    const size = this.sizeOf(run);
+    const held = size ? `holding all ${size} equally` : 'buy and hold';
     if (run.totalReturnPct > run.benchmarkReturnPct) {
-      return 'beat buy and hold on these bars';
+      return `beat ${held} on these bars`;
     }
-    return 'did not beat buy and hold on these bars';
+    return `did not beat ${held} on these bars`;
   }
 
   /** An SVG polyline of the equity curve, scaled to a 100×40 box. */

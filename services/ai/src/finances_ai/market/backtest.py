@@ -196,15 +196,21 @@ def _simulate(strategy: Strategy, bars: list[Bar], request: BacktestRequest) -> 
     return _Run(equity, trades, bars_in_position, benchmark, open_at_end, notes)
 
 
-def _metrics(run: _Run, request: BacktestRequest) -> BacktestMetrics:
-    equity = run.equity
-    initial = request.initial_cash
-    peak = equity[0] if equity else initial
-    drawdown = Decimal(0)
+def largest_drop(equity: Sequence[Decimal]) -> Decimal:
+    """The largest fall from a high to a later low, as a share of the high."""
+    peak = equity[0] if equity else Decimal(0)
+    drop = Decimal(0)
     for value in equity:
         peak = max(peak, value)
         if peak > 0:
-            drawdown = max(drawdown, (peak - value) / peak)
+            drop = max(drop, (peak - value) / peak)
+    return drop
+
+
+def _metrics(run: _Run, request: BacktestRequest) -> BacktestMetrics:
+    equity = run.equity
+    initial = request.initial_cash
+    drawdown = largest_drop(equity)
     closed = [t for t in run.trades if t.pnl is not None]
     wins = [t for t in closed if t.pnl is not None and t.pnl > 0]
     losses = [t for t in closed if t.pnl is not None and t.pnl < 0]
@@ -259,6 +265,7 @@ def standing_doubts(
     in_sample: BacktestMetrics | None,
     out_of_sample: BacktestMetrics | None,
     request: BacktestRequest,
+    against: str = "Buy and hold",
 ) -> list[str]:
     """The warnings every backtest owes, whatever ran it. A day study says them in these words
     too, so the two can never disagree about what counts as too few trades."""
@@ -269,7 +276,7 @@ def standing_doubts(
         )
     if metrics.benchmark_return_pct >= metrics.total_return_pct:
         warnings.append(
-            f"Buy and hold returned {metrics.benchmark_return_pct}% over the same bars; the "
+            f"{against} returned {metrics.benchmark_return_pct}% over the same bars; the "
             f"strategy returned {metrics.total_return_pct}%."
         )
     if (

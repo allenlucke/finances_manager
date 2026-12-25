@@ -267,8 +267,8 @@
       <mat-card-header>
         <mat-card-title>
           <h2 class="card-title">
-            {{ labelOf(run.kind) }} on {{ run.symbol }}, {{ run.timeframe }} bars,
-            {{ shortDate(run.start) }} to {{ shortDate(run.end) }}
+            {{ titleOf(run) }}, {{ run.timeframe }} bars, {{ shortDate(run.start) }} to
+            {{ shortDate(run.end) }}
           </h2>
         </mat-card-title>
         <mat-card-subtitle>
@@ -299,7 +299,13 @@
             </div>
           </div>
           <div>
-            <div class="muted small">Buy and hold, same bars</div>
+            <div class="muted small">
+              {{
+                sizeOf(run)
+                  ? 'All ' + sizeOf(run) + ' equally, same bars'
+                  : 'Buy and hold, same bars'
+              }}
+            </div>
             <div class="big" [class]="pctClass(run.benchmarkReturnPct)">
               {{ pct(run.benchmarkReturnPct) }}
             </div>
@@ -360,7 +366,9 @@
                   <tr>
                     <th></th>
                     <th class="amount">Strategy</th>
-                    <th class="amount">Buy and hold</th>
+                    <th class="amount">
+                      {{ sizeOf(run) ? 'All ' + sizeOf(run) + ' equally' : 'Buy and hold' }}
+                    </th>
                     <th class="amount">Drawdown</th>
                     <th class="amount">Trades</th>
                   </tr>
@@ -454,8 +462,10 @@
 
         @if (isStudy(run)) {
           <p class="muted">
-            This rule can be studied but not switched on. It needs extended-hours prices the live
-            feed does not have.
+            This rule can be studied but not switched on.
+            @if (!infoOf(run.kind)?.timeframe) {
+              It needs extended-hours prices the live feed does not have.
+            }
           </p>
         } @else {
           <form [formGroup]="saveForm" (ngSubmit)="saveShown()" class="inline-form save">
@@ -501,8 +511,12 @@
         >
           <p>
             <strong
-              >Remove the study of {{ describeRule(asked.asked.kind, asked.asked.params) }} on
-              {{ counted(asked.symbols, 'symbol') }}?</strong
+              >Remove the study of {{ describeRule(asked.asked.kind, asked.asked.params) }}
+              {{
+                asked.asked.portfolio
+                  ? 'with the ' + whatOf(asked.asked)
+                  : 'on ' + counted(asked.symbols, 'symbol')
+              }}?</strong
             >
             It covers {{ shortDate(asked.asked.start) }} to {{ shortDate(asked.asked.end) }}. Every
             result kept for it goes, and this cannot be undone.
@@ -539,8 +553,7 @@
               <td mat-cell *matCellDef="let row" class="cell-main">
                 <strong>{{ describeRule(row.kind, row.params) }}</strong>
                 <div class="muted small">
-                  {{ row.symbol ?? counted(row.symbols, 'symbol') }} · {{ row.timeframe }} ·
-                  {{ row.provider }} bars
+                  {{ whatOf(row) }} · {{ row.timeframe }} · {{ row.provider }} bars
                   @if (row.runs > row.symbols) {
                     · {{ counted(row.runs, 'run') }}, the newest of each symbol counted
                   }
@@ -563,6 +576,9 @@
                   <div class="nowrap">Made money {{ row.madeMoney }} of {{ row.symbols }}</div>
                   <div class="nowrap">Beat holding {{ row.beatHold }} of {{ row.symbols }}</div>
                 } @else {
+                  @if (row.portfolio; as held) {
+                    <div class="nowrap">SPY {{ pct(held.marketReturnPct) }}</div>
+                  }
                   Held out
                   <span [class]="pctClass(row.outOfSampleReturnPct)">{{
                     pct(row.outOfSampleReturnPct)
@@ -575,7 +591,9 @@
               <td mat-cell *matCellDef="let row" class="amount nowrap cell-figure">
                 <span [class]="pctClass(row.medianReturnPct)">{{ pct(row.medianReturnPct) }}</span>
                 <span class="muted"> / {{ pct(row.medianBenchmarkReturnPct) }}</span>
-                @if (row.symbols > 1) {
+                @if (row.portfolio; as held) {
+                  <div class="muted small">all {{ held.size }} equally</div>
+                } @else if (row.symbols > 1) {
                   <div class="muted small">typical</div>
                 }
               </td>

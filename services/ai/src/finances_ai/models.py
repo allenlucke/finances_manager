@@ -409,9 +409,16 @@ class StrategyInfo(BaseModel):
     description: str
     # True when the strategy only makes sense on intraday bars (it is flat by each close).
     intraday: bool
-    # True when it runs as a study (POST /studies): years of extended-hours bars, one symbol at a
-    # time, in the background. It cannot be run by POST /backtests or switched on live.
+    # True when it runs as a study (POST /studies): years of bars, one symbol at a time, in the
+    # background. It cannot be run by POST /backtests or switched on live.
     study: bool = False
+    # The bars a study reads when it can read only one length. None: any of 1Min, 5Min and 15Min.
+    timeframe: str | None = None
+    # True when one run holds many symbols of the fixed list at once. Its symbol is only SPY, the
+    # market it is shown beside, and it takes no list of symbols.
+    portfolio: bool = False
+    # What to start with when nobody says. Whole shares of fifty names need more than one does.
+    initial_cash: Decimal = Decimal("10000")
     params: list[StrategyParam]
 
 

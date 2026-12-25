@@ -437,7 +437,7 @@ def test_everything_tested_is_one_read_with_no_size_and_the_short_list_points_at
     assert "tested_so_far" in tools["list_backtests"].description
 
 
-def test_a_study_of_the_whole_list_sends_no_symbols_and_reads_quarter_hours(api):
+def test_a_study_of_the_whole_list_sends_no_symbols_and_lets_the_rule_choose_its_bars(api):
     import json
 
     server.start_study(
@@ -447,12 +447,24 @@ def test_a_study_of_the_whole_list_sends_no_symbols_and_reads_quarter_hours(api)
     body = json.loads(api.last.content)
     assert api.last.url.path == "/api/v1/studies" and api.last.method == "POST"
     assert "symbols" not in body
-    assert body["timeframe"] == "15Min" and body["params"] == {"after_hours": "2"}
+    # Left out, so the API fills in what the rule reads and what it starts with.
+    assert "timeframe" not in body and "initialCash" not in body
+    assert body["params"] == {"after_hours": "2"}
     assert body["slippageBps"] == "5" and body["again"] is False
 
     server.start_study("ibs_dip", "2016-01-04", "2026-12-23", symbols=["SPY"], again=True)
     body = json.loads(api.last.content)
     assert body["symbols"] == ["SPY"] and body["again"] is True
+
+    server.start_study("momentum_rotation", "2016-01-04", "2026-12-22", initial_cash="500000")
+    body = json.loads(api.last.content)
+    assert body["kind"] == "momentum_rotation" and body["initialCash"] == "500000"
+    description = {t.name: t for t in server.mcp._tool_manager.list_tools()}[
+        "start_study"
+    ].description
+    for kind in ("dip_in_uptrend", "rsi2_reversion", "overnight_hold", "turn_of_month"):
+        assert kind in description
+    assert "trend_200" in description and "with SPY" in description
 
 
 def test_the_other_study_tools_ask_where_the_api_answers(api):

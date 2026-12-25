@@ -85,3 +85,23 @@ def request(strategy="close_overnight_agree", **overrides) -> BacktestRequest:
     }
     fields.update(overrides)
     return BacktestRequest(**fields)
+
+
+def daily(day, open_, close=None):
+    """One day as the vendor sends a daily bar: stamped at midnight in New York."""
+    return bar(day, "00:00", open_, close)
+
+
+class Market:
+    """Many symbols' daily bars, each handed over when it is asked for by name."""
+
+    def __init__(self, bars: dict, name="alpaca"):
+        self.name = name
+        self.requests = 0
+        self.unreadable = 0
+        self.bars = bars
+
+    def pages(self, symbol, timeframe, start, end):
+        assert timeframe == "1Day"
+        self.requests += 1
+        yield self.bars.get(symbol, [])

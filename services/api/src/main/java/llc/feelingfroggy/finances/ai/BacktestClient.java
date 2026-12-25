@@ -117,9 +117,15 @@ public class BacktestClient {
                                     List<WireStrategyOption> options) {
     }
 
-    /** {@code study}: runs in the background over years of extended-hours bars, and never live. */
+    /**
+     * {@code study}: runs in the background over years of bars, and never live. {@code timeframe}: the
+     * only bars it reads, or null for a choice of short ones. {@code portfolio}: one run holds the whole
+     * fixed list, and is kept under SPY. {@code initialCash}: what to start with when nobody says.
+     */
     public record WireStrategyInfo(String kind, String label, String description, boolean intraday,
-                                   boolean study, List<WireStrategyParam> params) {
+                                   boolean study, String timeframe, boolean portfolio,
+                                   @JsonProperty("initial_cash") BigDecimal initialCash,
+                                   List<WireStrategyParam> params) {
     }
 
     /** Mirrors {@code finances_ai.study_models.StudyUniverse}. */
