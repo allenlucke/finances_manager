@@ -119,6 +119,9 @@ The Python service owns the arithmetic; the API owns the record and the only sid
   costs, whole shares, a buy-and-hold benchmark, an out-of-sample tail, and returns metrics, the
   equity curve, every trade with its reasons, and the warnings. The API stores the result whole
   in `backtest_run` with a summary beside it for lists, and never recomputes it.
+- **What has been tested** (`GET /backtests/questions`) is one row per question over every kept run,
+  from `v_backtest_question`, with no page size. `GET /backtests/questions/{runId}/runs` lists the
+  newest run of each symbol for one of them. `GET /backtests` is only the newest runs.
 - **Live** (`POST /strategies/evaluate`, `StrategyService.evaluateAll`, `StrategyScheduler`):
   the API asks each active strategy for its opinion on the newest bars, passing whether it is
   long (learned from its own filled orders). A new signal becomes a draft through

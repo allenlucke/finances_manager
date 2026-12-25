@@ -104,7 +104,7 @@ class BacktestClientTest {
         when(market.securityFor(any(), any())).thenReturn(new Security(1L, "T", null, "unknown", false));
         var service = new StrategyService(null, null, null, market, null, clientFor(status, body), null,
             Clock.systemUTC());
-        return MockMvcBuilders.standaloneSetup(new StrategyController(service, mock(CurrentUser.class)))
+        return MockMvcBuilders.standaloneSetup(new StrategyController(service, null, mock(CurrentUser.class)))
             .setControllerAdvice(new ApiExceptionHandler()).build();
     }
 

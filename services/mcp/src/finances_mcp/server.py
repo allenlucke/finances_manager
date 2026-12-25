@@ -619,8 +619,25 @@ def run_backtest(
 @mcp.tool(annotations=READS)
 def list_backtests(size: int = 20) -> Any:
     """Past backtests, newest first: the rule, the period, the strategy's return beside buy and
-    hold, the held-out return, trades, and how many things there are to doubt."""
+    hold, the held-out return, trades, and how many things there are to doubt.
+
+    This is only the newest ``size`` runs, and one study can be fifty of them. To see everything
+    that has been tried, use ``tested_so_far``.
+    """
     return _guard(lambda: client().get("/api/v1/backtests", size=size))
+
+
+@mcp.tool(annotations=READS)
+def tested_so_far() -> Any:
+    """Everything that has been tested: every kept backtest, one row per question asked (a rule,
+    its settings, the period and the costs), newest first, with nothing left out.
+
+    For each: how many symbols it was put to, on how many it made money (``madeMoney``) and beat
+    buying and holding (``beatHold``), and the middle symbol's return beside the middle buy-and-hold
+    return. A symbol asked twice counts once, by its newest run. Never give a return without the
+    buy-and-hold return beside it, and say so when ``provider`` is fake.
+    """
+    return _guard(lambda: client().get("/api/v1/backtests/questions"))
 
 
 @mcp.tool(annotations=READS)

@@ -10,6 +10,7 @@ import {
   Holding,
   AlertEvent,
   AlertRule,
+  BacktestQuestion,
   BacktestRun,
   CashflowReport,
   CategorizationStats,
@@ -508,9 +509,14 @@ export class ApiClient {
     return this.http.post<BacktestRun>(`${this.base}/backtests`, body);
   }
 
-  backtests(size = 50): Observable<BacktestRun[]> {
-    const params = new HttpParams().set('size', size);
-    return this.http.get<BacktestRun[]>(`${this.base}/backtests`, { params });
+  /** Everything tested, one row per question asked. There is no page: a missing row reads as untested. */
+  backtestQuestions(): Observable<BacktestQuestion[]> {
+    return this.http.get<BacktestQuestion[]>(`${this.base}/backtests/questions`);
+  }
+
+  /** The newest run of each symbol for the question this run belongs to. */
+  backtestQuestionRuns(runId: number): Observable<BacktestRun[]> {
+    return this.http.get<BacktestRun[]>(`${this.base}/backtests/questions/${runId}/runs`);
   }
 
   backtest(id: number): Observable<BacktestRun> {

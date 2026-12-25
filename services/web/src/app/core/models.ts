@@ -661,6 +661,38 @@ export interface BacktestRun {
   result: BacktestResultBody | null;
 }
 
+/**
+ * One question and how it came out: a rule, its settings, a period and its costs, over every symbol
+ * it was put to. The counts, medians and trades are over the newest run of each symbol.
+ */
+export interface BacktestQuestion {
+  /** The newest run of it. */
+  runId: number;
+  kind: string;
+  params: Record<string, string>;
+  timeframe: Timeframe;
+  start: string;
+  end: string;
+  initialCash: number;
+  slippageBps: number;
+  commission: number;
+  outOfSampleFraction: number;
+  provider: string;
+  symbols: number;
+  /** Every run kept, the superseded ones too. */
+  runs: number;
+  madeMoney: number;
+  beatHold: number;
+  medianReturnPct: number;
+  medianBenchmarkReturnPct: number;
+  trades: number;
+  createdAt: string;
+  /** These three belong to one run, so they are null when there is more than one symbol. */
+  symbol: string | null;
+  outOfSampleReturnPct: number | null;
+  warnings: string[] | null;
+}
+
 export interface RunBacktest {
   kind: string;
   params: Record<string, string>;

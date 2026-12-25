@@ -270,6 +270,13 @@ own, and is not part of the compose stack — Claude Code launches it.
   thing found while building: an intraday exit signalled on a session's last bar filled the next
   morning under the next-open rule, so the opening-range breakout exits on the second-to-last bar.
   `test_backtest.py`, `test_strategies.py` and `StrategyTest` pin it.
+- **What has been tested is counted over every run, never read from a page of them.** (D-19) One
+  question put to fifty symbols is fifty runs, so a list capped at 50 can hold a single question: with
+  151 runs kept, two thirds of what had been tried was missing from it and nothing said so.
+  `v_backtest_question` (V28) has one row per question with no limit, a symbol counts once by its
+  newest run, and the screen, the studies card and the MCP `tested_so_far` tool all read it. "Nothing
+  beat holding" is said only when that is true of every question put to more than one symbol.
+  `BacktestQuestionTest` works the counts and medians by hand.
 - **A price is not money.** Quotes (M7) have no direction, never enter the ledger, and never change
   a balance. A holding at its latest quote is shown beside its snapshot value, labelled as a
   moment; `v_account_balance` and net worth use the snapshot only. A quote from the `fake`

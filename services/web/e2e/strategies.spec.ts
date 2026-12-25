@@ -59,6 +59,7 @@ test.describe('Backtests and studies', () => {
     await page.goto('/strategies');
     const trash = page.getByRole('button', { name: /^Remove the study of/ });
     await expect(trash).toHaveCount(1);
+    await expect(page.getByText(/^Beat holding \d of 2$/)).toBeVisible();
     await trash.click();
     const question = page.getByRole('region', { name: 'Confirm removing a study' });
     await expect(question).toContainText('Remove the study of Buy the dip');

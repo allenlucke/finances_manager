@@ -23,6 +23,7 @@ import { barTime, isoDate, money, shortDate, shortMoment, today } from '../../co
 import { StudiesCardComponent } from './studies-card';
 import { StudyReportComponent } from './study-report';
 import {
+  BacktestQuestion,
   BacktestRun,
   MarketStatus,
   SavedStrategy,
@@ -71,7 +72,15 @@ export class StrategiesComponent {
   );
   protected readonly catalog = new LoadState<StrategyInfo[]>('Could not load the strategy list.');
   protected readonly strategies = new LoadState<SavedStrategy[]>('Could not load strategies.');
-  protected readonly runs = new LoadState<BacktestRun[]>('Could not load past backtests.');
+  /** Every question ever tested, one row each. Never a page of runs: a row left off looks untested. */
+  protected readonly questions = new LoadState<BacktestQuestion[]>(
+    'Could not load past backtests.',
+  );
+  /** The symbols of the opened question. */
+  protected readonly questionRuns = new LoadState<BacktestRun[]>(
+    'Could not load the symbols of that backtest.',
+  );
+  private readonly openedKey = signal<string | null>(null);
   protected readonly running = signal(false);
   protected readonly busy = signal(false);
   protected readonly notice = signal<string | null>(null);
@@ -80,10 +89,11 @@ export class StrategiesComponent {
   protected readonly outcomes = signal<StrategyOutcome[] | null>(null);
   protected readonly saving = signal(false);
   /** The study somebody asked to remove, with its symbols as the server counts them. */
-  protected readonly removing = signal<{ run: BacktestRun; symbols: number } | null>(null);
+  protected readonly removing = signal<{ asked: BacktestQuestion; symbols: number } | null>(null);
   protected readonly removeNotice = signal<string | null>(null);
   protected readonly removeBusy = signal(false);
   private readonly removePanel = viewChild<ElementRef<HTMLElement>>('removePanel');
+  private readonly runsPanel = viewChild<ElementRef<HTMLElement>>('runsPanel');
 
   protected readonly money = money;
   protected readonly counted = counted;
@@ -92,7 +102,16 @@ export class StrategiesComponent {
   protected readonly shortDate = shortDate;
   protected readonly timeframes = TIMEFRAMES;
   protected readonly strategyColumns = ['name', 'rule', 'shares', 'active', 'last', 'actions'];
-  protected readonly runColumns = ['when', 'what', 'period', 'return', 'oos', 'trades', 'actions'];
+  protected readonly runColumns = [
+    'when',
+    'what',
+    'period',
+    'result',
+    'return',
+    'trades',
+    'actions',
+  ];
+  protected readonly symbolColumns = ['symbol', 'return', 'oos', 'trades', 'actions'];
   protected readonly tradeColumns = ['in', 'out', 'quantity', 'prices', 'pnl', 'why'];
 
   protected readonly form = this.forms.nonNullable.group({
@@ -121,31 +140,34 @@ export class StrategiesComponent {
   /** A study runs from its own card, in the background; the rest run here and now. */
   protected readonly quick = computed(() => (this.catalog.value() ?? []).filter((c) => !c.study));
   protected readonly studies = computed(() => (this.catalog.value() ?? []).filter((c) => c.study));
-  /**
-   * Past runs, with a study as one line: it is fifty runs that asked one question, and fifty lines
-   * would bury everything else. The card above lists its symbols.
-   */
-  protected readonly past = computed(() => {
-    const seen = new Map<string, { run: BacktestRun; symbols: Set<string> }>();
-    const lines: { run: BacktestRun; symbols: Set<string> }[] = [];
-    for (const run of this.runs.value() ?? []) {
-      const question = this.isStudy(run) ? this.question(run) : `run ${run.id}`;
-      const line = seen.get(question);
-      if (line) {
-        line.symbols.add(run.symbol);
-      } else {
-        const fresh = { run, symbols: new Set([run.symbol]) };
-        seen.set(question, fresh);
-        lines.push(fresh);
-      }
-    }
-    return lines.map(({ run, symbols }) => ({ ...run, others: symbols.size - 1 }));
-  });
   /** What the studies card compares: the study on display, or the newest one kept. */
   protected readonly comparedRun = computed(() => {
     const shown = this.shown();
     if (shown && this.isStudy(shown)) return shown.id;
-    return (this.runs.value() ?? []).find((r) => this.isStudy(r))?.id ?? null;
+    return (this.questions.value() ?? []).find((q) => this.isStudy(q))?.runId ?? null;
+  });
+  /** The question whose symbols are listed, as the newest answer has it. */
+  protected readonly opened = computed(() => {
+    const key = this.openedKey();
+    return (this.questions.value() ?? []).find((q) => this.question(q) === key) ?? null;
+  });
+  /**
+   * One sentence over the table, once something was put to more than one symbol. A single symbol
+   * says nothing about "most symbols", so it is left out of the sentence and stays in the table.
+   */
+  protected readonly scoreVerdict = computed(() => {
+    const many = (this.questions.value() ?? []).filter((q) => q.symbols > 1);
+    if (!many.length) return null;
+    const good = many.filter((q) => q.beatHold * 2 >= q.symbols);
+    if (!good.length) {
+      return 'Nothing tested so far beat buying and holding on most symbols.';
+    }
+    const named = good.map(
+      (q) =>
+        `${this.describeRule(q.kind, q.params)} on ${q.beatHold} of ${q.symbols}, ` +
+        `${shortDate(q.start)} to ${shortDate(q.end)}${q.provider === 'fake' ? ' (fake bars)' : ''}`,
+    );
+    return `Beat buying and holding on at least half the symbols: ${named.join('; ')}.`;
   });
   protected readonly allowedTimeframes = computed(() =>
     this.current()?.intraday ? this.timeframes.filter((t) => t !== '1Day') : this.timeframes,
@@ -161,6 +183,7 @@ export class StrategiesComponent {
     this.form.controls.kind.valueChanges.subscribe((kind) => this.chooseKind(kind));
     // The question opens above a list that can be long, so it is brought to the person.
     effect(() => this.removePanel()?.nativeElement.focus());
+    effect(() => this.runsPanel()?.nativeElement.focus());
   }
 
   protected reload(): void {
@@ -236,12 +259,12 @@ export class StrategiesComponent {
       });
   }
 
-  protected isStudy(run: BacktestRun): boolean {
+  protected isStudy(run: Pick<BacktestRun, 'kind'>): boolean {
     return this.studies().some((c) => c.kind === run.kind);
   }
 
   /** What a study asked. Runs with the same one are the same study, whatever their symbol. */
-  private question(run: BacktestRun): string {
+  private question(run: Omit<BacktestQuestion, 'runId'> | BacktestRun): string {
     return JSON.stringify([
       run.provider,
       run.kind,
@@ -267,14 +290,38 @@ export class StrategiesComponent {
   }
 
   protected reloadRuns(): void {
-    // Enough for a few studies of fifty symbols and the backtests between them.
-    this.runs.run(this.api.backtests(200));
+    this.questions.run(this.api.backtestQuestions(), () => {
+      // An opened question may have gained or lost a symbol, or be gone.
+      const opened = this.opened();
+      if (opened && opened.symbols > 1) this.loadSymbols(opened);
+      else this.closeSymbols();
+    });
   }
 
-  protected deleteRun(run: BacktestRun): void {
-    this.api.deleteBacktest(run.id).subscribe({
+  /** Lists a question's symbols under the table, or puts them away again. */
+  protected toggleSymbols(asked: BacktestQuestion): void {
+    if (this.opened() === asked) {
+      this.closeSymbols();
+      return;
+    }
+    this.closeSymbols();
+    this.openedKey.set(this.question(asked));
+    this.loadSymbols(asked);
+  }
+
+  protected closeSymbols(): void {
+    this.openedKey.set(null);
+    this.questionRuns.clear();
+  }
+
+  protected loadSymbols(asked: BacktestQuestion): void {
+    this.questionRuns.run(this.api.backtestQuestionRuns(asked.runId));
+  }
+
+  protected deleteRun(id: number): void {
+    this.api.deleteBacktest(id).subscribe({
       next: () => {
-        if (this.shown()?.id === run.id) this.shown.set(null);
+        if (this.shown()?.id === id) this.shown.set(null);
         this.reloadRuns();
       },
       error: () => this.notice.set('Could not remove that backtest.'),
@@ -282,30 +329,31 @@ export class StrategiesComponent {
   }
 
   /**
-   * Asks before removing a study. The list here holds only the newest runs, so the number of
-   * symbols comes from the server.
+   * Asks before removing a study. The number said back is the one the server will check it against,
+   * counted when asked and not when this list was read.
    */
-  protected askToRemoveStudy(run: BacktestRun): void {
+  protected askToRemoveStudy(asked: BacktestQuestion): void {
     this.removeNotice.set(null);
     this.removing.set(null);
-    this.api.studySummary(run.id).subscribe({
-      next: (summary) => this.removing.set({ run, symbols: summary.symbols.length }),
+    this.api.studySummary(asked.runId).subscribe({
+      next: (summary) => this.removing.set({ asked, symbols: summary.symbols.length }),
       error: (error: Detail) =>
         this.removeNotice.set(error?.error?.detail || 'Could not look up that study.'),
     });
   }
 
   protected removeStudy(): void {
-    const asked = this.removing();
-    if (!asked || this.removeBusy()) return;
+    const removing = this.removing();
+    if (!removing || this.removeBusy()) return;
+    const { asked, symbols } = removing;
     this.removeBusy.set(true);
-    this.api.deleteStudy(asked.run.id, asked.run.kind, asked.symbols).subscribe({
+    this.api.deleteStudy(asked.runId, asked.kind, symbols).subscribe({
       next: () => {
         this.removeBusy.set(false);
         this.removing.set(null);
         this.removeNotice.set(null);
         const shown = this.shown();
-        if (shown && this.question(shown) === this.question(asked.run)) this.shown.set(null);
+        if (shown && this.question(shown) === this.question(asked)) this.shown.set(null);
         this.reloadRuns();
       },
       error: (error: Detail) => {

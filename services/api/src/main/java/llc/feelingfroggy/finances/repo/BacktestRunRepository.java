@@ -1,5 +1,6 @@
 package llc.feelingfroggy.finances.repo;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import llc.feelingfroggy.finances.domain.BacktestRun;
@@ -16,6 +17,10 @@ public interface BacktestRunRepository extends JpaRepository<BacktestRun, Long> 
 
     @Query("select r from BacktestRun r join fetch r.security where r.id = :id and r.userId = :userId")
     Optional<BacktestRun> findForUser(@Param("id") Long id, @Param("userId") Long userId);
+
+    @Query("select r from BacktestRun r join fetch r.security s where r.userId = :userId and r.id in :ids "
+        + "order by s.symbol")
+    List<BacktestRun> findAllForUser(@Param("userId") Long userId, @Param("ids") Collection<Long> ids);
 
     /**
      * Every run that asked the same thing of a different symbol: the same rule, settings, bars,

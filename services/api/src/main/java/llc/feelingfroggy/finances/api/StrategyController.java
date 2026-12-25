@@ -12,6 +12,7 @@ import java.util.Map;
 import llc.feelingfroggy.finances.ai.BacktestClient;
 import llc.feelingfroggy.finances.domain.BacktestRun;
 import llc.feelingfroggy.finances.domain.Strategy;
+import llc.feelingfroggy.finances.service.BacktestQuestionService;
 import llc.feelingfroggy.finances.service.StrategyService;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -35,10 +36,13 @@ public class StrategyController {
     private static final ObjectMapper JSON = new ObjectMapper();
 
     private final StrategyService service;
+    private final BacktestQuestionService questions;
     private final CurrentUser currentUser;
 
-    public StrategyController(StrategyService service, CurrentUser currentUser) {
+    public StrategyController(StrategyService service, BacktestQuestionService questions,
+                              CurrentUser currentUser) {
         this.service = service;
+        this.questions = questions;
         this.currentUser = currentUser;
     }
 
@@ -86,9 +90,22 @@ public class StrategyController {
             request.outOfSampleFraction(), request.strategyId())), true);
     }
 
+    /** The newest runs, one row each, up to {@code size}. {@code /backtests/questions} leaves nothing out. */
     @GetMapping("/backtests")
     public List<BacktestView> backtests(@RequestParam(defaultValue = "50") int size) {
         return service.recentRuns(currentUser.id(), size).stream().map(r -> BacktestView.of(r, false)).toList();
+    }
+
+    /** Everything that has been tested: every kept run, one row per question, the newest first. */
+    @GetMapping("/backtests/questions")
+    public List<BacktestQuestionService.Question> questions() {
+        return questions.all(currentUser.id());
+    }
+
+    /** The newest run of each symbol for the question this run belongs to. */
+    @GetMapping("/backtests/questions/{runId}/runs")
+    public List<BacktestView> questionRuns(@PathVariable Long runId) {
+        return questions.runsLike(currentUser.id(), runId).stream().map(r -> BacktestView.of(r, false)).toList();
     }
 
     @GetMapping("/backtests/{id}")

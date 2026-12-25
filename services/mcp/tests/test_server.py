@@ -423,6 +423,20 @@ def test_a_backtest_request_sends_strings_and_fills_defaults(api):
     assert isinstance(body["initialCash"], str)
 
 
+def test_everything_tested_is_one_read_with_no_size_and_the_short_list_points_at_it(api):
+    rows = [{"runId": 9, "kind": "sma_cross", "symbols": 50, "madeMoney": 30, "beatHold": 4}]
+    api.reply("GET", "/api/v1/backtests/questions", 200, rows)
+
+    assert server.tested_so_far() == rows
+    assert (api.last.method, api.last.url.path) == ("GET", "/api/v1/backtests/questions")
+    assert not api.last.url.query
+
+    tools = {t.name: t for t in server.mcp._tool_manager.list_tools()}
+    assert tools["tested_so_far"].annotations.read_only_hint is True
+    assert "buy-and-hold return beside it" in tools["tested_so_far"].description
+    assert "tested_so_far" in tools["list_backtests"].description
+
+
 def test_a_study_of_the_whole_list_sends_no_symbols_and_reads_quarter_hours(api):
     import json
 

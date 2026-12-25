@@ -467,6 +467,22 @@ zero for a price was one such crash: it is left out and counted.
 *A study can be removed whole.* The caller says back the rule and the number of symbols, and a
 mismatch removes nothing.
 
+**Addendum: what has been tested is counted, never paged (2026-12-24).** Three questions put to about
+fifty symbols each were 151 kept runs. Every way of reading them was a list of runs with a limit (50
+unless asked, 200 at most), so the newest question could fill it and nothing said the rest was
+missing. "What have we tried, and did any of it work?" had no answer on the screen.
+
+*One line per question, read by a view over every run* (`v_backtest_question`, V28). A question is the
+rule, its settings, the bars, the period, the cash, the costs, the share held out and the source of the
+prices, which is what removing a study already meant by one. A symbol asked twice counts once, by its
+newest run. Each line says on how many symbols the rule made money and on how many it beat holding,
+with the middle symbol's return beside the middle hold return.
+
+*A sentence above the table says whether anything worked.* "Nothing tested so far beat buying and
+holding on most symbols" is said only when every question put to more than one symbol beat holding on
+fewer than half of them. Otherwise what did is named. One symbol is no evidence about most symbols, so
+it is in the table and not in the sentence.
+
 ### D-20 — The app speaks up: one list, said once a day
 *Decided 2026-09-26 with Allen, who asked whether there were reminders. There were not.*
 
