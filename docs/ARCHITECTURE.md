@@ -20,6 +20,9 @@
                                           └──────────────────────────┘
 ```
 
+The API has one more neighbour, on the Mac itself and outside Docker: `services/assistant` on
+127.0.0.1:8010, which answers the Ask panel (D-27).
+
 ## Boundaries
 
 **services/api owns the truth.** All persistence, all business rules, all authorization. If a
@@ -39,6 +42,11 @@ from the API; nothing in the browser does arithmetic on money.
 **services/mcp is a second client** (D-17): an MCP server over the same REST API, launched by Claude
 Code, authenticating with a loopback-only bearer token. It adds no rules of its own and is not part
 of the compose stack.
+
+**services/assistant is a host process** (D-27), like the MCP server and for a firmer reason: it runs
+the owner's own `claude`, and that sign-in is in the macOS keychain, which no container can read. It
+holds no rules and no figures. It turns one question into one run of Claude Code and passes the answer
+back. The browser never talks to it; only the API does, at `host.docker.internal` with a shared secret.
 
 ## Authentication
 
@@ -103,6 +111,19 @@ it has its own record and its own gates rather than the ledger's trust model.
 5. **Sync.** Every market-refresh tick, and on demand, open orders are looked up and their fills,
    cancellations and rejections recorded. A fill changes nothing in the ledger: what is owned is
    learned from the next positions import, as it always was.
+
+## Request flow: a question to the assistant (D-27)
+
+1. The panel posts the question to `POST /api/v1/assistant/ask`, with what is on the screen: the page,
+   its filters and the thing asked about.
+2. The API checks the hour's limit and that the conversation is not still answering, records the
+   question in its own transaction, and sends it to `services/assistant`.
+3. That starts `claude --print` with the finance MCP server and a list of tools that only read. The
+   tools call the same API over the same bearer token as D-17.
+4. The answer comes back as one JSON object a line (`status`, `text`, then `done` or `error`), and the
+   API writes each line to the browser as it arrives. nginx is told not to hold it back.
+5. The answer is recorded, with the tools it used. So is one that failed, with the reason, and one that
+   was stopped. A browser that hangs up ends the request, and that ends Claude Code.
 
 ## Strategies and backtests (M7c, D-19)
 

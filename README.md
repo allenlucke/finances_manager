@@ -15,6 +15,7 @@ keeps the domain model and replaces the implementation.
 | Web | Angular 22 + Angular Material | Standalone components, signals, Vitest, Playwright |
 | AI | Python 3.13 + FastAPI | Statement parsing, categorization; stateless |
 | MCP | Python | Lets Claude Code drive the API (D-17) |
+| Assistant | Python | The Ask panel, through the owner's own Claude Code (D-27) |
 | DB | PostgreSQL 18 | Flyway migrations, forward-only; reporting in SQL views |
 
 Every choice is settled and recorded with its reasoning in [`docs/DECISIONS.md`](docs/DECISIONS.md).
@@ -35,6 +36,14 @@ make web         # Angular dev server on :4200 (proxies /api to :8080)
 make ai          # FastAPI on :8000
 make test        # every unit suite
 make e2e         # browser tests on a throwaway stack (4201/8081)
+```
+
+To ask questions inside the app, with your own Claude Code sign-in and no API key:
+
+```bash
+make mcp-token assistant-token   # once: two local secrets, written to .env
+make up                          # the API reads them at startup
+make assistant                   # leave it running
 ```
 
 `make help` lists everything.

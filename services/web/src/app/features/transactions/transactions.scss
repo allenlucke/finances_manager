@@ -206,7 +206,7 @@
 }
 
 // Where they do not both fit, the category has the line and the buttons the next: six buttons on a
-// phone narrower than most, any row on one narrower than that.
+// phone narrower than most (Ask is one, inside an element of its own, so five are counted), any row on one narrower than that.
 @mixin two-lines {
   .mat-column-category,
   .mat-column-actions {
@@ -215,7 +215,7 @@
 }
 
 @media (max-width: 389px) {
-  .ledger .mat-mdc-row:has(.cell-actions button:nth-of-type(6)) {
+  .ledger .mat-mdc-row:has(.cell-actions button:nth-of-type(5)) {
     @include two-lines;
   }
 }

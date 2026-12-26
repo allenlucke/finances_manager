@@ -301,6 +301,7 @@
                 <td mat-cell *matCellDef="let row" class="nowrap">
                   <!-- "Edit", not "Rename": a label containing "name" is found by anything looking
                      for the Name field of the form above. -->
+                  <app-ask-about kind="category" [id]="row.id" [what]="row.name" />
                   <button
                     mat-icon-button
                     type="button"

@@ -96,6 +96,26 @@ jobs:
         working-directory: services/mcp
         run: uv run pytest -q
 
+  assistant:
+    name: Assistant (Python)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - name: Install
+        working-directory: services/assistant
+        run: uv sync
+      - name: Lint
+        working-directory: services/assistant
+        run: uv run ruff check src tests
+      # The tests stand a script in for `claude`. No runner has the owner's sign-in, or should.
+      - name: Test
+        working-directory: services/assistant
+        run: uv run pytest -q
+
   # The images are what actually run. Twice a change compiled locally and failed in the image —
   # once for a tool that was not on the image's PATH, once because Maven's incremental build had
   # skipped recompiling tests. Building here catches both.

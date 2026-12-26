@@ -26,6 +26,7 @@ import {
   Transaction,
 } from '../../core/models';
 import { amountClass, money, shortDate, shortMoment } from '../../core/money';
+import { AskAboutComponent } from '../../shared/ask-about';
 
 const REVIEW_FIRST = 10;
 const BATCHES_FIRST = 5;
@@ -50,6 +51,7 @@ const BATCHES_FIRST = 5;
     MatIconModule,
     MatProgressBarModule,
     MatTooltipModule,
+    AskAboutComponent,
   ],
   templateUrl: './import.html',
   styleUrl: './import.scss',

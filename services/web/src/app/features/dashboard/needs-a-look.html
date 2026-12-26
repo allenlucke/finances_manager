@@ -34,6 +34,7 @@
                 [matTooltip]="'Go to ' + screenName(item.link)"
                 >Go</a
               >
+              <app-ask-about kind="finding" [id]="item.key" [what]="item.text" />
               <app-hide-finding [key]="item.key" [what]="item.text" (changed)="reloadItems()" />
             </li>
           }

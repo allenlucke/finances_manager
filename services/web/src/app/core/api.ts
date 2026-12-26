@@ -60,6 +60,14 @@ import {
   WorkedHistory,
   YearReview,
 } from './models';
+import {
+  AskRequest,
+  AssistantConversation,
+  AssistantEvent,
+  AssistantStatus,
+  AssistantThread,
+} from './assistant-models';
+import { eventLines } from './event-lines';
 import { StartStudy, StudyProgress, StudySummary, StudyUniverse } from './study-models';
 
 /**
@@ -699,6 +707,35 @@ export class ApiClient {
   /** Which accounts are due for new files, and the request to paste into a browser assistant. */
   refreshPlan(): Observable<RefreshPlan> {
     return this.http.get<RefreshPlan>(`${this.base}/refresh`);
+  }
+
+  // --- the assistant (D-27) ---
+
+  assistantStatus(): Observable<AssistantStatus> {
+    return this.http.get<AssistantStatus>(`${this.base}/assistant/status`);
+  }
+
+  /** Each event as it happens. Unsubscribing hangs up, which is what stops the answer. */
+  askAssistant(body: AskRequest): Observable<AssistantEvent> {
+    return eventLines<AssistantEvent>(
+      this.http.post(`${this.base}/assistant/ask`, body, {
+        observe: 'events',
+        reportProgress: true,
+        responseType: 'text',
+      }),
+    );
+  }
+
+  assistantConversations(): Observable<AssistantConversation[]> {
+    return this.http.get<AssistantConversation[]>(`${this.base}/assistant/conversations`);
+  }
+
+  assistantConversation(id: number): Observable<AssistantThread> {
+    return this.http.get<AssistantThread>(`${this.base}/assistant/conversations/${id}`);
+  }
+
+  deleteAssistantConversation(id: number): Observable<void> {
+    return this.http.delete<void>(`${this.base}/assistant/conversations/${id}`);
   }
 
   // --- giving (D-25) ---

@@ -16,7 +16,7 @@ JAVA_HOME ?= $(shell \
 export JAVA_HOME
 
 .PHONY: help doctor ensure-env up down logs db api web ai test test-api test-web test-ai test-mcp \
-	e2e e2e-down mcp mcp-token backup backup-key restore bundle fmt clean nuke
+	test-assistant e2e e2e-down mcp mcp-token assistant assistant-token backup backup-key restore bundle fmt clean nuke
 
 # Every one of these has cost a wasted run: a JDK Homebrew installed but macOS could not find, an
 # nvm default two majors behind .nvmrc, Docker Desktop not running so Testcontainers failed with a
@@ -40,6 +40,11 @@ doctor: ## Check the toolchain, the secrets, and which stacks are running
 	setting TRADING_ENABLED false "$$(grep -qE '^TRADING_ENABLED=true' .env 2>/dev/null && echo ON || echo off)" "(the kill switch; off keeps confirmations and sends nothing)"; \
 	setting NTFY_URL '' "$$(grep -qE '^NTFY_URL=.+' .env 2>/dev/null && echo on || echo off)" "(alerts and the digest are recorded but not pushed without it)"; \
 	setting DIGEST_SCHEDULED true "$$(grep -qE '^DIGEST_SCHEDULED=false' .env 2>/dev/null && echo off || echo on)" "(the daily needs-a-look push)"; \
+	echo "Assistant (the Ask panel)"; \
+	said=$$(export $(ASSISTANT_ENV); cd services/assistant && uv run -q finances-assistant-check 2>/dev/null); \
+	if test -z "$$said"; then printf '  \033[33m--\033[0m    could not check it: cd services/assistant && uv run finances-assistant-check\n'; \
+	else echo "$$said" | while read -r how what; do \
+		if test "$$how" = ok; then ok "$$what"; else printf '  \033[33m--\033[0m    %s\n' "$$what"; fi; done; fi; \
 	echo "Stacks"; \
 	if docker info >/dev/null 2>&1; then \
 		dev=$$(docker ps --filter name=finances-manager- --format '{{.Names}} {{.Status}} {{.Ports}}' | sed 's/^/  /'); \
@@ -101,7 +106,7 @@ ai: ensure-env ## Run the FastAPI service on :8000
 	@# The service reads ACCOUNT_KEY_SECRET from its environment, which natively means .env.
 	set -a && . ./.env && set +a && cd services/ai && uv run uvicorn finances_ai.app:app --reload --port 8000
 
-test: test-api test-web test-ai test-mcp ## Run every test suite
+test: test-api test-web test-ai test-mcp test-assistant ## Run every test suite
 
 test-api: ## Java tests
 	@test -n "$(JAVA_HOME)" || { echo "No JDK 25 found. macOS: brew install openjdk@25. Linux: install a JDK 25 and export JAVA_HOME."; exit 1; }
@@ -118,6 +123,9 @@ test-ai: ## Python tests
 
 test-mcp: ## MCP server tests
 	cd services/mcp && uv run pytest -q
+
+test-assistant: ## In-app assistant tests (a stand-in claude; nothing is sent anywhere)
+	cd services/assistant && uv run pytest -q
 
 mcp: ## Run the MCP server by hand (Claude Code normally launches it itself)
 	cd services/mcp && uv run finances-mcp
@@ -139,6 +147,35 @@ mcp-token: ## Generate the local API token for Claude Code and write it to .env
 		grep -qE '^LOCAL_API_TOKEN=.+' .env || { echo "could not write LOCAL_API_TOKEN to .env"; exit 1; }; \
 		echo "Wrote LOCAL_API_TOKEN to .env."; \
 		echo "Now run: make up   (the API only reads it at startup)"; \
+	fi
+
+# The in-app assistant (D-27). A host process and not a container, because it runs the owner's own
+# `claude`, whose sign-in is in the macOS keychain. It is handed the settings it uses and nothing
+# else from .env: it has no business with the database password or the broker keys.
+ASSISTANT_ENV = ASSISTANT_TOKEN="$(call env_value,ASSISTANT_TOKEN)" \
+	ASSISTANT_PORT="$(call env_value,ASSISTANT_PORT)" \
+	ASSISTANT_CLAUDE="$(call env_value,ASSISTANT_CLAUDE)"
+
+assistant: ## Run the in-app assistant on 127.0.0.1 (leave it running; Ctrl-C stops it)
+	@url=$(call env_value,API_URL); port=$(call env_value,API_PORT); \
+	export $(ASSISTANT_ENV) API_URL="$${url:-http://localhost:$${port:-8080}}"; \
+	cd services/assistant && exec uv run finances-assistant
+
+assistant-token: ## Generate the secret the API and the assistant share and write it to .env
+	@test -f .env || cp .env.example .env
+	@if grep -qE '^ASSISTANT_TOKEN=.+' .env; then \
+		echo "ASSISTANT_TOKEN is already set in .env — leaving it alone."; \
+		echo "Delete that line first if you want to rotate it."; \
+	else \
+		token=$$(openssl rand -base64 36 | tr -d '\n') || exit 1; \
+		if grep -q '^ASSISTANT_TOKEN=' .env; then \
+			$(EDIT_IN_PLACE) "s|^ASSISTANT_TOKEN=.*|ASSISTANT_TOKEN=$$token|" .env; \
+		else \
+			printf '\nASSISTANT_TOKEN=%s\n' "$$token" >> .env; \
+		fi; \
+		grep -qE '^ASSISTANT_TOKEN=.+' .env || { echo "could not write ASSISTANT_TOKEN to .env"; exit 1; }; \
+		echo "Wrote ASSISTANT_TOKEN to .env."; \
+		echo "Now run: make up   (the API only reads it at startup), then: make assistant"; \
 	fi
 
 # The browser suite gets its own throwaway stack — a separate compose *project*, so Docker
@@ -294,6 +331,7 @@ fmt: ## Format everything
 	cd services/web && npm run format
 	cd services/ai && uv run ruff format src tests && uv run ruff check --fix src tests
 	cd services/mcp && uv run ruff format src tests && uv run ruff check --fix src tests
+	cd services/assistant && uv run ruff format src tests && uv run ruff check --fix src tests
 
 clean: ## Remove build output and stop containers (keeps the database)
 	$(COMPOSE) down

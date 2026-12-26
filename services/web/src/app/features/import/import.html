@@ -155,6 +155,7 @@
                   <li>{{ warning }}</li>
                 }
               </ul>
+              <app-ask-about kind="import" [id]="result.id" [what]="result.warnings.join(' ')" />
             </div>
           </div>
         }
@@ -475,6 +476,7 @@
                         <li>{{ warning }}</li>
                       }
                     </ul>
+                    <app-ask-about kind="import" [id]="row.id" [what]="row.warnings.join(' ')" />
                   </details>
                 }
               </td>

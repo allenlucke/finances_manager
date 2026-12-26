@@ -496,6 +496,12 @@
               >
                 <!-- Here, not beside the description: a button inside that cell becomes part of
                      the cell's name, and "KROGER" stops being findable as "KROGER". -->
+                <app-ask-about
+                  class="in-ledger"
+                  kind="transaction"
+                  [id]="row.id"
+                  [what]="askedAbout(row)"
+                />
                 <button
                   mat-icon-button
                   type="button"

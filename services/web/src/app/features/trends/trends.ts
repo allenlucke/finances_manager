@@ -13,6 +13,7 @@ import { counted } from '../../core/words';
 import { LoadState, RELOAD } from '../../core/load-state';
 import { money, monthLabel } from '../../core/money';
 import { LedgerEntity, OverTime } from '../../core/models';
+import { ScreenContext } from '../../core/screen-context';
 
 /** One month's pair of bars: where they sit and how tall they are, in the chart's own units. */
 interface Bars {
@@ -138,6 +139,13 @@ export class TrendsComponent {
   });
 
   constructor() {
+    inject(ScreenContext).describe(() => ({
+      months: this.span(),
+      books:
+        this.entityId() === null
+          ? 'all books'
+          : (this.entities.value() ?? []).find((e) => e.id === this.entityId())?.name,
+    }));
     // The household's books first. If the list cannot be had, every set of books is still an
     // honest answer, so the report is asked for either way.
     this.api.entities().subscribe({

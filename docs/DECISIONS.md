@@ -246,7 +246,7 @@ few times a week; if it becomes daily-critical, a VPS with the same Tailscale-on
 the drop-in alternative.
 
 ### D-17 — Conversational control via MCP and Claude Code, not an in-app chat box
-*Decided 2026-08-28 with Allen.*
+*Decided 2026-08-28 with Allen. "Not an in-app chat box" was revised by D-27 on 2026-12-25; the rest stands.*
 
 **Allen's decision:** he wants to type instructions to this system in natural language, and he wants
 to use his Claude Max subscription rather than pay API fees. He chose **full control** — the
@@ -822,3 +822,56 @@ reading of its rows, because that is usually two accounts in one file.
 **A PDF does not match the same month from a CSV or OFX file.** The wording differs, so the identity
 does (`TransactionService.dedupeKey`). Matching on date and amount alone would drop real second
 purchases, so the import adds the rows, counts the ones that look alike and says to check them.
+
+### D-27 — An assistant inside the app, through the owner's own Claude Code
+*Settled 2026-12-25. Revises D-17's "not an in-app chat box".*
+
+**Allen's decision:** he wants something in the app that helps with all of it, on the screen where the
+question comes up, and he does not want to pay for an API key when his plan already covers Claude Code.
+
+**What we built:** an **Ask** panel in the web app. The API passes the question to a small program on
+the Mac (`services/assistant`), which runs `claude --print` once with the finance MCP server (D-17) and
+passes the answer back as it is written.
+
+**What changed since D-17.** D-17 said that running the app's inference through Claude Code was outside
+what a subscription is for. Anthropic's documentation has since been read for exactly this case:
+
+* It does not "prevent an end user from signing in to the unmodified Claude Code binary with their own
+  Claude subscription", and `claude -p` runs "draw from your subscription limits".
+* What it does not allow is a product: offering Claude login to other people, or sending their questions
+  through one person's plan. That needs an API key.
+
+One person, on their own computer, signed in as themselves, running the program as it was shipped, is
+the first case. Sources, read on 2026-12-25:
+[legal and compliance](https://code.claude.com/docs/en/legal-and-compliance),
+[headless mode](https://code.claude.com/docs/en/headless.md),
+[authentication](https://code.claude.com/docs/en/authentication.md),
+[the Agent SDK with a Claude plan](https://support.claude.com/en/articles/15036540-use-the-claude-agent-sdk-with-your-claude-plan).
+
+**It must move to an API key before either of these, not after:**
+
+* **a second user**, including somebody in the same household;
+* **hosting anywhere but his own machine**, which includes the homelab in D-16.
+
+If the terms change, that is a third. Nothing here may be offered to anyone else as it stands.
+
+**The rules it runs under:**
+
+* **It reads and does not change anything.** Every finance tool is named as one that reads or one that
+  writes, and a test fails when a new one is not. It is given only the first kind. Asked for a change, it
+  says what the change would be and which screen makes it. Order tools are never given.
+* **It has nothing else.** No files, no shell, no web, and none of the owner's own Claude Code settings,
+  hooks, memory or connectors.
+* **It is a host program, not a container.** The sign-in is in the macOS keychain, where a container
+  cannot reach it. It listens on 127.0.0.1, refuses any other address, and asks for a shared secret.
+* **An API key in its surroundings is never passed on.** Claude Code always prefers a key when it finds
+  one, so the bill would arrive with no sign of why. The program says so when it starts and finds one.
+* **An hour has a limit** (30 questions by default), so a mistake in the app cannot use up the plan.
+* **Conversations are kept in the app's database**, failures with their reasons, and can be deleted there.
+
+*Accepted cost:* it works only while `make assistant` is running on the Mac, it shares the plan's limits
+with everything else he uses Claude for, and it depends on a command line that changes between versions.
+When Claude Code is missing, signed out or out of allowance, the panel says which.
+
+*This does not reopen D-15.* Bulk categorization is thousands of rows with nobody watching, and that is
+still rules, then the API if it is ever needed.

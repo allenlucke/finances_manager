@@ -34,6 +34,8 @@ import {
   TIMEFRAMES,
   Timeframe,
 } from '../../core/models';
+import { AskAboutComponent } from '../../shared/ask-about';
+import { ScreenContext } from '../../core/screen-context';
 
 type Detail = { status?: number; error?: { detail?: string | null } | null };
 
@@ -61,6 +63,7 @@ type Detail = { status?: number; error?: { detail?: string | null } | null };
     MatSlideToggleModule,
     StudiesCardComponent,
     StudyReportComponent,
+    AskAboutComponent,
   ],
   templateUrl: './strategies.html',
   styleUrl: './strategies.scss',
@@ -199,6 +202,12 @@ export class StrategiesComponent {
     return q.symbol ?? counted(q.symbols, 'symbol');
   }
 
+  /** One line of the scoreboard in words, for a question about it. */
+  protected askedAbout(q: BacktestQuestion): string {
+    const when = `${shortDate(q.start)} to ${shortDate(q.end)}`;
+    return `${this.describeRule(q.kind, q.params)}, ${this.whatOf(q)}, ${q.timeframe} bars, ${when}`;
+  }
+
   protected sizeOf(run: BacktestRun): string | null {
     const held = run.result?.study?.portfolio;
     return held ? sizeOfList(held) : null;
@@ -220,6 +229,7 @@ export class StrategiesComponent {
   protected readonly fake = computed(() => this.market.value()?.provider === 'fake');
 
   constructor() {
+    inject(ScreenContext).describe(() => ({ 'backtest shown': this.shown()?.id }));
     this.reload();
     this.form.controls.kind.valueChanges.subscribe((kind) => this.chooseKind(kind));
     // The question opens above a list that can be long, so it is brought to the person.

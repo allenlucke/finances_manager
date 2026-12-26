@@ -30,6 +30,8 @@ import {
   Transaction,
 } from '../../core/models';
 import { SpendingDonutComponent } from '../../shared/spending-donut';
+import { AskAboutComponent } from '../../shared/ask-about';
+import { ScreenContext } from '../../core/screen-context';
 
 /** The ledger: browse a date range, add entries, recategorize, delete, and undo a delete. */
 @Component({
@@ -49,6 +51,7 @@ import { SpendingDonutComponent } from '../../shared/spending-donut';
     MatTooltipModule,
     RouterLink,
     SpendingDonutComponent,
+    AskAboutComponent,
   ],
   templateUrl: './transactions.html',
   styleUrl: './transactions.scss',
@@ -136,6 +139,11 @@ export class TransactionsComponent {
     transferAccountId: [null as number | null],
   });
 
+  /** A row in words, for a question about it. */
+  protected askedAbout(row: Transaction): string {
+    return `${shortDate(row.transactionDate)}, ${row.description}, ${money(row.signedAmount)}`;
+  }
+
   /**
    * Derived from the control's value *stream*, not its `.value`.
    *
@@ -181,6 +189,12 @@ export class TransactionsComponent {
   );
 
   constructor() {
+    inject(ScreenContext).describe(() => ({
+      from: isoDate(this.range.getRawValue().from ?? new Date()),
+      to: isoDate(this.range.getRawValue().to ?? new Date()),
+      account: this.accountList().find((a) => a.id === this.filter.getRawValue().accountId)?.name,
+      search: this.filter.getRawValue().q.trim(),
+    }));
     // An empty picker is not a picker. Until the accounts have arrived the control is disabled,
     // so nobody (and no browser test on a slow runner) opens a list with nothing in it and waits
     // for options that were added after the panel opened.

@@ -66,6 +66,43 @@ The token never appears in a log. A token presented from a non-loopback address 
 address, with the address and not the token, because the alternative is a 401 indistinguishable from
 a wrong secret.
 
+## The in-app assistant (D-27)
+
+The Ask panel is the one part of the app that sends financial data to a hosted model, and only when a
+person asks a question.
+
+**What leaves the machine:** the question; what the app says was on the screen (the page, its filters
+and the thing asked about); and whatever the finance tools return while it answers, which can be
+transactions, balances and holdings. It goes to Anthropic through the owner's own Claude Code sign-in,
+under that account's own privacy settings. Nothing is sent until a question is, and no statement file is.
+
+**What it cannot do.** The limits are in the command that runs Claude Code, not only in what it is told:
+
+* The built-in tools are off, so there are no files, shell or web.
+* It has one MCP server, and only the tools `services/assistant/src/finances_assistant/tools.py` names
+  as reading. The rest are denied by name, and anything not allowed is refused without a prompt.
+  `find_statement_files` only reads, and is still withheld: it lists folders on the Mac.
+* It runs in an empty folder, ignores the owner's settings, hooks, memory and connectors, and is
+  stopped after 16 turns or four minutes.
+* Its environment is a short list of what to pass, so the database password, the broker keys and
+  `LOCAL_API_TOKEN` are not in it. The MCP server it starts reads that last one from `.env` by itself.
+
+A payee name or a note is text from outside, and one could be written to look like an instruction. The
+prompt says to treat it as data, but the control is that a reply can only be text. The panel draws that
+text through ordinary bindings, never as HTML, and a link in it is not a link.
+
+**Who can reach it.** It listens on 127.0.0.1 and exits if told to listen anywhere else.
+`ASSISTANT_TOKEN` (at least 32 characters, compared in constant time) is needed for every request,
+because any program on the Mac can open a local port. `make assistant-token` writes it to `.env` without
+showing it. Blank turns the feature off, and the scratch stack always has it blank.
+
+**What is kept.** Questions, the context sent with them and the answers are in the app's database and
+its backups until deleted in the panel. Claude Code keeps its own transcript on the Mac, under
+`~/.claude/projects`, until it clears out old ones; deleting in the app does not reach it, and the
+panel says so.
+
+**A second user, or any host but the owner's own machine, means an API key first.** D-27 says why.
+
 ## Secrets
 
 - No credential, token, or key is ever committed. `.env` is gitignored; `.env.example` documents
@@ -107,6 +144,7 @@ a wrong secret.
   is the homelab follow-up. The API's own outbound connection is to the ntfy topic in `NTFY_URL`,
   carrying a symbol and a price and nothing about accounts or balances.
 - A PDF is read here, by `pypdf`, and nothing in it leaves the machine (D-26).
+- The in-app assistant is not part of this service. What it sends is above, under D-27.
 - If a hosted LLM is used for categorization or PDF extraction, understand exactly what leaves the
   machine. Sending a full statement to a third-party API is a real decision with a real answer —
   it is not automatically wrong, but it should be deliberate and documented here when made.

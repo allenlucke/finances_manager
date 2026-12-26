@@ -29,6 +29,19 @@
       <span class="spacer"></span>
 
       <button
+        #askButton
+        mat-button
+        type="button"
+        class="ask"
+        (click)="assistant.open() ? assistant.close() : assistant.show()"
+        [attr.aria-expanded]="assistant.open()"
+        matTooltip="Ask a question about your finances"
+      >
+        <mat-icon aria-hidden="true" fontSet="material-symbols-outlined">chat</mat-icon>
+        <span>Ask</span>
+      </button>
+
+      <button
         mat-icon-button
         [matMenuTriggerFor]="account"
         [attr.aria-label]="'Account menu for ' + user()?.displayName"
@@ -53,5 +66,9 @@
     </mat-toolbar>
   }
 
-  <main><router-outlet /></main>
+  <main [class.beside-panel]="showChrome() && assistant.open()"><router-outlet /></main>
+
+  @if (showChrome() && assistant.open()) {
+    <app-assistant-panel (closed)="askButton()?.focus()" />
+  }
 }

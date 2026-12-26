@@ -34,6 +34,7 @@ import {
 import { counted } from '../../core/words';
 import { SpendingDonutComponent } from '../../shared/spending-donut';
 import { HoldingsTableComponent } from '../accounts/holdings-table';
+import { ScreenContext } from '../../core/screen-context';
 
 const RECENT = 25;
 /** Rows of the two record lists shown before a person asks for the rest. */
@@ -146,6 +147,10 @@ export class AccountComponent {
   });
 
   constructor() {
+    inject(ScreenContext).describe(() => ({
+      account: this.found()?.name,
+      'account id': this.found()?.id,
+    }));
     this.entities.run(this.api.entities());
     inject(ActivatedRoute)
       .paramMap.pipe(takeUntilDestroyed())

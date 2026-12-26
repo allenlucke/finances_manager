@@ -51,4 +51,32 @@ describe('App', () => {
     );
     expect(menu).toEqual(strip);
   });
+
+  it('opens the assistant from the Ask button, and only for somebody signed in', async () => {
+    const fixture = TestBed.createComponent(App);
+    const httpMock = TestBed.inject(HttpTestingController);
+    const root = fixture.nativeElement as HTMLElement;
+    fixture.detectChanges();
+    expect(root.querySelector('[mattooltip="Ask a question about your finances"]')).toBeNull();
+
+    httpMock.expectOne('/api/v1/auth/csrf').flush({});
+    httpMock
+      .expectOne('/api/v1/auth/me')
+      .flush({ id: 1, email: 'owner@finances.invalid', displayName: 'Owner' });
+    fixture.detectChanges();
+    const button = root.querySelector<HTMLButtonElement>(
+      '[mattooltip="Ask a question about your finances"]',
+    )!;
+    expect(button.textContent).toContain('Ask');
+    expect(root.querySelector('app-assistant-panel')).toBeNull();
+
+    button.click();
+    fixture.detectChanges();
+    httpMock.expectOne('/api/v1/assistant/status').flush({ state: 'ready', message: 'Ready.' });
+    expect(root.querySelector('app-assistant-panel textarea')).not.toBeNull();
+
+    root.querySelector<HTMLButtonElement>('[aria-label="Close the assistant"]')!.click();
+    fixture.detectChanges();
+    expect(root.querySelector('app-assistant-panel')).toBeNull();
+  });
 });

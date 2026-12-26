@@ -14,6 +14,7 @@ import { counted } from '../../core/words';
 import { LoadState } from '../../core/load-state';
 import { money, toneClass } from '../../core/money';
 import { LedgerEntity, PaidForBusiness, YearReview } from '../../core/models';
+import { ScreenContext } from '../../core/screen-context';
 
 /**
  * A year in review, per set of books or all of them: what came in and went out by category,
@@ -65,6 +66,13 @@ export class ReportsComponent {
   );
 
   constructor() {
+    inject(ScreenContext).describe(() => ({
+      year: this.year(),
+      books:
+        this.entityId() === null
+          ? 'all books'
+          : (this.entities.value() ?? []).find((e) => e.id === this.entityId())?.name,
+    }));
     this.entities.run(this.api.entities());
     this.reload();
     this.paid.run(this.api.paidForBusiness());

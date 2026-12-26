@@ -278,6 +278,7 @@
         </mat-card-subtitle>
       </mat-card-header>
       <mat-card-content>
+        <app-ask-about kind="backtest" [id]="run.id" [what]="titleOf(run)" />
         @if (run.warnings.length) {
           <div class="state-error doubt" role="status" aria-label="What to doubt">
             <mat-icon aria-hidden="true" fontSet="material-symbols-outlined">fact_check</mat-icon>
@@ -608,6 +609,7 @@
             <ng-container matColumnDef="actions">
               <th mat-header-cell *matHeaderCellDef></th>
               <td mat-cell *matCellDef="let row" class="row-actions cell-actions beside">
+                <app-ask-about kind="backtest" [id]="row.runId" [what]="askedAbout(row)" />
                 @if (row.symbols > 1 && !isStudy(row)) {
                   <button
                     mat-button

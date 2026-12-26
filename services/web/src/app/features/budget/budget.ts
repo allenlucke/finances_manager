@@ -19,6 +19,7 @@ import { LoadState } from '../../core/load-state';
 import { amountClass, isoDate, money, monthLabel, shortDate } from '../../core/money';
 import { Category, CategoryKind, LedgerEntity, SpendRow, Target } from '../../core/models';
 import { StartBudgetComponent } from './start-budget';
+import { AskAboutComponent } from '../../shared/ask-about';
 
 /**
  * Categories and targets.
@@ -42,6 +43,7 @@ import { StartBudgetComponent } from './start-budget';
     MatProgressBarModule,
     MatTooltipModule,
     StartBudgetComponent,
+    AskAboutComponent,
   ],
   templateUrl: './budget.html',
   styleUrl: './budget.scss',

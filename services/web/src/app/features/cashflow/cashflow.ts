@@ -12,6 +12,8 @@ import { CashflowReport, RecurringSeries } from '../../core/models';
 import { HiddenLine, HiddenListComponent } from '../findings/hidden-list';
 import { HideFindingComponent } from '../findings/hide-finding';
 import { EndingFormComponent } from './ending-form';
+import { AskAboutComponent } from '../../shared/ask-about';
+import { ScreenContext } from '../../core/screen-context';
 
 /**
  * The ledger's rhythm (M9, D-21): recurring charges found in the history, with their evidence;
@@ -30,6 +32,7 @@ import { EndingFormComponent } from './ending-form';
     HiddenListComponent,
     HideFindingComponent,
     EndingFormComponent,
+    AskAboutComponent,
   ],
   templateUrl: './cashflow.html',
   styleUrl: './cashflow.scss',
@@ -93,6 +96,7 @@ export class CashflowComponent {
   });
 
   constructor() {
+    inject(ScreenContext).describe(() => ({ 'days ahead': this.days() }));
     this.reload();
   }
 
