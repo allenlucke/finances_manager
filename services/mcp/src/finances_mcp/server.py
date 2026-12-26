@@ -1155,8 +1155,11 @@ def net_worth_worked_history() -> Any:
 
     ``known`` jumps on the day an account joins, and that is not money made or lost: ``joined`` has
     each account, its day and the amount it joined with (a debt is below zero), and ``leavesOut``
-    says who is missing before then. Never quote a rise in ``known`` without taking the joins off;
-    its ``span`` has them told apart. From the day every account is in, it is ``netWorth``.
+    says who is missing before then. A debt tied to what it is secured by (``set_secured_by``) joins
+    with it, as one entry with their net; ``together`` has each by itself. ``neverIn`` names
+    accounts left out for good because the other one has nothing on record, and ``notes`` says so.
+    Never quote a rise in ``known`` without taking the joins off; its ``span`` has them told apart.
+    From the day every account is in, it is ``netWorth``, unless ``neverIn`` names one.
 
     KNOWN: a bank or card balance on any day since its first row or balance, from the nearest
     checkpoint and the transactions between. An investment account from its first positions file,
@@ -1308,6 +1311,30 @@ def update_account(
             },
         )
     )
+
+
+@mcp.tool(annotations=WRITES)
+def set_secured_by(account_id: int, asset_account_id: int | None = None) -> Any:
+    """Say what a debt is secured by: a mortgage by the house, a car loan by the car.
+
+    In ``known`` of ``net_worth_worked_history`` the two then join on the same day, the later of
+    the days they are first known, so the debt is never counted without what it bought. No balance
+    and no other figure changes. One debt has one asset; an asset can have several debts.
+
+    Only on the user's word. Never work it out from the names of the accounts.
+
+    Args:
+        account_id: the loan or card.
+        asset_account_id: what secures it: an account that is not a debt, in the same set of books.
+            Omit to say that nothing does.
+
+    A refusal is a sentence; pass it on."""
+    body = (
+        {"unsecured": True}
+        if asset_account_id is None
+        else {"securedByAccountId": asset_account_id}
+    )
+    return _guard(lambda: client().put(f"/api/v1/accounts/{account_id}", body))
 
 
 @mcp.tool(annotations=WRITES)

@@ -192,6 +192,10 @@ export class ApiClient {
       mask?: string;
       owner?: string;
       active?: boolean;
+      /** What a debt is secured by. Left out, it stays as it was. */
+      securedByAccountId?: number;
+      /** That nothing secures it. */
+      unsecured?: boolean;
     },
   ): Observable<Account> {
     return this.http.put<Account>(`${this.base}/accounts/${id}`, body);

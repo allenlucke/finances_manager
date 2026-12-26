@@ -676,6 +676,23 @@ kept, and said under the graph.
 *A file that lists contributions and no shares* can never be walked, and the account says that instead
 of "no trade history".
 
+**Addendum: a debt joins with what it is secured by (2026-12-25).** The line of what is known took each
+account from its own first day. A mortgage known three weeks before its house drew a fall and a rise the
+size of the two, and nobody had suffered either. A person can now say what a debt is secured by
+(`account.secured_by_account_id`, V37), and the two join that line together, on the later of their days,
+with their net.
+
+*Said, never guessed.* Nothing reads the names. It is one asset for a debt, in the same set of books,
+and an asset can have several debts. They all join at once, on the day the last of them is known,
+because a house with one of its two loans is the same mistake. The cost is that a second loan taken out
+years later keeps the house out of this line until then, unless it is left untied.
+
+*If one of them has nothing on record,* the others stay out of that line altogether. It is the one case
+where its last point is not the headline net worth, and a note says which account and by how much.
+
+*Only that line.* Net worth, balances, the day an account is known from, and an account's own graph do
+not know of the tie.
+
 ### D-22 — Categorization, wired: history first, rules second, every decision kept
 *Decided 2026-09-26 with Allen. D-15 named the tiers; this is how the first two run.*
 

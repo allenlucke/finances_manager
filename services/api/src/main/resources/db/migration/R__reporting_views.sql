@@ -179,7 +179,8 @@ SELECT a.user_id,
        cp.closing_balance                                                 AS checkpoint_balance,
        cp.source                                                          AS checkpoint_source,
        COALESCE(after.moved, 0)::NUMERIC(19,4)                            AS moved_since,
-       COALESCE(after.n, 0)                                               AS moved_count
+       COALESCE(after.n, 0)                                               AS moved_count,
+       a.secured_by_account_id
 FROM account a
 LEFT JOIN (
     SELECT r.account_id,

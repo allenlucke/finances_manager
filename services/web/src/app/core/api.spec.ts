@@ -35,6 +35,7 @@ describe('ApiClient', () => {
         balanceAsOf: null,
         costBasis: null,
         owner: null,
+        securedByAccountId: null,
       },
     ];
 

@@ -15,6 +15,11 @@ export const ACCOUNT_TYPES = [
   { value: 'cash', label: 'Cash' },
 ];
 
+/** Whether a balance of this kind is money owed. The server's `AccountType.owed`. */
+export function owedType(value: string): boolean {
+  return value === 'credit_card' || value === 'loan';
+}
+
 export function accountTypeLabel(value: string): string {
   return ACCOUNT_TYPES.find((t) => t.value === value)?.label ?? value.replace('_', ' ');
 }

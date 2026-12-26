@@ -166,6 +166,25 @@
                 <mat-label>Last four</mat-label>
                 <input matInput formControlName="mask" inputmode="numeric" maxlength="4" />
               </mat-form-field>
+              @if (owedType(editForm.controls.accountType.value)) {
+                <mat-form-field appearance="outline" class="secured-by">
+                  <mat-label>{{
+                    editForm.controls.accountType.value === 'loan'
+                      ? 'This loan is secured by'
+                      : 'This card is secured by'
+                  }}</mat-label>
+                  <mat-select formControlName="securedByAccountId">
+                    <mat-option [value]="null">Nothing, or not said</mat-option>
+                    @for (asset of securities(account); track asset.id) {
+                      <mat-option [value]="asset.id">{{ asset.name }}</mat-option>
+                    }
+                  </mat-select>
+                  <mat-hint>
+                    For example, the house a mortgage is on. In net worth over time the two then
+                    join on the same day.
+                  </mat-hint>
+                </mat-form-field>
+              }
               <mat-checkbox formControlName="active">Still open</mat-checkbox>
               <button mat-stroked-button type="submit" [disabled]="editForm.invalid || saving()">
                 Save changes

@@ -53,6 +53,8 @@ export interface Account {
   costBasis: number | null;
   /** Whose it is, as a label. Not a login. */
   owner: string | null;
+  /** What a debt is secured by, when somebody has said so. */
+  securedByAccountId: number | null;
 }
 
 /** A balance on record for an account. `manual` is one a person stated. */
@@ -878,12 +880,17 @@ export interface WorkedLine {
   points: { asOf: string; amount: number }[];
 }
 
-/** The day an account became known, and what it was worth then. A debt is below zero. */
+/**
+ * The day an account joined, and what it was worth then. A debt is below zero. Something owned and
+ * the debts secured by it join as one: `name` has all of them and `amount` is their net.
+ */
 export interface JoinedAccount {
   accountId: number;
   name: string;
   asOf: string;
   amount: number;
+  /** Each of them by itself. Empty for an account that joins alone. */
+  together: { accountId: number; name: string; amount: number }[];
 }
 
 /** Every account known on each day. One is left out before its first day, never taken as zero. */
@@ -892,11 +899,13 @@ export interface KnownLine extends WorkedLine {
   joined: JoinedAccount[];
   /** Who the earlier part leaves out, and until when. Null when it leaves out nobody. */
   leavesOut: string | null;
+  /** Accounts with a balance that are in none of it; `notes` says why. Usually empty. */
+  neverIn: string[];
 }
 
 export interface WorkedHistory {
   banks: WorkedLine;
-  /** Only from the day every account is known; the same as `known` from then on. */
+  /** Only from the day every account is known; the same as `known` from then on, unless `neverIn`. */
   netWorth: WorkedLine;
   known: KnownLine;
   /** The investment accounts known before their first positions file. Null with no such file. */

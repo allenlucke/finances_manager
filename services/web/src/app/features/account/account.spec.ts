@@ -34,6 +34,7 @@ describe('AccountComponent', () => {
     balanceAsOf: '2026-12-10',
     costBasis: null,
     owner: 'Sam',
+    securedByAccountId: null,
   };
   const history = {
     basis: 'It was $1,200.00 at the end of Dec 10, 2026, from a statement.',

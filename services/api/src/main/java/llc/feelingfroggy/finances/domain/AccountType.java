@@ -58,6 +58,11 @@ public enum AccountType implements CodedEnum {
         throw new IllegalArgumentException("Unknown AccountType: " + value);
     }
 
+    /** Whether what it holds is owed, so its balance is zero or below. */
+    public boolean owed() {
+        return this == LOAN || this == CREDIT_CARD;
+    }
+
     @Converter(autoApply = true)
     public static class Conv extends CodedEnumConverter<AccountType> {
         public Conv() {

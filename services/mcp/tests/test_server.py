@@ -102,6 +102,16 @@ def test_clearing_a_category_sends_an_explicit_null(api):
     assert api.last.url.path == "/api/v1/transactions/5/category"
 
 
+def test_a_debt_is_tied_to_what_secures_it_and_untied_in_as_many_words(api):
+    server.set_secured_by(account_id=5, asset_account_id=8)
+    assert (api.last.method, api.last.url.path) == ("PUT", "/api/v1/accounts/5")
+    assert json.loads(api.last.read()) == {"securedByAccountId": 8}
+
+    # Nothing given would change nothing, so taking it off is said.
+    server.set_secured_by(account_id=5)
+    assert json.loads(api.last.read()) == {"unsecured": True}
+
+
 def test_delete_reports_how_to_undo_itself(api):
     api.reply("DELETE", "/api/v1/transactions/9", 204)
 

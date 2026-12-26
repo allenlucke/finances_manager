@@ -13,6 +13,9 @@ public interface AccountRepository extends JpaRepository<Account, Long> {
 
     Optional<Account> findByIdAndUserId(Long id, Long userId);
 
+    /** The debts secured by an account. */
+    List<Account> findByUserIdAndSecuredByAccountIdOrderByName(Long userId, Long securedByAccountId);
+
     /**
      * The stable link between an imported row and an account: the parser's one-way hash of the
      * institution's account number, stored here rather than the number itself (docs/SECURITY.md).

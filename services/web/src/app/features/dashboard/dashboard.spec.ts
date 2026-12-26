@@ -51,6 +51,7 @@ describe('DashboardComponent', () => {
       span: null,
       points: [],
       joined: [],
+      neverIn: [],
       leavesOut: null,
     },
     investments: null,
@@ -367,11 +368,12 @@ describe('DashboardComponent', () => {
         { asOf: '2026-12-11', amount: 9000 },
       ],
       joined: [
-        { accountId: 1, name: 'Checking', asOf: '2026-12-01', amount: 1000 },
-        { accountId: 2, name: 'Example brokerage', asOf: '2026-12-06', amount: 8200 },
+        { accountId: 1, name: 'Checking', asOf: '2026-12-01', amount: 1000, together: [] },
+        { accountId: 2, name: 'Example brokerage', asOf: '2026-12-06', amount: 8200, together: [] },
       ],
       leavesOut: 'Before Dec 6, 2026 this leaves out: Example brokerage (until Dec 6, 2026).' as
         string | null,
+      neverIn: [] as string[],
     },
     investments: null as unknown,
     fillingIn: null as string | null,
@@ -460,8 +462,8 @@ describe('DashboardComponent', () => {
       ...worked.known,
       joined: [
         worked.known.joined[0],
-        { accountId: 3, name: 'House', asOf: '2026-12-06', amount: 200000 },
-        { accountId: 4, name: 'Mortgage', asOf: '2026-12-06', amount: -210000 },
+        { accountId: 3, name: 'House', asOf: '2026-12-06', amount: 200000, together: [] },
+        { accountId: 4, name: 'Mortgage', asOf: '2026-12-06', amount: -210000, together: [] },
       ],
     };
     answerAll({ '/api/v1/reports/net-worth/worked-history': ok({ ...worked, known }) });
@@ -470,6 +472,63 @@ describe('DashboardComponent', () => {
       'House and Mortgage join, -$10,000',
     );
     expect(trendText()).toContain('Mortgage joins, -$210,000.00');
+  });
+
+  it('a debt and what it is secured by are one mark and one line, with their net', () => {
+    const known = {
+      ...worked.known,
+      leavesOut: 'Before Dec 6, 2026 this leaves out: House and Mortgage (until Dec 6, 2026).',
+      joined: [
+        worked.known.joined[0],
+        {
+          accountId: 3,
+          name: 'House and Mortgage',
+          asOf: '2026-12-06',
+          amount: 8200,
+          together: [
+            { accountId: 3, name: 'House', amount: 200000 },
+            { accountId: 4, name: 'Mortgage', amount: -191800 },
+          ],
+        },
+      ],
+    };
+    answerAll({ '/api/v1/reports/net-worth/worked-history': ok({ ...worked, known }) });
+    fixture.detectChanges();
+
+    expect(
+      [...panel('net-worth')!.querySelectorAll('.mark-name')].map((m) => m.textContent?.trim()),
+    ).toEqual(['House and Mortgage join, +$8,200 net']);
+    const listed = [...panel('net-worth')!.querySelectorAll('.joined li')].map((li) =>
+      li.textContent?.replace(/\s+/g, ' ').trim(),
+    );
+    expect(listed).toEqual([
+      'Dec 1, 2026: starts with Checking at $1,000.00',
+      'Dec 6, 2026: House and Mortgage join, +$8,200.00 net (House +$200,000.00, Mortgage -$191,800.00)',
+    ]);
+    expect(panel('net-worth')?.querySelector('.leaves-out')?.textContent).toContain(
+      'House and Mortgage (until Dec 6, 2026)',
+    );
+    press('net-worth', 'End');
+    expect(tip()).toContain('Includes all 3 accounts');
+    press('net-worth', 'ArrowLeft');
+    expect(tip()).toContain('House and Mortgage join, +$8,200.00 net');
+  });
+
+  it('with an account that is never in it draws all of it lighter, and does not say all are in', () => {
+    const known = { ...worked.known, leavesOut: null, neverIn: ['Mortgage'] };
+    const note = 'What is known leaves out Mortgage altogether.';
+    answerAll({
+      '/api/v1/reports/net-worth/worked-history': ok({ ...worked, known, notes: [note] }),
+    });
+    fixture.detectChanges();
+
+    expect(readLine(panel('net-worth'), 'polyline.lighter')).toHaveLength(5);
+    const said = (panel('net-worth')?.textContent ?? '').replace(/\s+/g, ' ');
+    expect(said).toContain('Some accounts are left out');
+    expect(said).not.toContain('Every account is in it');
+    expect(said).toContain(note);
+    press('net-worth', 'End');
+    expect(tip()).toContain('Includes only Checking and Example brokerage');
   });
 
   it('offers a shorter stretch only when there is a longer one, for every graph at once', () => {
@@ -669,7 +728,7 @@ describe('DashboardComponent', () => {
       startsOn: '2026-12-11',
       span,
       points,
-      joined: [{ accountId: 1, name: 'Checking', asOf: '2026-12-11', amount: 800 }],
+      joined: [{ accountId: 1, name: 'Checking', asOf: '2026-12-11', amount: 800, together: [] }],
       leavesOut: null,
     };
     answerAll({

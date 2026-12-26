@@ -198,7 +198,8 @@ dashboard's graph is `NetWorthHistoryService` instead: past days worked out from
 request (`GET /api/v1/reports/net-worth/worked-history`), so it is not limited to the days the app
 was running. Its `netWorth` line starts only when every account is known; its `known` line goes back
 to the first one, and names each account that joins, its day and its amount, so the jump is not read
-as a gain. `GET /api/v1/accounts/{id}/worked-history` is the same for one account. `HoldingsWalkService` takes an investment account back past its first positions file,
+as a gain. A debt and what it is secured by (`account.secured_by_account_id`) join there as one.
+`GET /api/v1/accounts/{id}/worked-history` is the same for one account. `HoldingsWalkService` takes an investment account back past its first positions file,
 from `security_movement` (what a brokerage history says moved, written by the import) and
 `daily_close` (filled in by `CloseHistoryService` with each quote refresh, never by the graph). A row
 that names its security in words or by a CUSIP is resolved by `security_name_match`, which

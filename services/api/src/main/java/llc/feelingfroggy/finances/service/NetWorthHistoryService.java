@@ -12,6 +12,7 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -44,7 +45,8 @@ import org.springframework.transaction.annotation.Transactional;
  *
  * <p>One line starts earlier, on the first day any account is known: {@link KnownLine}. It is made of
  * fewer accounts the further back it goes, so it carries the day each one joins and with how much,
- * and a jump that is an account joining can be told from money made.
+ * and a jump that is an account joining can be told from money made. A debt that somebody tied to
+ * what it is secured by joins with it, so neither is counted without the other.
  */
 @Service
 public class NetWorthHistoryService {
@@ -67,27 +69,41 @@ public class NetWorthHistoryService {
     public record Line(LocalDate startsOn, String startReason, String span, List<Point> points) {
     }
 
-    /** The first day an account is known, and what it was worth then; a debt joins below zero. */
-    public record Joined(Long accountId, String name, LocalDate asOf, BigDecimal amount) {
+    /**
+     * The day an account joins, and what it was worth then; a debt joins below zero. Something owned
+     * and the debts secured by it are one of these, for all of them.
+     *
+     * @param accountId the account, or what the debts are secured by
+     * @param name      every name in it: "House and Mortgage"
+     * @param amount    the net of them on that day
+     * @param together  each of them by itself, what is owned first; empty for an account alone
+     */
+    public record Joined(Long accountId, String name, LocalDate asOf, BigDecimal amount, List<Part> together) {
+    }
+
+    public record Part(Long accountId, String name, BigDecimal amount) {
     }
 
     /**
      * Every account that is known, on each day: one is in from its own first day, and before that it
-     * is left out and named, never counted as zero.
+     * is left out and named, never counted as zero. A debt and what it is secured by are in from the
+     * later of their first days.
      *
      * @param span      as in {@link Line}, with what the accounts joining added told apart
      * @param joined    every account in the line, in the order they came in; those of the first day are
      *     what it starts with
      * @param leavesOut which accounts are not in the earlier part, and until when; null when all of
      *     them are in it from its first day
+     * @param neverIn accounts with a balance that are in none of it, because what they are tied to has
+     *     nothing on record; {@code notes} says so. Usually empty, and then its last point is net worth
      */
     public record KnownLine(LocalDate startsOn, String startReason, String span, List<Point> points,
-                            List<Joined> joined, String leavesOut) {
+                            List<Joined> joined, String leavesOut, List<String> neverIn) {
     }
 
     /**
      * @param known what is known on each day, further back than {@code netWorth}, which starts only
-     *     when every account is; the two are the same from then on
+     *     when every account is; the two are the same from then on, unless it leaves some out for good
      * @param investments the investment accounts that are known before their first positions file;
      *     null when no account has a positions file, and then there is nothing to say of it
      * @param fillingIn that closing prices are still to come, and for which accounts; null when not
@@ -100,9 +116,37 @@ public class NetWorthHistoryService {
     }
 
     /** @param walk null for an account that is not valued from a positions file */
-    private record Known(Long accountId, String name, boolean bank, Walk walk, LocalDate from) {
+    private record Known(Long accountId, String name, boolean bank, Walk walk, LocalDate from, Long securedBy) {
         boolean goesBack() {
             return walk != null && walk.goesBack();
+        }
+    }
+
+    /**
+     * What joins the known line at once: an account alone, or something owned with every debt secured
+     * by it, on the first day all of them are known.
+     *
+     * @param accounts what is owned first, then its debts by name
+     * @param missing  those of them with nothing on record; with any, the rest are never in the line
+     */
+    private record Together(List<Known> accounts, List<Known> missing) {
+
+        LocalDate from() {
+            return latest(accounts);
+        }
+
+        String name() {
+            return listed(accounts.stream().map(Known::name).toList());
+        }
+
+        BigDecimal worth(Worths worths, LocalDate day) {
+            return accounts.stream().map(k -> worths.of(k, day)).reduce(BigDecimal.ZERO, BigDecimal::add);
+        }
+
+        Joined joined(Worths worths) {
+            return new Joined(accounts.getFirst().accountId(), name(), from(), worth(worths, from()),
+                accounts.size() == 1 ? List.of()
+                    : accounts.stream().map(k -> new Part(k.accountId(), k.name(), worths.of(k, from()))).toList());
         }
     }
 
@@ -207,7 +251,9 @@ public class NetWorthHistoryService {
         List<Known> known = knownBy(today, all);
         List<Known> banks = known.stream().filter(Known::bank).toList();
         List<Known> goBack = known.stream().filter(Known::goesBack).toList();
-        LocalDate anythingFrom = known.stream().map(Known::from).min(LocalDate::compareTo).orElse(null);
+        List<Together> every = together(all, known);
+        List<Together> groups = every.stream().filter(t -> t.missing().isEmpty()).toList();
+        LocalDate anythingFrom = groups.stream().map(Together::from).min(LocalDate::compareTo).orElse(null);
         LocalDate banksFrom = latest(banks);
         LocalDate everythingFrom = latest(known);
         LocalDate investmentsFrom = latest(goBack);
@@ -216,11 +262,13 @@ public class NetWorthHistoryService {
         SortedSet<LocalDate> knownDays = new TreeSet<>();
         if (everythingFrom != null) {
             days = days(today, everythingFrom, banksFrom, investmentsFrom);
-            knownDays = days(today, known.stream().map(Known::from).toArray(LocalDate[]::new));
+        }
+        if (anythingFrom != null) {
+            knownDays = days(today, groups.stream().map(Together::from).toArray(LocalDate[]::new));
             // The day before one joins as well, so the jump is on its day and not a slope across a month.
-            for (Known k : known) {
-                if (k.from().isAfter(anythingFrom)) {
-                    knownDays.add(k.from().minusDays(1));
+            for (Together t : groups) {
+                if (t.from().isAfter(anythingFrom)) {
+                    knownDays.add(t.from().minusDays(1));
                 }
             }
         }
@@ -232,12 +280,12 @@ public class NetWorthHistoryService {
             line(banksFrom, startReason(banksFrom, banks, "bank account and card"),
                 worths.points(days, banksFrom, banks), "No bank account or card"),
             line(everythingFrom, startReason(everythingFrom, known, "account"), netWorth, "No account"),
-            knownLine(anythingFrom, everythingFrom, known, worths, knownDays),
+            knownLine(anythingFrom, every, worths, knownDays),
             all.stream().allMatch(k -> k.walk() == null) ? null : investments(investmentsFrom, goBack,
                 worths.points(days, investmentsFrom, goBack)),
             fillingIn(all),
             investmentNotes(userId, all),
-            notes(userId, all, known, netWorth, today));
+            notes(userId, all, known, every, worths, netWorth, today));
     }
 
     /**
@@ -271,15 +319,16 @@ public class NetWorthHistoryService {
         Map<Long, Walk> walked = walks.walks(userId).stream()
             .collect(Collectors.toMap(Walk::accountId, Function.identity()));
         return jdbc.query("""
-            SELECT account_id, account_name, is_bank, known_from
-            FROM v_account_known_since
-            WHERE user_id = ? AND CASE WHEN ?::bigint IS NULL THEN counts ELSE account_id = ? END
-            ORDER BY account_name, account_id
+            SELECT k.account_id, k.account_name, k.is_bank, k.known_from, a.secured_by_account_id
+            FROM v_account_known_since k JOIN account a ON a.id = k.account_id
+            WHERE k.user_id = ? AND CASE WHEN ?::bigint IS NULL THEN k.counts ELSE k.account_id = ? END
+            ORDER BY k.account_name, k.account_id
             """,
             (rs, i) -> {
                 Walk walk = walked.get(rs.getLong("account_id"));
                 return new Known(rs.getLong("account_id"), rs.getString("account_name"), rs.getBoolean("is_bank"),
-                    walk, walk != null ? walk.from() : rs.getObject("known_from", LocalDate.class));
+                    walk, walk != null ? walk.from() : rs.getObject("known_from", LocalDate.class),
+                    rs.getObject("secured_by_account_id", Long.class));
             },
             userId, only, only);
     }
@@ -288,39 +337,76 @@ public class NetWorthHistoryService {
         return accounts.stream().filter(k -> k.from() != null && !k.from().isAfter(today)).toList();
     }
 
-    private KnownLine knownLine(LocalDate from, LocalDate everythingFrom, List<Known> known, Worths worths,
+    /**
+     * The accounts as they join the known line, in the order of their names. A group with nothing on
+     * record at all is in no line and is not here.
+     */
+    private static List<Together> together(List<Known> all, List<Known> known) {
+        var groups = new LinkedHashMap<Long, List<Known>>();
+        for (Known k : all) {
+            var group = groups.computeIfAbsent(k.securedBy() == null ? k.accountId() : k.securedBy(),
+                id -> new ArrayList<>());
+            if (k.securedBy() == null) {
+                group.addFirst(k);
+            } else {
+                group.add(k);
+            }
+        }
+        return groups.values().stream()
+            .map(group -> new Together(group.stream().filter(known::contains).toList(),
+                group.stream().filter(k -> !known.contains(k)).toList()))
+            .filter(t -> !t.accounts().isEmpty()).toList();
+    }
+
+    private KnownLine knownLine(LocalDate from, List<Together> every, Worths worths,
                                 SortedSet<LocalDate> days) {
+        List<String> neverIn = every.stream().filter(t -> !t.missing().isEmpty())
+            .flatMap(t -> t.accounts().stream()).map(Known::name).toList();
         if (from == null) {
-            return new KnownLine(null, "No account has anything on record yet.", null, List.of(), List.of(), null);
+            return new KnownLine(null, neverIn.isEmpty() ? "No account has anything on record yet."
+                : "No account can be counted here yet.", null, List.of(), List.of(), null, neverIn);
         }
         // A stable sort, so accounts that join on one day stay in the order of their names.
-        List<Known> inOrder = known.stream().sorted(Comparator.comparing(Known::from)).toList();
-        List<Joined> joined = inOrder.stream()
-            .map(k -> new Joined(k.accountId(), k.name(), k.from(), worths.of(k, k.from()))).toList();
-        List<Known> later = inOrder.stream().filter(k -> k.from().isAfter(from)).toList();
-        List<Known> first = inOrder.subList(0, inOrder.size() - later.size());
-        List<Point> points = worths.points(days, from, known);
-        String reason = "Starts on " + Dates.date(from) + ", the first day any account is known"
-            + (later.isEmpty() ? ", and every account is known from then on." : ", with " + names(first) + ".");
+        List<Together> inOrder = every.stream().filter(t -> t.missing().isEmpty())
+            .sorted(Comparator.comparing(Together::from)).toList();
+        List<Joined> joined = inOrder.stream().map(t -> t.joined(worths)).toList();
+        List<Together> later = inOrder.stream().filter(t -> t.from().isAfter(from)).toList();
+        List<Known> first = inOrder.subList(0, inOrder.size() - later.size()).stream()
+            .flatMap(t -> t.accounts().stream()).toList();
+        List<Point> points = days.stream().map(day -> new Point(day, inOrder.stream()
+            .filter(t -> !t.from().isAfter(day)).map(t -> t.worth(worths, day))
+            .reduce(BigDecimal.ZERO, BigDecimal::add))).toList();
+        // One kept waiting was known before the line begins, so this is not the first day anything is.
+        boolean waited = inOrder.stream().flatMap(t -> t.accounts().stream()).anyMatch(k -> k.from().isBefore(from))
+            || !neverIn.isEmpty();
+        String reason = "Starts on " + Dates.date(from) + ", the first day any account is "
+            + (waited ? "in this line" : "known")
+            + (later.isEmpty() && neverIn.isEmpty() ? ", and every account is known from then on."
+                : ", with " + names(first) + ".");
         if (later.isEmpty()) {
-            return new KnownLine(from, reason, span(points), points, joined, null);
+            return new KnownLine(from, reason, span(points), points, joined, null, neverIn);
         }
         BigDecimal added = joined.stream().filter(j -> j.asOf().isAfter(from)).map(Joined::amount)
             .reduce(BigDecimal.ZERO, BigDecimal::add);
         BigDecimal rest = points.getLast().amount().subtract(points.getFirst().amount()).subtract(added);
         String span = span(points) + " Accounts joining " + moved(added) + ", and everything else " + moved(rest) + ".";
-        String leavesOut = "Before " + Dates.date(everythingFrom) + " this leaves out: "
-            + later.stream().map(k -> k.name() + " (until " + Dates.date(k.from()) + ")").collect(Collectors.joining(", "))
-            + ". Nobody knows what an account held before its first record, so it joins on that day. The jump there is"
-            + " not money made or lost.";
-        return new KnownLine(from, reason, span, points, joined, leavesOut);
+        String leavesOut = "Before " + Dates.date(later.getLast().from()) + " this leaves out: "
+            + later.stream().map(t -> t.name() + " (until " + Dates.date(t.from()) + ")").collect(Collectors.joining(", "))
+            + ". Nobody knows what an account held before its first record, so it joins on that day."
+            + (later.stream().allMatch(t -> t.accounts().size() == 1) ? ""
+                : " A debt and what it is secured by join together, once both are known.")
+            + " The jump there is not money made or lost.";
+        return new KnownLine(from, reason, span, points, joined, leavesOut, neverIn);
     }
 
     /** "added $5.00", "took off $5.00", "changed nothing". */
     private static String moved(BigDecimal amount) {
         BigDecimal cents = amount.setScale(2, RoundingMode.HALF_UP);
-        return cents.signum() == 0 ? "changed nothing"
-            : (cents.signum() > 0 ? "added " : "took off ") + String.format(Locale.US, "$%,.2f", cents.abs());
+        return cents.signum() == 0 ? "changed nothing" : (cents.signum() > 0 ? "added " : "took off ") + dollars(cents);
+    }
+
+    private static String dollars(BigDecimal amount) {
+        return String.format(Locale.US, "$%,.2f", amount.abs());
     }
 
     private Worths worths(Long userId, List<Known> known, SortedSet<LocalDate> days) {
@@ -515,13 +601,25 @@ public class NetWorthHistoryService {
                     + String.format(Locale.US, "$%,.2f", change.abs()) + " from first to last.");
     }
 
-    private List<String> notes(Long userId, List<Known> all, List<Known> known, List<Point> points,
-                               LocalDate today) {
+    private List<String> notes(Long userId, List<Known> all, List<Known> known, List<Together> every,
+                               Worths worths, List<Point> points, LocalDate today) {
         var notes = new ArrayList<String>();
         List<Known> nothing = all.stream().filter(k -> !known.contains(k)).toList();
         if (!nothing.isEmpty() && !known.isEmpty()) {
             notes.add(names(nothing) + (nothing.size() == 1 ? " has" : " have")
                 + " nothing on record yet and " + (nothing.size() == 1 ? "is" : "are") + " in neither line.");
+        }
+        for (Together t : every) {
+            if (t.missing().isEmpty()) {
+                continue;
+            }
+            BigDecimal held = t.worth(worths, today).setScale(2, RoundingMode.HALF_UP);
+            notes.add("What is known leaves out " + t.name() + " altogether: a debt is counted there only together"
+                + " with what it is secured by, and " + listed(t.missing().stream().map(Known::name).toList())
+                + (t.missing().size() == 1 ? " has" : " have") + " nothing on record yet."
+                + (held.signum() == 0 ? ""
+                    : " So its last figure is " + dollars(held) + (held.signum() < 0 ? " above" : " below") + " net worth.")
+                + " Give " + (t.missing().size() == 1 ? "it a balance" : "them balances") + " and all of them join.");
         }
         // The rules are the headline's, read as of today, and the headline does not stop at today. So
         // where the two differ, something is dated later; without this the gap would go unexplained.
@@ -540,7 +638,12 @@ public class NetWorthHistoryService {
         if (accounts.size() > NAMED) {
             names.add((accounts.size() - NAMED) + " more");
         }
-        String last = names.removeLast();
-        return names.isEmpty() ? last : String.join(", ", names) + " and " + last;
+        return listed(names);
+    }
+
+    /** "A", "A and B", "A, B and C", all of them. */
+    private static String listed(List<String> names) {
+        String last = names.getLast();
+        return names.size() == 1 ? last : String.join(", ", names.subList(0, names.size() - 1)) + " and " + last;
     }
 }

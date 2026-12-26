@@ -91,6 +91,25 @@ class NetWorthHistoryTest extends PostgresIntegrationTest {
             user, account, security, asOf, new BigDecimal(value));
     }
 
+    private void secure(long debt, long asset) {
+        var r = api.putJson("/api/v1/accounts/" + debt, Map.of("securedByAccountId", asset));
+        assertThat(r.status()).as(r.body()).isEqualTo(200);
+        assertThat(r.json().get("securedByAccountId").asLong()).isEqualTo(asset);
+    }
+
+    private String refused(long account, Map<String, Object> change) {
+        var r = api.putJson("/api/v1/accounts/" + account, change);
+        assertThat(r.status()).as(r.body()).isEqualTo(422);
+        return r.json().get("detail").asText();
+    }
+
+    /** "House 200000.00", for each account in one join. */
+    private static List<String> together(JsonNode join) {
+        return StreamSupport.stream(join.get("together").spliterator(), false)
+            .map(p -> p.get("name").asText() + " " + new BigDecimal(p.get("amount").asText()).setScale(2).toPlainString())
+            .toList();
+    }
+
     private JsonNode history() {
         var r = api.get("/api/v1/reports/net-worth/worked-history");
         assertThat(r.status()).as(r.body()).isEqualTo(200);
@@ -446,5 +465,195 @@ class NetWorthHistoryTest extends PostgresIntegrationTest {
         assertThat(on(history.get("banks"), ago(4))).isEqualByComparingTo("300.00");
         assertThat(on(history.get("banks"), today)).isEqualByComparingTo("300.00").isEqualByComparingTo(headline());
         assertThat(history.get("notes")).isEmpty();
+    }
+
+    /** Checking, 1,000.00 from day 40 on, and in every line from then. */
+    private long steadyChecking() {
+        long checking = account(personal, "Everyday checking", "checking");
+        state(checking, "1000.00", ago(40));
+        return checking;
+    }
+
+    @Test
+    @DisplayName("a debt known before what it is secured by waits for it, and the two join as one with their net")
+    void debtKnownFirst() {
+        steadyChecking();
+        long mortgage = account(personal, "Mortgage", "loan");
+        state(mortgage, "-150000.00", ago(30));
+        row(mortgage, ago(20), "500.00", "credit", "Principal", null);
+        long house = account(personal, "House", "property");
+        state(house, "200000.00", ago(9));
+
+        // Not tied together, each joins on its own day: 1,000.00 - 150,000.00 is the dip nobody suffered.
+        var apart = history();
+        assertThat(on(apart.get("known"), ago(31))).isEqualByComparingTo("1000.00");
+        assertThat(on(apart.get("known"), ago(30))).isEqualByComparingTo("-149000.00");
+        // 1,000.00 - 149,500.00, then the house.
+        assertThat(on(apart.get("known"), ago(10))).isEqualByComparingTo("-148500.00");
+        assertThat(on(apart.get("known"), ago(9))).isEqualByComparingTo("51500.00");
+        assertThat(joined(apart.get("known"))).containsExactly("Everyday checking " + ago(40) + " 1000.00",
+            "Mortgage " + ago(30) + " -150000.00", "House " + ago(9) + " 200000.00");
+        assertThat(apart.get("known").get("joined")).allSatisfy(j -> assertThat(j.get("together")).isEmpty());
+        assertThat(apart.get("known").get("leavesOut").asText()).doesNotContain("secured");
+
+        secure(mortgage, house);
+        var history = history();
+        var known = history.get("known");
+        // Checking alone until day 9, then 200,000.00 - 149,500.00 = 50,500.00 more.
+        for (int day : List.of(31, 30, 20, 10)) {
+            assertThat(on(known, ago(day))).as("day " + day).isEqualByComparingTo("1000.00");
+        }
+        assertThat(on(known, ago(9))).isEqualByComparingTo("51500.00");
+        assertThat(on(known, today)).isEqualByComparingTo("51500.00").isEqualByComparingTo(headline());
+        assertThat(joined(known)).containsExactly("Everyday checking " + ago(40) + " 1000.00",
+            "House and Mortgage " + ago(9) + " 50500.00");
+        assertThat(known.get("joined").get(1).get("accountId").asLong()).isEqualTo(house);
+        assertThat(together(known.get("joined").get(1))).containsExactly("House 200000.00", "Mortgage -149500.00");
+        assertThat(known.get("leavesOut").asText()).isEqualTo("Before " + Dates.date(ago(9))
+            + " this leaves out: House and Mortgage (until " + Dates.date(ago(9)) + "). Nobody knows what an account"
+            + " held before its first record, so it joins on that day. A debt and what it is secured by join together,"
+            + " once both are known. The jump there is not money made or lost.");
+        assertThat(known.get("span").asText()).endsWith("Up $50,500.00 from first to last."
+            + " Accounts joining added $50,500.00, and everything else changed nothing.");
+        assertThat(known.get("neverIn")).isEmpty();
+        assertThat(history.get("notes")).isEmpty();
+
+        // Only that line knows of it. The others, and the debt by itself, are as they were.
+        assertThat(history.get("netWorth")).isEqualTo(apart.get("netWorth"));
+        assertThat(history.get("banks")).isEqualTo(apart.get("banks"));
+        assertThat(accountLine(mortgage).get("startsOn").asText()).isEqualTo(ago(30).toString());
+
+        var off = api.putJson("/api/v1/accounts/" + mortgage, Map.of("unsecured", true));
+        assertThat(off.status()).as(off.body()).isEqualTo(200);
+        assertThat(off.json().get("securedByAccountId").isNull()).isTrue();
+        assertThat(history()).isEqualTo(apart);
+    }
+
+    @Test
+    @DisplayName("something owned that is known before the debt on it waits for the debt, and the line starts later for it")
+    void assetKnownFirst() {
+        long house = account(personal, "House", "property");
+        state(house, "200000.00", ago(50));
+        state(house, "205000.00", ago(12));
+        steadyChecking();
+        long mortgage = account(personal, "Mortgage", "loan");
+        state(mortgage, "-150000.00", ago(9));
+        secure(mortgage, house);
+
+        var known = history().get("known");
+        // The house was known on day 50, and the line begins with checking on day 40.
+        assertThat(known.get("startsOn").asText()).isEqualTo(ago(40).toString());
+        assertThat(known.get("startReason").asText()).isEqualTo("Starts on " + Dates.date(ago(40))
+            + ", the first day any account is in this line, with Everyday checking.");
+        assertThat(on(known, ago(50))).isNull();
+        assertThat(on(known, ago(40))).isEqualByComparingTo("1000.00");
+        assertThat(on(known, ago(10))).isEqualByComparingTo("1000.00");
+        // 205,000.00 - 150,000.00 = 55,000.00 more.
+        assertThat(on(known, ago(9))).isEqualByComparingTo("56000.00");
+        assertThat(on(known, today)).isEqualByComparingTo(headline());
+        assertThat(joined(known)).endsWith("House and Mortgage " + ago(9) + " 55000.00");
+    }
+
+    @Test
+    @DisplayName("two loans on one house join with it once, on the day the last of the three is known; an unlinked loan does not wait")
+    void twoLoansOnOne() {
+        steadyChecking();
+        long house = account(personal, "House", "property");
+        state(house, "200000.00", ago(30));
+        long mortgage = account(personal, "Mortgage", "loan");
+        state(mortgage, "-150000.00", ago(25));
+        long second = account(personal, "Second loan", "loan");
+        state(second, "-20000.00", ago(10));
+        state(account(personal, "Car loan", "loan"), "-3000.00", ago(20));
+        secure(second, house);
+        secure(mortgage, house);
+
+        var known = history().get("known");
+        assertThat(on(known, ago(21))).isEqualByComparingTo("1000.00");
+        // The car loan is tied to nothing: 1,000.00 - 3,000.00.
+        assertThat(on(known, ago(20))).isEqualByComparingTo("-2000.00");
+        assertThat(on(known, ago(11))).isEqualByComparingTo("-2000.00");
+        // 200,000.00 - 150,000.00 - 20,000.00 = 30,000.00 more.
+        assertThat(on(known, ago(10))).isEqualByComparingTo("28000.00");
+        assertThat(on(known, today)).isEqualByComparingTo("28000.00").isEqualByComparingTo(headline());
+        assertThat(joined(known)).containsExactly("Everyday checking " + ago(40) + " 1000.00",
+            "Car loan " + ago(20) + " -3000.00", "House, Mortgage and Second loan " + ago(10) + " 30000.00");
+        assertThat(together(known.get("joined").get(2)))
+            .containsExactly("House 200000.00", "Mortgage -150000.00", "Second loan -20000.00");
+    }
+
+    @Test
+    @DisplayName("with nothing on record for one of the two, the other is left out as well, and a note says why and by how much")
+    void onlyOneOfThePairKnown() {
+        long house = account(personal, "House", "property");
+        long mortgage = account(personal, "Mortgage", "loan");
+        state(mortgage, "-150000.00", ago(30));
+        secure(mortgage, house);
+
+        // Nothing else either: there is no line, and it is not for want of a record.
+        var alone = history().get("known");
+        assertThat(alone.get("points")).isEmpty();
+        assertThat(alone.get("startReason").asText()).isEqualTo("No account can be counted here yet.");
+
+        steadyChecking();
+        var history = history();
+        var known = history.get("known");
+        assertThat(days(known)).allSatisfy(day -> assertThat(on(known, day)).isEqualByComparingTo("1000.00"));
+        assertThat(known.get("neverIn")).extracting(JsonNode::asText).containsExactly("Mortgage");
+        // Net worth itself counts the debt, as the headline does: 1,000.00 - 150,000.00.
+        assertThat(on(history.get("netWorth"), today)).isEqualByComparingTo("-149000.00").isEqualByComparingTo(headline());
+        assertThat(history.get("notes")).extracting(JsonNode::asText).containsExactly(
+            "House has nothing on record yet and is in neither line.",
+            "What is known leaves out Mortgage altogether: a debt is counted there only together with what it is"
+                + " secured by, and House has nothing on record yet. So its last figure is $150,000.00 above net worth."
+                + " Give it a balance and all of them join.");
+
+        state(house, "200000.00", ago(5));
+        assertThat(on(history().get("known"), today)).isEqualByComparingTo("51000.00").isEqualByComparingTo(headline());
+
+        // And the other way round: a car with a loan nothing is known of.
+        long car = account(personal, "Car", "property");
+        state(car, "9000.00", ago(8));
+        secure(account(personal, "Car loan", "loan"), car);
+        history = history();
+        assertThat(on(history.get("known"), today)).isEqualByComparingTo("51000.00");
+        assertThat(history.get("notes")).extracting(JsonNode::asText).last().asString()
+            .contains("leaves out Car altogether", "Car loan has nothing on record yet", "$9,000.00 below net worth");
+    }
+
+    @Test
+    @DisplayName("only a debt is secured, by something owned in the same books, and a change that would break that is refused in words")
+    void whatCanSecureWhat() {
+        long books = api.postJson("/api/v1/entities", Map.of("name", "The shop", "kind", "business")).json().get("id").asLong();
+        long house = account(personal, "House", "property");
+        long mortgage = account(personal, "Mortgage", "loan");
+        long other = account(personal, "Other loan", "loan");
+        long shop = account(books, "Shop building", "property");
+
+        assertThat(refused(mortgage, Map.of("securedByAccountId", mortgage))).isEqualTo("An account cannot be secured by itself.");
+        assertThat(refused(mortgage, Map.of("securedByAccountId", other)))
+            .isEqualTo("Other loan is a debt itself, so nothing can be secured by it.");
+        assertThat(refused(mortgage, Map.of("securedByAccountId", shop))).contains("have to be in the same set of books");
+        assertThat(refused(mortgage, Map.of("securedByAccountId", 999999))).contains("There is no such account");
+        assertThat(refused(house, Map.of("securedByAccountId", mortgage))).contains("Only a loan or a card");
+        assertThat(refused(mortgage, Map.of("securedByAccountId", house, "unsecured", true))).contains("not both");
+
+        secure(mortgage, house);
+        // A change to something else leaves it alone, and the list has it too.
+        var renamed = api.putJson("/api/v1/accounts/" + mortgage, Map.of("name", "Home loan")).json();
+        assertThat(renamed.get("securedByAccountId").asLong()).isEqualTo(house);
+        for (var a : api.get("/api/v1/accounts").json()) {
+            assertThat(a.get("securedByAccountId").isNull()).isEqualTo(a.get("id").asLong() != mortgage);
+        }
+        assertThat(refused(house, Map.of("accountType", "loan"))).contains("Home loan is secured by House");
+        assertThat(refused(house, Map.of("ledgerEntityId", books))).contains("Take that off Home loan first");
+        assertThat(refused(mortgage, Map.of("ledgerEntityId", books))).contains("same set of books");
+        assertThat(refused(mortgage, Map.of("accountType", "savings"))).contains("Take House off it first.");
+        assertThat(api.get("/api/v1/accounts/" + mortgage).json().get("accountType").asText()).isEqualTo("loan");
+
+        // Turned into something else and untied in one go.
+        var both = api.putJson("/api/v1/accounts/" + mortgage, Map.of("accountType", "savings", "unsecured", true));
+        assertThat(both.status()).as(both.body()).isEqualTo(200);
+        assertThat(both.json().get("securedByAccountId").isNull()).isTrue();
     }
 }

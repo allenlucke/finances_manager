@@ -64,6 +64,7 @@ describe('AccountsComponent', () => {
         balanceAsOf: null,
         costBasis: null,
         owner: null,
+        securedByAccountId: null,
       },
       {
         id: 2,
@@ -80,6 +81,7 @@ describe('AccountsComponent', () => {
         balanceAsOf: null,
         costBasis: null,
         owner: null,
+        securedByAccountId: null,
       },
     ]);
     backend.expectOne('/api/v1/reports/net-worth').flush([{ ledgerEntityId: null, netWorth: 0.3 }]);
@@ -107,6 +109,7 @@ describe('AccountsComponent', () => {
         balanceAsOf: '2026-08-27',
         costBasis: null,
         owner: null,
+        securedByAccountId: null,
       },
     ]);
     backend.expectOne('/api/v1/reports/net-worth').flush([]);
@@ -166,6 +169,7 @@ describe('AccountsComponent', () => {
       balanceAsOf: null,
       costBasis: null,
       owner: 'Joint',
+      securedByAccountId: null,
     };
     const flush = () => {
       backend.expectOne('/api/v1/accounts').flush([card]);
@@ -191,6 +195,112 @@ describe('AccountsComponent', () => {
     flush();
   });
 
+  describe('what a debt is secured by', () => {
+    const account = (id: number, name: string, accountType: string, more = {}) => ({
+      id,
+      name,
+      accountType,
+      ledgerEntityId: 1,
+      currency: 'USD',
+      active: true,
+      balance: 1,
+      transactionCount: 0,
+      lastActivity: null,
+      mask: null,
+      balanceSource: 'checkpoint',
+      balanceAsOf: '2026-08-31',
+      costBasis: null,
+      owner: null,
+      securedByAccountId: null as number | null,
+      ...more,
+    });
+    const house = account(1, 'House', 'property');
+    const mortgage = account(2, 'Mortgage', 'loan');
+    const others = [
+      account(3, 'Other loan', 'loan'),
+      account(4, 'Shop building', 'property', { ledgerEntityId: 2 }),
+      account(5, 'Sold car', 'property', { active: false }),
+    ];
+    const element = () => fixture.nativeElement as HTMLElement;
+    const picker = () => element().querySelector<HTMLElement>('.secured-by');
+    const button = (name: string) =>
+      [...element().querySelectorAll('button')].find((b) => b.textContent?.trim() === name)!;
+    const answer = (accounts: object[]) => {
+      backend.expectOne('/api/v1/accounts').flush(accounts);
+      backend.expectOne('/api/v1/reports/net-worth').flush([]);
+      backend.expectOne('/api/v1/holdings').flush([]);
+      fixture.detectChanges();
+    };
+    const edit = (name: string) => {
+      element().querySelector<HTMLButtonElement>(`button[aria-label="Edit ${name}"]`)!.click();
+      fixture.detectChanges();
+    };
+    const options = async () => {
+      const select = picker()!.querySelector<HTMLElement>('mat-select')!;
+      select.click();
+      fixture.detectChanges();
+      await fixture.whenStable();
+      const list = document.querySelector(`[id="${select.getAttribute('aria-controls')}"]`)!;
+      return [...list.querySelectorAll<HTMLElement>('mat-option')];
+    };
+    const start = (accounts: object[]) => {
+      backend.expectOne('/api/v1/entities').flush([{ id: 1, name: 'Home', kind: 'personal' }]);
+      answer(accounts);
+    };
+
+    it('is asked of a loan, offering only what is owned in the same books, and sent when chosen', async () => {
+      start([house, mortgage, ...others]);
+      edit('House');
+      expect(picker()).toBeNull();
+
+      edit('Mortgage');
+      expect(picker()?.textContent).toContain('This loan is secured by');
+      const offered = await options();
+      expect(offered.map((o) => o.textContent?.trim())).toEqual(['Nothing, or not said', 'House']);
+      offered[1].click();
+      fixture.detectChanges();
+      await fixture.whenStable();
+      expect(picker()?.querySelector('.mat-mdc-select-value')?.textContent).toContain('House');
+
+      button('Save changes').click();
+      const request = backend.expectOne('/api/v1/accounts/2');
+      expect(request.request.body.securedByAccountId).toBe(1);
+      expect(request.request.body).not.toHaveProperty('unsecured');
+      request.flush(mortgage);
+      answer([house, mortgage]);
+    });
+
+    it('is taken off by choosing nothing, and says so to the server in as many words', async () => {
+      start([house, { ...mortgage, securedByAccountId: 1 }]);
+      edit('Mortgage');
+      await fixture.whenStable();
+      fixture.detectChanges();
+      expect(picker()?.querySelector('.mat-mdc-select-value')?.textContent).toContain('House');
+      (await options())[0].click();
+      fixture.detectChanges();
+
+      button('Save changes').click();
+      const request = backend.expectOne('/api/v1/accounts/2');
+      expect(request.request.body.unsecured).toBe(true);
+      expect(request.request.body).not.toHaveProperty('securedByAccountId');
+      request.flush(mortgage);
+      answer([house, mortgage]);
+    });
+
+    it('left as it was sends nothing about it, and a refusal is read out', () => {
+      start([house, { ...mortgage, securedByAccountId: 1 }]);
+      edit('House');
+      button('Save changes').click();
+      const request = backend.expectOne('/api/v1/accounts/1');
+      expect(request.request.body).not.toHaveProperty('unsecured');
+      expect(request.request.body).not.toHaveProperty('securedByAccountId');
+      const detail = 'Mortgage is secured by House, so House cannot be a debt itself.';
+      request.flush({ detail }, { status: 422, statusText: 'Unprocessable' });
+      fixture.detectChanges();
+      expect(element().querySelector('.edit-card [role="alert"]')?.textContent).toContain(detail);
+    });
+  });
+
   describe('sets of books', () => {
     const home = { id: 1, name: 'Home', kind: 'personal', active: true };
     const shop = { id: 2, name: 'The shop', kind: 'business', active: true };
@@ -208,6 +318,7 @@ describe('AccountsComponent', () => {
       balanceAsOf: '2026-08-31',
       costBasis: null,
       owner: null,
+      securedByAccountId: null,
     });
     const element = () => fixture.nativeElement as HTMLElement;
     const card = () => element().querySelector('app-books-card') as HTMLElement;

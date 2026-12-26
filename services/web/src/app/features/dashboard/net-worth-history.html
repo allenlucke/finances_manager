@@ -19,10 +19,14 @@
       @if (known().length) {
         @if (showsLighter()) {
           <div class="legend">
-            <span><i class="stroke" aria-hidden="true"></i>Every account is in it</span>
+            @if (everComplete()) {
+              <span><i class="stroke" aria-hidden="true"></i>Every account is in it</span>
+            }
             <span
-              ><i class="stroke lighter" aria-hidden="true"></i>Some accounts are not known
-              yet</span
+              ><i class="stroke lighter" aria-hidden="true"></i
+              >{{
+                everComplete() ? 'Some accounts are not known yet' : 'Some accounts are left out'
+              }}</span
             >
           </div>
         }
@@ -42,7 +46,9 @@
       @if (history().known.leavesOut; as caption) {
         <p class="says leaves-out">{{ caption }}</p>
       }
-      <p class="says muted">{{ history().known.span }}</p>
+      @if (history().known.span; as span) {
+        <p class="says muted">{{ span }}</p>
+      }
       @if (joiners().length) {
         <details class="joined" [open]="fewJoiners()">
           <summary>When each account joined</summary>
@@ -50,14 +56,11 @@
             <li>
               {{ shortDate(history().known.startsOn) }}: starts with
               @for (j of startedWith(); track j.accountId; let last = $last) {
-                {{ j.name }} at {{ money(j.amount) }}{{ last ? '' : ',' }}
+                {{ startedLine(j) }}{{ last ? '' : ',' }}
               }
             </li>
             @for (j of joiners(); track j.accountId) {
-              <li>
-                {{ shortDate(j.asOf) }}: {{ j.name }} joins, {{ j.amount < 0 ? '' : '+'
-                }}{{ money(j.amount) }}
-              </li>
+              <li>{{ shortDate(j.asOf) }}: {{ joinedLine(j) }}</li>
             }
           </ul>
         </details>

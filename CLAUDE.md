@@ -188,7 +188,10 @@ either: it runs on the Mac with `make assistant`, and only `services/api` calls 
   `HoldingsWalkService` takes an investment account further back, and `NetWorthHistoryService` is
   the only place the figures are put together; today's equals the headline. `NetWorthHistoryTest`,
   `HoldingsHistoryTest`. A fourth line, what is known, adds up the accounts known each day, starts with
-  the first, and names and marks each one that joins; a join is never called a gain.
+  the first, and names and marks each one that joins; a join is never called a gain. A debt somebody
+  has tied to what it is secured by (V37) joins with it, once, with their net, on the first day all of
+  them are known; if one of them never is, the others stay out and a note says why and by how much.
+  Nothing guesses the tie, and no other line knows of it.
 - **A history's shares are kept beside the ledger, never in it.** (V26) `security_movement` has what
   each row of a brokerage history did to shares and to cash. A split is a movement and never a
   transaction. Shares and cash move opposite ways in a trade; when both move the same way no cash

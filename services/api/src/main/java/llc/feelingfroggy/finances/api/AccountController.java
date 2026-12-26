@@ -64,7 +64,8 @@ public class AccountController {
         return jdbc.query("""
             SELECT account_id, account_name, account_type, ledger_entity_id, currency,
                    is_active, balance, transaction_count, last_activity,
-                   balance_source, balance_as_of, cost_basis, mask, owner
+                   balance_source, balance_as_of, cost_basis, mask, owner,
+                   secured_by_account_id
             FROM v_account_balance
             WHERE user_id = ?
             ORDER BY is_active DESC, account_name
@@ -93,7 +94,7 @@ public class AccountController {
 
         return new AccountView(saved.getId(), saved.getName(), saved.getAccountType().code(),
             entity.getId(), saved.getCurrency(), saved.isActive(), BigDecimal.ZERO, 0, null,
-            "transactions", null, null, saved.getMask(), saved.getOwner());
+            "transactions", null, null, saved.getMask(), saved.getOwner(), null);
     }
 
     /**
@@ -106,6 +107,9 @@ public class AccountController {
         Long userId = currentUser.id();
         var account = accounts.findByIdAndUserId(id, userId)
             .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+        // Before anything is set: a query would write the half-made change first, and the database
+        // would refuse it without a sentence.
+        Long securedBy = securedBy(account, request);
         if (request.name() != null && !request.name().isBlank()) {
             account.setName(request.name().strip());
         }
@@ -125,8 +129,58 @@ public class AccountController {
         if (request.active() != null) {
             account.setActive(request.active());
         }
+        account.setSecuredByAccountId(securedBy);
         accounts.saveAndFlush(account);
         return get(id).getBody();
+    }
+
+    /**
+     * What the account will be secured by once the request is applied, or null. Refuses a link that
+     * would not hold afterwards, from either end: an account's kind and books can change too.
+     */
+    private Long securedBy(Account account, UpdateAccount request) {
+        String name = request.name() != null && !request.name().isBlank() ? request.name().strip() : account.getName();
+        AccountType type = request.accountType() != null ? request.accountType() : account.getAccountType();
+        Long books = request.ledgerEntityId() != null ? request.ledgerEntityId() : account.getLedgerEntity().getId();
+
+        for (Account debt : accounts.findByUserIdAndSecuredByAccountIdOrderByName(account.getUserId(), account.getId())) {
+            if (type.owed()) {
+                throw new DomainRuleViolation(debt.getName() + " is secured by " + name + ", so " + name
+                    + " cannot be a debt itself. Take that off " + debt.getName() + " first.");
+            }
+            if (!books.equals(debt.getLedgerEntity().getId())) {
+                throw new DomainRuleViolation(debt.getName() + " is secured by " + name + ", and the two have to be in"
+                    + " the same set of books. Take that off " + debt.getName() + " first, then move them both.");
+            }
+        }
+
+        if (Boolean.TRUE.equals(request.unsecured())) {
+            if (request.securedByAccountId() != null) {
+                throw new DomainRuleViolation("Say what it is secured by, or that nothing secures it, and not both.");
+            }
+            return null;
+        }
+        Long assetId = request.securedByAccountId() != null ? request.securedByAccountId() : account.getSecuredByAccountId();
+        if (assetId == null) {
+            return null;
+        }
+        if (assetId.equals(account.getId())) {
+            throw new DomainRuleViolation("An account cannot be secured by itself.");
+        }
+        Account asset = accounts.findByIdAndUserId(assetId, account.getUserId())
+            .orElseThrow(() -> new DomainRuleViolation("There is no such account for it to be secured by."));
+        if (!type.owed()) {
+            throw new DomainRuleViolation("Only a loan or a card can be secured by something, and " + name + " is neither."
+                + (request.securedByAccountId() == null ? " Take " + asset.getName() + " off it first." : ""));
+        }
+        if (asset.getAccountType().owed()) {
+            throw new DomainRuleViolation(asset.getName() + " is a debt itself, so nothing can be secured by it.");
+        }
+        if (!books.equals(asset.getLedgerEntity().getId())) {
+            throw new DomainRuleViolation(name + " and " + asset.getName() + " have to be in the same set of books for"
+                + " one to be secured by the other.");
+        }
+        return assetId;
     }
 
     /**
@@ -156,8 +210,13 @@ public class AccountController {
         return get(id).getBody();
     }
 
+    /**
+     * @param securedByAccountId what a debt is secured by. Left out, it stays as it was
+     * @param unsecured true to say that nothing secures it, since leaving the other out changes nothing
+     */
     public record UpdateAccount(@Size(max = 160) String name, AccountType accountType, Long ledgerEntityId,
-                                @Size(max = 4) String mask, @Size(max = 60) String owner, Boolean active) {
+                                @Size(max = 4) String mask, @Size(max = 60) String owner, Boolean active,
+                                Long securedByAccountId, Boolean unsecured) {
     }
 
     /** @param balance signed: negative means owed */
@@ -172,7 +231,8 @@ public class AccountController {
         var rows = jdbc.query("""
             SELECT account_id, account_name, account_type, ledger_entity_id, currency,
                    is_active, balance, transaction_count, last_activity,
-                   balance_source, balance_as_of, cost_basis, mask, owner
+                   balance_source, balance_as_of, cost_basis, mask, owner,
+                   secured_by_account_id
             FROM v_account_balance
             WHERE user_id = ? AND account_id = ?
             """, this::toView, currentUser.id(), id);
@@ -208,7 +268,8 @@ public class AccountController {
             rs.getObject("balance_as_of", LocalDate.class),
             rs.getBigDecimal("cost_basis"),
             rs.getString("mask"),
-            rs.getString("owner"));
+            rs.getString("owner"),
+            rs.getObject("secured_by_account_id", Long.class));
     }
 
     /**
@@ -230,7 +291,9 @@ public class AccountController {
                                * rendered a dash on every row, forever. */
                               String mask,
                               /** Whose it is, as a label. */
-                              String owner) {
+                              String owner,
+                              /** The account a debt is secured by, when somebody has said so. */
+                              Long securedByAccountId) {
     }
 
     public record CreateAccount(

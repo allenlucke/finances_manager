@@ -107,6 +107,7 @@ WRITE: frozenset[str] = frozenset(
         "set_giving_plan",
         "set_note",
         "set_price_alert",
+        "set_secured_by",
         "set_strategy_active",
         "set_target",
         "set_transfer",

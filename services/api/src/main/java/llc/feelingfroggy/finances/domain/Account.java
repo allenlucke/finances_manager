@@ -62,6 +62,10 @@ public class Account extends UserOwned {
     @Column(name = "owner", length = 60)
     private String owner;
 
+    /** What a debt is secured by: an account in the same books that is not a debt. Null for none. */
+    @Column(name = "secured_by_account_id")
+    private Long securedByAccountId;
+
     protected Account() {
     }
 
@@ -126,6 +130,14 @@ public class Account extends UserOwned {
 
     public void setOwner(String owner) {
         this.owner = owner == null || owner.isBlank() ? null : owner.strip();
+    }
+
+    public Long getSecuredByAccountId() {
+        return securedByAccountId;
+    }
+
+    public void setSecuredByAccountId(Long securedByAccountId) {
+        this.securedByAccountId = securedByAccountId;
     }
 
     public String getMask() {

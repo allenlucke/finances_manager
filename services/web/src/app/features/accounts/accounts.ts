@@ -23,7 +23,7 @@ import { MatTableModule } from '@angular/material/table';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { Observable } from 'rxjs';
 import { RouterLink } from '@angular/router';
-import { ACCOUNT_TYPES, accountTypeLabel } from '../../core/account-types';
+import { ACCOUNT_TYPES, accountTypeLabel, owedType } from '../../core/account-types';
 import { ApiClient } from '../../core/api';
 import { booksLabel } from '../../core/books';
 import { LoadState } from '../../core/load-state';
@@ -97,7 +97,10 @@ export class AccountsComponent {
     mask: ['', Validators.pattern(/^\d{0,4}$/)],
     owner: ['', Validators.maxLength(60)],
     active: [true],
+    /** What a debt is secured by. Asked only while the kind chosen above is one that is owed. */
+    securedByAccountId: [null as number | null],
   });
+  protected readonly owedType = owedType;
   protected readonly balanceForm = this.forms.nonNullable.group({
     // A string to the server, like every amount. The sign is ours to add: people know what they
     // owe, not which way this ledger writes it.
@@ -106,7 +109,7 @@ export class AccountsComponent {
   });
 
   protected owes(account: Account): boolean {
-    return account.accountType === 'credit_card' || account.accountType === 'loan';
+    return owedType(account.accountType);
   }
 
   protected edit(account: Account): void {
@@ -119,6 +122,7 @@ export class AccountsComponent {
       mask: account.mask ?? '',
       owner: account.owner ?? '',
       active: account.active,
+      securedByAccountId: account.securedByAccountId,
     });
     this.balanceForm.reset({ amount: '', asOf: today() });
     // On a phone the editor opens below the whole list, so without this pressing Edit looked like
@@ -128,10 +132,32 @@ export class AccountsComponent {
     });
   }
 
+  /**
+   * What it can be secured by: what is owned in the books chosen in the form. The one it has now
+   * stays on the list whatever is chosen, so a change that breaks the tie is refused in words and
+   * not dropped without any.
+   */
+  protected securities(account: Account): Account[] {
+    const books = this.editForm.controls.ledgerEntityId.value;
+    return (this.accounts.value() ?? []).filter(
+      (a) =>
+        a.id === account.securedByAccountId ||
+        (a.id !== account.id && a.active && !this.owes(a) && a.ledgerEntityId === books),
+    );
+  }
+
   protected saveEdit(): void {
     const account = this.editing();
     if (!account || this.editForm.invalid || this.saving()) return;
-    this.finish(this.api.updateAccount(account.id, this.editForm.getRawValue()), 'Account saved');
+    const { securedByAccountId, ...fields } = this.editForm.getRawValue();
+    const securedBy = owedType(fields.accountType) ? securedByAccountId : null;
+    const change =
+      securedBy === account.securedByAccountId
+        ? {}
+        : securedBy === null
+          ? { unsecured: true }
+          : { securedByAccountId: securedBy };
+    this.finish(this.api.updateAccount(account.id, { ...fields, ...change }), 'Account saved');
   }
 
   protected saveBalance(): void {
