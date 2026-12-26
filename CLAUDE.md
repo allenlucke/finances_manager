@@ -185,7 +185,8 @@ own, and is not part of the compose stack — Claude Code launches it.
   file begins is a jump that nobody earned. `v_account_known_since` says from when,
   `HoldingsWalkService` takes an investment account further back, and `NetWorthHistoryService` is
   the only place the figures are put together; today's equals the headline. `NetWorthHistoryTest`,
-  `HoldingsHistoryTest`.
+  `HoldingsHistoryTest`. A fourth line, what is known, adds up the accounts known each day, starts with
+  the first, and names and marks each one that joins; a join is never called a gain.
 - **A history's shares are kept beside the ledger, never in it.** (V26) `security_movement` has what
   each row of a brokerage history did to shares and to cash. A split is a movement and never a
   transaction. Shares and cash move opposite ways in a trade; when both move the same way no cash
