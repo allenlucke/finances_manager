@@ -164,4 +164,40 @@ describe('SpendingDonutComponent', () => {
     );
     expect(failed.text()).not.toContain('Nothing was spent');
   });
+
+  it('can be picked from a slice, its row or the keyboard, and only where that is asked for', () => {
+    const { fixture, root, slices } = draw(
+      report([
+        ...Array.from({ length: 8 }, (_, i) => category(i + 1, `Kind ${i + 1}`, 100 - i)),
+        category(null, null, 5),
+      ]),
+    );
+    const picked: unknown[] = [];
+    fixture.componentInstance.picked.subscribe((p) => picked.push(p));
+    slices()[0].dispatchEvent(new Event('click'));
+    expect(picked).toEqual([]);
+    expect(root.querySelector('button.pick')).toBeNull();
+    expect(slices()[0].getAttribute('role')).toBe('img');
+
+    fixture.componentRef.setInput('pickable', true);
+    fixture.detectChanges();
+    expect(slices()[0].getAttribute('role')).toBe('button');
+    slices()[0].dispatchEvent(new Event('click'));
+    slices()[1].dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
+    root.querySelectorAll<HTMLButtonElement>('button.pick')[2].click();
+    slices()[7].dispatchEvent(new Event('click'));
+    expect(picked).toEqual([
+      { category: 1, name: 'Kind 1' },
+      { category: 2, name: 'Kind 2' },
+      { category: 3, name: 'Kind 3' },
+      { category: 'none', name: 'Uncategorized' },
+    ]);
+
+    // Other is no category: it opens to show what is in it, and those can be picked.
+    slices()[6].dispatchEvent(new Event('click'));
+    fixture.detectChanges();
+    expect(picked).toHaveLength(4);
+    root.querySelector<HTMLButtonElement>('tr.within button.pick')!.click();
+    expect(picked[4]).toEqual({ category: 7, name: 'Kind 7' });
+  });
 });

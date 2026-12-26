@@ -17,6 +17,7 @@ import {
   isoDate,
   money,
   monthLabel,
+  sumMoney,
   shortDate,
   shortMoment,
   today,
@@ -30,14 +31,19 @@ import {
   Page,
   SpendingByCategory,
   Transaction,
+  WorkedLine,
 } from '../../core/models';
 import { counted } from '../../core/words';
-import { SpendingDonutComponent } from '../../shared/spending-donut';
+import { CategoryBar, CategoryBarsComponent } from '../../shared/category-bars';
+import { PickedCategory, SpendingDonutComponent } from '../../shared/spending-donut';
+import { TimeChartComponent } from '../../shared/time-chart';
 import { HoldingsTableComponent } from '../accounts/holdings-table';
 
 const RECENT = 25;
 /** Rows of the two record lists shown before a person asks for the rest. */
 const FEW = 8;
+/** Holdings with a bar of their own. The rest are one bar, named Other. */
+const NAMED = 8;
 
 /**
  * One account: what it is worth and why, what went through it, and where its records came from.
@@ -57,7 +63,9 @@ const FEW = 8;
     MatSelectModule,
     MatTableModule,
     HoldingsTableComponent,
+    CategoryBarsComponent,
     SpendingDonutComponent,
+    TimeChartComponent,
   ],
   templateUrl: './account.html',
   styleUrl: './account.scss',
@@ -72,6 +80,12 @@ export class AccountComponent {
   );
   protected readonly holdings = new LoadState<Holding[]>('Could not load holdings.');
   protected readonly recent = new LoadState<Page<Transaction>>('Could not load transactions.');
+
+  protected readonly worked = new LoadState<WorkedLine>(
+    'Could not load what this account was worth over time.',
+  );
+  /** The category a slice was picked for; the recent rows are then only its own. */
+  protected readonly picked = signal<PickedCategory | null>(null);
 
   protected readonly spending = new LoadState<SpendingByCategory>(
     'Could not load spending by category.',
@@ -124,6 +138,35 @@ export class AccountComponent {
       (this.spending.value()?.categories.length ?? 0) > 0,
   );
 
+  /** What each holding is of the whole, largest first; the same symbol held twice is one bar. */
+  protected readonly allocation = computed<CategoryBar[]>(() => {
+    const bySymbol = new Map<string, number[]>();
+    for (const h of this.holdings.value() ?? []) {
+      const name = h.cash ? 'Cash' : h.symbol;
+      bySymbol.set(name, [...(bySymbol.get(name) ?? []), h.marketValue]);
+    }
+    const all = [...bySymbol]
+      .map(([name, values]) => ({ name, amount: sumMoney(values) }))
+      .sort((a, b) => b.amount - a.amount);
+    const whole = sumMoney(all.map((h) => h.amount));
+    const rest = all.slice(NAMED);
+    const shown =
+      rest.length > 1
+        ? [
+            ...all.slice(0, NAMED),
+            {
+              name: `Other, ${rest.length} holdings`,
+              amount: sumMoney(rest.map((h) => h.amount)),
+            },
+          ]
+        : all;
+    return shown.map((h) => ({
+      key: h.name,
+      ...h,
+      note: whole > 0 ? `${((h.amount / whole) * 100).toFixed(1)}%` : null,
+    }));
+  });
+
   protected readonly rows = computed(() => this.recent.value()?.content ?? []);
   protected readonly allCheckpoints = signal(false);
   protected readonly allFiles = signal(false);
@@ -138,6 +181,14 @@ export class AccountComponent {
 
   /** The ledger for this account alone, reaching back over everything this page shows. */
   protected readonly ledgerQuery = computed(() => {
+    const picked = this.picked();
+    if (picked) {
+      return {
+        accountId: this.found()?.id,
+        ...(picked.category === 'none' ? { uncategorized: true } : { categoryId: picked.category }),
+        ...this.spendingRange(),
+      };
+    }
     const starts = [this.rows().at(-1)?.transactionDate, this.history.value()?.months.at(-1)?.month]
       .filter((d): d is string => !!d)
       .sort();
@@ -165,25 +216,57 @@ export class AccountComponent {
     const id = this.found()?.id;
     if (id !== undefined) {
       this.loadSpending(id);
+      if (this.picked()) this.loadRecent(id);
     }
   }
 
+  /** Lists only what is in a slice, over the time the picture covers; null lists everything again. */
+  protected pick(category: PickedCategory | null): void {
+    this.picked.set(category);
+    const id = this.found()?.id;
+    if (id !== undefined) this.loadRecent(id);
+  }
+
+  private loadRecent(id: number): void {
+    const picked = this.picked();
+    const { from, to } = picked ? this.spendingRange() : { from: '1900-01-01', to: today() };
+    this.recent.run(
+      this.api.transactions(from, to, 0, RECENT, {
+        accountId: id,
+        category: picked?.category ?? null,
+      }),
+    );
+  }
+
   /** A month whole, or this month and the eleven before it. */
-  private loadSpending(id: number): void {
+  protected spendingRange(): { from: string; to: string } {
     const month = this.spendingMonth();
     const now = new Date();
     const [year, number] = month ? month.split('-').map(Number) : [];
     const from = month ?? isoDate(new Date(now.getFullYear(), now.getMonth() - 11, 1))!;
     const to = month ? isoDate(new Date(year, number, 0))! : today();
+    return { from, to };
+  }
+
+  private loadSpending(id: number): void {
+    const { from, to } = this.spendingRange();
     this.spending.run(this.api.spendingByCategory(from, to, { accountId: id }));
   }
 
   private load(id: number): void {
     // Going from one account to another keeps this component; the last one's figures must not
     // sit under the next one's name while it loads.
-    for (const state of [this.account, this.history, this.holdings, this.recent, this.spending]) {
+    for (const state of [
+      this.account,
+      this.history,
+      this.holdings,
+      this.recent,
+      this.spending,
+      this.worked,
+    ]) {
       state.value.set(null);
     }
+    this.picked.set(null);
     this.allCheckpoints.set(false);
     this.allFiles.set(false);
     this.spendingMonth.set(null);
@@ -201,7 +284,8 @@ export class AccountComponent {
     this.account.run(account, (value) => {
       if (value === 'missing') return;
       this.history.run(this.api.accountHistory(id));
-      this.recent.run(this.api.transactions('1900-01-01', today(), 0, RECENT, { accountId: id }));
+      this.worked.run(this.api.accountWorkedHistory(id));
+      this.loadRecent(id);
       this.loadSpending(id);
       if (this.invests()) {
         this.holdings.run(this.api.accountHoldings(id));

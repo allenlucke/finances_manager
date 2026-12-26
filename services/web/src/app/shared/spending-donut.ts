@@ -1,4 +1,4 @@
-import { Component, computed, input, signal } from '@angular/core';
+import { Component, computed, input, output, signal } from '@angular/core';
 import { MatButtonModule } from '@angular/material/button';
 import { MatProgressBarModule } from '@angular/material/progress-bar';
 import { LoadState } from '../core/load-state';
@@ -13,8 +13,16 @@ const CENTRE = 100;
 const OUTER = 98;
 const INNER = 64;
 
+/** A category somebody pointed at, or `none` for what has no category. */
+export interface PickedCategory {
+  category: number | 'none';
+  name: string;
+}
+
 export interface Slice {
   key: string;
+  /** What picking it asks for. Null for Other, which is no one category. */
+  picks: PickedCategory | null;
   name: string;
   amount: number;
   share: string;
@@ -49,6 +57,10 @@ export class SpendingDonutComponent {
   /** Said when nothing was spent. */
   readonly empty = input('Nothing was spent in these dates.');
 
+  /** Whether a slice or its row can be picked. Off, they only say what they are. */
+  readonly pickable = input(false);
+  readonly picked = output<PickedCategory>();
+
   protected readonly money = money;
   protected readonly counted = counted;
   protected readonly active = signal<string | null>(null);
@@ -69,8 +81,9 @@ export class SpendingDonutComponent {
     const whole = this.state().value()?.charted ?? 0;
     if (whole <= 0) return [];
     const tones = colours(this.named());
-    const parts = this.named().map((c) => ({
+    const parts: Omit<Slice, 'share' | 'path' | 'x'>[] = this.named().map((c) => ({
       key: `c${c.categoryId}`,
+      picks: picks(c),
       name: c.name ?? '',
       amount: c.amount,
       tone: tones.get(c.categoryId) ?? 'other',
@@ -78,6 +91,7 @@ export class SpendingDonutComponent {
     if (this.others().length) {
       parts.push({
         key: 'other',
+        picks: null,
         name: `Other, ${counted(this.others().length, 'category', 'categories')}`,
         amount: sumMoney(this.others().map((c) => c.amount)),
         tone: 'other',
@@ -85,7 +99,13 @@ export class SpendingDonutComponent {
     }
     const unsorted = this.spent().find((c) => c.categoryId === null);
     if (unsorted) {
-      parts.push({ key: 'none', name: 'Uncategorized', amount: unsorted.amount, tone: 'none' });
+      parts.push({
+        key: 'none',
+        picks: { category: 'none', name: 'Uncategorized' },
+        name: 'Uncategorized',
+        amount: unsorted.amount,
+        tone: 'none',
+      });
     }
     let start = 0;
     return parts.map((part) => {
@@ -104,10 +124,29 @@ export class SpendingDonutComponent {
     () => this.slices().find((slice) => slice.key === this.active()) ?? null,
   );
 
+  protected readonly picks = picks;
+
+  /** Other is not a category: picking it opens what is in it. */
+  protected pick(slice: Slice): void {
+    if (!this.pickable()) return;
+    if (slice.picks) this.picked.emit(slice.picks);
+    else this.showOther.update((shown) => !shown);
+  }
+
+  protected pickKey(event: Event, slice: Slice): void {
+    if (!this.pickable()) return;
+    event.preventDefault();
+    this.pick(slice);
+  }
+
   protected share(amount: number): string {
     const percent = (amount / (this.state().value()?.charted || 1)) * 100;
     return percent < 0.1 ? 'under 0.1%' : `${percent.toFixed(1)}%`;
   }
+}
+
+function picks(category: CategorySpending): PickedCategory {
+  return { category: category.categoryId ?? 'none', name: category.name ?? 'Uncategorized' };
 }
 
 /** A colour for each category on show: its own if it owns one, or one nobody on show owns. */

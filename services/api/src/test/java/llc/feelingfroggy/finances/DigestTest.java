@@ -104,6 +104,40 @@ class DigestTest extends PostgresIntegrationTest {
     }
 
     @Test
+    @DisplayName("a reminder put off is off the list until tomorrow, and is still due when it was due")
+    void snoozed() {
+        LocalDate today = LocalDate.now(java.time.ZoneId.of("America/Chicago"));
+        long card = api.postJson("/api/v1/reminders", Map.of("title", "Pay the card", "dueOn",
+            today.minusDays(3).toString(), "cadence", "monthly")).json().get("id").asLong();
+        assertThat(texts("/api/v1/digest/preview")).containsExactly("Pay the card: overdue by 3 days");
+
+        var later = api.postJson("/api/v1/reminders/" + card + "/snooze", Map.of());
+
+        assertThat(later.status()).as(later.body()).isEqualTo(200);
+        assertThat(later.json().get("snoozedUntil").asText()).isEqualTo(today.plusDays(1).toString());
+        assertThat(later.json().get("dueOn").asText()).isEqualTo(today.minusDays(3).toString());
+        assertThat(texts("/api/v1/digest/preview")).isEmpty();
+        assertThat(api.get("/api/v1/reminders").json()).hasSize(1);
+
+        // The day it was put off to has come.
+        jdbc.update("UPDATE reminder SET snoozed_until = ? WHERE id = ?", today, card);
+        assertThat(texts("/api/v1/digest/preview")).containsExactly("Pay the card: overdue by 3 days");
+
+        // Done ends the putting off, so its next date is not hidden by it.
+        api.postJson("/api/v1/reminders/" + card + "/snooze", Map.of());
+        var done = api.postJson("/api/v1/reminders/" + card + "/done", Map.of()).json();
+        assertThat(done.get("snoozedUntil").isNull()).isTrue();
+        assertThat(done.get("dueOn").asText()).isEqualTo(today.minusDays(3).plusMonths(1).toString());
+
+        long once = api.postJson("/api/v1/reminders", Map.of("title", "Renew the permit", "dueOn", today.toString()))
+            .json().get("id").asLong();
+        api.postJson("/api/v1/reminders/" + once + "/done", Map.of());
+        var refused = api.postJson("/api/v1/reminders/" + once + "/snooze", Map.of());
+        assertThat(refused.status()).isEqualTo(422);
+        assertThat(refused.body()).contains("already done");
+    }
+
+    @Test
     @DisplayName("what the ledger knows becomes sentences: a stale account, a mismatch, an over-target month")
     void ledgerItems() {
         long checking = account("Everyday checking");

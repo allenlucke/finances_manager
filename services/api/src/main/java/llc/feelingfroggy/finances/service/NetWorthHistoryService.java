@@ -10,9 +10,13 @@ import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.SortedSet;
 import java.util.TreeSet;
@@ -37,6 +41,10 @@ import org.springframework.transaction.annotation.Transactional;
  * An account is not zero before its data begins, it is unknown, and a line that took it as zero
  * would jump on the day a file happened to start. An investment account can be known before its
  * first positions file as well, as far back as {@link HoldingsWalkService} can work it out.
+ *
+ * <p>One line starts earlier, on the first day any account is known: {@link KnownLine}. It is made of
+ * fewer accounts the further back it goes, so it carries the day each one joins and with how much,
+ * and a jump that is an account joining can be told from money made.
  */
 @Service
 public class NetWorthHistoryService {
@@ -59,7 +67,27 @@ public class NetWorthHistoryService {
     public record Line(LocalDate startsOn, String startReason, String span, List<Point> points) {
     }
 
+    /** The first day an account is known, and what it was worth then; a debt joins below zero. */
+    public record Joined(Long accountId, String name, LocalDate asOf, BigDecimal amount) {
+    }
+
     /**
+     * Every account that is known, on each day: one is in from its own first day, and before that it
+     * is left out and named, never counted as zero.
+     *
+     * @param span      as in {@link Line}, with what the accounts joining added told apart
+     * @param joined    every account in the line, in the order they came in; those of the first day are
+     *     what it starts with
+     * @param leavesOut which accounts are not in the earlier part, and until when; null when all of
+     *     them are in it from its first day
+     */
+    public record KnownLine(LocalDate startsOn, String startReason, String span, List<Point> points,
+                            List<Joined> joined, String leavesOut) {
+    }
+
+    /**
+     * @param known what is known on each day, further back than {@code netWorth}, which starts only
+     *     when every account is; the two are the same from then on
      * @param investments the investment accounts that are known before their first positions file;
      *     null when no account has a positions file, and then there is nothing to say of it
      * @param fillingIn that closing prices are still to come, and for which accounts; null when not
@@ -67,7 +95,7 @@ public class NetWorthHistoryService {
      *     days no history file covers, and the hour a crypto price is from, in sentences
      * @param notes what the lines leave out, in sentences; usually empty
      */
-    public record History(Line banks, Line netWorth, Line investments, String fillingIn,
+    public record History(Line banks, Line netWorth, KnownLine known, Line investments, String fillingIn,
                           List<String> investmentNotes, List<String> notes) {
     }
 
@@ -78,7 +106,23 @@ public class NetWorthHistoryService {
         }
     }
 
-    private record Day(LocalDate asOf, BigDecimal banks, BigDecimal netWorth, BigDecimal investments) {
+    /** What each known account was worth on each day asked for. No entry is an account not known then. */
+    private record Worths(Map<LocalDate, Map<Long, BigDecimal>> byDay) {
+
+        BigDecimal of(Known account, LocalDate day) {
+            return byDay.get(day).get(account.accountId());
+        }
+
+        /** The sum on each of the days from {@code from} on. */
+        List<Point> points(Collection<LocalDate> days, LocalDate from, List<Known> accounts) {
+            if (from == null) {
+                return List.of();
+            }
+            return days.stream().filter(day -> !day.isBefore(from))
+                .map(day -> new Point(day, accounts.stream().map(k -> of(k, day)).filter(Objects::nonNull)
+                    .reduce(BigDecimal.ZERO, BigDecimal::add)))
+                .toList();
+        }
     }
 
     /**
@@ -94,7 +138,7 @@ public class NetWorthHistoryService {
         """;
 
     /**
-     * Both lines on each day asked for. The rules are v_account_balance's, read as of that day: a
+     * Each account on each day asked for that it is known on. The rules are v_account_balance's, read as of that day: a
      * row counts on its posted date where it has one, the newer of a checkpoint and a holdings
      * snapshot wins, and a tie goes to the holdings. So the figure for today is the headline's.
      *
@@ -106,12 +150,9 @@ public class NetWorthHistoryService {
      * by its shares and that day's closing prices.
      */
     private static final String ON_EACH_DAY = """
-        SELECT d.day,
-               SUM(w.amount) FILTER (WHERE k.is_bank)::NUMERIC(19,4) AS banks,
-               SUM(w.amount)::NUMERIC(19,4)                          AS net_worth,
-               SUM(w.amount) FILTER (WHERE k.account_id = ANY (?::bigint[]))::NUMERIC(19,4) AS investments
+        SELECT d.day, k.account_id, w.amount::NUMERIC(19,4) AS worth
         FROM unnest(?::date[]) AS d(day)
-        JOIN v_account_known_since k ON k.user_id = ? AND k.counts
+        JOIN v_account_known_since k ON k.user_id = ? AND k.account_id = ANY (?::bigint[])
         LEFT JOIN unnest(?::bigint[], ?::date[], ?::numeric[]) AS walked(account_id, day, worth)
                ON walked.account_id = k.account_id AND walked.day = d.day
         LEFT JOIN LATERAL (
@@ -144,7 +185,6 @@ public class NetWorthHistoryService {
                    END AS amount
         ) w
         WHERE k.known_from <= d.day OR walked.worth IS NOT NULL
-        GROUP BY d.day ORDER BY d.day
         """;
 
     private final HoldingsWalkService walks;
@@ -163,11 +203,77 @@ public class NetWorthHistoryService {
     @Transactional(readOnly = true)
     public History history(Long userId) {
         LocalDate today = LocalDate.now(clock);
+        List<Known> all = accounts(userId, null);
+        List<Known> known = knownBy(today, all);
+        List<Known> banks = known.stream().filter(Known::bank).toList();
+        List<Known> goBack = known.stream().filter(Known::goesBack).toList();
+        LocalDate anythingFrom = known.stream().map(Known::from).min(LocalDate::compareTo).orElse(null);
+        LocalDate banksFrom = latest(banks);
+        LocalDate everythingFrom = latest(known);
+        LocalDate investmentsFrom = latest(goBack);
+
+        SortedSet<LocalDate> days = new TreeSet<>();
+        SortedSet<LocalDate> knownDays = new TreeSet<>();
+        if (everythingFrom != null) {
+            days = days(today, everythingFrom, banksFrom, investmentsFrom);
+            knownDays = days(today, known.stream().map(Known::from).toArray(LocalDate[]::new));
+            // The day before one joins as well, so the jump is on its day and not a slope across a month.
+            for (Known k : known) {
+                if (k.from().isAfter(anythingFrom)) {
+                    knownDays.add(k.from().minusDays(1));
+                }
+            }
+        }
+        var both = new TreeSet<>(knownDays);
+        both.addAll(days);
+        Worths worths = worths(userId, known, both);
+        List<Point> netWorth = worths.points(days, everythingFrom, known);
+        return new History(
+            line(banksFrom, startReason(banksFrom, banks, "bank account and card"),
+                worths.points(days, banksFrom, banks), "No bank account or card"),
+            line(everythingFrom, startReason(everythingFrom, known, "account"), netWorth, "No account"),
+            knownLine(anythingFrom, everythingFrom, known, worths, knownDays),
+            all.stream().allMatch(k -> k.walk() == null) ? null : investments(investmentsFrom, goBack,
+                worths.points(days, investmentsFrom, goBack)),
+            fillingIn(all),
+            investmentNotes(userId, all),
+            notes(userId, all, known, netWorth, today));
+    }
+
+    /**
+     * One account by itself, on the same rules and the same figures. Books held for someone else are
+     * in no line above, and an account in them still has its own. Empty when there is no such account.
+     */
+    @Transactional(readOnly = true)
+    public Optional<Line> account(Long userId, Long accountId) {
+        LocalDate today = LocalDate.now(clock);
+        List<Known> one = accounts(userId, accountId);
+        if (one.isEmpty()) {
+            return Optional.empty();
+        }
+        List<Known> known = knownBy(today, one);
+        if (known.isEmpty()) {
+            return Optional.of(new Line(null, "Nothing is on record for this account yet.", null, List.of()));
+        }
+        Known account = known.getFirst();
+        SortedSet<LocalDate> days = days(today, account.from());
+        String reason = "Starts on " + Dates.date(account.from()) + ", the first day this account is known"
+            + (account.walk() == null ? "." : ": " + account.walk().because() + ".");
+        if (account.goesBack()) {
+            reason += " Before its first positions file it is the shares it held each day, at that day's closing price.";
+        }
+        List<Point> points = worths(userId, known, days).points(days, account.from(), known);
+        return Optional.of(new Line(account.from(), reason, span(points), points));
+    }
+
+    /** @param only one account whosever books it is in; null for every account that counts */
+    private List<Known> accounts(Long userId, Long only) {
         Map<Long, Walk> walked = walks.walks(userId).stream()
             .collect(Collectors.toMap(Walk::accountId, Function.identity()));
-        List<Known> all = jdbc.query("""
+        return jdbc.query("""
             SELECT account_id, account_name, is_bank, known_from
-            FROM v_account_known_since WHERE user_id = ? AND counts
+            FROM v_account_known_since
+            WHERE user_id = ? AND CASE WHEN ?::bigint IS NULL THEN counts ELSE account_id = ? END
             ORDER BY account_name, account_id
             """,
             (rs, i) -> {
@@ -175,49 +281,74 @@ public class NetWorthHistoryService {
                 return new Known(rs.getLong("account_id"), rs.getString("account_name"), rs.getBoolean("is_bank"),
                     walk, walk != null ? walk.from() : rs.getObject("known_from", LocalDate.class));
             },
-            userId);
-        List<Known> known = all.stream().filter(k -> k.from() != null && !k.from().isAfter(today)).toList();
-        List<Known> banks = known.stream().filter(Known::bank).toList();
-        List<Known> goBack = known.stream().filter(Known::goesBack).toList();
-        LocalDate banksFrom = latest(banks);
-        LocalDate everythingFrom = latest(known);
-        LocalDate investmentsFrom = latest(goBack);
-
-        List<Day> days = everythingFrom == null ? List.of()
-            : onEachDay(userId, goBack, days(today, everythingFrom, banksFrom, investmentsFrom));
-        return new History(
-            line(banksFrom, startReason(banksFrom, banks, "bank account and card"),
-                points(days, banksFrom, Day::banks), "No bank account or card"),
-            line(everythingFrom, startReason(everythingFrom, known, "account"),
-                points(days, everythingFrom, Day::netWorth), "No account"),
-            walked.isEmpty() ? null : investments(investmentsFrom, goBack,
-                points(days, investmentsFrom, Day::investments)),
-            fillingIn(all),
-            investmentNotes(userId, all),
-            notes(userId, all, known, points(days, everythingFrom, Day::netWorth), today));
+            userId, only, only);
     }
 
-    private static List<Point> points(List<Day> days, LocalDate from, Function<Day, BigDecimal> amount) {
-        return from == null ? List.of() : days.stream().filter(d -> !d.asOf().isBefore(from))
-            .map(d -> new Point(d.asOf(), amount.apply(d))).toList();
+    private static List<Known> knownBy(LocalDate today, List<Known> accounts) {
+        return accounts.stream().filter(k -> k.from() != null && !k.from().isAfter(today)).toList();
     }
 
-    private List<Day> onEachDay(Long userId, List<Known> goBack, SortedSet<LocalDate> days) {
+    private KnownLine knownLine(LocalDate from, LocalDate everythingFrom, List<Known> known, Worths worths,
+                                SortedSet<LocalDate> days) {
+        if (from == null) {
+            return new KnownLine(null, "No account has anything on record yet.", null, List.of(), List.of(), null);
+        }
+        // A stable sort, so accounts that join on one day stay in the order of their names.
+        List<Known> inOrder = known.stream().sorted(Comparator.comparing(Known::from)).toList();
+        List<Joined> joined = inOrder.stream()
+            .map(k -> new Joined(k.accountId(), k.name(), k.from(), worths.of(k, k.from()))).toList();
+        List<Known> later = inOrder.stream().filter(k -> k.from().isAfter(from)).toList();
+        List<Known> first = inOrder.subList(0, inOrder.size() - later.size());
+        List<Point> points = worths.points(days, from, known);
+        String reason = "Starts on " + Dates.date(from) + ", the first day any account is known"
+            + (later.isEmpty() ? ", and every account is known from then on." : ", with " + names(first) + ".");
+        if (later.isEmpty()) {
+            return new KnownLine(from, reason, span(points), points, joined, null);
+        }
+        BigDecimal added = joined.stream().filter(j -> j.asOf().isAfter(from)).map(Joined::amount)
+            .reduce(BigDecimal.ZERO, BigDecimal::add);
+        BigDecimal rest = points.getLast().amount().subtract(points.getFirst().amount()).subtract(added);
+        String span = span(points) + " Accounts joining " + moved(added) + ", and everything else " + moved(rest) + ".";
+        String leavesOut = "Before " + Dates.date(everythingFrom) + " this leaves out: "
+            + later.stream().map(k -> k.name() + " (until " + Dates.date(k.from()) + ")").collect(Collectors.joining(", "))
+            + ". Nobody knows what an account held before its first record, so it joins on that day. The jump there is"
+            + " not money made or lost.";
+        return new KnownLine(from, reason, span, points, joined, leavesOut);
+    }
+
+    /** "added $5.00", "took off $5.00", "changed nothing". */
+    private static String moved(BigDecimal amount) {
+        BigDecimal cents = amount.setScale(2, RoundingMode.HALF_UP);
+        return cents.signum() == 0 ? "changed nothing"
+            : (cents.signum() > 0 ? "added " : "took off ") + String.format(Locale.US, "$%,.2f", cents.abs());
+    }
+
+    private Worths worths(Long userId, List<Known> known, SortedSet<LocalDate> days) {
         var accounts = new ArrayList<Long>();
         var on = new ArrayList<LocalDate>();
         var worth = new ArrayList<BigDecimal>();
-        for (Known k : goBack) {
+        for (Known k : known) {
+            if (!k.goesBack()) {
+                continue;
+            }
             for (LocalDate day : days.subSet(k.from(), k.walk().fileDay())) {
                 accounts.add(k.accountId());
                 on.add(day);
                 worth.add(k.walk().worthOn(day));
             }
         }
-        return jdbc.query(ON_EACH_DAY,
-            (rs, i) -> new Day(rs.getObject("day", LocalDate.class), rs.getBigDecimal("banks"),
-                rs.getBigDecimal("net_worth"), rs.getBigDecimal("investments")),
-            array(goBack.stream().map(Known::accountId).toList()), array(days), userId,
-            array(accounts), array(on), array(worth));
+        var byDay = new HashMap<LocalDate, Map<Long, BigDecimal>>();
+        days.forEach(day -> byDay.put(day, new HashMap<>()));
+        if (!days.isEmpty()) {
+            jdbc.query(ON_EACH_DAY,
+                rs -> {
+                    byDay.get(rs.getObject("day", LocalDate.class))
+                        .put(rs.getLong("account_id"), rs.getBigDecimal("worth"));
+                },
+                array(days), userId, array(known.stream().map(Known::accountId).toList()),
+                array(accounts), array(on), array(worth));
+        }
+        return new Worths(byDay);
     }
 
     private static String array(Collection<?> values) {

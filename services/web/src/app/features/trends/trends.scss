@@ -1,8 +1,3 @@
-// Two series, fixed: blue is money in, orange is money out. Both steps were checked for
-// colour-blind separation against this app's light and dark surfaces; orange on the light
-// surface is under 3:1, which is why the table of the same figures sits directly below. The two
-// colours are in styles.scss, because the net worth line on the dashboard uses the first.
-
 .pickers {
   display: flex;
   gap: 8px;
@@ -30,94 +25,6 @@
 
 .small {
   font: var(--mat-sys-body-small);
-}
-
-.chart {
-  margin: 0 0 16px;
-}
-
-// Right-to-left only so that a chart wider than a phone opens on the newest months, which is
-// where the bars are; left-to-right it opened on a year-old run of empty space. The auto margin
-// keeps a chart narrower than its card against the left edge all the same.
-.chart-scroll {
-  overflow-x: auto;
-  direction: rtl;
-
-  svg {
-    direction: ltr;
-    margin-right: auto;
-  }
-}
-
-// With room to spare the chart grows to use it instead of sitting in a corner of its card.
-@media (min-width: 900px) {
-  .chart-scroll svg {
-    width: 100%;
-    // The template caps it at 1.8 times: six months stretched to fill the card had headline-sized
-    // month names.
-    height: auto;
-  }
-}
-
-.axis-top {
-  margin-bottom: 2px;
-  color: var(--mat-sys-on-surface-variant);
-  font: var(--mat-sys-label-small);
-}
-
-.legend {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 16px;
-  margin-bottom: 8px;
-  font: var(--mat-sys-body-small);
-  color: var(--mat-sys-on-surface);
-}
-
-.swatch {
-  display: inline-block;
-  width: 10px;
-  height: 10px;
-  margin-right: 6px;
-  border-radius: 2px;
-
-  &.in {
-    background: var(--series-in);
-  }
-  &.out {
-    background: var(--series-out);
-  }
-}
-
-svg {
-  display: block;
-
-  .in {
-    fill: var(--series-in);
-  }
-  .out {
-    fill: var(--series-out);
-  }
-  .partial path {
-    opacity: 0.45;
-  }
-  path:hover {
-    opacity: 0.8;
-  }
-  .axis {
-    fill: var(--mat-sys-on-surface-variant);
-    font: var(--mat-sys-label-small);
-  }
-  .month {
-    text-anchor: middle;
-  }
-  .grid {
-    stroke: var(--mat-sys-outline-variant);
-    stroke-dasharray: 2 4;
-  }
-  .baseline {
-    stroke: var(--mat-sys-outline);
-  }
 }
 
 .one {

@@ -844,6 +844,8 @@ export interface Reminder {
   amount: number | null;
   active: boolean;
   lastDoneOn: string | null;
+  /** The day it comes back to the list, when it was put off. */
+  snoozedUntil: string | null;
 }
 
 export interface NewReminder {
@@ -876,9 +878,27 @@ export interface WorkedLine {
   points: { asOf: string; amount: number }[];
 }
 
+/** The day an account became known, and what it was worth then. A debt is below zero. */
+export interface JoinedAccount {
+  accountId: number;
+  name: string;
+  asOf: string;
+  amount: number;
+}
+
+/** Every account known on each day. One is left out before its first day, never taken as zero. */
+export interface KnownLine extends WorkedLine {
+  /** In the order they came in; those of the first day are what the line starts with. */
+  joined: JoinedAccount[];
+  /** Who the earlier part leaves out, and until when. Null when it leaves out nobody. */
+  leavesOut: string | null;
+}
+
 export interface WorkedHistory {
   banks: WorkedLine;
+  /** Only from the day every account is known; the same as `known` from then on. */
   netWorth: WorkedLine;
+  known: KnownLine;
   /** The investment accounts known before their first positions file. Null with no such file. */
   investments: WorkedLine | null;
   /** That past closing prices are still to come, and for which accounts. */
@@ -955,6 +975,10 @@ export interface CashflowReport {
   liquidCash: number;
   /** Weeks that cash covers the monthly rate; null without both. */
   runwayWeeks: number | null;
+  /** That cash on each day of the window as the expected charges come. Empty with no cash. */
+  forecast: { date: string; amount: number }[];
+  /** The first day it is at its lowest. */
+  lowest: { date: string; amount: number } | null;
   muted: { key: string; label: string | null }[];
 }
 

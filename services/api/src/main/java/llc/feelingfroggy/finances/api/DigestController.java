@@ -121,6 +121,12 @@ public class DigestController {
         return ReminderView.of(service.completeReminder(currentUser.id(), id));
     }
 
+    /** "Remind me tomorrow". The due date does not move. */
+    @PostMapping("/reminders/{id}/snooze")
+    public ReminderView snooze(@PathVariable Long id) {
+        return ReminderView.of(service.snoozeReminder(currentUser.id(), id));
+    }
+
     @DeleteMapping("/reminders/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void delete(@PathVariable Long id) {
@@ -148,10 +154,10 @@ public class DigestController {
     }
 
     public record ReminderView(Long id, String title, String notes, LocalDate dueOn, String cadence, int leadDays,
-                               BigDecimal amount, boolean active, LocalDate lastDoneOn) {
+                               BigDecimal amount, boolean active, LocalDate lastDoneOn, LocalDate snoozedUntil) {
         static ReminderView of(Reminder r) {
             return new ReminderView(r.getId(), r.getTitle(), r.getNotes(), r.getDueOn(), r.getCadence(),
-                r.getLeadDays(), r.getAmount(), r.isActive(), r.getLastDoneOn());
+                r.getLeadDays(), r.getAmount(), r.isActive(), r.getLastDoneOn(), r.getSnoozedUntil());
         }
     }
 }

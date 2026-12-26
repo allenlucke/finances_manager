@@ -32,20 +32,29 @@ public class SpendingController {
     /**
      * With no account named this speaks for the household, so books held for someone else are left
      * out and what they spent is said apart. One account asked for by id is that account, whole.
+     * One category, or what has none, narrows it as it narrows the ledger; of a split row only the
+     * part filed there counts.
      */
     @GetMapping
     public SpendingByCategory spending(@RequestParam(required = false) LocalDate from,
                                        @RequestParam(required = false) LocalDate to,
                                        @RequestParam(required = false) Long accountId,
+                                       @RequestParam(required = false) Long categoryId,
+                                       @RequestParam(defaultValue = "false") boolean uncategorized,
                                        @RequestParam(defaultValue = "") String q) {
         LocalDate start = from == null ? LocalDate.now(clock).withDayOfMonth(1) : from;
         LocalDate end = to == null ? LocalDate.now(clock) : to;
         String text = "%" + TransactionController.likeText(q) + "%";
-        var args = new ArrayList<Object>(List.of(currentUser.id(), start, end, text, text));
+        var args = new ArrayList<Object>(List.of(currentUser.id(), start, end, text, text, uncategorized));
         String where = """
             WHERE s.user_id = ? AND s.transaction_date BETWEEN ? AND ?
               AND (lower(s.description) LIKE ? ESCAPE '!' OR lower(s.note) LIKE ? ESCAPE '!')
+              AND (NOT ? OR s.category_id IS NULL)
             """;
+        if (categoryId != null) {
+            where += "  AND s.category_id = ?\n";
+            args.add(categoryId);
+        }
         String scope = " AND e.kind <> 'held'\n";
         if (accountId != null) {
             scope = " AND s.account_id = ?\n";

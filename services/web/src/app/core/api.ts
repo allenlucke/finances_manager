@@ -58,6 +58,7 @@ import {
   TargetProposal,
   Transaction,
   WorkedHistory,
+  WorkedLine,
   YearReview,
 } from './models';
 import { SymbolPrices } from './symbol-models';
@@ -69,6 +70,22 @@ import { StartStudy, StudyProgress, StudySummary, StudyUniverse } from './study-
  * Everything goes through the Java API — the browser never calls the Python AI service directly.
  * See docs/ARCHITECTURE.md.
  */
+/** What narrows the ledger, and the chart of it with it. */
+export interface LedgerFilter {
+  accountId?: number | null;
+  q?: string;
+  /** One category, or `none` for what has no category yet. */
+  category?: number | 'none' | null;
+}
+
+function narrowed(params: HttpParams, filter: LedgerFilter): HttpParams {
+  if (filter.accountId) params = params.set('accountId', filter.accountId);
+  if (filter.q) params = params.set('q', filter.q);
+  if (filter.category === 'none') params = params.set('uncategorized', true);
+  else if (filter.category) params = params.set('categoryId', filter.category);
+  return params;
+}
+
 @Injectable({ providedIn: 'root' })
 export class ApiClient {
   private readonly http = inject(HttpClient);
@@ -135,6 +152,11 @@ export class ApiClient {
   /** How its balance was reached, the balances and files on record for it, and its months. */
   accountHistory(id: number): Observable<AccountHistory> {
     return this.http.get<AccountHistory>(`${this.base}/accounts/${id}/history`);
+  }
+
+  /** What this one account was worth on past days, worked out as the net worth lines are. */
+  accountWorkedHistory(id: number): Observable<WorkedLine> {
+    return this.http.get<WorkedLine>(`${this.base}/accounts/${id}/worked-history`);
   }
 
   accountHoldings(id: number): Observable<Holding[]> {
@@ -230,27 +252,22 @@ export class ApiClient {
     to: string,
     page = 0,
     size = 50,
-    filter: { accountId?: number | null; q?: string } = {},
+    filter: LedgerFilter = {},
   ): Observable<Page<Transaction>> {
-    let params = new HttpParams()
-      .set('from', from)
-      .set('to', to)
-      .set('page', page)
-      .set('size', size);
-    if (filter.accountId) params = params.set('accountId', filter.accountId);
-    if (filter.q) params = params.set('q', filter.q);
+    const params = narrowed(
+      new HttpParams().set('from', from).set('to', to).set('page', page).set('size', size),
+      filter,
+    );
     return this.http.get<Page<Transaction>>(`${this.base}/transactions`, { params });
   }
 
-  /** Where the money went, for the same dates, account and search as `transactions`. */
+  /** Where the money went, for the same dates and filter as `transactions`. */
   spendingByCategory(
     from: string,
     to: string,
-    filter: { accountId?: number | null; q?: string } = {},
+    filter: LedgerFilter = {},
   ): Observable<SpendingByCategory> {
-    let params = new HttpParams().set('from', from).set('to', to);
-    if (filter.accountId) params = params.set('accountId', filter.accountId);
-    if (filter.q) params = params.set('q', filter.q);
+    const params = narrowed(new HttpParams().set('from', from).set('to', to), filter);
     return this.http.get<SpendingByCategory>(`${this.base}/reports/spending-by-category`, {
       params,
     });
@@ -646,6 +663,11 @@ export class ApiClient {
 
   completeReminder(id: number): Observable<Reminder> {
     return this.http.post<Reminder>(`${this.base}/reminders/${id}/done`, {});
+  }
+
+  /** Not again until tomorrow. The day it is due does not move. */
+  snoozeReminder(id: number): Observable<Reminder> {
+    return this.http.post<Reminder>(`${this.base}/reminders/${id}/snooze`, {});
   }
 
   deleteReminder(id: number): Observable<void> {

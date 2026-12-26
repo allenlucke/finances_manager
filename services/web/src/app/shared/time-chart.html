@@ -1,0 +1,115 @@
+<div class="plot" (pointerleave)="active.set(null)">
+  <svg
+    role="img"
+    tabindex="0"
+    [attr.aria-label]="label() + '. Use the arrow keys to read each day.'"
+    [attr.width]="width()"
+    [attr.height]="tall()"
+    [attr.viewBox]="'0 0 ' + width() + ' ' + tall()"
+    (pointermove)="point($event)"
+    (pointerdown)="point($event)"
+    (keydown)="key($event)"
+    (focus)="active() === null && active.set(points().length - 1)"
+    (blur)="active.set(null)"
+  >
+    @for (row of rows(); track row.y) {
+      <line
+        [attr.class]="row.zero ? 'baseline' : 'grid'"
+        [attr.x1]="left()"
+        [attr.x2]="width() - right"
+        [attr.y1]="row.y"
+        [attr.y2]="row.y"
+      />
+      <text class="dollars" [attr.x]="left() - 8" [attr.y]="row.y + 4">{{ row.label }}</text>
+    }
+    @for (day of days(); track day.day) {
+      <text class="day" [attr.x]="day.x" [attr.y]="tall() - 4" [attr.text-anchor]="day.anchor">
+        {{ day.label }}
+      </text>
+    }
+    <g [attr.class]="'tone-' + tone()">
+      @if (area(); as area) {
+        <polygon class="area" [attr.points]="area" />
+      }
+      @if (points().length > 1) {
+        @if (lighter(); as lighter) {
+          <polyline class="lighter" [attr.points]="lighter" />
+        }
+        @if (line(); as line) {
+          <polyline class="line" [attr.points]="line" />
+        }
+      }
+      @for (mark of placed(); track $index) {
+        <g class="mark">
+          @if (mark.lane !== null) {
+            <line
+              class="leader"
+              [attr.x1]="mark.x"
+              [attr.x2]="mark.x"
+              [attr.y1]="laneY(mark.lane) - 9"
+              [attr.y2]="markY(mark.asOf)"
+            />
+            <text
+              class="mark-name"
+              [attr.x]="mark.x + (mark.anchor === 'start' ? 5 : -5)"
+              [attr.y]="laneY(mark.lane)"
+              [attr.text-anchor]="mark.anchor"
+            >
+              {{ mark.label }}
+            </text>
+          }
+          <circle class="ring" r="4" [attr.cx]="mark.x" [attr.cy]="markY(mark.asOf)" />
+        </g>
+      }
+      @if (pointed(); as p) {
+        <line
+          class="cross"
+          [attr.x1]="p.x"
+          [attr.x2]="p.x"
+          [attr.y1]="top()"
+          [attr.y2]="bottom()"
+        />
+        <circle class="dot" r="5" [attr.cx]="p.x" [attr.cy]="p.y" />
+      } @else if (dots().at(-1); as last) {
+        <circle class="dot" r="4" [attr.cx]="last.x" [attr.cy]="last.y" />
+      }
+    </g>
+  </svg>
+  @if (pointed(); as p) {
+    <div class="tip" aria-hidden="true" [style.--x]="p.x + 'px'" [style.top.px]="tall() + 4">
+      <strong>{{ money(p.amount) }}</strong>
+      <span>{{ valueName() }}, {{ shortDate(p.asOf) }}</span>
+      @for (line of p.details; track line) {
+        <span>{{ line }}</span>
+      }
+    </div>
+  }
+  <span class="visually-hidden" aria-live="polite">
+    @if (pointed(); as p) {
+      {{ shortDate(p.asOf) }}: {{ money(p.amount) }}. {{ p.details.join(' ') }}
+    }
+  </span>
+</div>
+@if (table()) {
+  <details class="figures">
+    <summary>Show the figures</summary>
+    <div class="rows" tabindex="0" role="group" [attr.aria-label]="label() + ', the figures'">
+      <table>
+        <thead>
+          <tr>
+            <th scope="col">Day</th>
+            <th scope="col" class="amount">{{ valueName() }}</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (p of newestFirst(); track p.asOf) {
+            <tr>
+              <th scope="row">{{ shortDate(p.asOf) }}</th>
+              <td class="amount">{{ money(p.amount) }}</td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  </details>
+}

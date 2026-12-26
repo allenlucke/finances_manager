@@ -95,26 +95,33 @@ describe('TrendsComponent', () => {
     expect(body).not.toContain('Nothing is on record');
   });
 
-  it('draws a pair of bars for each month with money in it, each with its figure as a title', () => {
+  const chart = () => (fixture.nativeElement as HTMLElement).querySelector('figure.chart');
+  const read = (key: string) => {
+    chart()!
+      .querySelector('.chart-scroll svg')!
+      .dispatchEvent(new KeyboardEvent('keydown', { key }));
+    fixture.detectChanges();
+    return chart()!.querySelector('.tip')?.textContent?.replace(/\s+/g, ' ').trim();
+  };
+
+  it('draws what came in, went out and was kept for each month, and says each figure', () => {
     backend.expectOne('/api/v1/entities').flush(entities);
     expectReport().flush(report);
     fixture.detectChanges();
 
-    const svg = (fixture.nativeElement as HTMLElement).querySelector(
-      'figure.chart svg',
-    ) as SVGElement;
-    expect(svg.querySelectorAll('path.in')).toHaveLength(2);
-    expect(svg.querySelectorAll('path.out')).toHaveLength(3);
-    expect(svg.querySelectorAll('g.partial path')).toHaveLength(1);
-    const titles = [...svg.querySelectorAll('path title')].map((t) => t.textContent);
-    expect(titles.some((t) => t?.includes('$2,150.00 went out'))).toBe(true);
-    expect(titles.some((t) => t?.includes('$80.00 went out so far'))).toBe(true);
-    // The tallest bar reaches the line at the top, and the line's figure is not in what scrolls.
-    const chart = svg.closest('figure')!;
-    expect(chart.querySelector('.axis-top')?.textContent).toBe('$4,000');
-    expect(chart.querySelector('.chart-scroll')?.contains(svg)).toBe(true);
-    expect(chart.querySelector('.chart-scroll .axis-top')).toBeNull();
-    expect(svg.querySelectorAll('text:not(.month)')).toHaveLength(0);
+    // Nothing came in in December, so there is no bar for it; it went below the line.
+    expect(chart()!.querySelectorAll('path.tone-in')).toHaveLength(2);
+    expect(chart()!.querySelectorAll('path.tone-out')).toHaveLength(3);
+    expect(chart()!.querySelectorAll('path.tone-kept')).toHaveLength(3);
+    expect(chart()!.querySelectorAll('g.partial path')).toHaveLength(2);
+    expect(read('Home')).toBe('October 2026$4,000.00Came in$2,100.00Went out$1,900.00Kept');
+    expect(read('ArrowRight')).toBe('November 2026$4,000.00Came in$2,150.00Went out$1,850.00Kept');
+    expect(read('End')).toBe('December 2026 so far$0.00Came in$80.00Went out-$80.00Kept');
+    expect(chart()!.querySelector('.legend')?.textContent).toContain('Fainter: the month so far');
+    // The dollars are not in what scrolls, so they stay while the months move.
+    const dollars = [...chart()!.querySelectorAll('text.dollars')].map((t) => t.textContent);
+    expect(dollars).toEqual(['$0', '$2,000', '$4,000']);
+    expect(chart()!.querySelectorAll('.chart-scroll text:not(.month)')).toHaveLength(0);
   });
 
   it('leaves out the months before the first record and says so, instead of showing them as $0.00', () => {
@@ -140,7 +147,9 @@ describe('TrendsComponent', () => {
     expect(text()).not.toContain('August 2026');
     // The average is over months somebody knows about: (600 + 650) / 2, never / 4.
     expect(text()).toContain('Groceries averages $625.00 a month');
-    const svg = (fixture.nativeElement as HTMLElement).querySelector('figure.chart svg')!;
+    const svg = (fixture.nativeElement as HTMLElement).querySelector(
+      'figure.chart .chart-scroll svg',
+    )!;
     expect(svg.querySelectorAll('text.month')).toHaveLength(3);
   });
 
@@ -185,6 +194,10 @@ describe('TrendsComponent', () => {
     expect(text()).toContain('Groceries averages $625.00 a month');
     expect(text()).toContain('$650.00');
     expect(text()).toContain('Spent');
+    // And drawn, in the colour of money out, with the month under way fainter.
+    const one = (fixture.nativeElement as HTMLElement).querySelector('.one figure.chart')!;
+    expect(one.querySelectorAll('path.tone-out')).toHaveLength(3);
+    expect(one.querySelectorAll('g.partial path')).toHaveLength(1);
   });
 
   it('asks again for another span or set of books, and drops a category the answer lacks', () => {
@@ -259,7 +272,9 @@ describe('TrendsComponent', () => {
     all.flush({ ...report, months, categories: [] });
     fixture.detectChanges();
 
-    const svg = (fixture.nativeElement as HTMLElement).querySelector('figure.chart svg')!;
+    const svg = (fixture.nativeElement as HTMLElement).querySelector(
+      'figure.chart .chart-scroll svg',
+    )!;
     const labels = [...svg.querySelectorAll('text.month')].map((t) => t.textContent);
     expect(labels.filter(Boolean)).toEqual([
       'Oct',

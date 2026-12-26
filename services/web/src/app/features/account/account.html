@@ -58,6 +58,29 @@
       </mat-card-content>
     </mat-card>
 
+    <mat-card class="over-time">
+      <mat-card-header>
+        <mat-card-title><h2 class="card-title">Balance over time</h2></mat-card-title>
+      </mat-card-header>
+      <mat-card-content>
+        @if (worked.loading()) {
+          <mat-progress-bar
+            mode="indeterminate"
+            aria-label="Loading the balance over time"
+          ></mat-progress-bar>
+        }
+        @if (worked.error()) {
+          <p class="state-error-inline" role="alert">{{ worked.error() }}</p>
+        } @else if (worked.value(); as line) {
+          @if (line.points.length) {
+            <app-time-chart [label]="a.name + ' over time'" [points]="line.points" />
+            <p class="muted small">{{ line.span }}</p>
+          }
+          <p class="muted small">{{ line.startReason }}</p>
+        }
+      </mat-card-content>
+    </mat-card>
+
     <div class="columns">
       <div class="stack">
         @if (invests()) {
@@ -83,6 +106,12 @@
                   <a routerLink="/import">Import one</a> to see what it holds.
                 </p>
               } @else if (holdings.value(); as list) {
+                <app-category-bars
+                  [label]="'What ' + a.name + ' holds, by value'"
+                  [bars]="allocation()"
+                  tone="in"
+                  [table]="false"
+                />
                 <app-holdings-table [rows]="list" />
               }
             </mat-card-content>
@@ -114,7 +143,12 @@
                 [state]="spending"
                 [label]="spendingLabel()"
                 empty="Nothing was spent from this account in that time."
+                [pickable]="true"
+                (picked)="pick($event)"
               />
+              @if (spending.value()?.categories?.length) {
+                <p class="muted small">Pick a category to list only its transactions.</p>
+              }
             </mat-card-content>
           </mat-card>
         }
@@ -124,11 +158,24 @@
             <mat-card-title><h2 class="card-title">Recent transactions</h2></mat-card-title>
           </mat-card-header>
           <mat-card-content>
+            @if (picked(); as only) {
+              <p class="only" role="status">
+                Only {{ only.name }}, {{ shortDate(spendingRange().from) }} to
+                {{ shortDate(spendingRange().to) }}.
+                <button mat-button type="button" (click)="pick(null)">Show all</button>
+              </p>
+            }
             @if (recent.error()) {
               <p class="state-error-inline" role="alert">{{ recent.error() }}</p>
             } @else if (recent.value(); as page) {
               @if (rows().length === 0) {
-                <p class="muted">No transactions are on record for this account.</p>
+                <p class="muted">
+                  {{
+                    picked()
+                      ? 'Nothing in this category in that time.'
+                      : 'No transactions are on record for this account.'
+                  }}
+                </p>
               } @else {
                 <div class="table-scroll">
                   <table mat-table class="phone-list" [dataSource]="rows()">
@@ -172,7 +219,9 @@
                     </span>
                   }
                   <a routerLink="/transactions" [queryParams]="ledgerQuery()">
-                    See this account in Transactions</a
+                    {{
+                      picked() ? 'See these in Transactions' : 'See this account in Transactions'
+                    }}</a
                   >
                 </p>
               }

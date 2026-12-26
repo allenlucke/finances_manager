@@ -72,6 +72,7 @@ public class TransactionController {
             @RequestParam(required = false) LocalDate to,
             @RequestParam(required = false) Long accountId,
             @RequestParam(required = false) Long categoryId,
+            @RequestParam(defaultValue = "false") boolean uncategorized,
             @RequestParam(defaultValue = "") String q,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "50") int size) {
@@ -81,7 +82,8 @@ public class TransactionController {
         LocalDate end = to == null ? LocalDate.now(clock) : to;
 
         return transactions
-            .findInRange(currentUser.id(), start, end, accountId, categoryId, likeText(q), PageRequest.of(page, Math.min(size, 200)))
+            .findInRange(currentUser.id(), start, end, accountId, categoryId, uncategorized, likeText(q),
+                PageRequest.of(page, Math.min(size, 200)))
             .map(TransactionView::of);
     }
 

@@ -991,9 +991,17 @@ def complete_reminder(reminder_id: int) -> Any:
     return _guard(lambda: client().post(f"/api/v1/reminders/{reminder_id}/done", {}))
 
 
+@mcp.tool(annotations=WRITES)
+def snooze_reminder(reminder_id: int) -> Any:
+    """Put a reminder off until tomorrow: it leaves the needs-a-look list for the rest of today.
+    The day it is due does not move, so tomorrow it is as overdue as it is. ``snoozedUntil`` is
+    the day it comes back. A finished reminder is refused."""
+    return _guard(lambda: client().post(f"/api/v1/reminders/{reminder_id}/snooze", {}))
+
+
 @mcp.tool(annotations=REMOVES)
 def delete_reminder(reminder_id: int) -> Any:
-    """Remove a reminder entirely. To stop being nagged for now, complete it instead."""
+    """Remove a reminder entirely. To stop being nagged for now, snooze it instead."""
     return _guard(lambda: client().delete(f"/api/v1/reminders/{reminder_id}"))
 
 
@@ -1010,10 +1018,12 @@ def recurring_charges(days: int = 30) -> Any:
     it stopped, and is in no forecast) or ended as expected (the person said it would stop, see
     ``end_recurring``; ``ending`` has what they said and how many are left). Also what is
     expected in the next ``days`` with totals in and out; the monthly rate of what recurs, the
-    liquid cash on hand and the runway in weeks; anomalies (possible double charges, amounts far
-    from usual; ``hidden`` on one the person has already answered); and the series the person has
-    muted. Nothing is declared by hand; transfers are left out, and so are books held for someone
-    else."""
+    liquid cash on hand and the runway in weeks; ``forecast``, that cash on each day of the window
+    as the expected charges come, and ``lowest``, the first day it is at its lowest (both without
+    one-off spending, so not a promise; empty and null with no cash); anomalies (possible double
+    charges, amounts far from usual; ``hidden`` on one the person has already answered); and the
+    series the person has muted. Nothing is declared by hand; transfers are left out, and so are
+    books held for someone else."""
     return _guard(lambda: client().get("/api/v1/cashflow", days=days))
 
 
@@ -1134,13 +1144,19 @@ def remove_security_name_match(match_id: int) -> Any:
 def net_worth_worked_history() -> Any:
     """What was owned on past days, worked out from the ledger as far back as it honestly goes.
 
-    Three lines: ``banks`` (bank accounts and cards), ``netWorth`` (every account) and
+    Four lines: ``banks`` (bank accounts and cards), ``netWorth`` (only from the day every account
+    is known), ``known`` (every account from its own first day, so it goes back further) and
     ``investments`` (the investment accounts known before their first positions file; null when no
     account has one). ``investments`` is NOT all investments: ``investmentNotes`` names every
     account it leaves out and why, so say that when quoting it. A name
     waiting to be matched is one for ``unmatched_security_names``. Each line has its ``points``
     (month ends, then every day for the last 90 days), the day it starts on, ``startReason`` saying
     why it starts there and which account's data starts last, and ``span``.
+
+    ``known`` jumps on the day an account joins, and that is not money made or lost: ``joined`` has
+    each account, its day and the amount it joined with (a debt is below zero), and ``leavesOut``
+    says who is missing before then. Never quote a rise in ``known`` without taking the joins off;
+    its ``span`` has them told apart. From the day every account is in, it is ``netWorth``.
 
     KNOWN: a bank or card balance on any day since its first row or balance, from the nearest
     checkpoint and the transactions between. An investment account from its first positions file,
@@ -1151,7 +1167,7 @@ def net_worth_worked_history() -> Any:
     NOT KNOWN: anything before a line starts. That is missing data, not zero; never say the
     household had nothing then, and never estimate it. Prices between positions files are not used.
 
-    Books held for someone else are in neither line. ``notes`` says what else is left out."""
+    Books held for someone else are in none of the lines. ``notes`` says what else is left out."""
     return _guard(lambda: client().get("/api/v1/reports/net-worth/worked-history"))
 
 

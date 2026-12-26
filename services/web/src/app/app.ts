@@ -9,6 +9,7 @@ import { MatProgressBarModule } from '@angular/material/progress-bar';
 import { MatToolbarModule } from '@angular/material/toolbar';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { Auth } from './core/auth';
+import { DueReminders } from './features/reminders/due-reminders';
 
 /**
  * Application shell: the toolbar and navigation that persist across routes.
@@ -70,6 +71,8 @@ export class App {
   protected readonly showChrome = computed(() => this.auth.state() === 'signed-in');
 
   constructor() {
+    // Asked for so that it exists: it watches for a day with something due.
+    inject(DueReminders);
     this.auth.bootstrap();
   }
 

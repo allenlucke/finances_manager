@@ -1,0 +1,245 @@
+import { Component, computed, input, signal } from '@angular/core';
+import { money, shortDate } from '../core/money';
+import { Tone, axisLabels, dateTicks, daysBetween, hostWidth, scale, stepTo } from './chart-scale';
+
+export interface TimePoint {
+  asOf: string;
+  amount: number;
+}
+
+/** Something to point at on one day, named beside a line down to it. */
+export interface TimeMarker {
+  asOf: string;
+  label: string;
+  /** How much it matters: when there is no room for every name, the largest are named. */
+  weight: number;
+}
+
+/** A mark, and the row its name is in above the plot; null when there was no room for the name. */
+interface Placed extends TimeMarker {
+  x: number;
+  lane: number | null;
+  anchor: 'start' | 'end';
+}
+
+/** Room for a name: a row, the line down from it at `x`, and the side of that line it is on. */
+interface Spot {
+  lane: number;
+  x: number;
+  from: number;
+  to: number;
+  anchor: 'start' | 'end';
+}
+
+const RIGHT = 14;
+const LANE = 16;
+const LANES = 3;
+const CHAR = 6;
+
+/**
+ * Money over days: one line on a dollar axis, with the day under the pointer or the arrow keys
+ * named with its figure, and a table of the same figures.
+ *
+ * <p>Points are placed by date, not by position. The stretch before `solidFrom` is drawn lighter
+ * and dashed: it is a line of something less complete, and the screen says what in words.
+ */
+@Component({
+  selector: 'app-time-chart',
+  templateUrl: './time-chart.html',
+  styleUrl: './time-chart.scss',
+})
+export class TimeChartComponent {
+  /** What is drawn, for the drawing's accessible name. */
+  readonly label = input.required<string>();
+  readonly points = input.required<TimePoint[]>();
+  /** What the figure is, in the tooltip and at the head of the table's column. */
+  readonly valueName = input('Balance');
+  readonly tone = input<Tone>('in');
+  readonly height = input(200);
+  readonly solidFrom = input<string | null>(null);
+  readonly markers = input<TimeMarker[]>([]);
+  /** The ends of the time axis, where it is shared with another chart. */
+  readonly from = input<string | null>(null);
+  readonly to = input<string | null>(null);
+  /** More to say of a day, a sentence a line. */
+  readonly details = input<(asOf: string) => string[]>(() => []);
+  /** Off where the screen has a table of the same figures already. */
+  readonly table = input(true);
+
+  protected readonly width = hostWidth();
+  protected readonly active = signal<number | null>(null);
+  protected readonly money = money;
+  protected readonly shortDate = shortDate;
+  protected readonly right = RIGHT;
+
+  private readonly axis = computed(() =>
+    scale(
+      this.points().map((p) => p.amount),
+      false,
+    ),
+  );
+  private readonly labels = computed(() => axisLabels(this.axis().ticks));
+  protected readonly left = computed(
+    () => Math.max(...this.labels().map((l) => l.length)) * (CHAR + 0.5) + 10,
+  );
+  private readonly begins = computed(() => this.from() ?? this.points()[0].asOf);
+  private readonly ends = computed(() => this.to() ?? this.points().at(-1)!.asOf);
+
+  protected readonly placed = computed<Placed[]>(() => this.place());
+  protected readonly top = computed(() => {
+    const lanes = this.placed().map((m) => (m.lane === null ? 0 : m.lane + 1));
+    return 8 + Math.max(0, ...lanes) * LANE;
+  });
+  protected readonly bottom = computed(() => this.top() + this.height() - 30);
+  protected readonly tall = computed(() => this.bottom() + 22);
+
+  protected readonly rows = computed(() =>
+    this.axis().ticks.map((tick, i) => ({
+      y: this.y(tick),
+      label: this.labels()[i],
+      zero: tick === 0,
+    })),
+  );
+  protected readonly days = computed(() => {
+    const room = this.width() - this.left() - RIGHT;
+    const most = Math.max(2, Math.floor(room / 56));
+    return dateTicks(this.begins(), this.ends(), most)
+      .map((t) => ({ ...t, x: this.x(t.day) }))
+      .map((t) => {
+        const half = (t.label.length * CHAR) / 2;
+        const anchor =
+          t.x + half > this.width() ? 'end' : t.x - half < this.left() - 8 ? 'start' : 'middle';
+        return { ...t, anchor };
+      });
+  });
+
+  protected readonly dots = computed(() =>
+    this.points().map((p) => ({ ...p, x: this.x(p.asOf), y: this.y(p.amount) })),
+  );
+  private readonly solid = computed(() => {
+    const from = this.solidFrom();
+    return from === null ? 0 : this.points().findIndex((p) => p.asOf >= from);
+  });
+  /** The complete part, and the lighter part that runs up to its first point. */
+  protected readonly line = computed(() => {
+    const at = this.solid();
+    return at < 0 ? '' : path(this.dots().slice(at));
+  });
+  protected readonly lighter = computed(() => {
+    const at = this.solid();
+    return at === 0 ? '' : path(at < 0 ? this.dots() : this.dots().slice(0, at + 1));
+  });
+  /** Filled only down to a zero that is on the axis: a fill to anywhere else overstates it. */
+  protected readonly area = computed(() => {
+    const { low, high } = this.axis();
+    const dots = this.dots();
+    if (low > 0 || high < 0 || dots.length < 2) return '';
+    const zero = this.y(0);
+    return `${dots[0].x},${zero} ${path(dots)} ${dots.at(-1)!.x},${zero}`;
+  });
+
+  protected readonly pointed = computed(() => {
+    const at = this.active();
+    const dot = at === null ? undefined : this.dots()[at];
+    return dot ? { ...dot, details: this.details()(dot.asOf) } : null;
+  });
+  protected readonly newestFirst = computed(() => [...this.points()].reverse());
+
+  protected point(event: PointerEvent): void {
+    const box = (event.currentTarget as Element).getBoundingClientRect();
+    const x = event.clientX - box.left;
+    let nearest = 0;
+    this.dots().forEach((dot, i) => {
+      if (Math.abs(dot.x - x) < Math.abs(this.dots()[nearest].x - x)) nearest = i;
+    });
+    this.active.set(nearest);
+  }
+
+  protected key(event: KeyboardEvent): void {
+    if (event.key === 'Escape') {
+      this.active.set(null);
+      return;
+    }
+    const to = stepTo(event.key, this.active(), this.points().length);
+    if (to !== null) {
+      event.preventDefault();
+      this.active.set(to);
+    }
+  }
+
+  private x(day: string): number {
+    const room = this.width() - this.left() - RIGHT;
+    const days = daysBetween(this.begins(), this.ends());
+    return round(
+      days === 0
+        ? this.left() + room
+        : this.left() + (daysBetween(this.begins(), day) / days) * room,
+    );
+  }
+
+  private y(amount: number): number {
+    const { low, high } = this.axis();
+    return round(this.bottom() - ((amount - low) / (high - low)) * (this.bottom() - this.top()));
+  }
+
+  /**
+   * Names the marks there is room for, the largest first, in up to three rows: never over another
+   * name, never across the line down from one, never off the drawing. Filled from the top row and
+   * from the bottom one, whichever names more. The rest are rings alone, and their day says who.
+   */
+  private place(): Placed[] {
+    const shown = this.markers()
+      .filter((m) => m.asOf >= this.begins() && m.asOf <= this.ends())
+      .map((m) => ({ ...m, x: this.x(m.asOf) }));
+    const down = Array.from({ length: LANES }, (_, lane) => lane);
+    const [first, second] = [down, [...down].reverse()].map((lanes) => this.fit(shown, lanes));
+    const best = second.size > first.size ? second : first;
+    const top = Math.min(...[...best.values()].map((spot) => spot.lane));
+    return shown.map((m) => {
+      const spot = best.get(m.asOf);
+      return { ...m, lane: spot ? spot.lane - top : null, anchor: spot?.anchor ?? 'start' };
+    });
+  }
+
+  private fit(marks: (TimeMarker & { x: number })[], lanes: number[]): Map<string, Spot> {
+    const taken = new Map<string, Spot>();
+    for (const { asOf, x, label } of [...marks].sort((a, b) => b.weight - a.weight)) {
+      const long = label.length * CHAR + 8;
+      const spot = lanes
+        .flatMap((lane): Spot[] => [
+          { lane, x, from: x, to: x + long, anchor: 'start' },
+          { lane, x, from: x - long, to: x, anchor: 'end' },
+        ])
+        .find(
+          (s) =>
+            s.from >= 0 && s.to <= this.width() && [...taken.values()].every((t) => clear(s, t)),
+        );
+      if (spot) taken.set(asOf, spot);
+    }
+    return taken;
+  }
+
+  /** Where on the line a mark sits: the point of its day, or the first one after it. */
+  protected markY(asOf: string): number {
+    return (this.dots().find((d) => d.asOf >= asOf) ?? this.dots().at(-1)!).y;
+  }
+
+  protected laneY(lane: number): number {
+    return 12 + lane * LANE;
+  }
+}
+
+/** Two names do not touch, and the line down from the higher one misses the lower. */
+function clear(a: Spot, b: Spot): boolean {
+  if (a.lane === b.lane) return a.to < b.from || a.from > b.to;
+  const [higher, lower] = a.lane < b.lane ? [a, b] : [b, a];
+  return higher.x < lower.from - 2 || higher.x > lower.to + 2;
+}
+
+function round(n: number): number {
+  return Math.round(n * 100) / 100;
+}
+
+function path(dots: { x: number; y: number }[]): string {
+  return dots.map((d) => `${d.x},${d.y}`).join(' ');
+}

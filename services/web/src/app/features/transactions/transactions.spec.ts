@@ -134,7 +134,10 @@ describe('TransactionsComponent', () => {
     expect(text()).toContain('Add a transaction above, or bring in a statement');
     expect(text()).not.toContain('clear the search');
 
-    component['filter'].setValue({ accountId: null, q: 'coffee' }, { emitEvent: false });
+    component['filter'].setValue(
+      { accountId: null, q: 'coffee', category: null },
+      { emitEvent: false },
+    );
     component['reload']();
     backend
       .expectOne((r) => r.url.startsWith('/api/v1/transactions'))
@@ -142,6 +145,14 @@ describe('TransactionsComponent', () => {
     fixture.detectChanges();
     expect(text()).toContain('Try every account, or clear the search.');
     expect(text()).not.toContain('bring in a statement');
+
+    component['filter'].patchValue({ q: '', category: 4 }, { emitEvent: false });
+    component['reload']();
+    const one = backend.expectOne((r) => r.url.startsWith('/api/v1/transactions'));
+    expect(one.request.params.get('categoryId')).toBe('4');
+    one.flush({ content: [], totalElements: 0, totalPages: 0, number: 0, size: 200 });
+    fixture.detectChanges();
+    expect(text()).toContain('Try every account and every category, or clear the search.');
   });
 
   it('says so when the sets of books could not be loaded', () => {

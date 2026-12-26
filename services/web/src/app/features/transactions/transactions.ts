@@ -81,6 +81,7 @@ export class TransactionsComponent {
   protected readonly filter = this.forms.nonNullable.group({
     accountId: [null as number | null],
     q: [''],
+    category: [null as number | 'none' | null],
   });
   protected readonly accountList = computed(() => this.accounts.value() ?? []);
   protected readonly categoryList = computed(() => this.categories.value() ?? []);
@@ -217,6 +218,13 @@ export class TransactionsComponent {
     if (Number.isInteger(accountId) && accountId > 0) {
       this.filter.patchValue({ accountId }, { emitEvent: false });
     }
+    // The dashboard's spending and a slice on an account's page link here for one category.
+    const categoryId = Number(params.get('categoryId'));
+    if (params.get('uncategorized') === 'true') {
+      this.filter.patchValue({ category: 'none' }, { emitEvent: false });
+    } else if (Number.isInteger(categoryId) && categoryId > 0) {
+      this.filter.patchValue({ category: categoryId }, { emitEvent: false });
+    }
 
     // Debounced: a datepicker fires once per keystroke while typing a date, and each of those
     // used to be a request. Nothing inside reload() throws, which matters — an exception inside
@@ -263,10 +271,14 @@ export class TransactionsComponent {
     }
   }
 
-  /** One account or a search is on: an empty list then says nothing about the ledger. */
+  /** One account, a category or a search is on: an empty list then says nothing about the ledger. */
   protected narrowed(): boolean {
-    const { accountId, q } = this.filter.getRawValue();
-    return accountId !== null || q.trim() !== '';
+    const { accountId, q, category } = this.filter.getRawValue();
+    return accountId !== null || category !== null || q.trim() !== '';
+  }
+
+  protected pickCategory(category: number | 'none' | null): void {
+    this.filter.patchValue({ category });
   }
 
   protected toggleDeleted(): void {

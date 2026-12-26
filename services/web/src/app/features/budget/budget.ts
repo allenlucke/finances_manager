@@ -18,6 +18,7 @@ import { counted } from '../../core/words';
 import { LoadState } from '../../core/load-state';
 import { amountClass, isoDate, money, monthLabel, shortDate } from '../../core/money';
 import { Category, CategoryKind, LedgerEntity, SpendRow, Target } from '../../core/models';
+import { CategoryBar, CategoryBarsComponent } from '../../shared/category-bars';
 import { StartBudgetComponent } from './start-budget';
 
 /**
@@ -42,6 +43,7 @@ import { StartBudgetComponent } from './start-budget';
     MatProgressBarModule,
     MatTooltipModule,
     StartBudgetComponent,
+    CategoryBarsComponent,
   ],
   templateUrl: './budget.html',
   styleUrl: './budget.scss',
@@ -169,6 +171,19 @@ export class BudgetComponent {
 
   protected readonly monthSpend = computed(() =>
     this.recentSpend().filter((row) => row.month === this.shownMonth()),
+  );
+
+  /** The month's spending, most first, each against its target where it has one. */
+  protected readonly monthBars = computed<CategoryBar[]>(() =>
+    [...this.monthSpend()]
+      .sort((a, b) => b.netAmount - a.netAmount)
+      .map((row) => ({
+        key: `${row.categoryId}-${row.ledgerEntityId}`,
+        name: row.categoryName,
+        note: this.otherBooks(row.ledgerEntityId),
+        amount: row.netAmount,
+        target: row.targetAmount,
+      })),
   );
 
   protected readonly monthIncome = computed(() =>

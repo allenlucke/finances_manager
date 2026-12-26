@@ -122,6 +122,9 @@
                 }
                 <div class="muted small" [class]="dueClass(r)">
                   {{ when(r) }} ({{ shortDate(r.dueOn) }}) · {{ cadenceLabel(r.cadence) }}
+                  @if (isPutOff(r)) {
+                    · reminding you again {{ shortDate(r.snoozedUntil) }}
+                  }
                 </div>
               </div>
               <button

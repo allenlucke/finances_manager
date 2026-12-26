@@ -1,39 +1,38 @@
-import { Component, computed, input } from '@angular/core';
-import { money, shortDate } from '../../core/money';
-import { WorkedHistory, WorkedLine } from '../../core/models';
+import { Component, computed, input, signal } from '@angular/core';
+import { MatButtonToggleModule } from '@angular/material/button-toggle';
+import { money, shortDate, sumMoney } from '../../core/money';
+import { JoinedAccount, WorkedHistory, WorkedLine } from '../../core/models';
+import { counted } from '../../core/words';
+import { addDays, daysBetween, roughMoney } from '../../shared/chart-scale';
+import { TimeChartComponent, TimeMarker } from '../../shared/time-chart';
 
-/** One line as it is drawn: a panel of its own, on the time axis they share. */
+/** One of the two smaller lines: a chart of its own, on the time axis they all share. */
 interface Panel {
   key: string;
   name: string;
   line: WorkedLine;
-  /** Said under this panel only. */
+  /** Said under this one only. */
   notes: string[];
-  /** Null when nothing in the line is on record, and then the sentence stands alone. */
-  points: string | null;
-  high: number;
-  low: number;
-  flat: boolean;
-  /** One strip a point, so hovering anywhere over the drawing names the nearest day. */
-  strips: { x: number; width: number; title: string }[];
 }
 
-/** Whole days from one ISO date to another. UTC, so a clock change is never a day short. */
-function daysBetween(from: string, to: string): number {
-  return Math.round((Date.parse(to) - Date.parse(from)) / 86_400_000);
-}
+/** The most accounts named one by one in a tooltip, and listed without being asked for. */
+const NAMED = 4;
 
 /**
- * Net worth, and the bank accounts and cards, on past days: worked out by the server from the
- * ledger, with the sentences that say from when and why.
+ * Net worth on past days, worked out by the server from the ledger, with the sentences that say
+ * from when and why.
  *
- * <p>A panel each and not lines in one: investments can be many times what is in the bank, and on
- * one scale the bank line would lie flat along the bottom. They share the time axis, so a line that
- * starts later is seen to start later, and each has its own high and low in words. Investments are
- * a panel of their own because they can go back years further than the line for everything does.
+ * <p>The main line is what is known: every account from its own first day. Before the day the last
+ * of them starts it is drawn lighter and dashed, says who is missing, and marks each day one joins
+ * with its name and what it brought, because a jump that is an account joining is not money made.
+ *
+ * <p>The bank accounts and the investments have a chart each and are not lines in the first:
+ * investments can be many times what is in the bank, and on one scale the bank line would lie flat
+ * along the bottom. All of them share the time axis, so a line that starts later is seen to.
  */
 @Component({
   selector: 'app-net-worth-history',
+  imports: [MatButtonToggleModule, TimeChartComponent],
   templateUrl: './net-worth-history.html',
   styleUrl: './net-worth-history.scss',
 })
@@ -42,29 +41,105 @@ export class NetWorthHistoryComponent {
 
   protected readonly money = money;
   protected readonly shortDate = shortDate;
+  /** How many days back to show, or null for all of it. */
+  protected readonly range = signal<number | null>(null);
 
-  /** First and last day of the axis, over every line; null when none has a point. */
-  protected readonly axis = computed(() => {
-    const { banks, netWorth, investments } = this.history();
-    const days = [...banks.points, ...netWorth.points, ...(investments?.points ?? [])]
+  /** First and last day over every line; null when none has a point. */
+  private readonly whole = computed(() => {
+    const { banks, netWorth, known, investments } = this.history();
+    const days = [banks, netWorth, known, investments]
+      .flatMap((line) => line?.points ?? [])
       .map((p) => p.asOf)
       .sort();
     return days.length === 0 ? null : { from: days[0], to: days[days.length - 1] };
   });
+  /** Only the stretches shorter than what there is: a button that changes nothing is a riddle. */
+  protected readonly ranges = computed(() => {
+    const whole = this.whole();
+    const long = whole ? daysBetween(whole.from, whole.to) : 0;
+    const shorter = [
+      { days: 91, name: '3 months' },
+      { days: 365, name: '1 year' },
+    ].filter((r) => r.days < long);
+    return shorter.length ? [...shorter, { days: null, name: 'All' }] : [];
+  });
+  protected readonly axis = computed(() => {
+    const whole = this.whole();
+    const range = this.range();
+    if (!whole || range === null) return whole;
+    const from = addDays(whole.to, -range);
+    return { from: from > whole.from ? from : whole.from, to: whole.to };
+  });
+
+  protected readonly known = computed(() => this.within(this.history().known));
+  /** The day every account is in. Before it the line is something less. */
+  protected readonly completeFrom = computed(() =>
+    this.history().known.leavesOut === null ? null : this.history().netWorth.startsOn,
+  );
+  protected readonly showsLighter = computed(() => {
+    const from = this.completeFrom();
+    return from !== null && this.known().some((p) => p.asOf < from);
+  });
+  /** Those that came in after the line began; the rest are what it began with. */
+  protected readonly joiners = computed(() => {
+    const { joined, startsOn } = this.history().known;
+    return joined.filter((j) => startsOn !== null && j.asOf > startsOn);
+  });
+  protected readonly startedWith = computed(() =>
+    this.history().known.joined.filter((j) => j.asOf === this.history().known.startsOn),
+  );
+  protected readonly fewJoiners = computed(() => this.joiners().length <= NAMED);
+
+  /** One mark a day, however many joined on it. */
+  protected readonly markers = computed<TimeMarker[]>(() => {
+    const days = new Map<string, JoinedAccount[]>();
+    for (const j of this.joiners()) days.set(j.asOf, [...(days.get(j.asOf) ?? []), j]);
+    return [...days].map(([asOf, joined]) => {
+      const amount = sumMoney(joined.map((j) => j.amount));
+      const who =
+        joined.length === 1
+          ? `${joined[0].name} joins`
+          : joined.length === 2
+            ? `${joined[0].name} and ${joined[1].name} join`
+            : `${joined.length} accounts join`;
+      return { asOf, label: `${who}, ${roughMoney(amount)}`, weight: Math.abs(amount) };
+    });
+  });
+
+  /** What is in the figure of a day, and who joined on it. */
+  protected readonly included = computed(() => {
+    const all = this.history().known.joined;
+    const joiners = this.joiners();
+    return (asOf: string): string[] => {
+      const known = all.filter((j) => j.asOf <= asOf);
+      const names = new Intl.ListFormat('en-US').format(known.map((j) => j.name));
+      const included =
+        known.length === all.length
+          ? `Includes ${all.length === 1 ? 'the one account' : `all ${all.length} accounts`}`
+          : known.length <= NAMED
+            ? `Includes only ${names}`
+            : `Includes ${known.length} of ${counted(all.length, 'account')}`;
+      return [
+        included,
+        ...joiners
+          .filter((j) => j.asOf === asOf)
+          .map((j) => `${j.name} joins, ${j.amount < 0 ? '' : '+'}${money(j.amount)}`),
+      ];
+    };
+  });
 
   protected readonly panels = computed<Panel[]>(() => {
-    const axis = this.axis();
-    if (!axis) return [];
-    const { banks, netWorth, investments, investmentNotes, fillingIn } = this.history();
+    const { banks, investments, investmentNotes, fillingIn } = this.history();
     return [
-      panel('net-worth', 'Net worth over time', netWorth, axis),
-      panel('banks', 'Bank accounts and cards over time', banks, axis),
+      { key: 'banks', name: 'Bank accounts and cards over time', line: banks, notes: [] },
       ...(investments
         ? [
-            panel('investments', 'Investments over time', investments, axis, [
-              ...(fillingIn ? [fillingIn] : []),
-              ...investmentNotes,
-            ]),
+            {
+              key: 'investments',
+              name: 'Investments over time',
+              line: investments,
+              notes: [...(fillingIn ? [fillingIn] : []), ...investmentNotes],
+            },
           ]
         : []),
     ];
@@ -72,59 +147,23 @@ export class NetWorthHistoryComponent {
 
   /** The drawn figures, newest first. A day one line does not reach is a dash there, not a zero. */
   protected readonly rows = computed(() => {
-    const { banks, netWorth, investments } = this.history();
-    const amounts = (line: WorkedLine | null) =>
-      new Map((line?.points ?? []).map((p) => [p.asOf, p.amount]));
-    const [inBanks, inAll, invested] = [banks, netWorth, investments].map(amounts);
-    return [...new Set([...inBanks.keys(), ...inAll.keys(), ...invested.keys()])]
+    const { banks, netWorth, known, investments } = this.history();
+    const [inBanks, inAll, isKnown, invested] = [banks, netWorth, known, investments].map(
+      (line) => new Map((line?.points ?? []).map((p) => [p.asOf, p.amount])),
+    );
+    return [...new Set([...isKnown.keys(), ...inBanks.keys(), ...inAll.keys(), ...invested.keys()])]
       .sort((a, b) => b.localeCompare(a))
       .map((asOf) => ({
         asOf,
+        known: isKnown.get(asOf) ?? null,
         banks: inBanks.get(asOf) ?? null,
         netWorth: inAll.get(asOf) ?? null,
         investments: invested.get(asOf) ?? null,
       }));
   });
-}
 
-function panel(
-  key: string,
-  name: string,
-  line: WorkedLine,
-  axis: { from: string; to: string },
-  notes: string[] = [],
-): Panel {
-  const values = line.points.map((p) => p.amount);
-  const low = Math.min(...values);
-  const high = Math.max(...values);
-  const flat = high === low;
-  // Placed by date, not by position: a month between two points is wider than a day.
-  const days = daysBetween(axis.from, axis.to);
-  const xs = line.points.map((p) =>
-    days === 0 ? 100 : (daysBetween(axis.from, p.asOf) / days) * 100,
-  );
-  const at = line.points.map((p, i) => {
-    const y = flat ? 20 : 38 - ((p.amount - low) / (high - low)) * 36;
-    return `${xs[i].toFixed(2)},${y.toFixed(2)}`;
-  });
-  return {
-    key,
-    name,
-    line,
-    notes,
-    // A single day is drawn as a dot: a line of no length with round ends.
-    points: at.length === 0 ? null : (at.length === 1 ? [at[0], at[0]] : at).join(' '),
-    high,
-    low,
-    flat,
-    strips: line.points.map((p, i) => {
-      const left = i === 0 ? Math.max(0, xs[0] - 1) : (xs[i - 1] + xs[i]) / 2;
-      const right = i === xs.length - 1 ? 100 : (xs[i] + xs[i + 1]) / 2;
-      return {
-        x: left,
-        width: Math.max(0, right - left),
-        title: `${shortDate(p.asOf)}: ${money(p.amount)}`,
-      };
-    }),
-  };
+  protected within(line: WorkedLine): WorkedLine['points'] {
+    const axis = this.axis();
+    return axis ? line.points.filter((p) => p.asOf >= axis.from) : [];
+  }
 }

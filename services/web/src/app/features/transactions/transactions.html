@@ -160,6 +160,16 @@
             <mat-label>Search</mat-label>
             <input matInput formControlName="q" />
           </mat-form-field>
+          <mat-form-field appearance="outline" floatLabel="always">
+            <mat-label>In category</mat-label>
+            <mat-select formControlName="category" placeholder="Every category">
+              <mat-option [value]="null">Every category</mat-option>
+              <mat-option value="none">Uncategorized</mat-option>
+              @for (category of categoryList(); track category.id) {
+                <mat-option [value]="category.id">{{ category.name }}</mat-option>
+              }
+            </mat-select>
+          </mat-form-field>
         </form>
       </div>
 
@@ -177,7 +187,19 @@
               This covers all {{ total() }} transactions that match, not only the ones listed below.
             </p>
           }
-          <app-spending-donut [state]="spending" [label]="spendingLabel(spending.value())" />
+          <app-spending-donut
+            [state]="spending"
+            [label]="spendingLabel(spending.value())"
+            [pickable]="true"
+            (picked)="pickCategory($event.category)"
+          />
+          @if (filter.getRawValue().category !== null) {
+            <button mat-button type="button" (click)="pickCategory(null)">
+              Show every category
+            </button>
+          } @else if (spending.value()?.categories?.length) {
+            <p class="muted">Pick a category to list only its transactions.</p>
+          }
         </details>
       }
 
@@ -190,7 +212,12 @@
       } @else if (ledger.isEmpty() || (ledger.value() && rows().length === 0)) {
         @if (narrowed()) {
           <p class="muted">
-            Nothing in this date range matches. Try every account, or clear the search.
+            Nothing in this date range matches.
+            {{
+              filter.getRawValue().category === null
+                ? 'Try every account, or clear the search.'
+                : 'Try every account and every category, or clear the search.'
+            }}
           </p>
         } @else {
           <p class="muted">

@@ -162,4 +162,26 @@ describe('ReportsComponent', () => {
     expect(text()).toContain('2024: $120.00');
     expect(text()).toContain('not money owed to you');
   });
+
+  it('draws each side by category; a category leads to its transactions when every set is on show', () => {
+    flushEntities();
+    flushYear(review);
+    fixture.detectChanges();
+    const bars = () => [
+      ...(fixture.nativeElement as HTMLElement).querySelectorAll('app-category-bars li'),
+    ];
+    expect(bars().map((b) => b.textContent?.replace(/\s+/g, ' ').trim())).toEqual([
+      'Groceries $180.50',
+      'Salary $3,000.00',
+    ]);
+    // The ledger cannot be asked for one set of books, so its figures would not be these.
+    expect(bars()[0].querySelector('a')).toBeNull();
+
+    component['setEntity'](null);
+    flushYear({ ...review, ledgerEntityId: null, entityName: null });
+    fixture.detectChanges();
+    expect(bars()[0].querySelector('a')?.getAttribute('href')).toBe(
+      `/transactions?categoryId=2&from=${year}-01-01&to=${year}-12-31`,
+    );
+  });
 });

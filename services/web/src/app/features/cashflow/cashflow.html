@@ -60,6 +60,41 @@
       </mat-card>
     </section>
 
+    <mat-card class="section forecast">
+      <mat-card-header>
+        <mat-card-title><h2 class="card-title">Cash in the days ahead</h2></mat-card-title>
+        <mat-card-subtitle
+          >What is in checking, savings and cash now, as the expected charges come and
+          go.</mat-card-subtitle
+        >
+      </mat-card-header>
+      <mat-card-content>
+        @if (forecast().length) {
+          @if (r.lowest; as low) {
+            <p [class.caution]="low.amount < 0">
+              Lowest on {{ shortDate(low.date) }}: <strong>{{ money(low.amount) }}</strong
+              >{{ low.amount < 0 ? ', which is less than you have.' : '.' }}
+            </p>
+          }
+          <app-time-chart
+            [label]="'Cash over the next ' + r.days + ' days'"
+            valueName="Cash"
+            [points]="forecast()"
+            [markers]="low()"
+            [details]="expectedOn()"
+          />
+          <p class="muted small">
+            Each charge is taken off on the day it is expected, whichever account or card pays it.
+            One-off spending is not in it, so the real figure can be lower.
+          </p>
+        } @else {
+          <p class="muted">
+            No cash on hand in checking, savings or cash accounts, so there is nothing to draw.
+          </p>
+        }
+      </mat-card-content>
+    </mat-card>
+
     @if (r.anomalies.length) {
       <!-- Hidden ones keep the card, in one quiet line, so there is always a way back to them. -->
       <mat-card class="section" [class.doubt]="wrong().length">

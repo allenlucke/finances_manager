@@ -1,0 +1,119 @@
+<ng-template #inside let-row>
+  <span class="head">
+    <span class="name">
+      {{ row.name }}
+      @if (row.note) {
+        <span class="muted"> · {{ row.note }}</span>
+      }
+    </span>
+    <span class="amount">
+      {{ money(row.amount) }}
+      @if (row.target !== null) {
+        <span class="muted"> of {{ money(row.target) }}</span>
+      }
+    </span>
+  </span>
+  <svg class="track" aria-hidden="true" width="100%" height="14">
+    @if (row.width > 0) {
+      <!-- Starts off the edge, so only the end that says how much is rounded. -->
+      <rect
+        class="bar"
+        x="-4"
+        y="1"
+        height="12"
+        rx="4"
+        [class.over]="row.over !== null"
+        [style.width]="'calc(' + row.width + '% + 4px)'"
+      />
+    }
+    @if (row.targetAt !== null) {
+      <line
+        class="target-gap"
+        y1="0"
+        y2="14"
+        [attr.x1]="row.targetAt + '%'"
+        [attr.x2]="row.targetAt + '%'"
+      />
+      <line
+        class="target"
+        y1="0"
+        y2="14"
+        [attr.x1]="row.targetAt + '%'"
+        [attr.x2]="row.targetAt + '%'"
+      />
+    }
+  </svg>
+  @if (row.over !== null) {
+    <span class="over-words">
+      <mat-icon aria-hidden="true" fontSet="material-symbols-outlined">warning</mat-icon>
+      {{ money(row.over) }} over
+    </span>
+  }
+</ng-template>
+
+<div class="chart" role="group" [attr.aria-label]="label()">
+  <ul>
+    @for (row of rows(); track row.key) {
+      <li [attr.data-over]="row.over !== null ? '' : null">
+        @if (row.link) {
+          <a
+            class="row name-link"
+            [routerLink]="row.link"
+            [queryParams]="row.query"
+            [matTooltip]="row.tip"
+            matTooltipPosition="above"
+          >
+            <ng-container
+              [ngTemplateOutlet]="inside"
+              [ngTemplateOutletContext]="{ $implicit: row }"
+            />
+          </a>
+        } @else {
+          <div class="row" tabindex="0" [matTooltip]="row.tip" matTooltipPosition="above">
+            <ng-container
+              [ngTemplateOutlet]="inside"
+              [ngTemplateOutletContext]="{ $implicit: row }"
+            />
+          </div>
+        }
+      </li>
+    }
+  </ul>
+  <div class="dollars" aria-hidden="true">
+    @for (tick of ticks(); track tick.at) {
+      <span [style.left.%]="tick.at">{{ tick.label }}</span>
+    }
+  </div>
+  @if (anyTarget()) {
+    <p class="muted small"><i class="target-key" aria-hidden="true"></i>The line is the target.</p>
+  }
+</div>
+@if (table()) {
+  <details class="figures">
+    <summary>Show the figures</summary>
+    <div class="rows" tabindex="0" role="group" [attr.aria-label]="label() + ', the figures'">
+      <table>
+        <thead>
+          <tr>
+            <th scope="col">Name</th>
+            <th scope="col" class="amount">{{ valueName() }}</th>
+            @if (anyTarget()) {
+              <th scope="col" class="amount">Target</th>
+            }
+          </tr>
+        </thead>
+        <tbody>
+          @for (row of rows(); track row.key) {
+            <tr>
+              <th scope="row">{{ row.name }}{{ row.note ? ' · ' + row.note : '' }}</th>
+              <td class="amount">{{ money(row.amount) }}</td>
+              @if (anyTarget()) {
+                <td class="amount">{{ money(row.target) }}</td>
+              }
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  </details>
+}

@@ -74,60 +74,14 @@
         >
       </mat-card-header>
       <mat-card-content>
-        @if (peak() > 0) {
-          <figure class="chart">
-            <div class="legend" aria-hidden="true">
-              <span><i class="swatch in"></i>Came in</span>
-              <span><i class="swatch out"></i>Went out</span>
-              <span class="muted">Fainter: the month so far</span>
-            </div>
-            <!-- Outside what scrolls, so the figure for the top line stays while the months move. -->
-            <div class="axis-top" aria-hidden="true">{{ axisLabel() }}</div>
-            <div class="chart-scroll">
-              <svg
-                [attr.viewBox]="'0 0 ' + chartWidth() + ' ' + chartHeight"
-                [attr.width]="chartWidth()"
-                [attr.height]="chartHeight"
-                [style.max-width.px]="chartWidth() * 1.8"
-                [style.min-width.px]="chartWidth()"
-                role="img"
-                aria-labelledby="trend-chart-title"
-              >
-                <title id="trend-chart-title">
-                  Money in and money out for each month. The table below has the figures.
-                </title>
-                <line
-                  class="grid"
-                  x1="0"
-                  [attr.x2]="chartWidth()"
-                  [attr.y1]="top"
-                  [attr.y2]="top"
-                />
-                @for (b of bars(); track b.month) {
-                  <g [class.partial]="!b.complete">
-                    @if (b.income) {
-                      <path class="in" [attr.d]="b.income">
-                        <title>{{ b.incomeTitle }}</title>
-                      </path>
-                    }
-                    @if (b.spending) {
-                      <path class="out" [attr.d]="b.spending">
-                        <title>{{ b.spendingTitle }}</title>
-                      </path>
-                    }
-                  </g>
-                  <text class="axis month" [attr.x]="b.x" [attr.y]="base + 14">{{ b.label }}</text>
-                }
-                <line
-                  class="baseline"
-                  x1="0"
-                  [attr.x2]="chartWidth()"
-                  [attr.y1]="base"
-                  [attr.y2]="base"
-                />
-              </svg>
-            </div>
-          </figure>
+        @if (anyMoney()) {
+          <app-column-chart
+            label="Money in, money out and what was kept, each month"
+            [series]="series"
+            [months]="bars()"
+            [height]="240"
+            [table]="false"
+          />
         }
         @if (months().length === 0) {
           <p class="muted">
@@ -217,6 +171,12 @@
                 the full months shown.
               </p>
             }
+            <app-column-chart
+              [label]="c.name + ' each month'"
+              [series]="categorySeries()"
+              [months]="categoryBars()"
+              [table]="false"
+            />
             <div class="table-scroll">
               <table mat-table [dataSource]="categoryRows()">
                 <tr mat-header-row *matHeaderRowDef="categoryColumns"></tr>

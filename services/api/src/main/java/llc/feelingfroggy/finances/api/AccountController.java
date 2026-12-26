@@ -18,6 +18,7 @@ import llc.feelingfroggy.finances.domain.AccountType;
 import llc.feelingfroggy.finances.repo.AccountRepository;
 import llc.feelingfroggy.finances.repo.LedgerEntityRepository;
 import llc.feelingfroggy.finances.service.AccountHistoryService;
+import llc.feelingfroggy.finances.service.NetWorthHistoryService;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -41,11 +42,13 @@ public class AccountController {
     private final StatementRepository statements;
     private final java.time.Clock clock;
     private final AccountHistoryService histories;
+    private final NetWorthHistoryService worked;
 
     public AccountController(AccountRepository accounts, LedgerEntityRepository entities,
                              JdbcTemplate jdbc, CurrentUser currentUser,
                              StatementRepository statements, java.time.Clock clock,
-                             AccountHistoryService histories) {
+                             AccountHistoryService histories, NetWorthHistoryService worked) {
+        this.worked = worked;
         this.histories = histories;
         this.statements = statements;
         this.clock = clock;
@@ -180,6 +183,13 @@ public class AccountController {
     @GetMapping("/{id}/history")
     public AccountHistoryService.History history(@PathVariable Long id) {
         return histories.of(currentUser.id(), id)
+            .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "There is no such account."));
+    }
+
+    /** What the account was worth on past days, on the rules of the net worth lines it is part of. */
+    @GetMapping("/{id}/worked-history")
+    public NetWorthHistoryService.Line workedHistory(@PathVariable Long id) {
+        return worked.account(currentUser.id(), id)
             .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "There is no such account."));
     }
 

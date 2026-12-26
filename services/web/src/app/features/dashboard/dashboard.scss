@@ -68,25 +68,6 @@
   }
 }
 
-.spend-row {
-  padding: 10px 0;
-}
-
-// .over-budget is styled in src/styles.scss — see the note there about view encapsulation.
-
-.spend-head {
-  display: flex;
-  justify-content: space-between;
-  gap: 16px;
-  margin-bottom: 6px;
-}
-
-.over,
-.no-target {
-  font: var(--mat-sys-body-small);
-  margin-top: 4px;
-}
-
 .alert-actions {
   display: flex;
   gap: 4px;

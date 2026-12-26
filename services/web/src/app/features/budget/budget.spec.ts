@@ -171,6 +171,11 @@ describe('BudgetComponent', () => {
     expect(
       component['recentIncome']().map((r: { categoryName: string }) => r.categoryName),
     ).toEqual(['Salary']);
+    fixture.detectChanges();
+    const bars = [
+      ...(fixture.nativeElement as HTMLElement).querySelectorAll('app-category-bars li'),
+    ].map((b) => b.textContent?.replace(/\s+/g, ' ').trim());
+    expect(bars).toEqual(['Groceries $150.00 of $400.00']);
   });
 
   it('shows one month of spending at a time, the newest first, and another when chosen', () => {

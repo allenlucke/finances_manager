@@ -5,6 +5,7 @@ import { provideZonelessChangeDetection } from '@angular/core';
 import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/router';
 import { BehaviorSubject } from 'rxjs';
 import { today } from '../../core/money';
+import { readLine } from '../../shared/read-chart.testing';
 import { AccountComponent } from './account';
 
 /** One account, read from the DOM: a failure is a sentence, and so is an account that is not there. */
@@ -105,6 +106,7 @@ describe('AccountComponent', () => {
   afterEach(() => {
     // Asked for with every account; what it draws is read in the tests that are about it.
     backend.match((r) => r.url === '/api/v1/reports/spending-by-category');
+    backend.match((r) => r.url.endsWith('/worked-history'));
     backend.verify();
   });
 
@@ -185,6 +187,7 @@ describe('AccountComponent', () => {
 
     expect(textOf('.holdings')).toContain('As of Dec 5, 2026');
     expect(textOf('.holdings')).toContain('FUNDA');
+    expect(textOf('.holdings app-category-bars li')).toBe('FUNDA · 100.0% $950.00');
     expect(textOf('.holdings')).toContain('$950.00');
     expect(textOf('.months')).toContain(
       '3 purchases, sales and other moves inside the account are not counted',
@@ -307,5 +310,118 @@ describe('AccountComponent', () => {
     fixture.detectChanges();
     expect(textOf('.spending [role="alert"]')).toContain('Could not load spending by category.');
     expect(textOf('.spending')).not.toContain('Nothing was spent');
+  });
+
+  const line = {
+    startsOn: '2026-11-10',
+    startReason: 'Starts on Nov 10, 2026, the first day this account is known.',
+    span: 'Nov 10, 2026 to Dec 20, 2026. Up $149.50 from first to last.',
+    points: [
+      { asOf: '2026-11-10', amount: 800 },
+      { asOf: '2026-12-20', amount: 949.5 },
+    ],
+  };
+  const load = () => {
+    open();
+    backend.expectOne('/api/v1/accounts/7').flush(checking);
+    backend.expectOne('/api/v1/accounts/7/history').flush(history);
+    recentRequest().flush(transactions);
+  };
+  const workedRequest = () => backend.expectOne('/api/v1/accounts/7/worked-history');
+
+  it('draws the balance over time and says from when it is known', () => {
+    load();
+    fixture.detectChanges();
+    expect(textOf('.over-time')).toBe('Balance over time');
+    expect(root().querySelector('.over-time mat-progress-bar')).not.toBeNull();
+
+    workedRequest().flush(line);
+    fixture.detectChanges();
+    expect(readLine(root().querySelector('.over-time')).map((p) => p.across)).toEqual([0, 100]);
+    expect(textOf('.over-time')).toContain(line.span);
+    expect(textOf('.over-time')).toContain(line.startReason);
+    expect(textOf('.over-time tbody')).toBe('Dec 20, 2026$949.50Nov 10, 2026$800.00');
+  });
+
+  it('a balance over time that failed is a failure, and one with nothing on record is not', () => {
+    load();
+    workedRequest().flush(null, error);
+    fixture.detectChanges();
+    expect(textOf('.over-time [role="alert"]')).toBe(
+      'Could not load what this account was worth over time. Reload the page to try again.',
+    );
+    expect(textOf('.over-time')).not.toContain('Nothing is on record');
+    expect(root().querySelector('.over-time svg')).toBeNull();
+
+    TestBed.resetTestingModule();
+    load();
+    workedRequest().flush({
+      startsOn: null,
+      startReason: 'Nothing is on record for this account yet.',
+      span: null,
+      points: [],
+    });
+    fixture.detectChanges();
+    expect(textOf('.over-time')).toContain('Nothing is on record for this account yet.');
+    expect(root().querySelector('.over-time svg, .over-time [role="alert"]')).toBeNull();
+  });
+
+  it('puts holdings past the eighth in one bar, and the same symbol in one', () => {
+    open('9');
+    backend
+      .expectOne('/api/v1/accounts/9')
+      .flush({ ...checking, id: 9, accountType: 'brokerage', balanceSource: 'holdings' });
+    backend.expectOne('/api/v1/accounts/9/history').flush(history);
+    recentRequest().flush(transactions);
+    // 100 twice, then 90, 80 ... 10, and 5: 100 + 100 + 450 + 5 = 655.
+    const held = [100, 100, 90, 80, 70, 60, 50, 40, 30, 20, 10, 5].map((marketValue, i) => ({
+      id: i,
+      accountId: 9,
+      symbol: i < 2 ? 'ZZTWICE' : `ZZ${i}`,
+      name: null,
+      cash: i === 11,
+      securityType: 'etf',
+      asOf: '2026-12-05',
+      quantity: 1,
+      lastPrice: marketValue,
+      marketValue,
+      costBasis: null,
+      totalGainLoss: null,
+    }));
+    backend.expectOne('/api/v1/holdings/account/9').flush(held);
+    fixture.detectChanges();
+    const bars = [...root().querySelectorAll('.holdings app-category-bars li')].map((b) =>
+      b.textContent?.replace(/\s+/g, ' ').trim(),
+    );
+    expect(bars).toHaveLength(9);
+    expect(bars[0]).toBe('ZZTWICE · 30.5% $200.00');
+    // 20 + 10 + 5.
+    expect(bars[8]).toBe('Other, 3 holdings · 5.3% $35.00');
+  });
+
+  it('a category picked in the picture lists only its rows, and there is a way back', () => {
+    load();
+    spendingRequest().flush(spent);
+    fixture.detectChanges();
+    expect(root().querySelector('.only')).toBeNull();
+
+    root().querySelector<HTMLButtonElement>('.spending button.pick')!.click();
+    const only = recentRequest();
+    expect(only.request.params.get('categoryId')).toBe('3');
+    expect(only.request.params.get('accountId')).toBe('7');
+    expect(only.request.params.get('from')).toMatch(/-01$/);
+    only.flush({ ...transactions, content: [transactions.content[0]], totalElements: 1 });
+    fixture.detectChanges();
+    expect(textOf('.only')).toContain('Only Groceries');
+    expect(textOf('.recent')).not.toContain('Card payment');
+    expect(root().querySelector('.more a')?.getAttribute('href')).toContain('categoryId=3');
+
+    root().querySelector<HTMLButtonElement>('.only button')!.click();
+    const all = recentRequest();
+    expect(all.request.params.has('categoryId')).toBe(false);
+    all.flush(transactions);
+    fixture.detectChanges();
+    expect(root().querySelector('.only')).toBeNull();
+    expect(textOf('.recent')).toContain('Card payment');
   });
 });

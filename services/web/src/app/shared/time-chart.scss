@@ -1,0 +1,90 @@
+@use 'chart';
+
+:host {
+  display: block;
+  min-width: 0;
+}
+
+@include chart.tones;
+@include chart.axes;
+@include chart.figures;
+
+.plot {
+  position: relative;
+}
+
+svg {
+  display: block;
+  max-width: 100%;
+  // A finger drawn along the line reads it; one drawn down it still scrolls the page.
+  touch-action: pan-y;
+  outline: none;
+
+  &:focus-visible {
+    border-radius: 4px;
+    outline: 2px solid var(--mat-sys-primary);
+  }
+}
+
+.dollars {
+  text-anchor: end;
+}
+
+.line,
+.lighter {
+  fill: none;
+  stroke: var(--tone);
+  stroke-width: 2px;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+
+// Not every account is in it yet, so it does not look as sure as the line it leads to.
+.lighter {
+  stroke-dasharray: 5 4;
+  stroke-linecap: butt;
+  opacity: 0.75;
+}
+
+.area {
+  fill: var(--tone);
+  opacity: 0.1;
+}
+
+.leader {
+  stroke: var(--mat-sys-on-surface-variant);
+  stroke-width: 1px;
+}
+
+.mark-name {
+  fill: var(--mat-sys-on-surface);
+}
+
+.ring {
+  fill: var(--mat-sys-surface-container-low);
+  stroke: var(--mat-sys-on-surface);
+  stroke-width: 2px;
+}
+
+.cross {
+  stroke: var(--mat-sys-on-surface-variant);
+}
+
+.dot {
+  fill: var(--tone);
+  stroke: var(--mat-sys-surface-container-low);
+  stroke-width: 2px;
+}
+
+// Under the plot, where it covers neither the line being read nor a finger on it.
+.tip {
+  @include chart.tip(110px);
+
+  > * {
+    display: block;
+  }
+
+  strong {
+    font: var(--mat-sys-title-small);
+  }
+}

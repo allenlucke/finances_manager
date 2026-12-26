@@ -4,6 +4,7 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { provideZonelessChangeDetection } from '@angular/core';
 import { provideRouter } from '@angular/router';
 import { today } from '../../core/money';
+import { DueReminders } from '../reminders/due-reminders';
 import { NeedsALookComponent } from './needs-a-look';
 
 /** The dashboard's list is the push's list; both are sentences, and a failure is never "nothing". */
@@ -312,5 +313,40 @@ describe('NeedsALookComponent', () => {
     fixture.detectChanges();
 
     expect(text()).toContain('Could not load what is hidden.');
+  });
+
+  it('says when a reminder that was put off comes back, and loads again when the dialog changed one', () => {
+    const reminder = (id: number, title: string, snoozedUntil: string | null) => ({
+      id,
+      title,
+      notes: null,
+      dueOn: '2026-01-05',
+      cadence: 'once',
+      leadDays: 3,
+      amount: null,
+      active: true,
+      lastDoneOn: null,
+      snoozedUntil,
+    });
+    answerAll({
+      '/api/v1/reminders': {
+        body: [
+          reminder(1, 'Put off', '2199-01-06'),
+          reminder(2, 'Long back', '2026-01-06'),
+          reminder(3, 'Never put off', null),
+        ],
+      },
+    });
+    fixture.detectChanges();
+    const rows = [...element().querySelectorAll('.reminders li')].map((r) => r.textContent);
+    expect(rows[0]).toContain('reminding you again Jan 6, 2199');
+    expect(rows[1]).not.toContain('reminding you again');
+    expect(rows[2]).not.toContain('reminding you again');
+
+    TestBed.inject(DueReminders).changed.update((n) => n + 1);
+    TestBed.tick();
+    answerAll();
+    fixture.detectChanges();
+    expect(text()).toContain('No reminders yet.');
   });
 });

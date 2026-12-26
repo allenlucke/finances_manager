@@ -1,0 +1,122 @@
+// What every chart here shares: the colours of its series, the tooltip, the table of figures.
+@mixin tones {
+  .tone-in {
+    --tone: var(--series-in);
+  }
+  .tone-out {
+    --tone: var(--series-out);
+  }
+  .tone-kept {
+    --tone: var(--series-kept);
+  }
+  .tone-due {
+    --tone: var(--series-due);
+  }
+}
+
+// Kept inside the drawing's own width, so it never leaves the card or a phone.
+@mixin tip($half) {
+  --half: #{$half};
+  position: absolute;
+  z-index: 1;
+  left: clamp(var(--half), var(--x), calc(100% - var(--half)));
+  width: calc(2 * var(--half));
+  padding: 6px 10px;
+  border-radius: 6px;
+  background: var(--mat-sys-inverse-surface);
+  color: var(--mat-sys-inverse-on-surface);
+  font: var(--mat-sys-body-small);
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+
+@mixin key {
+  display: inline-block;
+  flex: 0 0 12px;
+  width: 12px;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--tone);
+}
+
+@mixin axes {
+  text {
+    fill: var(--mat-sys-on-surface-variant);
+    font: var(--mat-sys-label-small);
+    font-variant-numeric: tabular-nums;
+    pointer-events: none;
+  }
+
+  .grid {
+    stroke: var(--mat-sys-outline-variant);
+  }
+
+  .baseline {
+    stroke: var(--mat-sys-outline);
+  }
+}
+
+@mixin legend {
+  .legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 16px;
+    align-items: center;
+    margin-bottom: 8px;
+    font: var(--mat-sys-body-small);
+
+    > span {
+      display: inline-flex;
+      gap: 6px;
+      align-items: center;
+    }
+  }
+}
+
+@mixin figures {
+  .figures {
+    max-width: 560px;
+
+    summary {
+      padding: 8px 0;
+      color: var(--mat-sys-on-surface-variant);
+      cursor: pointer;
+    }
+
+    // A hundred or so rows scroll in their own box, not down the whole page.
+    .rows {
+      max-height: 320px;
+      overflow: auto;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font: var(--mat-sys-body-small);
+    }
+
+    th {
+      font-weight: 400;
+      text-align: left;
+      vertical-align: bottom;
+
+      &.amount {
+        text-align: right;
+        white-space: normal;
+      }
+    }
+
+    thead th {
+      position: sticky;
+      top: 0;
+      background: var(--mat-sys-surface-container-low);
+      font-weight: 500;
+    }
+
+    th,
+    td {
+      padding: 6px 8px 6px 0;
+      border-bottom: 1px solid var(--mat-sys-outline-variant);
+    }
+  }
+}

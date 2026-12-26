@@ -4,6 +4,7 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { provideZonelessChangeDetection } from '@angular/core';
 import { provideRouter } from '@angular/router';
 import { firstOfThisMonth } from '../../core/money';
+import { readLine } from '../../shared/read-chart.testing';
 import { DashboardComponent } from './dashboard';
 
 /**
@@ -43,6 +44,14 @@ describe('DashboardComponent', () => {
       startReason: 'No account has anything on record yet.',
       span: null,
       points: [],
+    },
+    known: {
+      startsOn: null,
+      startReason: 'No account has anything on record yet.',
+      span: null,
+      points: [],
+      joined: [],
+      leavesOut: null,
     },
     investments: null,
     fillingIn: null,
@@ -343,6 +352,27 @@ describe('DashboardComponent', () => {
         { asOf: '2026-12-11', amount: 9000 },
       ],
     },
+    // Banks from the start; the brokerage joins on Dec 6 with 8,200, and they are one line from then.
+    known: {
+      startsOn: '2026-12-01',
+      startReason: 'Starts on Dec 1, 2026, the first day any account is known, with Checking.',
+      span:
+        'Dec 1, 2026 to Dec 11, 2026, one point a day. Up $8,000.00 from first to last. ' +
+        'Accounts joining added $8,200.00, and everything else took off $200.00.',
+      points: [
+        { asOf: '2026-12-01', amount: 1000 },
+        { asOf: '2026-12-02', amount: 900 },
+        { asOf: '2026-12-05', amount: 1050 },
+        { asOf: '2026-12-06', amount: 9250 },
+        { asOf: '2026-12-11', amount: 9000 },
+      ],
+      joined: [
+        { accountId: 1, name: 'Checking', asOf: '2026-12-01', amount: 1000 },
+        { accountId: 2, name: 'Example brokerage', asOf: '2026-12-06', amount: 8200 },
+      ],
+      leavesOut: 'Before Dec 6, 2026 this leaves out: Example brokerage (until Dec 6, 2026).' as
+        string | null,
+    },
     investments: null as unknown,
     fillingIn: null as string | null,
     investmentNotes: [] as string[],
@@ -351,33 +381,151 @@ describe('DashboardComponent', () => {
   const host = () => fixture.nativeElement as HTMLElement;
   const trendText = () =>
     (host().querySelector('.net-worth')?.textContent ?? '').replace(/\s+/g, ' ');
-  const line = (key: string) => host().querySelector(`[data-line="${key}"] polyline`);
+  const panel = (key: string) => host().querySelector(`[data-line="${key}"]`);
+  const line = (key: string) => readLine(panel(key));
+  const press = (key: string, name: string) => {
+    panel(key)!
+      .querySelector('svg')!
+      .dispatchEvent(new KeyboardEvent('keydown', { key: name }));
+    fixture.detectChanges();
+  };
+  const tip = () => (host().querySelector('.tip')?.textContent ?? '').replace(/\s+/g, ' ').trim();
 
-  it('draws both lines on one time axis, and says from when each is known and why', () => {
+  it('draws what is known, lighter until every account is in it, and marks who joined', () => {
     answerAll({ '/api/v1/reports/net-worth/worked-history': ok(worked) });
     fixture.detectChanges();
 
-    // By date over the ten days both share: the net worth line begins halfway along.
-    expect(line('banks')?.getAttribute('points')).toBe('0.00,32.00 10.00,38.00 100.00,2.00');
-    expect(line('net-worth')?.getAttribute('points')).toBe('50.00,2.00 100.00,38.00');
+    expect(readLine(panel('net-worth'), 'polyline.lighter')).toEqual([
+      { across: 0, dollars: 1000 },
+      { across: 10, dollars: 900 },
+      { across: 40, dollars: 1050 },
+      { across: 50, dollars: 9250 },
+    ]);
+    expect(line('net-worth')).toEqual([
+      { across: 50, dollars: 9250 },
+      { across: 100, dollars: 9000 },
+    ]);
+    const said = (panel('net-worth')?.textContent ?? '').replace(/\s+/g, ' ');
+    expect(panel('net-worth')?.querySelector('.mark-name')?.textContent?.trim()).toBe(
+      'Example brokerage joins, +$8,200',
+    );
+    expect(said).toContain('Some accounts are not known yet');
+    expect(panel('net-worth')?.querySelector('.leaves-out')?.textContent).toBe(
+      'Before Dec 6, 2026 this leaves out: Example brokerage (until Dec 6, 2026).',
+    );
+    expect(said).toContain('Accounts joining added $8,200.00, and everything else took off');
+    expect(said).toContain('Dec 1, 2026: starts with Checking at $1,000.00');
+    expect(said).toContain('Dec 6, 2026: Example brokerage joins, +$8,200.00');
+  });
+
+  it('says of the day pointed at what was in the figure, and who joined on it', () => {
+    answerAll({ '/api/v1/reports/net-worth/worked-history': ok(worked) });
+    fixture.detectChanges();
+    expect(tip()).toBe('');
+
+    press('net-worth', 'Home');
+    expect(tip()).toContain('$1,000.00');
+    expect(tip()).toContain('Dec 1, 2026');
+    expect(tip()).toContain('Includes only Checking');
+    press('net-worth', 'ArrowRight');
+    press('net-worth', 'ArrowRight');
+    press('net-worth', 'ArrowRight');
+    expect(tip()).toContain('$9,250.00');
+    expect(tip()).toContain('Includes all 2 accounts');
+    expect(tip()).toContain('Example brokerage joins, +$8,200.00');
+  });
+
+  it('with every account known from the first day says nothing of leaving out or joining', () => {
+    const points = worked.netWorth.points;
+    const known = {
+      ...worked.known,
+      points,
+      startsOn: '2026-12-06',
+      leavesOut: null,
+      joined: worked.known.joined.map((j) => ({ ...j, asOf: '2026-12-06' })),
+    };
+    answerAll({ '/api/v1/reports/net-worth/worked-history': ok({ ...worked, known }) });
+    fixture.detectChanges();
+
+    expect(line('net-worth')).toHaveLength(2);
+    expect(
+      panel('net-worth')?.querySelector('.lighter, .mark-name, .leaves-out, .legend'),
+    ).toBeNull();
+    expect(panel('net-worth')?.textContent).not.toContain('not known yet');
+    expect(panel('net-worth')?.textContent).not.toContain('When each account joined');
+  });
+
+  it('names a debt that joins below zero, and two that join on one day together', () => {
+    const known = {
+      ...worked.known,
+      joined: [
+        worked.known.joined[0],
+        { accountId: 3, name: 'House', asOf: '2026-12-06', amount: 200000 },
+        { accountId: 4, name: 'Mortgage', asOf: '2026-12-06', amount: -210000 },
+      ],
+    };
+    answerAll({ '/api/v1/reports/net-worth/worked-history': ok({ ...worked, known }) });
+    fixture.detectChanges();
+    expect(panel('net-worth')?.querySelector('.mark-name')?.textContent?.trim()).toBe(
+      'House and Mortgage join, -$10,000',
+    );
+    expect(trendText()).toContain('Mortgage joins, -$210,000.00');
+  });
+
+  it('offers a shorter stretch only when there is a longer one, for every graph at once', () => {
+    answerAll({ '/api/v1/reports/net-worth/worked-history': ok(worked) });
+    fixture.detectChanges();
+    expect(host().querySelector('.net-worth mat-button-toggle-group')).toBeNull();
+
+    const older = { asOf: '2026-01-31', amount: 500 };
+    const long = {
+      ...worked,
+      banks: { ...worked.banks, points: [older, ...worked.banks.points] },
+      known: { ...worked.known, points: [older, ...worked.known.points] },
+    };
+    component['refresh']();
+    answerAll({ '/api/v1/reports/net-worth/worked-history': ok(long) });
+    fixture.detectChanges();
+    const choices = [...host().querySelectorAll('.net-worth mat-button-toggle button')];
+    expect(choices.map((b) => b.textContent?.trim())).toEqual(['3 months', 'All']);
+    expect(line('banks')).toHaveLength(4);
+
+    (choices[0] as HTMLButtonElement).click();
+    fixture.detectChanges();
+    expect(line('banks')).toHaveLength(3);
+    expect(readLine(panel('net-worth'), 'polyline.lighter')).toHaveLength(4);
+    // The table still has all of it.
+    expect(host().querySelector('.figures')?.textContent).toContain('Jan 31, 2026');
+  });
+
+  it('draws the banks on the same time axis, and says from when each is known and why', () => {
+    answerAll({ '/api/v1/reports/net-worth/worked-history': ok(worked) });
+    fixture.detectChanges();
+
+    // By date over the ten days they share.
+    expect(line('banks')).toEqual([
+      { across: 0, dollars: 1000 },
+      { across: 10, dollars: 900 },
+      { across: 100, dollars: 1500 },
+    ]);
     expect(trendText()).toContain(
       'Dec 1, 2026 to Dec 11, 2026, one point a day. Up $500.00 from first to last.',
     );
     expect(trendText()).toContain(
       'Starts on Dec 6, 2026, the first day every account is known. Example brokerage starts last.',
     );
-    expect(trendText()).toContain('High $1,500.00');
-    expect(trendText()).toContain('Low $900.00');
-    expect(trendText()).toContain('High $9,250.00');
-    expect(trendText()).toContain('Each line has its own scale.');
+    expect(trendText()).toContain('Down $250.00 from first to last.');
+    expect(trendText()).toContain('Each graph has its own dollar scale.');
     expect(trendText()).toContain('Unused savings has nothing on record yet');
-    // Hovering names the day and the figure.
-    const titles = [...host().querySelectorAll('[data-line="banks"] rect title')];
-    expect(titles.map((t) => t.textContent)).toEqual([
-      'Dec 1, 2026: $1,000.00',
-      'Dec 2, 2026: $900.00',
-      'Dec 11, 2026: $1,500.00',
-    ]);
+    // Pointing at it names the day and the figure, every one of them.
+    for (const [key, figure, day] of [
+      ['Home', '$1,000.00', 'Dec 1, 2026'],
+      ['ArrowRight', '$900.00', 'Dec 2, 2026'],
+      ['ArrowRight', '$1,500.00', 'Dec 11, 2026'],
+    ]) {
+      press('banks', key);
+      expect(tip()).toBe(`${figure}Total, ${day}`);
+    }
     expect(trendText()).not.toContain('Could not load');
   });
 
@@ -389,10 +537,11 @@ describe('DashboardComponent', () => {
       [...r.querySelectorAll('td')].map((c) => c.textContent),
     );
     expect(rows).toEqual([
-      ['Dec 11, 2026', '$9,000.00', '$1,500.00'],
-      ['Dec 6, 2026', '$9,250.00', '—'],
-      ['Dec 2, 2026', '—', '$900.00'],
-      ['Dec 1, 2026', '—', '$1,000.00'],
+      ['Dec 11, 2026', '$9,000.00', '$9,000.00', '$1,500.00'],
+      ['Dec 6, 2026', '$9,250.00', '$9,250.00', '—'],
+      ['Dec 5, 2026', '$1,050.00', '—', '—'],
+      ['Dec 2, 2026', '$900.00', '—', '$900.00'],
+      ['Dec 1, 2026', '$1,000.00', '—', '$1,000.00'],
     ]);
   });
 
@@ -416,21 +565,31 @@ describe('DashboardComponent', () => {
     fixture.detectChanges();
 
     // The axis now begins with the investments, ten days before the banks.
-    expect(line('investments')?.getAttribute('points')).toBe('0.00,38.00 100.00,2.00');
-    expect(line('banks')?.getAttribute('points')).toBe('50.00,32.00 55.00,38.00 100.00,2.00');
-    const panel = host().querySelector('[data-line="investments"]')?.textContent;
-    expect(panel).toContain('Investments over time');
-    expect(panel).toContain('High $7,750.00');
-    expect(panel).toContain('Starts on Nov 21, 2026');
-    expect(panel).toContain('its trade history on record starts that day.');
+    expect(line('investments')).toEqual([
+      { across: 0, dollars: 7000 },
+      { across: 100, dollars: 7750 },
+    ]);
+    expect(line('banks').map((p) => p.across)).toEqual([50, 55, 100]);
+    // One line and no second: the browser suite counts them.
+    expect(panel('investments')?.querySelectorAll('polyline')).toHaveLength(1);
+    const said = panel('investments')?.textContent;
+    expect(said).toContain('Investments over time');
+    expect(said).toContain('Starts on Nov 21, 2026');
+    expect(said).toContain('its trade history on record starts that day.');
     expect(trendText()).not.toContain('still being filled in');
     expect(trendText()).not.toContain('not in this line');
 
     const row = (i: number) =>
       [...host().querySelectorAll('.figures tr')[i].children].map((c) => c.textContent?.trim());
-    expect(row(0)).toEqual(['Day', 'Net worth', 'Bank accounts and cards', 'Investments']);
-    expect(row(1)).toEqual(['Dec 11, 2026', '$9,000.00', '$1,500.00', '$7,750.00']);
-    expect(row(5)).toEqual(['Nov 21, 2026', '—', '—', '$7,000.00']);
+    expect(row(0)).toEqual([
+      'Day',
+      'What is known',
+      'Net worth',
+      'Bank accounts and cards',
+      'Investments',
+    ]);
+    expect(row(1)).toEqual(['Dec 11, 2026', '$9,000.00', '$9,000.00', '$1,500.00', '$7,750.00']);
+    expect(row(6)).toEqual(['Nov 21, 2026', '—', '—', '—', '$7,000.00']);
   });
 
   it('says that prices are still being filled in, and which accounts are left out and why', () => {
@@ -453,14 +612,14 @@ describe('DashboardComponent', () => {
     });
     fixture.detectChanges();
 
-    const panel = host().querySelector('[data-line="investments"]');
-    expect(panel?.textContent).toContain(filling);
-    expect(panel?.textContent).toContain(leftOut);
-    expect(panel?.textContent).toContain('No investment account is known before');
-    expect(panel?.querySelector('svg')).toBeNull();
+    const investments = panel('investments');
+    expect(investments?.textContent).toContain(filling);
+    expect(investments?.textContent).toContain(leftOut);
+    expect(investments?.textContent).toContain('No investment account is known before');
+    expect(investments?.querySelector('svg')).toBeNull();
     // Said in that panel and in no other, and there is no column of dashes for it.
     expect(host().querySelector('[data-line="banks"]')?.textContent).not.toContain('filled in');
-    expect(host().querySelectorAll('.figures th')).toHaveLength(3);
+    expect(host().querySelectorAll('.figures th')).toHaveLength(4);
   });
 
   it('says a name is waiting, a file has no shares, and what hour a crypto price is from, only when so', () => {
@@ -502,25 +661,33 @@ describe('DashboardComponent', () => {
     expect(trendText()).not.toContain('Investments over time');
   });
 
-  it('draws a single day as a dot, and a flat line without a low', () => {
-    const one = {
-      ...worked,
-      netWorth: {
-        ...worked.netWorth,
-        span: 'Dec 11, 2026 only, so there is no line yet.',
-        points: [{ asOf: '2026-12-11', amount: 800 }],
-      },
+  it('draws a single day as a dot, and says there is no line yet', () => {
+    const points = [{ asOf: '2026-12-11', amount: 800 }];
+    const span = 'Dec 11, 2026 only, so there is no line yet.';
+    const known = {
+      ...worked.known,
+      startsOn: '2026-12-11',
+      span,
+      points,
+      joined: [{ accountId: 1, name: 'Checking', asOf: '2026-12-11', amount: 800 }],
+      leavesOut: null,
     };
-    answerAll({ '/api/v1/reports/net-worth/worked-history': ok(one) });
+    answerAll({
+      '/api/v1/reports/net-worth/worked-history': ok({
+        ...worked,
+        netWorth: { ...worked.netWorth, span, points },
+        known,
+      }),
+    });
     fixture.detectChanges();
 
-    expect(line('net-worth')?.getAttribute('points')).toBe('100.00,20.00 100.00,20.00');
-    expect(line('net-worth')?.classList.contains('dot')).toBe(true);
-    expect(line('banks')?.classList.contains('dot')).toBe(false);
-    const panel = host().querySelector('[data-line="net-worth"]')?.textContent;
-    expect(panel).toContain('Every day $800.00');
-    expect(panel).not.toContain('Low');
-    expect(panel).toContain('Dec 11, 2026 only, so there is no line yet.');
+    expect(panel('net-worth')?.querySelector('polyline')).toBeNull();
+    expect(panel('net-worth')?.querySelectorAll('circle.dot')).toHaveLength(1);
+    expect(panel('banks')?.querySelectorAll('polyline')).toHaveLength(1);
+    expect(panel('net-worth')?.textContent).toContain(span);
+    press('net-worth', 'End');
+    expect(tip()).toContain('$800.00');
+    expect(tip()).toContain('Includes the one account');
   });
 
   it('a history that cannot be loaded is a sentence, not an empty graph', () => {
@@ -541,5 +708,67 @@ describe('DashboardComponent', () => {
     expect(trendText()).toContain('No account has anything on record yet.');
     expect(host().querySelector('.trend')).toBeNull();
     expect(trendText()).not.toContain('Could not load');
+  });
+
+  const spent = (categoryId: number, name: string, amount: number, target: number | null) => ({
+    month: firstOfThisMonth(),
+    categoryId,
+    categoryName: name,
+    categoryKind: 'expense',
+    ledgerEntityId: 1,
+    netAmount: amount,
+    targetAmount: target,
+    remaining: target === null ? null : target - amount,
+    transactionCount: 2,
+  });
+
+  it('draws the month by category, most first, each a link to its transactions in the month', () => {
+    answerAll({
+      '/api/v1/entities': ok([
+        ...books,
+        { id: 3, name: 'Shop LLC', kind: 'business', active: true },
+      ]),
+      '/api/v1/reports/spend-vs-target': ok([
+        spent(4, 'Fuel', 40, null),
+        spent(5, 'Groceries', 430, 400),
+        { ...spent(4, 'Fuel', 12, null), ledgerEntityId: 3 },
+        { ...spent(9, 'Paycheck', -3000, null), categoryKind: 'income' },
+      ]),
+    });
+    fixture.detectChanges();
+
+    const bars = [...host().querySelectorAll('app-category-bars li')];
+    expect(bars.map((b) => b.textContent?.replace(/\s+/g, ' ').trim())).toEqual([
+      expect.stringContaining('Groceries $430.00 of $400.00'),
+      'Fuel $40.00',
+      'Fuel · Shop LLC $12.00',
+    ]);
+    expect(bars[0].textContent).toContain('$30.00 over');
+    expect(bars[1].textContent).not.toContain('over');
+    const [year, month] = firstOfThisMonth().split('-').map(Number);
+    const last = new Date(year, month, 0).getDate();
+    expect(bars[0].querySelector('a')?.getAttribute('href')).toBe(
+      `/transactions?categoryId=5&from=${firstOfThisMonth()}&to=${firstOfThisMonth().slice(0, 8)}${last}`,
+    );
+  });
+
+  it('spending that failed, is still loading, and is nothing are three different things', () => {
+    fixture.detectChanges();
+    const card = () => text().replace(/\s+/g, ' ');
+    expect(card()).not.toContain('Nothing categorized this month yet.');
+    expect(card()).not.toContain('Could not load spending.');
+    expect(host().querySelector('app-category-bars')).toBeNull();
+
+    answerAll({ '/api/v1/reports/spend-vs-target': failed() });
+    fixture.detectChanges();
+    expect(card()).toContain('Could not load spending.');
+    expect(card()).not.toContain('Nothing categorized this month yet.');
+    expect(host().querySelector('app-category-bars')).toBeNull();
+
+    component['refresh']();
+    answerAll();
+    fixture.detectChanges();
+    expect(card()).toContain('Nothing categorized this month yet.');
+    expect(card()).not.toContain('Could not load spending.');
   });
 });

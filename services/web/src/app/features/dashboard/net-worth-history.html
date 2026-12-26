@@ -1,32 +1,96 @@
 @if (axis(); as a) {
-  <figure class="trend">
+  <div class="trend">
+    <section class="panel main" data-line="net-worth">
+      <div class="top">
+        <h2 class="name">Net worth over time</h2>
+        @if (ranges().length) {
+          <mat-button-toggle-group
+            [value]="range()"
+            (change)="range.set($event.value)"
+            aria-label="How far back to show"
+            hideSingleSelectionIndicator
+          >
+            @for (r of ranges(); track r.name) {
+              <mat-button-toggle [value]="r.days">{{ r.name }}</mat-button-toggle>
+            }
+          </mat-button-toggle-group>
+        }
+      </div>
+      @if (known().length) {
+        @if (showsLighter()) {
+          <div class="legend">
+            <span><i class="stroke" aria-hidden="true"></i>Every account is in it</span>
+            <span
+              ><i class="stroke lighter" aria-hidden="true"></i>Some accounts are not known
+              yet</span
+            >
+          </div>
+        }
+        <app-time-chart
+          label="Net worth over time"
+          valueName="Net worth, as far as known"
+          [points]="known()"
+          [from]="a.from"
+          [to]="a.to"
+          [solidFrom]="completeFrom()"
+          [markers]="markers()"
+          [details]="included()"
+          [height]="260"
+          [table]="false"
+        />
+      }
+      @if (history().known.leavesOut; as caption) {
+        <p class="says leaves-out">{{ caption }}</p>
+      }
+      <p class="says muted">{{ history().known.span }}</p>
+      @if (joiners().length) {
+        <details class="joined" [open]="fewJoiners()">
+          <summary>When each account joined</summary>
+          <ul>
+            <li>
+              {{ shortDate(history().known.startsOn) }}: starts with
+              @for (j of startedWith(); track j.accountId; let last = $last) {
+                {{ j.name }} at {{ money(j.amount) }}{{ last ? '' : ',' }}
+              }
+            </li>
+            @for (j of joiners(); track j.accountId) {
+              <li>
+                {{ shortDate(j.asOf) }}: {{ j.name }} joins, {{ j.amount < 0 ? '' : '+'
+                }}{{ money(j.amount) }}
+              </li>
+            }
+          </ul>
+        </details>
+      }
+      <details class="how">
+        <summary>How this is worked out</summary>
+        <p class="says muted">
+          Worked out from the ledger, not from what the app happened to save on the day.
+          {{ history().known.startReason }}
+        </p>
+        <p class="says muted">
+          With every account in it: {{ history().netWorth.startReason }}
+          {{ history().netWorth.span }}
+        </p>
+        <p class="says muted">Each graph has its own dollar scale.</p>
+      </details>
+      @for (note of history().notes; track note) {
+        <p class="says muted">{{ note }}</p>
+      }
+    </section>
     @for (p of panels(); track p.key) {
       <section class="panel" [attr.data-line]="p.key">
         <h2 class="name">{{ p.name }}</h2>
-        @if (p.points) {
-          <div class="scale">{{ p.flat ? 'Every day' : 'High' }} {{ money(p.high) }}</div>
-          <svg
-            viewBox="0 0 100 40"
-            preserveAspectRatio="none"
-            role="img"
-            [attr.aria-label]="p.name + '. ' + p.line.span"
-          >
-            <line class="grid" x1="0" x2="100" y1="2" y2="2" />
-            <line class="grid" x1="0" x2="100" y1="38" y2="38" />
-            <polyline [class.dot]="p.line.points.length === 1" [attr.points]="p.points" />
-            @for (s of p.strips; track $index) {
-              <rect class="strip" [attr.x]="s.x" y="0" [attr.width]="s.width" height="40">
-                <title>{{ s.title }}</title>
-              </rect>
-            }
-          </svg>
-          @if (!p.flat) {
-            <div class="scale">Low {{ money(p.low) }}</div>
-          }
-          <div class="ends">
-            <span>{{ shortDate(a.from) }}</span>
-            <span>{{ shortDate(a.to) }}</span>
-          </div>
+        @if (within(p.line).length) {
+          <app-time-chart
+            [label]="p.name"
+            valueName="Total"
+            [points]="within(p.line)"
+            [from]="a.from"
+            [to]="a.to"
+            [height]="170"
+            [table]="false"
+          />
           <p class="says muted">{{ p.line.span }}</p>
         }
         <p class="says muted">{{ p.line.startReason }}</p>
@@ -35,20 +99,15 @@
         }
       </section>
     }
-    <figcaption class="muted">
-      Worked out from the ledger. Each line has its own scale.
-      @for (note of history().notes; track note) {
-        {{ note }}
-      }
-    </figcaption>
-  </figure>
+  </div>
   <details class="figures">
-    <summary class="muted">Show the figures</summary>
-    <div class="rows">
+    <summary>Show the figures</summary>
+    <div class="rows" tabindex="0" role="group" aria-label="Net worth over time, the figures">
       <table>
         <thead>
           <tr>
             <th scope="col">Day</th>
+            <th scope="col" class="amount">What is known</th>
             <th scope="col" class="amount">Net worth</th>
             <th scope="col" class="amount">Bank accounts and cards</th>
             @if (history().investments?.points?.length) {
@@ -60,6 +119,7 @@
           @for (row of rows(); track row.asOf) {
             <tr>
               <td>{{ shortDate(row.asOf) }}</td>
+              <td class="amount">{{ money(row.known) }}</td>
               <td class="amount">{{ money(row.netWorth) }}</td>
               <td class="amount">{{ money(row.banks) }}</td>
               @if (history().investments?.points?.length) {
@@ -72,5 +132,5 @@
     </div>
   </details>
 } @else {
-  <p class="says muted">{{ history().netWorth.startReason }}</p>
+  <p class="says muted">{{ history().known.startReason }}</p>
 }

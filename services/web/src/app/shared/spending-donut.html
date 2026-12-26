@@ -14,8 +14,9 @@
             @for (slice of slices(); track slice.key) {
               <path
                 tabindex="0"
-                role="img"
+                [attr.role]="pickable() ? 'button' : 'img'"
                 [attr.class]="'slice ' + slice.tone"
+                [class.pickable]="pickable()"
                 [class.active]="active() === slice.key"
                 [attr.d]="slice.path"
                 [attr.aria-label]="
@@ -25,6 +26,9 @@
                 (focus)="active.set(slice.key)"
                 (blur)="active.set(null)"
                 (keydown.escape)="active.set(null)"
+                (keydown.enter)="pickKey($event, slice)"
+                (keydown.space)="pickKey($event, slice)"
+                (click)="pick(slice)"
               />
             }
             <g aria-hidden="true">
@@ -67,7 +71,13 @@
                 >
                   <th scope="row">
                     <i [class]="'swatch ' + slice.tone" aria-hidden="true"></i>
-                    <span>{{ slice.name }}</span>
+                    @if (pickable() && slice.picks) {
+                      <button type="button" class="pick" (click)="pick(slice)">
+                        <span>{{ slice.name }}</span>
+                      </button>
+                    } @else {
+                      <span>{{ slice.name }}</span>
+                    }
                   </th>
                   <td class="amount">{{ money(slice.amount) }}</td>
                   <td class="amount muted">{{ slice.share }}</td>
@@ -75,7 +85,15 @@
                 @if (slice.key === 'other' && showOther()) {
                   @for (c of others(); track c.categoryId) {
                     <tr class="within">
-                      <th scope="row">{{ c.name }}</th>
+                      <th scope="row">
+                        @if (pickable()) {
+                          <button type="button" class="pick" (click)="picked.emit(picks(c))">
+                            <span>{{ c.name }}</span>
+                          </button>
+                        } @else {
+                          {{ c.name }}
+                        }
+                      </th>
                       <td class="amount">{{ money(c.amount) }}</td>
                       <td class="amount muted">{{ share(c.amount) }}</td>
                     </tr>

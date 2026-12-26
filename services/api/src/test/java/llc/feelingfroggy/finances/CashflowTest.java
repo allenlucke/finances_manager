@@ -6,6 +6,7 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.time.ZoneId;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import llc.feelingfroggy.finances.service.Notifier;
@@ -200,6 +201,42 @@ class CashflowTest extends PostgresIntegrationTest {
         var digest = api.get("/api/v1/digest/preview").json().toString();
         assertThat(digest).contains("Cash on hand ($84.56) covers about " + weeks.toPlainString()
             + " weeks of recurring charges at $135.49 a month");
+    }
+
+    @Test
+    @DisplayName("the cash on hand is carried through the window day by day, and its lowest day is named")
+    void forecast() {
+        assertThat(api.get("/api/v1/cashflow?days=30").json().get("forecast")).isEmpty();
+        assertThat(api.get("/api/v1/cashflow?days=30").json().get("lowest").isNull()).isTrue();
+
+        // 60.00 out every week, next in four days; 50.00 in every week, next in six.
+        for (int days : List.of(24, 17, 10, 3)) {
+            debit(today.minusDays(days), "60.00", "CORNER GROCER");
+        }
+        for (int days : List.of(22, 15, 8, 1)) {
+            var r = api.postJson("/api/v1/transactions", Map.of("accountId", checking, "transactionDate",
+                today.minusDays(days).toString(), "amount", "50.00", "direction", "credit", "description", "LESSONS PAID"));
+            assertThat(r.status()).as(r.body()).isEqualTo(201);
+        }
+        assertThat(api.postJson("/api/v1/accounts/" + checking + "/balance",
+            Map.of("balance", "100.00", "asOf", today.toString())).status()).isEqualTo(200);
+
+        var report = api.get("/api/v1/cashflow?days=30").json();
+
+        // 100.00 less 60.00 on day 4, 50.00 back on day 6, and ten lower each week after that.
+        var worked = Map.of(0, "100.00", 3, "100.00", 4, "40.00", 5, "40.00", 6, "90.00", 11, "30.00",
+            13, "80.00", 18, "20.00", 25, "10.00", 27, "60.00");
+        assertThat(report.get("forecast")).hasSize(31);
+        worked.forEach((day, amount) -> {
+            var point = report.get("forecast").get(day);
+            assertThat(point.get("date").asText()).isEqualTo(today.plusDays(day).toString());
+            assertThat(new BigDecimal(point.get("amount").asText())).as("day " + day).isEqualByComparingTo(amount);
+        });
+        assertThat(report.get("lowest").get("date").asText()).isEqualTo(today.plusDays(25).toString());
+        // The last day is the cash on hand and the two totals beside it: 100.00 + 200.00 - 240.00.
+        assertThat(new BigDecimal(report.get("expectedIn").asText())).isEqualByComparingTo("200.00");
+        assertThat(new BigDecimal(report.get("expectedOut").asText())).isEqualByComparingTo("240.00");
+        assertThat(new BigDecimal(report.get("forecast").get(30).get("amount").asText())).isEqualByComparingTo("60.00");
     }
 
     @Test
