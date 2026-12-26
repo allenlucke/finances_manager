@@ -33,4 +33,17 @@ describe('routes', () => {
     await router.navigateByUrl('/accounts/12');
     expect(router.url).toBe('/accounts/12');
   });
+
+  it("a symbol has one too, and a crypto pair's slash stays inside it", async () => {
+    const router = TestBed.inject(Router);
+    for (const [symbol, url] of [
+      ['AAPL', '/markets/AAPL'],
+      ['BTC/USD', '/markets/BTC%2FUSD'],
+    ]) {
+      await router.navigate(['/markets', symbol]);
+      expect(router.url).toBe(url);
+      expect(router.routerState.snapshot.root.firstChild?.paramMap.get('symbol')).toBe(symbol);
+      expect(router.routerState.snapshot.root.firstChild?.title).toBe(`${symbol} · Finances`);
+    }
+  });
 });

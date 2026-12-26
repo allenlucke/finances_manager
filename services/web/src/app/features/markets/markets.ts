@@ -12,10 +12,12 @@ import { MatSlideToggleModule } from '@angular/material/slide-toggle';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { MatTableModule } from '@angular/material/table';
 import { MatTooltipModule } from '@angular/material/tooltip';
+import { RouterLink } from '@angular/router';
 import { ApiClient } from '../../core/api';
 import { counted } from '../../core/words';
 import { LoadState } from '../../core/load-state';
 import { amountClass, duration, money, shortDate, shortMoment } from '../../core/money';
+import { ALERT_RULES, describeAlert, pct, quoted, since } from './price-words';
 import { OrdersCardComponent } from './orders-card';
 import {
   AlertEvent,
@@ -41,6 +43,7 @@ const WATCHABLE = /^([A-Za-z][A-Za-z0-9.\-]{0,15}|[A-Za-z0-9]{2,10}\/[A-Za-z]{3,
 @Component({
   selector: 'app-markets',
   imports: [
+    RouterLink,
     ReactiveFormsModule,
     MatCardModule,
     MatTableModule,
@@ -81,11 +84,11 @@ export class MarketsComponent {
   protected readonly shortDate = shortDate;
   protected readonly amountClass = amountClass;
 
-  protected readonly rules: { value: AlertRule; label: string; unit: string }[] = [
-    { value: 'above', label: 'rises above', unit: 'price' },
-    { value: 'below', label: 'falls below', unit: 'price' },
-    { value: 'pct_move', label: 'moves more than', unit: '% today' },
-  ];
+  protected readonly rules = ALERT_RULES;
+  protected readonly describe = describeAlert;
+  protected readonly quoted = quoted;
+  protected readonly since = since;
+  protected readonly pct = pct;
 
   protected readonly quoteColumns = ['symbol', 'price', 'change', 'asOf', 'actions'];
   protected readonly holdingColumns = [
@@ -260,43 +263,6 @@ export class MarketsComponent {
       error: () =>
         this.snackBar.open('Could not remove that alert.', undefined, { duration: 4000 }),
     });
-  }
-
-  protected describe(alert: PriceAlert): string {
-    const rule = this.rules.find((r) => r.value === alert.rule);
-    const threshold = alert.rule === 'pct_move' ? `${alert.threshold}%` : money(alert.threshold);
-    return `${rule?.label ?? alert.rule} ${threshold}`;
-  }
-
-  /**
-   * When a price is for, and who said so. A day's closing price is never given a time: "close of
-   * Dec 23, 2026" cannot be read as what it is trading at now.
-   */
-  protected quoted(asOf: string, closeDate: string | null, source: string | null): string {
-    const when = closeDate ? `close of ${shortDate(closeDate)}` : shortMoment(asOf);
-    return source ? `${when} · ${this.sourceName(source)}` : when;
-  }
-
-  /** What a move is measured from, said only where it is not this trading day. */
-  protected since(row: QuoteRow): string | null {
-    if (row.changePct === null) return null;
-    if (row.closeDate) return 'that day';
-    if (!row.crypto) return null;
-    // A coin has no closing bell. Its day ends at an hour its source gives.
-    return row.previousCloseAt
-      ? `since ${shortMoment(row.previousCloseAt)}`
-      : 'since its last daily close';
-  }
-
-  private sourceName(source: string): string {
-    return { alpaca: 'Alpaca', tiingo: 'Tiingo' }[source] ?? source;
-  }
-
-  /** Percent with its sign, so colour is never the only cue. */
-  protected pct(value: number | null): string {
-    if (value === null || value === undefined) return '—';
-    const sign = value > 0 ? '+' : '';
-    return `${sign}${value.toFixed(2)}%`;
   }
 
   protected pctClass(value: number | null): string {

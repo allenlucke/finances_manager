@@ -69,6 +69,7 @@ from finances_ai.models import (
 )
 from finances_ai.refusals import explain_backtest_refusal
 from finances_ai.studies_api import router as studies_router
+from finances_ai.symbols_api import router as symbols_router
 
 logger = logging.getLogger(__name__)
 
@@ -92,6 +93,7 @@ app = FastAPI(
 
 
 app.include_router(studies_router)
+app.include_router(symbols_router)
 app.add_exception_handler(RequestValidationError, explain_backtest_refusal)
 
 

@@ -115,4 +115,38 @@ class MarketDataClientTest {
         assertThat(close.source()).isEqualTo("alpaca");
         assertThat(close.closesAt().toInstant()).isEqualTo("2025-06-11T05:00:00Z");
     }
+
+    @Test
+    @DisplayName("what a symbol is, its payouts and its news cross the wire, and what was not said stays unsaid")
+    void parsesASymbol() throws IOException {
+        var about = clientFor(200, """
+            {"symbol":"AAPL","outcome":"found","source":"alpaca","second_asked":false,"detail":null,
+             "name":"Apple Inc.","exchange":"NASDAQ","asset_class":"us_equity","status":"active","tradable":true,
+             "fractionable":null,"description":null,"priced_from":null,"priced_to":null}
+            """).about("AAPL", true);
+        assertThat(about.assetClass()).isEqualTo("us_equity");
+        assertThat(about.tradable()).isTrue();
+        assertThat(about.fractionable()).isNull();
+
+        var actions = clientFor(200, """
+            {"symbol":"AAPL","outcome":"found","source":"alpaca","second_asked":true,"detail":null,
+             "since":"2021-12-26","dividends":[{"ex_date":"2026-11-09","amount":"0.26",
+             "payable_date":"2026-11-13","special":false}],
+             "splits":[{"ex_date":"2020-08-31","old_shares":"1","new_shares":"4"}]}
+            """).actions("AAPL", true);
+        assertThat(actions.secondAsked()).isTrue();
+        assertThat(actions.dividends().getFirst().amount()).isEqualByComparingTo("0.26");
+        assertThat(actions.dividends().getFirst().payableDate()).isEqualTo("2026-11-13");
+        assertThat(actions.splits().getFirst().newShares()).isEqualByComparingTo("4");
+
+        var news = clientFor(200, """
+            {"symbol":"BTC/USD","outcome":"found","source":"alpaca","second_asked":false,"detail":null,
+             "since":"2026-11-25","articles":[{"headline":"Words","source":"example wire",
+             "at":"2026-12-23T15:02:10Z","url":null}]}
+            """).news("BTC/USD");
+        assertThat(news.articles().getFirst().at()).isEqualTo(Instant.parse("2026-12-23T15:02:10Z"));
+
+        var off = clientFor(503, "{\"detail\":\"MARKET_DATA_PROVIDER is 'none'.\"}");
+        assertThatThrownBy(() -> off.news("AAPL")).isInstanceOf(MarketDataClient.MarketDataOff.class);
+    }
 }

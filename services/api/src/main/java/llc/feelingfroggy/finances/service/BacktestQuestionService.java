@@ -73,6 +73,32 @@ public class BacktestQuestionService {
             """, (rs, n) -> question(rs), userId);
     }
 
+    /** What one rule did on one symbol, beside holding it. Never one without the other. */
+    public record Answer(Long runId, String kind, Map<String, String> params, String timeframe, LocalDate start,
+                         LocalDate end, String provider, long trades, BigDecimal returnPct,
+                         BigDecimal holdReturnPct, BigDecimal outOfSampleReturnPct, Instant createdAt) {
+    }
+
+    /**
+     * Everything put to one symbol, its newest run of each question, the last asked first. A portfolio
+     * is left out: the symbol it is kept under is not what it traded.
+     */
+    public List<Answer> on(Long userId, long securityId) {
+        return jdbc.query("""
+            SELECT r.id, r.kind, r.params, r.timeframe, r.start_date, r.end_date, r.provider, a.trades,
+                   a.total_return_pct, a.benchmark_return_pct, r.out_of_sample_return_pct, r.created_at
+            FROM v_backtest_answer a JOIN backtest_run r ON r.id = a.run_id
+            WHERE a.user_id = ? AND a.security_id = ? AND a.counts
+              AND (r.result::jsonb #> '{study,portfolio,size}') IS NULL
+            ORDER BY r.created_at DESC, r.id DESC
+            """, (rs, n) -> new Answer(rs.getLong("id"), rs.getString("kind"),
+                strategies.paramsOf(rs.getString("params")), rs.getString("timeframe"),
+                rs.getObject("start_date", LocalDate.class), rs.getObject("end_date", LocalDate.class),
+                rs.getString("provider"), rs.getLong("trades"), rs.getBigDecimal("total_return_pct"),
+                rs.getBigDecimal("benchmark_return_pct"), rs.getBigDecimal("out_of_sample_return_pct"),
+                rs.getObject("created_at", OffsetDateTime.class).toInstant()), userId, securityId);
+    }
+
     /** The newest run of each symbol for the question this run belongs to, by symbol. */
     public List<BacktestRun> runsLike(Long userId, Long runId) {
         var ids = jdbc.queryForList("""

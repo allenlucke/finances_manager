@@ -319,6 +319,14 @@ own, and is not part of the compose stack — Claude Code launches it.
   tried again in an hour. Mix the two and one bad afternoon marks every fund unpriceable. Who
   answered is kept in `price_lookup` (V25) by `PriceLookupService`, never in the AI service. A
   daily close has a `close_date`, and is always shown as "close of" that day.
+- **A symbol's page draws what is kept and asks for the rest to be fetched later.** (V33)
+  `/markets/{symbol}` has seven parts, each with its own request and its own failure. Opening it never
+  fetches a price history: it leaves a `close_request` that `CloseHistoryService` fills in after what
+  the accounts need. The symbol is a query parameter in the API, because a crypto pair has a slash and
+  an encoded one in a path is refused. "The plan does not cover it" (`not_in_plan`) joins "not
+  carried", "nothing in those dates" and "could not ask" as an answer of its own, and what the free
+  plan never gives is a sentence on the page. Closes are drawn in today's shares; a trade keeps the
+  shares and price of its day. `SymbolPageTest`.
 - **What the parser says reaches the person.** Row warnings ("line 3: unrecognized date …") and
   the 422 verdicts ("No parser matches this file …") were counted into a log line and replaced
   with one fixed sentence, so an import that lost rows looked identical to one that did not, and

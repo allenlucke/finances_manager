@@ -1,0 +1,182 @@
+.back {
+  margin: 0 0 8px;
+}
+
+.name {
+  font: var(--mat-sys-body-large);
+}
+
+.small {
+  font: var(--mat-sys-body-small);
+}
+
+.latest {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+
+  .figure {
+    font: var(--mat-sys-headline-medium);
+  }
+}
+
+// How far back, and what it did over each: the buttons are the summary too.
+.ranges {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 6px;
+  max-width: 640px;
+  margin-top: 12px;
+}
+
+.range {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  min-height: 48px;
+  padding: 4px 2px;
+  border: 1px solid var(--mat-sys-outline-variant);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--mat-sys-on-surface);
+  font: var(--mat-sys-label-medium);
+  cursor: pointer;
+
+  .move {
+    font: var(--mat-sys-label-small);
+    font-variant-numeric: tabular-nums;
+  }
+
+  &:hover {
+    background: color-mix(in srgb, var(--mat-sys-on-surface) 6%, transparent);
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--mat-sys-primary);
+    outline-offset: 2px;
+  }
+
+  &.on {
+    border-color: var(--mat-sys-primary);
+    box-shadow: inset 0 0 0 1px var(--mat-sys-primary);
+  }
+}
+
+.stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 32px;
+  margin: 12px 0 4px;
+
+  dt {
+    color: var(--mat-sys-on-surface-variant);
+    font: var(--mat-sys-body-small);
+  }
+
+  dd {
+    margin: 0;
+    font: var(--mat-sys-title-medium);
+  }
+}
+
+.history {
+  margin-bottom: 0;
+}
+
+// What it is on the left, its one figure on the right, at any width.
+.line {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 4px 16px;
+
+  > :first-child {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  > .amount {
+    flex: 0 0 auto;
+  }
+
+  .small {
+    display: block;
+  }
+}
+
+.position {
+  padding: 10px 0;
+  border-bottom: 1px solid var(--mat-sys-outline-variant);
+
+  p {
+    margin: 4px 0 0;
+  }
+}
+
+.total {
+  padding-top: 10px;
+  font-weight: 500;
+}
+
+.plain {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+
+  li {
+    padding: 8px 0;
+    border-bottom: 1px solid var(--mat-sys-outline-variant);
+  }
+}
+
+.returns {
+  display: flex;
+  flex-direction: column;
+}
+
+h3 {
+  margin: 20px 0 4px;
+  font: var(--mat-sys-title-small);
+}
+
+.alert-form {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 12px;
+  align-items: center;
+  margin-bottom: 12px;
+}
+
+.alert {
+  align-items: center;
+  padding: 6px 0;
+
+  .does {
+    display: flex;
+    flex: 0 0 auto;
+    align-items: center;
+  }
+}
+
+.facts {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 6px 16px;
+  margin: 0 0 12px;
+
+  dt {
+    color: var(--mat-sys-on-surface-variant);
+  }
+
+  dd {
+    margin: 0;
+    overflow-wrap: anywhere;
+  }
+}
+
+.limit {
+  margin-bottom: 0;
+}

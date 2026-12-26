@@ -218,6 +218,46 @@ describe('MarketsComponent', () => {
     return (row?.textContent ?? '').replace(/\s+/g, ' ');
   };
 
+  it('every symbol leads to its own page, and cash to none', () => {
+    answerAll({
+      '/api/v1/market/quotes': { body: [aapl, { ...aapl, securityId: 3, symbol: 'BTC/USD' }] },
+      '/api/v1/market/holdings': {
+        body: [
+          { ...stock, symbol: 'VTI' },
+          { ...stock, symbol: 'SPAXX', cash: true },
+        ],
+      },
+      '/api/v1/market/alerts': {
+        body: [
+          {
+            id: 1,
+            securityId: 5,
+            symbol: 'SPY',
+            rule: 'above',
+            threshold: 700,
+            active: true,
+            armed: true,
+            lastFiredAt: null,
+            note: null,
+            crypto: false,
+          },
+        ],
+      },
+    });
+    fixture.detectChanges();
+
+    const links = [
+      ...(fixture.nativeElement as HTMLElement).querySelectorAll('a[href^="/markets/"]'),
+    ].map((a) => a.getAttribute('href'));
+    expect(links.sort()).toEqual([
+      '/markets/AAPL',
+      '/markets/BTC%2FUSD',
+      '/markets/SPY',
+      '/markets/VTI',
+    ]);
+    expect(text()).toContain('SPAXX');
+  });
+
   it('writes a closing price as the close of its day, and a trade as a moment', () => {
     answerAll({
       '/api/v1/market/quotes': {

@@ -60,6 +60,7 @@ import {
   WorkedHistory,
   YearReview,
 } from './models';
+import { SymbolPrices } from './symbol-models';
 import { StartStudy, StudyProgress, StudySummary, StudyUniverse } from './study-models';
 
 /**
@@ -437,6 +438,20 @@ export class ApiClient {
 
   holdingsAtMarket(): Observable<HoldingAtMarket[]> {
     return this.http.get<HoldingAtMarket[]>(`${this.base}/market/holdings`);
+  }
+
+  // One symbol (V33). A query parameter and never part of the path: a crypto pair has a slash in it.
+  symbolPart<T>(
+    part: 'prices' | 'owned' | 'tested' | 'about' | 'actions' | 'news',
+    symbol: string,
+  ): Observable<T> {
+    const params = new HttpParams().set('symbol', symbol);
+    return this.http.get<T>(`${this.base}/market/symbols/${part}`, { params });
+  }
+
+  /** Asks for older closing prices. The price refreshes bring them in; nothing is fetched here. */
+  askForCloses(symbol: string): Observable<SymbolPrices> {
+    return this.http.post<SymbolPrices>(`${this.base}/market/symbols/closes`, { symbol });
   }
 
   priceAlerts(): Observable<PriceAlert[]> {

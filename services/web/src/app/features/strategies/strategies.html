@@ -554,7 +554,12 @@
               <td mat-cell *matCellDef="let row" class="cell-main">
                 <strong>{{ describeRule(row.kind, row.params) }}</strong>
                 <div class="muted small">
-                  {{ whatOf(row) }} · {{ row.timeframe }} · {{ row.provider }} bars
+                  @if (row.symbol && !row.portfolio) {
+                    <a [routerLink]="['/markets', row.symbol]">{{ row.symbol }}</a>
+                  } @else {
+                    {{ whatOf(row) }}
+                  }
+                  · {{ row.timeframe }} · {{ row.provider }} bars
                   @if (row.runs > row.symbols) {
                     · {{ counted(row.runs, 'run') }}, the newest of each symbol counted
                   }
@@ -687,7 +692,9 @@
                   <ng-container matColumnDef="symbol">
                     <th mat-header-cell *matHeaderCellDef>Symbol</th>
                     <td mat-cell *matCellDef="let run" class="cell-main">
-                      <strong>{{ run.symbol }}</strong>
+                      <a class="name-link" [routerLink]="['/markets', run.symbol]"
+                        ><strong>{{ run.symbol }}</strong></a
+                      >
                     </td>
                   </ng-container>
                   <ng-container matColumnDef="return">

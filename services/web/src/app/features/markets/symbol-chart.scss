@@ -1,0 +1,143 @@
+// Marks as on the other charts here: the same blue for the line, hairlines behind it. A purchase and
+// a sale are told apart by which way the triangle points, and then by colour.
+.chart {
+  margin: 12px 0 4px;
+}
+
+.frame {
+  position: relative;
+
+  > svg {
+    display: block;
+    width: 100%;
+    // A finger moving along the line reads it; one moving down still scrolls the page.
+    touch-action: pan-y;
+
+    &:focus-visible {
+      outline: 2px solid var(--mat-sys-primary);
+      outline-offset: 2px;
+      border-radius: 4px;
+    }
+  }
+}
+
+.line {
+  fill: none;
+  stroke: var(--series-in);
+  stroke-width: 2px;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+
+.grid {
+  stroke: var(--mat-sys-outline-variant);
+  stroke-width: 1px;
+}
+
+.cross {
+  stroke: var(--mat-sys-outline);
+  stroke-width: 1px;
+}
+
+.tick {
+  fill: var(--mat-sys-on-surface-variant);
+  font: var(--mat-sys-label-small);
+  font-variant-numeric: tabular-nums;
+}
+
+// A ring of the card's own colour keeps a mark legible where it crosses the line.
+.dot,
+.mark {
+  fill: var(--series-in);
+  stroke: var(--mat-sys-surface-container-low);
+  stroke-width: 2px;
+  paint-order: stroke;
+}
+
+.mark.sell {
+  fill: var(--series-out);
+}
+
+.ring {
+  fill: var(--mat-sys-surface-container-low);
+  stroke: var(--mat-sys-on-surface);
+  stroke-width: 2px;
+}
+
+.tip {
+  position: absolute;
+  top: 0;
+  display: flex;
+  flex-direction: column;
+  max-width: 200px;
+  margin-left: 10px;
+  padding: 6px 10px;
+  border-radius: 6px;
+  background: var(--mat-sys-inverse-surface);
+  color: var(--mat-sys-inverse-on-surface);
+  font: var(--mat-sys-body-small);
+  pointer-events: none;
+
+  strong {
+    font: var(--mat-sys-title-small);
+  }
+
+  &.before {
+    margin-left: -10px;
+    transform: translateX(-100%);
+  }
+}
+
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin-top: 6px;
+  color: var(--mat-sys-on-surface-variant);
+  font: var(--mat-sys-body-small);
+}
+
+.key {
+  width: 16px;
+  height: 12px;
+  margin-right: 6px;
+  vertical-align: -1px;
+}
+
+.figures {
+  max-width: 420px;
+
+  summary {
+    cursor: pointer;
+    padding: 8px 0;
+  }
+
+  // Years of days: they scroll in their own box, not down the whole page.
+  .rows {
+    max-height: 320px;
+    overflow-y: auto;
+  }
+
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    font: var(--mat-sys-body-small);
+  }
+
+  th {
+    position: sticky;
+    top: 0;
+    background: var(--mat-sys-surface-container-low);
+    text-align: left;
+
+    &.amount {
+      text-align: right;
+    }
+  }
+
+  th,
+  td {
+    padding: 6px 8px 6px 0;
+    border-bottom: 1px solid var(--mat-sys-outline-variant);
+  }
+}

@@ -56,6 +56,13 @@ export const routes: Routes = [
     loadComponent: () => import('./features/markets/markets').then((m) => m.MarketsComponent),
   },
   {
+    // A crypto pair's slash arrives encoded, as /markets/BTC%2FUSD, and is one part of the address.
+    path: 'markets/:symbol',
+    title: (route) => `${route.paramMap.get('symbol')} · Finances`,
+    canActivate: [signedInGuard],
+    loadComponent: () => import('./features/markets/symbol').then((m) => m.SymbolComponent),
+  },
+  {
     path: 'reports',
     title: 'Year in review · Finances',
     canActivate: [signedInGuard],
