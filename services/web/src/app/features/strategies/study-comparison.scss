@@ -1,0 +1,65 @@
+h3 {
+  font: var(--mat-sys-title-medium);
+  margin: 8px 0 4px;
+
+  + p {
+    margin-top: 0;
+  }
+}
+
+h4 {
+  font: var(--mat-sys-title-small);
+  margin: 16px 0 8px;
+}
+
+.buttons.after {
+  margin-top: 12px;
+}
+
+ul {
+  margin: 4px 0 0;
+  padding-left: 20px;
+}
+
+.symbols {
+  width: 100%;
+  border-collapse: collapse;
+
+  th,
+  td {
+    padding: 2px 8px;
+    border-bottom: 1px solid var(--mat-sys-outline-variant);
+    text-align: left;
+  }
+  .amount {
+    text-align: right;
+  }
+  // The symbol sits under its heading, not in the middle of a button.
+  button {
+    min-width: 0;
+    margin-left: -8px;
+    padding: 0 8px;
+  }
+}
+
+// Ten columns fit a desk. Below that the finer ones go, and the return keeps its hold beside it.
+@media (max-width: 900px) {
+  .symbols .wide {
+    display: none;
+  }
+}
+
+@media (max-width: 700px) {
+  .symbols {
+    font-size: 0.75rem;
+
+    th,
+    td {
+      padding: 2px;
+    }
+    button {
+      margin-left: -4px;
+      padding: 0 4px;
+    }
+  }
+}

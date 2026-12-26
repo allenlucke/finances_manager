@@ -1,0 +1,230 @@
+@if (run(); as run) {
+  <h3 class="title">{{ title() }}</h3>
+  <p class="muted small">
+    {{ shortDate(run.start) }} to {{ shortDate(run.end) }} · {{ run.bars }}
+    {{ barsIn(run.timeframe) }} from {{ run.provider }} · started with
+    {{ money(run.initialCash) }} · {{ run.slippageBps }} bps slippage ·
+    {{ money(run.commission) }} per order
+  </p>
+  @if (run.warnings.length) {
+    <div class="state-error doubt" role="status" aria-label="What to doubt">
+      <mat-icon aria-hidden="true" fontSet="material-symbols-outlined">fact_check</mat-icon>
+      <div>
+        <strong>Read these before the numbers.</strong>
+        <ul>
+          @for (w of run.warnings; track $index) {
+            <li>{{ w }}</li>
+          }
+        </ul>
+      </div>
+    </div>
+  }
+
+  <div class="headline">
+    <div>
+      <div class="muted small">Strategy</div>
+      <div class="big" [class]="pctClass(run.totalReturnPct)">
+        {{ pct(run.totalReturnPct) }}
+      </div>
+    </div>
+    <div>
+      <div class="muted small">
+        {{ size() ? 'All ' + size() + ' equally, same bars' : 'Buy and hold, same bars' }}
+      </div>
+      <div class="big" [class]="pctClass(run.benchmarkReturnPct)">
+        {{ pct(run.benchmarkReturnPct) }}
+      </div>
+    </div>
+    <div>
+      <div class="muted small">Verdict</div>
+      <div>{{ verdict() }}</div>
+    </div>
+    <div>
+      <div class="muted small">Largest drop</div>
+      <div>{{ drawdown(run.maxDrawdownPct) }}</div>
+    </div>
+    <div>
+      <div class="muted small">Final equity</div>
+      <div>{{ money(run.finalEquity) }}</div>
+    </div>
+    <div>
+      <div class="muted small">Trades</div>
+      <div>
+        {{ run.trades }}
+        @if (run.dayTrades) {
+          <span class="muted small">({{ run.dayTrades }} same-day)</span>
+        }
+      </div>
+    </div>
+    <div>
+      <div class="muted small">Sharpe</div>
+      <div>{{ run.sharpe === null ? '—' : run.sharpe }}</div>
+    </div>
+  </div>
+
+  @if (run.result; as body) {
+    @if (curvePoints(run); as points) {
+      <figure class="curve">
+        <svg
+          viewBox="0 0 100 40"
+          preserveAspectRatio="none"
+          role="img"
+          aria-labelledby="curve-title"
+        >
+          <title id="curve-title">
+            Equity from {{ money(run.initialCash) }} to {{ money(run.finalEquity) }}
+          </title>
+          <polyline [attr.points]="points" fill="none" stroke="currentColor" />
+        </svg>
+        <figcaption class="muted small">
+          Equity, {{ barTime(body.equity_curve[0].ts, run.timeframe) }} to
+          {{ barTime(body.equity_curve[body.equity_curve.length - 1].ts, run.timeframe) }}
+        </figcaption>
+      </figure>
+    }
+
+    @if (body.in_sample && body.out_of_sample) {
+      <h4 class="sub">In sample, then out of sample</h4>
+      <div class="table-scroll">
+        <table class="plain">
+          <thead>
+            <tr>
+              <th></th>
+              <th class="amount">Strategy</th>
+              <th class="amount">
+                {{ size() ? 'All ' + size() + ' equally' : 'Buy and hold' }}
+              </th>
+              <th class="amount">Largest drop</th>
+              <th class="amount">Trades</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>First {{ inSampleShare(run) }} of the period</td>
+              <td class="amount" [class]="pctClass(body.in_sample.total_return_pct)">
+                {{ pct(body.in_sample.total_return_pct) }}
+              </td>
+              <td class="amount">{{ pct(body.in_sample.benchmark_return_pct) }}</td>
+              <td class="amount">{{ drawdown(body.in_sample.max_drawdown_pct) }}</td>
+              <td class="amount">{{ body.in_sample.trades }}</td>
+            </tr>
+            <tr>
+              <td>Last {{ heldOutShare(run) }}, held out</td>
+              <td class="amount" [class]="pctClass(body.out_of_sample.total_return_pct)">
+                {{ pct(body.out_of_sample.total_return_pct) }}
+              </td>
+              <td class="amount">{{ pct(body.out_of_sample.benchmark_return_pct) }}</td>
+              <td class="amount">{{ drawdown(body.out_of_sample.max_drawdown_pct) }}</td>
+              <td class="amount">{{ body.out_of_sample.trades }}</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    }
+
+    @if (body.study; as study) {
+      <app-study-report [study]="study" />
+    }
+
+    <h4 class="sub">Trades</h4>
+    @if (body.trades.length === 0) {
+      <p class="muted">No trade was closed.</p>
+    } @else {
+      <div class="table-scroll">
+        <table mat-table class="phone-list" id="backtest-trades" [dataSource]="shownTrades()">
+          <tr mat-header-row *matHeaderRowDef="tradeColumns"></tr>
+          <tr mat-row *matRowDef="let t; columns: tradeColumns"></tr>
+          <ng-container matColumnDef="in">
+            <th mat-header-cell *matHeaderCellDef>In</th>
+            <td mat-cell *matCellDef="let t" class="nowrap muted cell-left" data-label="In">
+              {{ barTime(t.entered_at, run.timeframe) }}
+            </td>
+          </ng-container>
+          <ng-container matColumnDef="out">
+            <th mat-header-cell *matHeaderCellDef>Out</th>
+            <td mat-cell *matCellDef="let t" class="nowrap muted cell-side" data-label="Out">
+              {{ t.exited_at ? barTime(t.exited_at, run.timeframe) : 'open' }}
+              @if (t.same_day) {
+                <span class="muted"> · same day</span>
+              }
+            </td>
+          </ng-container>
+          <ng-container matColumnDef="quantity">
+            <th mat-header-cell *matHeaderCellDef class="amount">Shares</th>
+            <td mat-cell *matCellDef="let t" class="amount" data-label="Shares">
+              {{ t.quantity }}
+            </td>
+          </ng-container>
+          <ng-container matColumnDef="prices">
+            <th mat-header-cell *matHeaderCellDef class="amount">Entry → exit</th>
+            <td mat-cell *matCellDef="let t" class="amount nowrap cell-main">
+              {{ dollars(t.entry_price) }} →
+              {{ dollars(t.exit_price) }}
+            </td>
+          </ng-container>
+          <ng-container matColumnDef="pnl">
+            <th mat-header-cell *matHeaderCellDef class="amount">P&L</th>
+            <td mat-cell *matCellDef="let t" class="amount cell-figure" [class]="pctClass(t.pnl)">
+              {{ dollars(t.pnl) }}
+              <span class="muted small"> {{ pct(t.return_pct) }}</span>
+            </td>
+          </ng-container>
+          <ng-container matColumnDef="why">
+            <th mat-header-cell *matHeaderCellDef>Why</th>
+            <td mat-cell *matCellDef="let t" class="muted small">
+              {{ t.reason_in }} → {{ t.reason_out || '—' }}
+            </td>
+          </ng-container>
+        </table>
+      </div>
+      @if (moreTrades() > 0) {
+        <button
+          mat-button
+          type="button"
+          (click)="allTrades.set(!allTrades())"
+          [attr.aria-expanded]="allTrades()"
+          aria-controls="backtest-trades"
+        >
+          <mat-icon aria-hidden="true" fontSet="material-symbols-outlined">{{
+            allTrades() ? 'expand_less' : 'expand_more'
+          }}</mat-icon>
+          {{
+            allTrades()
+              ? 'Show only the first ' + tradesFirst
+              : 'Show ' + counted(moreTrades(), 'more trade')
+          }}
+        </button>
+      }
+    }
+  }
+
+  @if (info()?.study) {
+    <p class="muted">
+      This rule can be studied but not switched on.
+      @if (!info()?.timeframe) {
+        It needs extended-hours prices the live feed does not have.
+      }
+    </p>
+  } @else {
+    <form [formGroup]="saveForm" (ngSubmit)="save()" class="inline-form save">
+      <mat-form-field appearance="outline" subscriptSizing="dynamic" class="name">
+        <mat-label>Save this rule as</mat-label>
+        <input matInput formControlName="name" />
+      </mat-form-field>
+      <mat-form-field appearance="outline" subscriptSizing="dynamic" class="small-field">
+        <mat-label>Shares per signal</mat-label>
+        <input matInput formControlName="quantity" inputmode="decimal" />
+      </mat-form-field>
+      <mat-form-field appearance="outline" subscriptSizing="dynamic" class="name">
+        <mat-label>Notes</mat-label>
+        <input matInput formControlName="notes" placeholder="why you might trust it" />
+      </mat-form-field>
+      <button mat-stroked-button type="submit" [disabled]="saveForm.invalid || saving()">
+        Save strategy
+      </button>
+    </form>
+    @if (notice(); as notice) {
+      <p class="state-error-inline" role="alert">{{ notice }}</p>
+    }
+  }
+}

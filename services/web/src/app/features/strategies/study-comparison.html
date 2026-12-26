@@ -1,0 +1,111 @@
+@if (summary.error()) {
+  <p class="state-error-inline" role="alert">{{ summary.error() }}</p>
+} @else if (summary.value(); as s) {
+  <h3>
+    @if (s.portfolio; as held) {
+      The top {{ held.top }} of {{ sizeOfList(held) }}, held as one portfolio
+    } @else {
+      {{ counted(s.symbols.length, 'symbol') }} together{{
+        s.universe ? ', from the list ' + (listName() ?? s.universe) : ''
+      }}
+    }
+  </h3>
+  <p class="muted">{{ s.rule }}</p>
+  @if (s.warnings.length) {
+    <div class="state-error doubt" role="status" aria-label="What to doubt about the study">
+      <mat-icon aria-hidden="true" fontSet="material-symbols-outlined">fact_check</mat-icon>
+      <div>
+        <strong>Read these before the numbers.</strong>
+        <ul>
+          @for (w of s.warnings; track $index) {
+            <li>{{ w }}</li>
+          }
+        </ul>
+      </div>
+    </div>
+  }
+  @if (s.portfolio) {
+    <app-sides-table [sides]="sides()" />
+    <div class="buttons after">
+      <button mat-stroked-button type="button" (click)="opened.emit(s.symbols[0].runId)">
+        Show what it held
+      </button>
+    </div>
+  } @else {
+    <p>
+      Made money on {{ s.whole.madeMoney }} of {{ counted(s.whole.symbols, 'symbol') }}. Beat buy
+      and hold on {{ s.whole.beatHold }}.
+      @if (s.whole.beatEveryDay !== null) {
+        Beat buying every morning, per trade, on {{ s.whole.beatEveryDay }}.
+      }
+      @if (s.whole.madeMoneyBeforeCosts != null) {
+        Before costs it made money on {{ s.whole.madeMoneyBeforeCosts }}.
+      }
+    </p>
+    <app-slice-table heading="Average trade" [rows]="parts()" />
+    <h4>By year</h4>
+    <app-slice-table heading="Year" [rows]="years()" />
+    @if (readings().length) {
+      <h4>The readings of the rule</h4>
+      <app-slice-table heading="Reading" [rows]="readings()" />
+    }
+    <h4>Symbol by symbol</h4>
+    <div class="table-scroll">
+      <table class="symbols">
+        <thead>
+          <tr>
+            <th>Symbol</th>
+            <th class="amount">Trades</th>
+            <th class="amount wide">Move</th>
+            <th class="amount wide">Cost</th>
+            <th class="amount">After costs</th>
+            <th
+              class="amount"
+              tabindex="0"
+              matTooltip="The average trade after costs, over the last part of the period only. That part is kept apart to check the rule on."
+            >
+              Held out
+            </th>
+            <th class="amount">Total</th>
+            <th class="amount">Hold</th>
+            @if (s.whole.maxDrawdownPct != null) {
+              <th class="amount wide">Largest drop</th>
+              <th class="amount wide">Hold's drop</th>
+            }
+          </tr>
+        </thead>
+        <tbody>
+          @for (row of s.symbols; track row.symbol) {
+            <tr>
+              <td>
+                <button
+                  mat-button
+                  type="button"
+                  (click)="opened.emit(row.runId)"
+                  [attr.aria-label]="'Show the study of ' + row.symbol"
+                >
+                  {{ row.symbol }}
+                </button>
+              </td>
+              <td class="amount">{{ row.trades }}</td>
+              <td class="amount wide">{{ finePct(row.avgGrossPct) }}</td>
+              <td class="amount wide">
+                {{ row.avgCostPct === null ? '—' : finePct(-row.avgCostPct) }}
+              </td>
+              <td class="amount">{{ finePct(row.avgNetPct) }}</td>
+              <td class="amount">{{ finePct(row.heldOutAvgNetPct) }}</td>
+              <td class="amount">{{ row.totalReturnPct.toFixed(1) }}%</td>
+              <td class="amount">{{ row.benchmarkReturnPct.toFixed(1) }}%</td>
+              @if (s.whole.maxDrawdownPct != null) {
+                <td class="amount wide">{{ drop(row.maxDrawdownPct) }}</td>
+                <td class="amount wide">{{ drop(row.holdMaxDrawdownPct) }}</td>
+              }
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  }
+} @else {
+  <p class="muted">Loading its symbols.</p>
+}

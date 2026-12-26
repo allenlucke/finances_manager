@@ -14,17 +14,18 @@ import { MatInputModule } from '@angular/material/input';
 import { MatProgressBarModule } from '@angular/material/progress-bar';
 import { MatSelectModule } from '@angular/material/select';
 import { MatSlideToggleModule } from '@angular/material/slide-toggle';
-import { MatSnackBar } from '@angular/material/snack-bar';
 import { MatTableModule } from '@angular/material/table';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { ApiClient } from '../../core/api';
 import { counted } from '../../core/words';
-import { LoadState, RELOAD } from '../../core/load-state';
-import { barTime, isoDate, money, shortDate, shortMoment, today } from '../../core/money';
+import { LoadState } from '../../core/load-state';
+import { barTime, isoDate, shortDate, shortMoment, today } from '../../core/money';
 import { sizeOfList } from '../../core/study-models';
 import { StudiesCardComponent } from './studies-card';
-import { StudyReportComponent } from './study-report';
+import { BacktestResultComponent } from './backtest-result';
+import { barsIn, pct, pctClass } from './figures';
+import { StudyComparisonComponent } from './study-comparison';
 import {
   BacktestQuestion,
   BacktestRun,
@@ -43,9 +44,9 @@ type Detail = { status?: number; error?: { detail?: string | null } | null };
 /**
  * Strategies and backtests (M7c, D-19).
  *
- * <p>A backtest is a claim, and this screen shows it the way the service makes it: the warnings
- * first, buy-and-hold beside the strategy's return, the out-of-sample half beside the in-sample
- * one. A saved strategy that is switched on proposes <em>drafts</em> on a timer; the Orders card
+ * <p>It reads as answer, then evidence, then tools: whether anything beat holding, every question
+ * asked with its results opening under its own line, and below that the forms, closed until wanted.
+ * A backtest is a claim, so no return is here without the hold return beside it. A saved strategy that is switched on proposes <em>drafts</em> on a timer; the Orders card
  * on the Markets screen is where they wait for a person. Nothing here trades.
  */
 @Component({
@@ -64,7 +65,8 @@ type Detail = { status?: number; error?: { detail?: string | null } | null };
     MatProgressBarModule,
     MatSlideToggleModule,
     StudiesCardComponent,
-    StudyReportComponent,
+    StudyComparisonComponent,
+    BacktestResultComponent,
     AskAboutComponent,
   ],
   templateUrl: './strategies.html',
@@ -73,7 +75,6 @@ type Detail = { status?: number; error?: { detail?: string | null } | null };
 export class StrategiesComponent {
   private readonly api = inject(ApiClient);
   private readonly forms = inject(FormBuilder);
-  private readonly snackBar = inject(MatSnackBar);
 
   protected readonly market = new LoadState<MarketStatus>(
     'Could not check the market-data service.',
@@ -88,22 +89,30 @@ export class StrategiesComponent {
   protected readonly questionRuns = new LoadState<BacktestRun[]>(
     'Could not load the symbols of that backtest.',
   );
+  /** The one run asked for: the one just run, one chosen, or the one the address names. */
+  protected readonly result = new LoadState<BacktestRun>('Could not load that backtest.');
+  protected readonly shown = this.result.value;
   private readonly openedKey = signal<string | null>(null);
   protected readonly running = signal(false);
   protected readonly busy = signal(false);
+  /** Each refusal is said beside what was refused; one line at the top was a screen away. */
   protected readonly notice = signal<string | null>(null);
-  /** The run on display: the one just run, or one chosen from the list. */
-  protected readonly shown = signal<BacktestRun | null>(null);
+  protected readonly runNotice = signal<string | null>(null);
+  protected readonly savedNotice = signal<string | null>(null);
+  protected readonly testing = signal(false);
+  protected readonly savedOpen = signal(false);
   protected readonly outcomes = signal<StrategyOutcome[] | null>(null);
-  protected readonly saving = signal(false);
   /** The study somebody asked to remove, with its symbols as the server counts them. */
   protected readonly removing = signal<{ asked: BacktestQuestion; symbols: number } | null>(null);
   protected readonly removeNotice = signal<string | null>(null);
   protected readonly removeBusy = signal(false);
   private readonly removePanel = viewChild<ElementRef<HTMLElement>>('removePanel');
-  private readonly runsPanel = viewChild<ElementRef<HTMLElement>>('runsPanel');
+  private readonly evidence = viewChild<ElementRef<HTMLElement>>('evidence');
+  protected readonly studiesCard = viewChild(StudiesCardComponent);
 
-  protected readonly money = money;
+  protected readonly pct = pct;
+  protected readonly pctClass = pctClass;
+  protected readonly barsIn = barsIn;
   protected readonly counted = counted;
   protected readonly sizeOfList = sizeOfList;
   protected readonly barTime = barTime;
@@ -111,17 +120,7 @@ export class StrategiesComponent {
   protected readonly shortDate = shortDate;
   protected readonly timeframes = TIMEFRAMES;
   protected readonly strategyColumns = ['name', 'rule', 'shares', 'active', 'last', 'actions'];
-  protected readonly runColumns = [
-    'when',
-    'what',
-    'period',
-    'result',
-    'return',
-    'trades',
-    'actions',
-  ];
   protected readonly symbolColumns = ['symbol', 'return', 'oos', 'trades', 'actions'];
-  protected readonly tradeColumns = ['in', 'out', 'quantity', 'prices', 'pnl', 'why'];
 
   protected readonly form = this.forms.nonNullable.group({
     kind: ['sma_cross', Validators.required],
@@ -136,12 +135,6 @@ export class StrategiesComponent {
   });
   /** One control per parameter of the chosen kind, rebuilt when the kind changes. */
   protected readonly params = new FormRecord<FormControl<string>>({});
-  protected readonly saveForm = this.forms.nonNullable.group({
-    name: ['', [Validators.required, Validators.maxLength(80)]],
-    quantity: ['1', [Validators.required, Validators.pattern(/^(?!0+(\.0+)?$)\d+(\.\d{1,8})?$/)]],
-    notes: [''],
-  });
-
   protected readonly kind = signal<string>('sma_cross');
   protected readonly current = computed(() =>
     (this.catalog.value() ?? []).find((c) => c.kind === this.kind()),
@@ -149,16 +142,17 @@ export class StrategiesComponent {
   /** A study runs from its own card, in the background; the rest run here and now. */
   protected readonly quick = computed(() => (this.catalog.value() ?? []).filter((c) => !c.study));
   protected readonly studies = computed(() => (this.catalog.value() ?? []).filter((c) => c.study));
-  /** What the studies card compares: the study on display, or the newest one kept. */
-  protected readonly comparedRun = computed(() => {
-    const shown = this.shown();
-    if (shown && this.isStudy(shown)) return shown.id;
-    return (this.questions.value() ?? []).find((q) => this.isStudy(q))?.runId ?? null;
-  });
-  /** The question whose symbols are listed, as the newest answer has it. */
+  protected readonly keptRuns = computed(() => (this.questions.value() ?? []).map((q) => q.runId));
+  protected readonly anyTypical = computed(() =>
+    (this.questions.value() ?? []).some((q) => q.symbols > 1),
+  );
+  protected readonly activeCount = computed(
+    () => (this.strategies.value() ?? []).filter((s) => s.active).length,
+  );
+  /** The question whose results are open, as the newest answer has it. */
   protected readonly opened = computed(() => {
     const key = this.openedKey();
-    return (this.questions.value() ?? []).find((q) => this.question(q) === key) ?? null;
+    return (this.questions.value() ?? []).find((q) => this.keyOf(q) === key) ?? null;
   });
   /**
    * One sentence over the table, once something was put to more than one symbol. A single symbol
@@ -168,9 +162,8 @@ export class StrategiesComponent {
     const asked = this.questions.value() ?? [];
     const many = asked.filter((q) => q.symbols > 1);
     const together = asked.map((q) => this.portfolioVerdict(q)).filter((said) => said !== null);
-    return (
-      [this.symbolVerdict(many), ...together].filter((said) => said !== null).join(' ') || null
-    );
+    const symbols = this.symbolVerdict(many);
+    return symbols || together.length ? { symbols, portfolios: together } : null;
   });
 
   private symbolVerdict(many: BacktestQuestion[]): string | null {
@@ -193,8 +186,8 @@ export class StrategiesComponent {
     const did = q.beatHold ? 'beat' : 'did not beat';
     return (
       `${this.describeRule(q.kind, q.params)}${q.provider === 'fake' ? ' (fake bars)' : ''} ` +
-      `${did} holding all ${sizeOfList(q.portfolio)} equally: ${this.pct(q.medianReturnPct)} against ` +
-      `${this.pct(q.medianBenchmarkReturnPct)}, and ${this.pct(q.portfolio.marketReturnPct)} for SPY.`
+      `${did} holding all ${sizeOfList(q.portfolio)} equally: ${pct(q.medianReturnPct)} against ` +
+      `${pct(q.medianBenchmarkReturnPct)}, and ${pct(q.portfolio.marketReturnPct)} for SPY.`
     );
   }
 
@@ -204,23 +197,13 @@ export class StrategiesComponent {
     return q.symbol ?? counted(q.symbols, 'symbol');
   }
 
-  /** One line of the scoreboard in words, for a question about it. */
-  protected askedAbout(q: BacktestQuestion): string {
+  /** One line of the scoreboard in words, or one symbol of it, for a question about it. */
+  protected askedAbout(q: BacktestQuestion, run?: BacktestRun | null): string {
     const when = `${shortDate(q.start)} to ${shortDate(q.end)}`;
-    return `${this.describeRule(q.kind, q.params)}, ${this.whatOf(q)}, ${q.timeframe} bars, ${when}`;
+    const on = run && !q.portfolio ? run.symbol : this.whatOf(q);
+    return `${this.describeRule(q.kind, q.params)}, ${on}, ${barsIn(q.timeframe)}, ${when}`;
   }
 
-  protected sizeOf(run: BacktestRun): string | null {
-    const held = run.result?.study?.portfolio;
-    return held ? sizeOfList(held) : null;
-  }
-
-  /** The rule and what it held. A portfolio's symbol is only what its run is kept under. */
-  protected titleOf(run: BacktestRun): string {
-    const held = run.result?.study?.portfolio;
-    const on = held ? `, top ${held.top} of ${sizeOfList(held)}` : ` on ${run.symbol}`;
-    return this.labelOf(run.kind) + on;
-  }
   protected readonly allowedTimeframes = computed(() =>
     this.current()?.intraday ? this.timeframes.filter((t) => t !== '1Day') : this.timeframes,
   );
@@ -235,11 +218,16 @@ export class StrategiesComponent {
     this.reload();
     // A symbol's page links to one result: /strategies?run=12.
     const run = Number(inject(ActivatedRoute).snapshot.queryParamMap.get('run'));
-    if (run) this.show({ id: run });
+    if (run) this.showRun(run);
     this.form.controls.kind.valueChanges.subscribe((kind) => this.chooseKind(kind));
-    // The question opens above a list that can be long, so it is brought to the person.
     effect(() => this.removePanel()?.nativeElement.focus());
-    effect(() => this.runsPanel()?.nativeElement.focus());
+    // A result opens away from the form or the list that asked for it, so it is brought to the person.
+    effect(() => {
+      this.shown();
+      const panel = this.evidence()?.nativeElement;
+      panel?.focus({ preventScroll: true });
+      panel?.scrollIntoView?.({ block: 'nearest' });
+    });
   }
 
   protected reload(): void {
@@ -247,8 +235,12 @@ export class StrategiesComponent {
     this.catalog.run(this.api.strategyCatalog(), () =>
       this.chooseKind(this.form.controls.kind.value),
     );
-    this.strategies.run(this.api.strategies());
+    this.reloadStrategies();
     this.reloadRuns();
+  }
+
+  protected reloadStrategies(): void {
+    this.strategies.run(this.api.strategies());
   }
 
   protected chooseKind(kind: string): void {
@@ -300,14 +292,15 @@ export class StrategiesComponent {
       .subscribe({
         next: (run) => {
           this.running.set(false);
-          this.notice.set(null);
+          this.runNotice.set(null);
+          this.closeQuestion();
+          this.openedKey.set(this.keyOf(run));
           this.shown.set(run);
-          this.saveForm.patchValue({ name: `${this.current()?.label ?? v.kind} on ${run.symbol}` });
           this.reloadRuns();
         },
         error: (error: Detail) => {
           this.running.set(false);
-          this.notice.set(
+          this.runNotice.set(
             error?.error?.detail ||
               (error?.status === 503 ? 'Market data is off.' : 'The backtest could not be run.'),
           );
@@ -315,12 +308,13 @@ export class StrategiesComponent {
       });
   }
 
-  protected isStudy(run: Pick<BacktestRun, 'kind'>): boolean {
-    return this.studies().some((c) => c.kind === run.kind);
+  /** Only a study holds a portfolio, so that is known even when the list of rules is not. */
+  protected isStudy(asked: Pick<BacktestQuestion, 'kind' | 'portfolio'>): boolean {
+    return !!asked.portfolio || this.studies().some((c) => c.kind === asked.kind);
   }
 
   /** What a study asked. Runs with the same one are the same study, whatever their symbol. */
-  private question(run: Omit<BacktestQuestion, 'runId'> | BacktestRun): string {
+  protected keyOf(run: Omit<BacktestQuestion, 'runId'> | BacktestRun): string {
     return JSON.stringify([
       run.provider,
       run.kind,
@@ -335,49 +329,83 @@ export class StrategiesComponent {
     ]);
   }
 
-  protected show(run: Pick<BacktestRun, 'id'>): void {
-    this.api.backtest(run.id).subscribe({
-      next: (full) => {
-        this.shown.set(full);
-        this.saveForm.patchValue({ name: `${this.labelOf(full.kind)} on ${full.symbol}` });
-      },
-      error: () => this.notice.set(`Could not load that backtest. ${RELOAD}`),
-    });
+  /** A question with something to choose from before one result: its symbols, or a comparison. */
+  protected hasList(q: BacktestQuestion): boolean {
+    return q.symbols > 1 || !!q.portfolio;
+  }
+
+  /** Opens a question's results under its own line, or puts them away again. */
+  protected toggleQuestion(asked: BacktestQuestion): void {
+    const wasOpen = this.opened() === asked;
+    this.closeQuestion();
+    if (!wasOpen) this.openQuestion(asked);
+  }
+
+  private openQuestion(asked: BacktestQuestion): void {
+    this.openedKey.set(this.keyOf(asked));
+    if (this.hasList(asked)) this.loadList(asked);
+    else this.showRun(asked.runId);
+  }
+
+  private closeQuestion(): void {
+    this.openedKey.set(null);
+    this.result.clear();
+    this.questionRuns.clear();
+    this.removing.set(null);
+    this.removeNotice.set(null);
+    this.notice.set(null);
+  }
+
+  /** A study's comparison asks for itself. */
+  private loadList(asked: BacktestQuestion): void {
+    if (!this.isStudy(asked)) {
+      this.questionRuns.run(this.api.backtestQuestionRuns(asked.runId));
+    }
+  }
+
+  /** The results of a study that has just ended, by a run of it. */
+  protected openStudy(runId: number): void {
+    const asked = (this.questions.value() ?? []).find((q) => q.runId === runId);
+    if (!asked) return;
+    this.closeQuestion();
+    this.openQuestion(asked);
+  }
+
+  /** One result, under the question it answers. */
+  private showRun(id: number): void {
+    this.result.clear();
+    this.result.run(this.api.backtest(id), (run) => this.openedKey.set(this.keyOf(run)));
+  }
+
+  protected showSymbol(run: Pick<BacktestRun, 'id'>): void {
+    this.notice.set(null);
+    this.showRun(run.id);
+  }
+
+  protected backToList(): void {
+    this.result.clear();
+    const opened = this.opened();
+    if (opened && !this.questionRuns.value()) this.loadList(opened);
   }
 
   protected reloadRuns(): void {
     this.questions.run(this.api.backtestQuestions(), () => {
       // An opened question may have gained or lost a symbol, or be gone.
       const opened = this.opened();
-      if (opened && opened.symbols > 1) this.loadSymbols(opened);
-      else this.closeSymbols();
+      if (!opened) {
+        this.openedKey.set(null);
+        this.questionRuns.clear();
+        this.removing.set(null);
+      } else if (this.hasList(opened) && !this.shown()) {
+        this.loadList(opened);
+      }
     });
-  }
-
-  /** Lists a question's symbols under the table, or puts them away again. */
-  protected toggleSymbols(asked: BacktestQuestion): void {
-    if (this.opened() === asked) {
-      this.closeSymbols();
-      return;
-    }
-    this.closeSymbols();
-    this.openedKey.set(this.question(asked));
-    this.loadSymbols(asked);
-  }
-
-  protected closeSymbols(): void {
-    this.openedKey.set(null);
-    this.questionRuns.clear();
-  }
-
-  protected loadSymbols(asked: BacktestQuestion): void {
-    this.questionRuns.run(this.api.backtestQuestionRuns(asked.runId));
   }
 
   protected deleteRun(id: number): void {
     this.api.deleteBacktest(id).subscribe({
       next: () => {
-        if (this.shown()?.id === id) this.shown.set(null);
+        if (this.shown()?.id === id) this.result.clear();
         this.reloadRuns();
       },
       error: () => this.notice.set('Could not remove that backtest.'),
@@ -409,7 +437,7 @@ export class StrategiesComponent {
         this.removing.set(null);
         this.removeNotice.set(null);
         const shown = this.shown();
-        if (shown && this.question(shown) === this.question(asked)) this.shown.set(null);
+        if (shown && this.keyOf(shown) === this.keyOf(asked)) this.result.clear();
         this.reloadRuns();
       },
       error: (error: Detail) => {
@@ -420,54 +448,20 @@ export class StrategiesComponent {
     });
   }
 
-  /** Saves the shown run's rule as a strategy, with the person's size for live proposals. */
-  protected saveShown(): void {
-    const run = this.shown();
-    if (!run || this.saveForm.invalid || this.saving()) return;
-    const v = this.saveForm.getRawValue();
-    this.saving.set(true);
-    this.api
-      .saveStrategy({
-        name: v.name,
-        kind: run.kind,
-        params: run.params,
-        symbol: run.symbol,
-        timeframe: run.timeframe,
-        quantity: v.quantity,
-        notes: v.notes || null,
-      })
-      .subscribe({
-        next: (saved) => {
-          this.saving.set(false);
-          this.notice.set(null);
-          this.strategies.run(this.api.strategies());
-          this.snackBar.open(
-            `Saved "${saved.name}". It is off until you switch it on; on, it proposes drafts, never orders.`,
-            undefined,
-            { duration: 7000 },
-          );
-        },
-        error: (error: Detail) => {
-          this.saving.set(false);
-          this.notice.set(error?.error?.detail || 'Could not save the strategy.');
-        },
-      });
-  }
-
   protected toggle(strategy: SavedStrategy, active: boolean): void {
     this.api.setStrategyActive(strategy.id, active).subscribe({
-      next: () => this.strategies.run(this.api.strategies()),
+      next: () => this.reloadStrategies(),
       error: () => {
-        this.notice.set('Could not change that strategy.');
-        this.strategies.run(this.api.strategies());
+        this.savedNotice.set('Could not change that strategy.');
+        this.reloadStrategies();
       },
     });
   }
 
   protected remove(strategy: SavedStrategy): void {
     this.api.deleteStrategy(strategy.id).subscribe({
-      next: () => this.strategies.run(this.api.strategies()),
-      error: () => this.notice.set('Could not remove that strategy.'),
+      next: () => this.reloadStrategies(),
+      error: () => this.savedNotice.set('Could not remove that strategy.'),
     });
   }
 
@@ -477,13 +471,13 @@ export class StrategiesComponent {
     this.api.evaluateStrategies().subscribe({
       next: (outcomes) => {
         this.busy.set(false);
-        this.notice.set(null);
+        this.savedNotice.set(null);
         this.outcomes.set(outcomes);
-        this.strategies.run(this.api.strategies());
+        this.reloadStrategies();
       },
       error: (error: Detail) => {
         this.busy.set(false);
-        this.notice.set(
+        this.savedNotice.set(
           error?.error?.detail ||
             (error?.status === 503 ? 'Market data is off.' : 'Could not evaluate strategies.'),
         );
@@ -500,20 +494,42 @@ export class StrategiesComponent {
   }
 
   protected describeRule(kind: string, params: Record<string, string>): string {
-    const entries = Object.entries(params ?? {});
-    return entries.length
-      ? `${this.labelOf(kind)} (${entries.map(([k, v]) => this.describeParam(kind, k, v)).join(', ')})`
-      : this.labelOf(kind);
+    const settings = this.describeParams(kind, params);
+    return settings ? `${this.labelOf(kind)} (${settings})` : this.labelOf(kind);
   }
 
-  /** "fast 5", or a choice in its own words: "1" says nothing. */
+  protected describeParams(kind: string, params: Record<string, string>): string {
+    const said = Object.entries(params ?? {}).map(([name, value]) =>
+      this.describeParam(kind, name, value),
+    );
+    // A choice is a phrase with commas of its own.
+    return said.join(said.some((one) => one.includes(',')) ? '; ' : ', ');
+  }
+
+  /** "fast average 5", or a choice in its own words: "1" says nothing. */
   private describeParam(kind: string, name: string, value: string): string {
     // Kept among the settings because it is part of the question. Absent for the default list.
-    if (name === 'universe') return `list ${value}`;
-    const spec = (this.catalog.value() ?? [])
-      .find((c) => c.kind === kind)
-      ?.params.find((p) => p.name === name);
-    return spec?.options?.find((o) => o.value === value)?.label ?? `${name} ${value}`;
+    if (name === 'universe') return `list: ${this.listName(value)}`;
+    const spec = this.infoOf(kind)?.params.find((p) => p.name === name);
+    const choice = spec?.options?.find((o) => o.value === value)?.label;
+    if (choice) return choice;
+    const label = spec?.label ?? name;
+    // Mid-sentence, but "RSI days" stays as it is.
+    const said = /^[A-Z][a-z]/.test(label) ? label[0].toLowerCase() + label.slice(1) : label;
+    return `${said} ${value}`;
+  }
+
+  /** The list's own name, or its key until the names are here. */
+  private listName(key: string): string {
+    return (
+      this.studiesCard()
+        ?.universes.value()
+        ?.find((u) => u.key === key)?.name ?? key
+    );
+  }
+
+  protected listNameOf(q: BacktestQuestion): string | null {
+    return q.params['universe'] ? this.listName(q.params['universe']) : null;
   }
 
   protected outcomeText(o: StrategyOutcome): string {
@@ -521,66 +537,5 @@ export class StrategiesComponent {
       return `${o.name}: proposed draft #${o.orderId}, ${o.action} ${o.symbol} (${o.reason}). Confirm it on the Markets screen.`;
     }
     return `${o.name}: ${o.note}${o.reason ? ` (${o.reason})` : ''}.`;
-  }
-
-  /** Percent with its sign, so colour is never the only cue. */
-  protected pct(value: number | string | null | undefined): string {
-    if (value === null || value === undefined || value === '') return '—';
-    const n = Number(value);
-    if (Number.isNaN(n)) return '—';
-    return `${n > 0 ? '+' : ''}${n.toFixed(2)}%`;
-  }
-
-  protected pctClass(value: number | string | null | undefined): string {
-    const n = Number(value);
-    if (value === null || value === undefined || Number.isNaN(n) || n === 0) return '';
-    return n > 0 ? 'amount--positive' : 'amount--negative';
-  }
-
-  /** A drawdown is shown as the loss it was. */
-  protected drawdown(value: number | string | null | undefined): string {
-    if (value === null || value === undefined || value === '') return '—';
-    return this.pct(-Math.abs(Number(value)));
-  }
-
-  /** Decimals arrive from the service as strings; money() wants a number. */
-  protected dollars(value: string | number | null | undefined): string {
-    if (value === null || value === undefined || value === '') return '—';
-    return money(Number(value));
-  }
-
-  protected inSampleShare(run: BacktestRun): string {
-    return `${Math.round((1 - run.outOfSampleFraction) * 100)}%`;
-  }
-
-  protected heldOutShare(run: BacktestRun): string {
-    return `${Math.round(run.outOfSampleFraction * 100)}%`;
-  }
-
-  /** Beats or trails: the sentence beside the two returns. */
-  protected verdict(run: BacktestRun): string {
-    const size = this.sizeOf(run);
-    const held = size ? `holding all ${size} equally` : 'buy and hold';
-    if (run.totalReturnPct > run.benchmarkReturnPct) {
-      return `beat ${held} on these bars`;
-    }
-    return `did not beat ${held} on these bars`;
-  }
-
-  /** An SVG polyline of the equity curve, scaled to a 100×40 box. */
-  protected curvePoints(run: BacktestRun): string {
-    const curve = run.result?.equity_curve ?? [];
-    if (curve.length < 2) return '';
-    const values = curve.map((p) => Number(p.equity));
-    const min = Math.min(...values);
-    const max = Math.max(...values);
-    const span = max - min || 1;
-    return values
-      .map((v, i) => {
-        const x = (i / (values.length - 1)) * 100;
-        const y = 40 - ((v - min) / span) * 36 - 2;
-        return `${x.toFixed(2)},${y.toFixed(2)}`;
-      })
-      .join(' ');
   }
 }

@@ -23,6 +23,14 @@ describe('StrategiesComponent', () => {
       .join('')
       .replace(/\s+/g, ' ')
       .trim();
+  /** The innermost thing shown only sometimes that this is in, or null when it is on the screen. */
+  const hiddenAround = (found: Element | null | undefined) => found?.closest('[hidden]') ?? null;
+  const open = (name: string) => {
+    element()
+      .querySelector<HTMLButtonElement>(`[aria-label^="Show the results of ${name}"]`)!
+      .click();
+    fixture.detectChanges();
+  };
   const button = (label: string) =>
     [...element().querySelectorAll('button')].find((b) => labelOf(b).startsWith(label));
 
@@ -279,8 +287,91 @@ describe('StrategiesComponent', () => {
 
   afterEach(() => backend.verify());
 
+  describe('reads as answer, then evidence, then tools', () => {
+    const heading = (words: string) =>
+      [...element().querySelectorAll('h1, h2, h3')].find((h) => h.textContent?.trim() === words);
+    const before = (a: Element, b: Element) =>
+      !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+
+    it('puts the verdict and the scoreboard above the forms', () => {
+      answerAll({
+        '/api/v1/backtests/questions': { body: [onFifty] },
+        '/api/v1/strategies': { body: [saved] },
+      });
+      fixture.detectChanges();
+
+      const verdict = element().querySelector('[aria-label="Verdict"]')!;
+      expect(verdict.textContent).toContain(
+        'Nothing tested so far beat buying and holding on most symbols.',
+      );
+      expect(element().querySelector('mat-card')!.contains(verdict)).toBe(true);
+      expect(hiddenAround(verdict)).toBeNull();
+      const table = element().querySelector('table.score')!;
+      const form = element().querySelector('form')!;
+      expect(before(verdict, table)).toBe(true);
+      expect(before(table, form)).toBe(true);
+      expect([...element().querySelectorAll('h2')].map((h) => h.textContent?.trim())).toEqual([
+        'What has been tested',
+        'Test something new',
+        'Saved strategies',
+      ]);
+    });
+
+    it('keeps the forms closed until wanted, and what was typed when closed again', () => {
+      answerAll();
+      fixture.detectChanges();
+      expect(heading('Run a backtest')).toBeDefined();
+      expect(hiddenAround(heading('Run a backtest'))).not.toBeNull();
+
+      button('Show the test forms')!.click();
+      fixture.detectChanges();
+      expect(hiddenAround(heading('Run a backtest'))).toBeNull();
+      component['form'].patchValue({ symbol: 'AAPL' });
+
+      button('Hide the test forms')!.click();
+      fixture.detectChanges();
+      expect(hiddenAround(heading('Run a backtest'))).not.toBeNull();
+      expect(component['form'].controls.symbol.value).toBe('AAPL');
+    });
+
+    it('says in one sentence that nothing is saved and what saving is, with no card for it', () => {
+      const none = 'No saved strategies. A saved strategy is a rule kept from a backtest';
+      fixture.detectChanges();
+      expect(text()).toContain('Loading saved strategies');
+      expect(text()).not.toContain(none);
+      answerAll();
+      fixture.detectChanges();
+      expect(text()).toContain(none);
+      expect(text()).not.toContain('Loading saved strategies');
+      expect(heading('Saved strategies')).toBeUndefined();
+      expect(button('Evaluate now')).toBeUndefined();
+    });
+
+    it('a failed request for saved strategies is not "none saved"', () => {
+      answerAll({ '/api/v1/strategies': { body: null, status: 500 } });
+      fixture.detectChanges();
+      expect(text()).toContain('Could not load strategies.');
+      expect(text()).not.toContain('No saved strategies');
+    });
+
+    it('a list of rules that failed is said where the rules are named', () => {
+      answerAll({
+        '/api/v1/strategies/catalog': { body: null, status: 500 },
+        '/api/v1/backtests/questions': { body: [onFifty] },
+      });
+      fixture.detectChanges();
+      const said = [...element().querySelectorAll('[role="alert"]')].filter(
+        (a) => !hiddenAround(a),
+      );
+      expect(said.map((a) => a.textContent)).toEqual([
+        'Could not load the strategy list. Reload the page to try again.',
+      ]);
+    });
+  });
+
   it('says market data is off, in text, and will not run', () => {
     answerAll({
+      '/api/v1/strategies': { body: [saved] },
       '/api/v1/market/status': {
         body: {
           ...fakeStatus,
@@ -344,7 +435,10 @@ describe('StrategiesComponent', () => {
     backend.expectOne('/api/v1/backtests/questions').flush([asked]);
     fixture.detectChanges();
 
-    const body = text();
+    const body = (element().querySelector('app-backtest-result')!.textContent ?? '').replace(
+      /\s+/g,
+      ' ',
+    );
     expect(body).toContain('Read these before the numbers');
     expect(body).toContain('These bars are fake');
     expect(body.indexOf('Read these before the numbers')).toBeLessThan(body.indexOf('+3.10%'));
@@ -356,7 +450,13 @@ describe('StrategiesComponent', () => {
     expect(body).toContain('-1.80%');
     expect(body).toContain('SMA10 crossed above SMA30');
     expect(element().querySelector('polyline')?.getAttribute('points')).toContain('0.00,');
-    expect(component['saveForm'].controls.name.value).toBe('Moving-average crossover on AAPL');
+    const name = element().querySelector<HTMLInputElement>('input[formcontrolname="name"]')!;
+    expect(name.value).toBe('Moving-average crossover on AAPL');
+    // It opened under its own line of the scoreboard, and only there.
+    expect(element().querySelectorAll('app-backtest-result')).toHaveLength(1);
+    expect(element().querySelector('tr.asked.open + tr.evidence app-backtest-result')).not.toBe(
+      null,
+    );
   });
 
   it('a refused backtest says why, and nothing is said once one runs', () => {
@@ -386,7 +486,7 @@ describe('StrategiesComponent', () => {
     fixture.detectChanges();
 
     expect(text()).toContain('Fast cross');
-    expect(text()).toContain('Moving-average crossover (fast 5, slow 20)');
+    expect(text()).toContain('Moving-average crossover (fast average 5, slow average 20)');
     expect(text()).toContain('off');
     expect(text()).toContain('never asked');
     expect(text()).toContain('last signal buy: SMA5 crossed above SMA20');
@@ -459,11 +559,20 @@ describe('StrategiesComponent', () => {
     expect(text()).toContain('Could not load past backtests');
     expect(text()).not.toContain('No backtests yet');
     expect(text()).not.toContain('Loading past backtests');
+    expect(element().querySelector('mat-card [role="alert"]')?.textContent).toContain(
+      'Could not load past backtests',
+    );
+    expect(element().querySelector('table.score')).toBeNull();
+    expect(element().querySelector('[aria-label="Verdict"]')).toBeNull();
   });
 
   describe('what has been tested', () => {
     const nothing = 'Nothing tested so far beat buying and holding on most symbols.';
     const rows = () =>
+      [...element().querySelectorAll('tr.asked')].map((r) =>
+        (r.textContent ?? '').replace(/\s+/g, ' '),
+      );
+    const symbolRows = () =>
       [...element().querySelectorAll('tr.mat-mdc-row')].map((r) =>
         (r.textContent ?? '').replace(/\s+/g, ' '),
       );
@@ -488,21 +597,20 @@ describe('StrategiesComponent', () => {
       showing(onFifty, asked);
 
       expect(rows()).toHaveLength(2);
-      expect(rows()[0]).toContain('Moving-average crossover (fast 20, slow 50)');
+      expect(rows()[0]).toContain('Moving-average crossover');
+      expect(rows()[0]).toContain('fast average 20, slow average 50');
+      expect(rows()[0]).toContain('Sep 26, 2025 to Sep 26, 2026 · daily bars');
       expect(rows()[0]).toContain('50 symbols');
-      expect(rows()[0]).toContain('51 runs, the newest of each symbol counted');
-      expect(rows()[0]).toContain('Made money 41 of 50');
-      expect(rows()[0]).toContain('Beat holding 6 of 50');
-      expect(rows()[0]).toContain('+60.50% / +210.25%');
-      expect(rows()[0]).toContain('typical');
+      expect(rows()[0]).toContain('6 of 50');
+      expect(rows()[0]).toMatch(/\+60\.50%\s*typical\s*\+210\.25%\s*typical/);
+      expect(rows()[0]).not.toContain('fake bars');
       // One symbol keeps its own run's figures, and nothing about "of 1".
       expect(rows()[1]).toContain('AAPL');
-      expect(rows()[1]).toContain('+3.10% / +8.25%');
-      expect(rows()[1]).toContain('Held out -1.80%');
+      expect(rows()[1]).toMatch(/no\s*\+3\.10%\s*\+8\.25%/);
+      expect(rows()[1]).toContain('fake bars');
       expect(rows()[1]).toContain('2 things to doubt');
-      expect(rows()[1]).not.toContain('Made money');
+      expect(rows()[1]).not.toContain('of 1');
       expect(rows()[1]).not.toContain('typical');
-      expect(rows()[1]).not.toContain('runs');
       // Only the line about one symbol leads to a symbol's page.
       const links = [...element().querySelectorAll('a[href^="/markets/"]')];
       expect(links.map((a) => a.getAttribute('href'))).toEqual(['/markets/AAPL']);
@@ -518,7 +626,7 @@ describe('StrategiesComponent', () => {
       expect(text()).not.toContain(nothing);
       expect(text()).toContain(
         'Beat buying and holding on at least half the symbols: Moving-average crossover ' +
-          '(fast 5, slow 9) on 25 of 50, Sep 26, 2025 to Sep 26, 2026.',
+          '(fast average 5, slow average 9) on 25 of 50, Sep 26, 2025 to Sep 26, 2026.',
       );
     });
 
@@ -527,6 +635,8 @@ describe('StrategiesComponent', () => {
       expect(rows()).toHaveLength(1);
       expect(text()).not.toContain(nothing);
       expect(text()).not.toContain('Beat buying and holding');
+      expect(element().querySelector('[aria-label="Verdict"]')).toBeNull();
+      expect(text()).toContain('Every test here was on one symbol, which is too few to say');
     });
 
     it('a portfolio is one line with the whole list and SPY beside it, and not a symbol', () => {
@@ -544,8 +654,8 @@ describe('StrategiesComponent', () => {
       };
       showing(rotation, onFifty);
       expect(rows()[0]).toContain('top 5 of 50, held together');
-      expect(rows()[0]).toContain('+310.50% / +280.00%');
-      expect(rows()[0]).toContain('all 50 equally');
+      expect(rows()[0]).toContain('+310.50%');
+      expect(rows()[0]).toMatch(/\+280\.00%\s*all 50 equally/);
       expect(rows()[0]).toContain('SPY +240.75%');
       // It is not a count of symbols, so it changes nothing said about them.
       expect(text()).toContain(nothing);
@@ -553,7 +663,28 @@ describe('StrategiesComponent', () => {
         'beat holding all 50 equally: +310.50% against +280.00%, and +240.75% for SPY.',
       );
 
-      element().querySelector<HTMLButtonElement>('[aria-label="Show backtest 90"]')!.click();
+      open('momentum_rotation');
+      const side = {
+        ...rotation.portfolio,
+        returnPct: 310.5,
+        returnBeforeCostsPct: 320,
+        wholeListReturnPct: 280,
+        maxDrawdownPct: 30,
+        wholeListMaxDrawdownPct: 28,
+        marketMaxDrawdownPct: 33,
+      };
+      const whole = { madeMoney: 1, beatHold: 1, beatEveryDay: null, symbols: 1 };
+      backend.expectOne('/api/v1/studies/summary/90').flush({
+        rule: 'Hold the top 5.',
+        warnings: [],
+        whole,
+        years: [],
+        readings: [],
+        symbols: [{ symbol: 'SPY', runId: 90 }],
+        portfolio: side,
+      });
+      fixture.detectChanges();
+      button('Show what it held')!.click();
       const study = {
         rule: 'Hold the top 5.',
         slippage_bps: '5',
@@ -582,7 +713,7 @@ describe('StrategiesComponent', () => {
         result: { ...run.result, study },
       });
       fixture.detectChanges();
-      expect(text()).toContain('momentum_rotation, top 5 of 50, 1Day bars');
+      expect(text()).toContain('momentum_rotation, top 5 of 50');
       expect(text()).toContain('All 50 equally, same bars');
       expect(text()).toContain('did not beat holding all 50 equally on these bars');
     });
@@ -609,12 +740,12 @@ describe('StrategiesComponent', () => {
         },
         { ...onFifty, symbols: 21, params: { fast: '20', universe: 'funds_2016' } },
       );
-      expect(rows()[0]).toContain('momentum_rotation (top 5, list funds_2016)');
+      expect(rows()[0]).toContain('top 5, list: funds_2016');
       expect(rows()[0]).toContain('top 5 of 21 funds, held together');
       expect(rows()[0]).toContain('all 21 funds equally');
       expect(rows()[1]).toContain('top 5 of 50, held together');
       expect(rows()[1]).not.toContain('funds');
-      expect(rows()[2]).toContain('list funds_2016');
+      expect(rows()[2]).toContain('list: funds_2016');
       expect(text()).toContain('did not beat holding all 21 funds equally:');
       expect(text()).toContain('did not beat holding all 50 equally:');
     });
@@ -630,36 +761,84 @@ describe('StrategiesComponent', () => {
       expect(text()).not.toContain(nothing);
     });
 
-    it('opens to its symbols, each with its hold return, and closes again', () => {
+    it('opens under its own line to its symbols, each with its hold return, and closes again', () => {
       showing(onFifty, asked);
-      button('Symbols')!.click();
-      fixture.detectChanges();
+      expect(element().querySelector('tr.evidence')).toBeNull();
+      open('Moving-average crossover (fast average 20');
       expect(text()).toContain('Loading its symbols');
-      expect(rows()).toHaveLength(2);
+      expect(element().querySelector('tr.asked:first-child + tr.evidence')).not.toBeNull();
+      expect(text()).toContain('made money on 41 of 50');
+      expect(text()).toContain('51 runs, the newest of each symbol counted');
 
       const spy = { ...run, id: 71, symbol: 'SPY', totalReturnPct: 12.5, trades: 33 };
+      const spyFull = { ...spy, params: onFifty.params, provider: 'alpaca' };
       backend.expectOne(runsOf(70)).flush([{ ...run, id: 70 }, spy]);
       fixture.detectChanges();
       expect(text()).not.toContain('Loading its symbols');
-      expect(rows()).toHaveLength(4);
-      expect(rows()[3]).toContain('SPY');
-      expect(rows()[3]).toContain('+12.50% / +8.25%');
-      expect(rows()[3]).toContain('-1.80%');
-      expect(rows()[3]).toContain('33');
+      expect(symbolRows()).toHaveLength(2);
+      expect(symbolRows()[1]).toContain('SPY');
+      expect(symbolRows()[1]).toContain('+12.50% / +8.25%');
+      expect(symbolRows()[1]).toContain('-1.80%');
+      expect(symbolRows()[1]).toContain('33');
 
       element().querySelector<HTMLButtonElement>('[aria-label="Show backtest of SPY"]')!.click();
-      backend.expectOne('/api/v1/backtests/71').flush(spy);
       fixture.detectChanges();
-      expect(text()).toContain('Moving-average crossover on SPY');
+      expect(text()).toContain('Loading that result');
+      backend.expectOne('/api/v1/backtests/71').flush(spyFull);
+      fixture.detectChanges();
+      expect(element().querySelector('tr.evidence')!.textContent).toContain(
+        'Moving-average crossover on SPY',
+      );
+      expect(text()).not.toContain('Loading that result');
+
+      button('Back to all 50 symbols')!.click();
+      fixture.detectChanges();
+      expect(text()).not.toContain('Moving-average crossover on SPY');
+      expect(element().querySelector('[aria-label="Show backtest of SPY"]')).not.toBeNull();
 
       button('Hide')!.click();
       fixture.detectChanges();
-      expect(rows().filter((r) => r.includes('SPY'))).toHaveLength(0);
+      expect(element().querySelector('tr.evidence')).toBeNull();
+    });
+
+    it('a question put to one symbol opens straight to its result, or says it could not', () => {
+      showing(asked);
+      open('Moving-average crossover');
+      backend.expectOne('/api/v1/backtests/3').flush(null, { status: 500, statusText: 'Error' });
+      fixture.detectChanges();
+      expect(element().querySelector('tr.evidence')!.textContent).toContain(
+        'Could not load that backtest.',
+      );
+      expect(text()).not.toContain('Loading that result');
+
+      button('Hide')!.click();
+      fixture.detectChanges();
+      open('Moving-average crossover');
+      backend.expectOne('/api/v1/backtests/3').flush(run);
+      fixture.detectChanges();
+      expect(text()).not.toContain('Could not load that backtest.');
+      const shown = element().querySelector('tr.evidence')!.textContent!;
+      expect(shown.indexOf('Read these before the numbers')).toBeGreaterThan(-1);
+      expect(shown.indexOf('Read these before the numbers')).toBeLessThan(shown.indexOf('+3.10%'));
+    });
+
+    it('lists the first trades and says how many more there are', () => {
+      showing(asked);
+      open('Moving-average crossover');
+      const [trade] = run.result.trades;
+      const trades = Array.from({ length: 13 }, () => trade);
+      backend.expectOne('/api/v1/backtests/3').flush({ ...run, result: { ...run.result, trades } });
+      fixture.detectChanges();
+      expect(symbolRows()).toHaveLength(10);
+      button('Show 3 more trades')!.click();
+      fixture.detectChanges();
+      expect(symbolRows()).toHaveLength(13);
+      expect(button('Show only the first 10')).toBeDefined();
     });
 
     it('a list of symbols that could not be read says so, beside the scoreboard', () => {
       showing(onFifty);
-      button('Symbols')!.click();
+      open('Moving-average crossover');
       backend.expectOne(runsOf(70)).flush(null, { status: 500, statusText: 'Error' });
       fixture.detectChanges();
       expect(text()).toContain('Could not load the symbols of that backtest');
@@ -669,7 +848,7 @@ describe('StrategiesComponent', () => {
 
     it('removing one symbol reads the counts and the open list again', () => {
       showing(onFifty);
-      button('Symbols')!.click();
+      open('Moving-average crossover');
       backend.expectOne(runsOf(70)).flush([{ ...run, id: 70 }]);
       fixture.detectChanges();
       element().querySelector<HTMLButtonElement>('[aria-label="Remove backtest of AAPL"]')!.click();
@@ -682,12 +861,12 @@ describe('StrategiesComponent', () => {
         .flush([{ ...onFifty, runId: 69, symbols: 49, beatHold: 5 }]);
       backend.expectOne(runsOf(69)).flush([{ ...run, id: 69, symbol: 'MSFT' }]);
       fixture.detectChanges();
-      expect(rows()[0]).toContain('Beat holding 5 of 49');
-      expect(rows()[1]).toContain('MSFT');
+      expect(rows()[0]).toContain('5 of 49');
+      expect(symbolRows()[0]).toContain('MSFT');
     });
   });
 
-  it('a study runs from its own card, reads as one line in the past, and cannot be saved to run live', () => {
+  it('a study runs from its own card, is one line of the scoreboard, and cannot be saved to run live', () => {
     const rule = {
       kind: 'ibs_dip',
       label: 'Buy the dip',
@@ -700,22 +879,22 @@ describe('StrategiesComponent', () => {
     const study = { ...onFifty, runId: 9, kind: 'ibs_dip', params: {}, timeframe: '15Min' };
     answerAll({
       '/api/v1/strategies/catalog': { body: [...catalog, rule] },
-      // An ordinary question is newer; the studies card still compares the study.
       '/api/v1/backtests/questions': { body: [asked, study] },
     });
     fixture.detectChanges();
     backend.expectOne('/api/v1/studies/universes').flush(null);
     backend.expectOne('/api/v1/studies/current').flush(null);
-    backend.expectOne('/api/v1/studies/summary/9').flush(null);
     fixture.detectChanges();
 
     expect(component['quick']().map((c: { kind: string }) => c.kind)).not.toContain('ibs_dip');
     expect(text()).toContain('Study a rule over years');
-    expect(element().querySelectorAll('tr.mat-mdc-row')).toHaveLength(2);
+    expect(element().querySelectorAll('tr.asked')).toHaveLength(2);
     expect(text()).toContain('Buy the dip');
-    // A study opens its report, not a list of symbols: the card above has that.
-    expect(button('Symbols')).toBeUndefined();
-    expect(element().querySelector('[aria-label="Show backtest 9"]')).not.toBeNull();
+    // A study opens to its comparison, and that to one symbol's result.
+    open('Buy the dip');
+    backend.expectOne('/api/v1/studies/summary/9').flush(null);
+    fixture.detectChanges();
+    expect(element().querySelector('tr.evidence app-study-comparison')).not.toBeNull();
 
     component['shown'].set(studied);
     fixture.detectChanges();
@@ -726,6 +905,28 @@ describe('StrategiesComponent', () => {
     fixture.detectChanges();
     expect(text()).not.toContain('can be studied but not switched on');
     expect(button('Save strategy')).toBeDefined();
+  });
+
+  it('a study under way is said while the forms are closed, and a list goes by its name', () => {
+    const rule = { ...catalog[0], kind: 'trend', label: 'Trend', study: true, params: [] };
+    const params = { universe: 'funds_2016' };
+    answerAll({
+      '/api/v1/strategies/catalog': { body: [...catalog, rule] },
+      '/api/v1/backtests/questions': { body: [{ ...onFifty, kind: 'trend', params }] },
+    });
+    fixture.detectChanges();
+    const list = { key: 'funds_2016', name: 'Broad funds', chosen_on: '2026-12-25', symbols: [] };
+    backend.expectOne('/api/v1/studies/universes').flush([list]);
+    const progress = { state: 'running', total: 2, current: 'SPY', done: [], failed: [] };
+    backend.expectOne('/api/v1/studies/current').flush(progress);
+    fixture.detectChanges();
+    const said = [...element().querySelectorAll('[role="status"]')].find((s) =>
+      s.textContent?.includes('A study is running. 0 of 2 symbols done. Reading SPY.'),
+    );
+    expect(said).toBeDefined();
+    expect(hiddenAround(said)).toBeNull();
+    expect(element().querySelector('tr.asked')!.textContent).toContain('list: Broad funds');
+    fixture.destroy();
   });
 
   describe('removing a study', () => {
@@ -780,6 +981,9 @@ describe('StrategiesComponent', () => {
       fixture.detectChanges();
       backend.expectOne('/api/v1/studies/universes').flush(null);
       backend.expectOne('/api/v1/studies/current').flush(null);
+      fixture.detectChanges();
+      expect(removeButton()).toBeNull();
+      open('Buy the dip');
       backend.expectOne('/api/v1/studies/summary/9').flush(summary);
       fixture.detectChanges();
       expect(text()).toContain('50 symbols together');
@@ -795,13 +999,12 @@ describe('StrategiesComponent', () => {
       button('Keep it')!.click();
       fixture.detectChanges();
       expect(text()).not.toContain(question);
-      expect(element().querySelector('[aria-label="Remove backtest 3"]')).not.toBeNull();
+      expect(element().querySelectorAll('tr.asked')).toHaveLength(2);
     });
 
     it('removes it whole, with the result on show and the comparison', () => {
       component['shown'].set(other);
       fixture.detectChanges();
-      backend.expectOne('/api/v1/studies/summary/8').flush(summary);
       button('Remove the study')!.click();
       const request = backend.expectOne((r) => r.url === '/api/v1/studies/9');
       expect(request.request.method).toBe('DELETE');

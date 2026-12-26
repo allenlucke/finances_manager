@@ -10,6 +10,9 @@ test.describe('Backtests and studies', () => {
   test('a refused backtest says why on the screen', async ({ page }) => {
     await signIn(page);
     await page.goto('/strategies');
+    // The forms are put away until wanted.
+    await expect(page.getByRole('button', { name: 'Run backtest' })).toBeHidden();
+    await page.getByRole('button', { name: 'Show the test forms' }).click();
     await page.getByLabel('Symbol', { exact: true }).fill('T');
     await page.getByLabel('From').first().fill('2026-09-21');
     await page.getByLabel('To', { exact: true }).first().fill('2026-09-25');
@@ -57,9 +60,11 @@ test.describe('Backtests and studies', () => {
 
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto('/strategies');
+    await expect(page.locator('td[data-label="Beat holding"]')).toHaveText(/^\s*\d of 2\s*$/);
+    await page.getByRole('button', { name: /^Show the results of Buy the dip/ }).click();
+    await expect(page.getByText('2 symbols together')).toBeVisible();
     const trash = page.getByRole('button', { name: /^Remove the study of/ });
     await expect(trash).toHaveCount(1);
-    await expect(page.getByText(/^Beat holding \d of 2$/)).toBeVisible();
     await trash.click();
     const question = page.getByRole('region', { name: 'Confirm removing a study' });
     await expect(question).toContainText('Remove the study of Buy the dip');
