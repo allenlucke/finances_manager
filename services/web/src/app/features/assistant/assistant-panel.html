@@ -1,0 +1,175 @@
+<section class="panel" aria-label="Assistant">
+  <header>
+    <h2>Ask</h2>
+    <button mat-button type="button" (click)="togglePast()" [attr.aria-expanded]="showingPast()">
+      {{ showingPast() ? 'Back' : 'Past' }}
+    </button>
+    <button
+      mat-button
+      type="button"
+      (click)="assistant.startAgain()"
+      matTooltip="Start a new conversation"
+    >
+      New
+    </button>
+    <button
+      mat-icon-button
+      type="button"
+      (click)="close()"
+      aria-label="Close the assistant"
+      matTooltip="Close. The conversation stays."
+    >
+      <mat-icon aria-hidden="true" fontSet="material-symbols-outlined">close</mat-icon>
+    </button>
+  </header>
+
+  @if (showingPast()) {
+    <div class="talk">
+      @if (deleteError(); as message) {
+        <p class="state-error-inline" role="alert">{{ message }}</p>
+      }
+      @if (assistant.past.error()) {
+        <p class="state-error-inline" role="alert">{{ assistant.past.error() }}</p>
+      } @else if (assistant.past.isEmpty()) {
+        <p class="muted">No past conversations yet.</p>
+      } @else if (assistant.past.value(); as list) {
+        <ul class="past">
+          @for (conversation of list; track conversation.id) {
+            <li>
+              <button class="plain" type="button" (click)="openPast(conversation)">
+                <span>{{ conversation.title }}</span>
+                <span class="muted small">{{ shortMoment(conversation.updatedAt) }}</span>
+              </button>
+              @if (deleting() === conversation.id) {
+                <div class="confirm">
+                  <p class="small">
+                    Delete this conversation? Claude Code keeps its own copy on this Mac until it
+                    clears out old ones.
+                  </p>
+                  <button mat-stroked-button type="button" (click)="remove(conversation)">
+                    Delete it
+                  </button>
+                  <button mat-button type="button" (click)="deleting.set(null)">Keep it</button>
+                </div>
+              } @else {
+                <button
+                  mat-icon-button
+                  type="button"
+                  (click)="deleting.set(conversation.id)"
+                  [attr.aria-label]="'Delete ' + conversation.title"
+                  matTooltip="Delete this conversation"
+                >
+                  <mat-icon aria-hidden="true" fontSet="material-symbols-outlined">delete</mat-icon>
+                </button>
+              }
+            </li>
+          }
+        </ul>
+      } @else {
+        <mat-progress-bar mode="indeterminate" aria-label="Loading conversations" />
+      }
+    </div>
+  } @else {
+    <div class="talk" #talk>
+      @if (assistant.thread.error()) {
+        <p class="state-error-inline" role="alert">{{ assistant.thread.error() }}</p>
+      } @else if (assistant.thread.loading()) {
+        <mat-progress-bar mode="indeterminate" aria-label="Loading the conversation" />
+      }
+
+      @if (empty()) {
+        <p class="muted">
+          Ask about anything the app keeps. It can look, and it cannot change anything.
+        </p>
+        @if (assistant.ready() && !assistant.draft()) {
+          <div class="starters">
+            @for (question of starters(); track question) {
+              <button mat-stroked-button type="button" (click)="use(question)">
+                {{ question }}
+              </button>
+            }
+          </div>
+        }
+      }
+
+      @for (message of assistant.messages(); track $index) {
+        @if (message.role === 'person') {
+          <div class="person">
+            <span class="visually-hidden">You asked:</span>
+            {{ message.text }}
+          </div>
+        } @else {
+          <div class="answer">
+            @if (message.text) {
+              <app-answer-text [text]="message.text" />
+            }
+            @if (message.outcome === 'failed') {
+              <p class="state-error-inline" role="alert">{{ message.error }}</p>
+            } @else if (message.outcome === 'stopped') {
+              <p class="muted small">You stopped this answer.</p>
+            }
+            @if (message.tools.length) {
+              <p class="muted small">Read from: {{ readFrom(message.tools) }}</p>
+            }
+          </div>
+        }
+      }
+
+      @if (assistant.live(); as live) {
+        <div class="answer" aria-busy="true">
+          @if (live.text) {
+            <app-answer-text [text]="live.text" />
+          }
+          <p class="status" role="status">{{ live.status }}…</p>
+        </div>
+      }
+    </div>
+
+    <footer>
+      @if (assistant.status.error(); as message) {
+        <p class="state-error-inline" role="alert">{{ message }}</p>
+      } @else if (assistant.status.value(); as status) {
+        @if (status.state !== 'ready') {
+          <div class="not-ready" role="status">
+            <p>{{ status.message }}</p>
+            <button mat-stroked-button type="button" (click)="assistant.check()">
+              Check again
+            </button>
+          </div>
+        }
+      } @else {
+        <p class="muted small" role="status">Checking whether the assistant is ready…</p>
+      }
+      @if (assistant.refusal(); as message) {
+        <p class="state-error-inline" role="alert">{{ message }}</p>
+      }
+      <form (submit)="assistant.send(); $event.preventDefault()">
+        <textarea
+          #box
+          rows="3"
+          maxlength="4000"
+          aria-label="Your question"
+          placeholder="Ask a question"
+          [value]="assistant.draft()"
+          (input)="assistant.draft.set(box.value)"
+          (keydown.enter)="entered($event)"
+        ></textarea>
+        @if (assistant.answering()) {
+          <button mat-stroked-button type="button" (click)="assistant.stop()">Stop</button>
+        } @else {
+          <button
+            mat-flat-button
+            type="submit"
+            [disabled]="!assistant.ready() || !assistant.draft().trim()"
+          >
+            Send
+          </button>
+        }
+      </form>
+      <p class="muted small">
+        Your question, and what is looked up to answer it, go to Anthropic through your own Claude
+        Code. It can be wrong, so check a figure that matters.
+      </p>
+    </footer>
+  }
+</section>

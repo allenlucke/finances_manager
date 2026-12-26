@@ -1,15 +1,17 @@
-import { Component, computed, inject } from '@angular/core';
+import { Component, computed, inject, viewChild } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { NavigationEnd, Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { filter, map } from 'rxjs';
-import { MatButtonModule } from '@angular/material/button';
+import { MatButton, MatButtonModule } from '@angular/material/button';
 import { MatIconModule } from '@angular/material/icon';
 import { MatMenuModule } from '@angular/material/menu';
 import { MatProgressBarModule } from '@angular/material/progress-bar';
 import { MatToolbarModule } from '@angular/material/toolbar';
 import { MatTooltipModule } from '@angular/material/tooltip';
+import { Assistant } from './core/assistant';
 import { Auth } from './core/auth';
 import { DueReminders } from './features/reminders/due-reminders';
+import { AssistantPanelComponent } from './features/assistant/assistant-panel';
 
 /**
  * Application shell: the toolbar and navigation that persist across routes.
@@ -29,6 +31,7 @@ import { DueReminders } from './features/reminders/due-reminders';
     MatTooltipModule,
     MatMenuModule,
     MatProgressBarModule,
+    AssistantPanelComponent,
   ],
   templateUrl: './app.html',
   styleUrl: './app.scss',
@@ -36,6 +39,9 @@ import { DueReminders } from './features/reminders/due-reminders';
 export class App {
   private readonly auth = inject(Auth);
   private readonly router = inject(Router);
+  protected readonly assistant = inject(Assistant);
+  /** Where the cursor goes back to when the panel closes. */
+  protected readonly askButton = viewChild<MatButton>('askButton');
 
   /** One list for the wide strip and the narrow menu, so the two can never disagree. */
   protected readonly links = [

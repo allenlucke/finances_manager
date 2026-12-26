@@ -14,6 +14,7 @@ import { LoadState, RELOAD } from '../../core/load-state';
 import { money, monthLabel } from '../../core/money';
 import { LedgerEntity, OverTime } from '../../core/models';
 import { ColumnChartComponent, ColumnMonth, ColumnSeries } from '../../shared/column-chart';
+import { ScreenContext } from '../../core/screen-context';
 
 /**
  * Money over time: what came in, what went out and what was kept, a month at a time.
@@ -121,6 +122,13 @@ export class TrendsComponent {
   });
 
   constructor() {
+    inject(ScreenContext).describe(() => ({
+      months: this.span(),
+      books:
+        this.entityId() === null
+          ? 'all books'
+          : (this.entities.value() ?? []).find((e) => e.id === this.entityId())?.name,
+    }));
     // The household's books first. If the list cannot be had, every set of books is still an
     // honest answer, so the report is asked for either way.
     this.api.entities().subscribe({

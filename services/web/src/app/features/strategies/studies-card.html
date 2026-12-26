@@ -149,6 +149,7 @@
         }
       </h3>
       <p class="muted">{{ s.rule }}</p>
+      <app-ask-about kind="backtest" [id]="runId() ?? 0" [what]="s.rule" />
       @if (s.warnings.length) {
         <div class="state-error doubt" role="status" aria-label="What to doubt about the study">
           <mat-icon aria-hidden="true" fontSet="material-symbols-outlined">fact_check</mat-icon>

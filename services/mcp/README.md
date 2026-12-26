@@ -6,7 +6,8 @@ it actually happen.
 
 It runs on your machine, against your own API, over loopback. **No Anthropic API key and no API
 fees** — the conversation happens in Claude Code, which your Max subscription already covers. That
-is the whole point of putting it here rather than building a chat box into the web app.
+is the whole point of putting it here. The Ask panel in the web app uses this same server, with only
+the tools that read (D-27); a tool added here has to be classified in `services/assistant` too.
 
 ## Setup
 

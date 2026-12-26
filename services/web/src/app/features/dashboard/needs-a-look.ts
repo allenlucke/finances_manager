@@ -36,6 +36,7 @@ import { doneWords, isPutOff, whenDue } from '../../core/reminders';
 import { DueReminders } from '../reminders/due-reminders';
 import { HiddenListComponent } from '../findings/hidden-list';
 import { HideFindingComponent } from '../findings/hide-finding';
+import { AskAboutComponent } from '../../shared/ask-about';
 
 type Detail = { error?: { detail?: string | null } | null };
 
@@ -60,6 +61,7 @@ type Detail = { error?: { detail?: string | null } | null };
     MatTooltipModule,
     HiddenListComponent,
     HideFindingComponent,
+    AskAboutComponent,
   ],
   templateUrl: './needs-a-look.html',
   styleUrl: './needs-a-look.scss',

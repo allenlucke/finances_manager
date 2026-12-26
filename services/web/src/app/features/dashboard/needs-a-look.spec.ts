@@ -5,6 +5,7 @@ import { provideZonelessChangeDetection } from '@angular/core';
 import { provideRouter } from '@angular/router';
 import { today } from '../../core/money';
 import { DueReminders } from '../reminders/due-reminders';
+import { Assistant } from '../../core/assistant';
 import { NeedsALookComponent } from './needs-a-look';
 
 /** The dashboard's list is the push's list; both are sentences, and a failure is never "nothing". */
@@ -348,5 +349,36 @@ describe('NeedsALookComponent', () => {
     answerAll();
     fixture.detectChanges();
     expect(text()).toContain('No reminders yet.');
+  });
+
+  it('asks the assistant about one item, with its sentence typed and nothing sent', () => {
+    answerAll({
+      '/api/v1/digest/preview': {
+        body: [
+          {
+            kind: 'budget',
+            severity: 'medium',
+            text: 'Groceries is $40.00 over its budget',
+            link: '/budget',
+            key: 'budget:3',
+          },
+        ],
+      },
+    });
+    fixture.detectChanges();
+
+    element()
+      .querySelector<HTMLButtonElement>(
+        '[aria-label="Ask about this: Groceries is $40.00 over its budget"]',
+      )!
+      .click();
+    backend.match('/api/v1/assistant/status').forEach((r) => r.flush({ state: 'ready' }));
+
+    const assistant = TestBed.inject(Assistant);
+    expect(assistant.open()).toBe(true);
+    expect(assistant.draft()).toContain('Groceries is $40.00 over its budget');
+    expect(assistant.about()).toMatchObject({ kind: 'finding', id: 'budget:3' });
+    backend.expectNone('/api/v1/assistant/ask');
+    backend.match('/api/v1/auth/csrf').forEach((r) => r.flush({}));
   });
 });

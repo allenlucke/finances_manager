@@ -779,6 +779,16 @@ prompted, daily or only when asked; and whether a hit rate is shown before there
 ideas for it to mean anything (the backtester's "too few trades" warning is the precedent).
 
 
+## M12 — An assistant inside the app (D-27), built 2026-12-25
+
+An **Ask** panel on every screen, answering from the finance tools through the owner's own Claude Code.
+It reads and cannot change anything. "Ask about this" sits on what needs a look, a transaction, a
+backtest, a recurring charge, a budget category and an import's notes. `services/assistant/README.md`
+has the setup.
+
+**Still to build:** letting it propose a change that a person confirms in the app, the way orders and
+category suggestions already work.
+
 ## M2.5 — Conversational control (D-17), 2026-08-28
 
 `services/mcp` exposes the API to Claude Code over MCP. Reads, writes, imports, deletes and undo —

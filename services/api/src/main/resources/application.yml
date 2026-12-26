@@ -78,6 +78,13 @@ finances:
   ai:
     base-url: ${AI_SERVICE_URL:http://localhost:8000}
     timeout: 30s
+  # The assistant inside the app (D-27): a bridge on the host that runs the owner's own Claude Code.
+  # A blank token means it is not set up, and the panel says how.
+  assistant:
+    url: ${ASSISTANT_URL:http://localhost:8010}
+    token: ${ASSISTANT_TOKEN:}
+    timeout: 270s
+    hourly-cap: ${ASSISTANT_HOURLY_CAP:30}
   # Watching the market (M7a, D-18). The poller is off here and on in compose; tests never run it.
   market:
     scheduled: ${MARKET_REFRESH_SCHEDULED:false}

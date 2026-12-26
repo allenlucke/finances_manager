@@ -38,7 +38,8 @@ automatically, and layer AI/ML on top of the whole picture.
 │   ├── api/               ← Java + Spring Boot. System of record. Owns the database.
 │   ├── web/               ← Angular SPA. Talks only to services/api.
 │   ├── ai/                ← Python + FastAPI. Statement parsing, categorization, ML/LLM work.
-│   └── mcp/               ← Python. MCP server so Claude Code can drive the app (D-17).
+│   ├── mcp/               ← Python. MCP server so Claude Code can drive the app (D-17).
+│   └── assistant/         ← Python. Runs the owner's own `claude` for the Ask panel (D-27).
 ├── infra/
 │   └── docker-compose.yml ← postgres + api/web/ai for local dev
 ├── .mcp.json              ← registers services/mcp with Claude Code
@@ -49,7 +50,8 @@ automatically, and layer AI/ML on top of the whole picture.
 **Rule:** `services/api` is the only thing that talks to PostgreSQL. `services/ai` is a stateless
 worker that receives documents/transactions over HTTP and returns structured results. The web app
 never calls the AI service directly. `services/mcp` calls only `services/api`, adds no rules of its
-own, and is not part of the compose stack — Claude Code launches it.
+own, and is not part of the compose stack — Claude Code launches it. `services/assistant` is not in it
+either: it runs on the Mac with `make assistant`, and only `services/api` calls it.
 
 ---
 
@@ -381,6 +383,21 @@ own, and is not part of the compose stack — Claude Code launches it.
   can be watched and alerted on, and its change is measured from when its last daily bar ended,
   which is read from the bar and said on the screen. Orders, strategies and studies take share
   tickers only.
+- **The assistant runs on the owner's own sign-in, for the owner, on this Mac.** (D-27) It is the
+  unmodified `claude`, listening on 127.0.0.1 only. A second user, or hosting it anywhere else, means an
+  API key first. Never pass `--bare` (it drops the sign-in), and never pass `ANTHROPIC_API_KEY` on:
+  Claude Code prefers a key whenever it finds one, and the bill comes with no sign of why. The child's
+  environment is a list of what to pass, not of what to remove.
+- **The assistant reads and never changes anything.** The control is the command line, not the prompt.
+  Every MCP tool is named in `services/assistant`'s `tools.py` as reading, writing or withheld, and
+  `test_tools.py` fails when a new one is not, so a tool added to `services/mcp` needs a line there
+  too. Order tools are never given.
+- **What the model writes is text.** The panel draws an answer through its own small formatter and
+  ordinary bindings. Never `innerHTML`, and never a link the app's router did not make: an answer
+  quotes payee names, and those come from outside.
+- **An answer that did not finish says so.** A stream that ends without `done` was cut off, and is
+  shown and recorded as a failure with what had arrived. "Not running", "not signed in" and "could not
+  ask" are three different sentences. `AssistantTest`, `assistant-panel.spec.ts`.
 - **Browser tests run on their own stack, never the dev one.** `make e2e` builds a separate compose
   project (`finances-e2e`, ports 4201/8081) with its own volume, and Playwright's defaults point
   there. The suite truncates, and a truncate against a database in use destroys real statements with
@@ -402,6 +419,8 @@ make test        # run every test suite
 make e2e         # browser tests on their own throwaway stack (4201/8081)
 make e2e-down    # dispose of that stack
 make mcp-token   # generate LOCAL_API_TOKEN into .env, for Claude Code (D-17)
+make assistant-token  # generate ASSISTANT_TOKEN into .env, for the Ask panel (D-27)
+make assistant   # run the in-app assistant on this Mac; leave it running
 make backup      # dump + .env to backups/, encrypted and copied off-disk when configured
 make backup-key  # generate the backup encryption key (outside the repo; copy it to a password manager)
 make restore FILE=backups/x.enc    # restore into the scratch stack and verify row counts (or a .dump)
@@ -422,6 +441,7 @@ make fmt         # format everything
 | Statement parsers | `services/ai/src/finances_ai/ingest/` |
 | MCP tools for Claude Code | `services/mcp/src/finances_mcp/server.py` |
 | Categorization | `services/ai/src/finances_ai/categorize/` |
+| The in-app assistant | `services/assistant/src/finances_assistant/`; the panel is `services/web/src/app/features/assistant/` |
 
 ---
 

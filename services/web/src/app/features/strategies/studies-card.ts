@@ -37,6 +37,7 @@ import {
 import { counted } from '../../core/words';
 import { Side, SidesTableComponent } from './sides-table';
 import { SliceRow, SliceTableComponent, finePct } from './slice-table';
+import { AskAboutComponent } from '../../shared/ask-about';
 
 type Detail = { status?: number; error?: { detail?: string | null } | null };
 
@@ -74,6 +75,7 @@ const pooledRow = (p: StudyPooled): SliceRow => ({
     MatTooltipModule,
     SidesTableComponent,
     SliceTableComponent,
+    AskAboutComponent,
   ],
   templateUrl: './studies-card.html',
   styleUrl: './studies-card.scss',

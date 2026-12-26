@@ -27,8 +27,8 @@
   display: none;
 }
 
-// Below this width the twelve links stop fitting beside the brand and the account button.
-@media (max-width: 1180px) {
+// Below this width the twelve links stop fitting beside the brand, Ask and the account button.
+@media (max-width: 1270px) {
   .nav {
     display: none;
   }
@@ -43,6 +43,13 @@
   text-decoration: underline;
   text-underline-offset: 6px;
   text-decoration-thickness: 2px;
+}
+
+// Room beside the page where there is some; on anything narrower the panel lies over it.
+@media (min-width: 1181px) {
+  main.beside-panel {
+    margin-right: 420px;
+  }
 }
 
 .spacer {
