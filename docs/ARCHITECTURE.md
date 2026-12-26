@@ -160,7 +160,7 @@ sentence with the number in it, and the screen to go to. Three callers, no other
   person per day after their chosen time when the digest is enabled for them.
 
 Reminders (`/api/v1/reminders`) are the person's own dated items and feed the same list once they
-are within their lead time. One can be put off until tomorrow (`POST /reminders/{id}/snooze`, V32)
+are within their lead time. One can be put off until tomorrow (`POST /reminders/{id}/snooze`, V35)
 without moving the day it is due. The web app lists what is due today or overdue in a dialog when it
 is opened, once a day in each browser (`DueReminders`).
 
