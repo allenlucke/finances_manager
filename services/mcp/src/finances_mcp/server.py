@@ -1145,21 +1145,30 @@ def net_worth_worked_history() -> Any:
     """What was owned on past days, worked out from the ledger as far back as it honestly goes.
 
     Four lines: ``banks`` (bank accounts and cards), ``netWorth`` (only from the day every account
-    is known), ``known`` (every account from its own first day, so it goes back further) and
-    ``investments`` (the investment accounts known before their first positions file; null when no
-    account has one). ``investments`` is NOT all investments: ``investmentNotes`` names every
-    account it leaves out and why, so say that when quoting it. A name
-    waiting to be matched is one for ``unmatched_security_names``. Each line has its ``points``
-    (month ends, then every day for the last 90 days), the day it starts on, ``startReason`` saying
-    why it starts there and which account's data starts last, and ``span``.
+    is known), ``known`` (every account but property from its own first day, so it goes back
+    further) and ``investments`` (the investment accounts known before their first positions
+    file; null when no account has one). ``investments`` is NOT all investments:
+    ``investmentNotes`` names every account it leaves out and why, so say that when quoting it.
+    A name waiting to be matched is one for ``unmatched_security_names``.
 
-    ``known`` jumps on the day an account joins, and that is not money made or lost: ``joined`` has
-    each account, its day and the amount it joined with (a debt is below zero), and ``leavesOut``
-    says who is missing before then. A debt tied to what it is secured by (``set_secured_by``) joins
-    with it, as one entry with their net; ``together`` has each by itself. ``neverIn`` names
-    accounts left out for good because the other one has nothing on record, and ``notes`` says so.
-    Never quote a rise in ``known`` without taking the joins off; its ``span`` has them told apart.
-    From the day every account is in, it is ``netWorth``, unless ``neverIn`` names one.
+    Each line has its ``points`` (month ends, then every day for the last 90 days), the day it
+    starts on, ``startReason`` saying why it starts there and which account's data starts last,
+    and ``span``.
+
+    ``known`` jumps on the day an account is first counted, and that is not money made or lost:
+    ``joined`` has each account, that day and what it held then (a debt is below zero), and
+    ``leavesOut`` says who is missing before then. The day is where the account's records begin,
+    not when it was opened, and an older file can move it back; say it that way, never that the
+    account joined. A debt tied to what it is secured by (``set_secured_by``) is counted with it,
+    as one entry with their net; ``together`` has each by itself. ``neverIn`` names accounts left
+    out for good because the other one has nothing on record, and ``notes`` says so. Never quote a
+    rise in ``known`` without taking those arrivals off; its ``span`` has them told apart.
+
+    ``known`` has no property in it, and no debt tied to one: a stated figure has no past to draw.
+    ``known.apart`` has them with today's balance, the day each was stated (``asOf``), the ``net``
+    and a ``sentence`` to pass on; it is null when there are none. The last point of ``known`` plus
+    ``apart.net`` is net worth, unless ``neverIn`` names an account. Never quote the end of
+    ``known`` as net worth while ``apart`` is set.
 
     KNOWN: a bank or card balance on any day since its first row or balance, from the nearest
     checkpoint and the transactions between. An investment account from its first positions file,
@@ -1317,9 +1326,10 @@ def update_account(
 def set_secured_by(account_id: int, asset_account_id: int | None = None) -> Any:
     """Say what a debt is secured by: a mortgage by the house, a car loan by the car.
 
-    In ``known`` of ``net_worth_worked_history`` the two then join on the same day, the later of
-    the days they are first known, so the debt is never counted without what it bought. No balance
-    and no other figure changes. One debt has one asset; an asset can have several debts.
+    In ``known`` of ``net_worth_worked_history`` the debt is then never counted without what it
+    bought. Tied to property, both are left out of that line and are in ``apart``; tied to anything
+    else, both are counted from the later of the days they are first known. No balance and no other
+    figure changes. One debt has one asset; an asset can have several debts.
 
     Only on the user's word. Never work it out from the names of the accounts.
 

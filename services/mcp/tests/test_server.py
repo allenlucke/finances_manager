@@ -624,9 +624,11 @@ def test_worked_history_is_a_read_that_says_unknown_is_not_zero(api):
     # The third line leaves accounts out, and prices can still be on their way.
     assert "NOT all investments" in tool.description
     assert "``fillingIn``" in tool.description
-    # An account joining the line of what is known is not a gain.
+    # An account first counted in ``known`` is not a gain, and property is not in it.
     assert "not money made or lost" in tool.description
     assert "``joined``" in tool.description
+    assert "``known.apart``" in tool.description
+    assert "not when it was opened" in tool.description
 
 
 def test_a_reminder_is_put_off_until_tomorrow(api):

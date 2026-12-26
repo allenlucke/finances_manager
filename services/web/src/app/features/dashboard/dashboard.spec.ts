@@ -52,6 +52,7 @@ describe('DashboardComponent', () => {
       points: [],
       joined: [],
       neverIn: [],
+      apart: null,
       leavesOut: null,
     },
     investments: null,
@@ -353,13 +354,13 @@ describe('DashboardComponent', () => {
         { asOf: '2026-12-11', amount: 9000 },
       ],
     },
-    // Banks from the start; the brokerage joins on Dec 6 with 8,200, and they are one line from then.
+    // Banks from the start; the brokerage is counted from Dec 6 with 8,200, and they are one line from then.
     known: {
       startsOn: '2026-12-01',
       startReason: 'Starts on Dec 1, 2026, the first day any account is known, with Checking.',
       span:
         'Dec 1, 2026 to Dec 11, 2026, one point a day. Up $8,000.00 from first to last. ' +
-        'Accounts joining added $8,200.00, and everything else took off $200.00.',
+        'Accounts whose records begin later added $8,200.00, and everything else took off $200.00.',
       points: [
         { asOf: '2026-12-01', amount: 1000 },
         { asOf: '2026-12-02', amount: 900 },
@@ -374,6 +375,7 @@ describe('DashboardComponent', () => {
       leavesOut: 'Before Dec 6, 2026 this leaves out: Example brokerage (until Dec 6, 2026).' as
         string | null,
       neverIn: [] as string[],
+      apart: null as unknown,
     },
     investments: null as unknown,
     fillingIn: null as string | null,
@@ -393,7 +395,7 @@ describe('DashboardComponent', () => {
   };
   const tip = () => (host().querySelector('.tip')?.textContent ?? '').replace(/\s+/g, ' ').trim();
 
-  it('draws what is known, lighter until every account is in it, and marks who joined', () => {
+  it('draws what is known, lighter until every account is in it, and marks who is counted from when', () => {
     answerAll({ '/api/v1/reports/net-worth/worked-history': ok(worked) });
     fixture.detectChanges();
 
@@ -409,18 +411,25 @@ describe('DashboardComponent', () => {
     ]);
     const said = (panel('net-worth')?.textContent ?? '').replace(/\s+/g, ' ');
     expect(panel('net-worth')?.querySelector('.mark-name')?.textContent?.trim()).toBe(
-      'Example brokerage joins, +$8,200',
+      'Example brokerage counted from here, +$8,200',
     );
     expect(said).toContain('Some accounts are not known yet');
     expect(panel('net-worth')?.querySelector('.leaves-out')?.textContent).toBe(
       'Before Dec 6, 2026 this leaves out: Example brokerage (until Dec 6, 2026).',
     );
-    expect(said).toContain('Accounts joining added $8,200.00, and everything else took off');
+    expect(said).toContain(
+      'Accounts whose records begin later added $8,200.00, and everything else took off',
+    );
     expect(said).toContain('Dec 1, 2026: starts with Checking at $1,000.00');
-    expect(said).toContain('Dec 6, 2026: Example brokerage joins, +$8,200.00');
+    expect(said).toContain('Dec 6, 2026: Example brokerage is counted from this day, +$8,200.00');
+    expect(said).toContain("Where each account's records begin");
+    expect(said).toContain(
+      'which is not when it was opened. Importing an older file can move that day back.',
+    );
+    expect(said).not.toMatch(/\bjoin/);
   });
 
-  it('says of the day pointed at what was in the figure, and who joined on it', () => {
+  it('says of the day pointed at what was in the figure, and who is first counted on it', () => {
     answerAll({ '/api/v1/reports/net-worth/worked-history': ok(worked) });
     fixture.detectChanges();
     expect(tip()).toBe('');
@@ -434,10 +443,10 @@ describe('DashboardComponent', () => {
     press('net-worth', 'ArrowRight');
     expect(tip()).toContain('$9,250.00');
     expect(tip()).toContain('Includes all 2 accounts');
-    expect(tip()).toContain('Example brokerage joins, +$8,200.00');
+    expect(tip()).toContain('Example brokerage is counted from this day, +$8,200.00');
   });
 
-  it('with every account known from the first day says nothing of leaving out or joining', () => {
+  it('with every account known from the first day says nothing of leaving out or of records beginning', () => {
     const points = worked.netWorth.points;
     const known = {
       ...worked.known,
@@ -454,40 +463,41 @@ describe('DashboardComponent', () => {
       panel('net-worth')?.querySelector('.lighter, .mark-name, .leaves-out, .legend'),
     ).toBeNull();
     expect(panel('net-worth')?.textContent).not.toContain('not known yet');
-    expect(panel('net-worth')?.textContent).not.toContain('When each account joined');
+    expect(panel('net-worth')?.querySelector('.joined')).toBeNull();
   });
 
-  it('names a debt that joins below zero, and two that join on one day together', () => {
+  it('names a debt that comes in below zero, and two counted from one day together', () => {
     const known = {
       ...worked.known,
       joined: [
         worked.known.joined[0],
-        { accountId: 3, name: 'House', asOf: '2026-12-06', amount: 200000, together: [] },
-        { accountId: 4, name: 'Mortgage', asOf: '2026-12-06', amount: -210000, together: [] },
+        { accountId: 3, name: 'Example fund', asOf: '2026-12-06', amount: 200000, together: [] },
+        { accountId: 4, name: 'Car loan', asOf: '2026-12-06', amount: -210000, together: [] },
       ],
     };
     answerAll({ '/api/v1/reports/net-worth/worked-history': ok({ ...worked, known }) });
     fixture.detectChanges();
     expect(panel('net-worth')?.querySelector('.mark-name')?.textContent?.trim()).toBe(
-      'House and Mortgage join, -$10,000',
+      'Example fund and Car loan counted from here, -$10,000',
     );
-    expect(trendText()).toContain('Mortgage joins, -$210,000.00');
+    expect(trendText()).toContain('Car loan is counted from this day, -$210,000.00');
   });
 
   it('a debt and what it is secured by are one mark and one line, with their net', () => {
     const known = {
       ...worked.known,
-      leavesOut: 'Before Dec 6, 2026 this leaves out: House and Mortgage (until Dec 6, 2026).',
+      leavesOut:
+        'Before Dec 6, 2026 this leaves out: Holdings and Margin loan (until Dec 6, 2026).',
       joined: [
         worked.known.joined[0],
         {
           accountId: 3,
-          name: 'House and Mortgage',
+          name: 'Holdings and Margin loan',
           asOf: '2026-12-06',
           amount: 8200,
           together: [
-            { accountId: 3, name: 'House', amount: 200000 },
-            { accountId: 4, name: 'Mortgage', amount: -191800 },
+            { accountId: 3, name: 'Holdings', amount: 200000 },
+            { accountId: 4, name: 'Margin loan', amount: -191800 },
           ],
         },
       ],
@@ -497,21 +507,95 @@ describe('DashboardComponent', () => {
 
     expect(
       [...panel('net-worth')!.querySelectorAll('.mark-name')].map((m) => m.textContent?.trim()),
-    ).toEqual(['House and Mortgage join, +$8,200 net']);
+    ).toEqual(['Holdings and Margin loan from here, +$8,200 net']);
     const listed = [...panel('net-worth')!.querySelectorAll('.joined li')].map((li) =>
       li.textContent?.replace(/\s+/g, ' ').trim(),
     );
     expect(listed).toEqual([
       'Dec 1, 2026: starts with Checking at $1,000.00',
-      'Dec 6, 2026: House and Mortgage join, +$8,200.00 net (House +$200,000.00, Mortgage -$191,800.00)',
+      'Dec 6, 2026: Holdings and Margin loan are counted from this day, +$8,200.00 net (Holdings +$200,000.00, Margin loan -$191,800.00)',
     ]);
     expect(panel('net-worth')?.querySelector('.leaves-out')?.textContent).toContain(
-      'House and Mortgage (until Dec 6, 2026)',
+      'Holdings and Margin loan (until Dec 6, 2026)',
     );
     press('net-worth', 'End');
     expect(tip()).toContain('Includes all 3 accounts');
     press('net-worth', 'ArrowLeft');
-    expect(tip()).toContain('House and Mortgage join, +$8,200.00 net');
+    expect(tip()).toContain('Holdings and Margin loan are counted from this day, +$8,200.00 net');
+  });
+
+  it('three or more counted from one day are a number, and never said to join', () => {
+    const more = (accountId: number, name: string, amount: number) => ({
+      ...worked.known.joined[1],
+      accountId,
+      name,
+      amount,
+    });
+    const known = {
+      ...worked.known,
+      joined: [...worked.known.joined, more(3, 'Savings', 300), more(4, 'Car loan', -500)],
+    };
+    answerAll({ '/api/v1/reports/net-worth/worked-history': ok({ ...worked, known }) });
+    fixture.detectChanges();
+    expect(panel('net-worth')?.querySelector('.mark-name')?.textContent?.trim()).toBe(
+      '3 accounts counted from here, +$8,000',
+    );
+  });
+
+  it('says under the line what property is kept out of it, and does not call the line net worth', () => {
+    const sentence =
+      'House and Mortgage are not in this line: $50,500.00 between them, from figures stated ' +
+      'Dec 9, 2026 and Dec 2, 2026. A figure stated for one day has no past to draw. ' +
+      'With them, net worth today is $59,500.00.';
+    const part = { accountId: 3, name: 'House', amount: 200000, asOf: '2026-12-09' };
+    const apart = {
+      net: 50500,
+      sentence,
+      groups: [
+        {
+          name: 'House and Mortgage',
+          net: 50500,
+          accounts: [part, { accountId: 4, name: 'Mortgage', amount: -149500, asOf: '2026-12-02' }],
+        },
+      ],
+    };
+    // The house is known last, so the line of every account starts after this one is complete.
+    const netWorth = {
+      ...worked.netWorth,
+      startsOn: '2026-12-11',
+      points: [{ asOf: '2026-12-11', amount: 59500 }],
+    };
+    answerAll({
+      '/api/v1/reports/net-worth/worked-history': ok({
+        ...worked,
+        netWorth,
+        known: { ...worked.known, apart },
+      }),
+    });
+    fixture.detectChanges();
+
+    expect(panel('net-worth')?.querySelector('.apart')?.textContent).toBe(sentence);
+    // Solid from the day its own last account is in, and not from the day the house is known.
+    expect(line('net-worth')).toEqual([
+      { across: 50, dollars: 9250 },
+      { across: 100, dollars: 9000 },
+    ]);
+    press('net-worth', 'End');
+    expect(tip()).toContain('Net worth without property, Dec 11, 2026');
+    expect(tip()).toContain('Includes all 2 accounts in this line');
+    const heads = [...host().querySelectorAll('.figures th')].map((h) => h.textContent?.trim());
+    expect(heads).toContain('Without property');
+  });
+
+  it('with nothing kept apart says nothing of it', () => {
+    answerAll({ '/api/v1/reports/net-worth/worked-history': ok(worked) });
+    fixture.detectChanges();
+    expect(panel('net-worth')?.querySelector('.apart')).toBeNull();
+    expect(trendText()).not.toContain('not in this line');
+    press('net-worth', 'End');
+    expect(tip()).toContain('Net worth, as far as known');
+    expect(tip()).not.toContain('in this line');
+    expect(host().querySelector('.figures')?.textContent).toContain('What is known');
   });
 
   it('with an account that is never in it draws all of it lighter, and does not say all are in', () => {
@@ -525,7 +609,7 @@ describe('DashboardComponent', () => {
     expect(readLine(panel('net-worth'), 'polyline.lighter')).toHaveLength(5);
     const said = (panel('net-worth')?.textContent ?? '').replace(/\s+/g, ' ');
     expect(said).toContain('Some accounts are left out');
-    expect(said).not.toContain('Every account is in it');
+    expect(said).not.toContain('All of its accounts are known');
     expect(said).toContain(note);
     press('net-worth', 'End');
     expect(tip()).toContain('Includes only Checking and Example brokerage');

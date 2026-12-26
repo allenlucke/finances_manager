@@ -717,7 +717,7 @@ shares held on a day times that day's closing price, which replaces one query fr
 (`NetWorthHistoryService.HOLDINGS_WORTH`) and lets the net worth line go back further.
 
 **Built 2026-12-25: graphs that show something.** Net worth goes back to the first account known,
-with a mark on each day another joins; the accounts, the cash ahead, the months, the year, the budget
+with a mark on each day another is first counted; the accounts, the cash ahead, the months, the year, the budget
 and the tithe are drawn with three shared charts (`shared/time-chart`, `column-chart`,
 `category-bars`; inline SVG, no library), each read by pointer or arrow keys and each with its figures
 in a table. A category in a chart opens its transactions.

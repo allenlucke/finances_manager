@@ -20,7 +20,7 @@
         @if (showsLighter()) {
           <div class="legend">
             @if (everComplete()) {
-              <span><i class="stroke" aria-hidden="true"></i>Every account is in it</span>
+              <span><i class="stroke" aria-hidden="true"></i>All of its accounts are known</span>
             }
             <span
               ><i class="stroke lighter" aria-hidden="true"></i
@@ -32,7 +32,7 @@
         }
         <app-time-chart
           label="Net worth over time"
-          valueName="Net worth, as far as known"
+          [valueName]="knownName()"
           [points]="known()"
           [from]="a.from"
           [to]="a.to"
@@ -43,6 +43,9 @@
           [table]="false"
         />
       }
+      @if (history().known.apart; as apart) {
+        <p class="says apart">{{ apart.sentence }}</p>
+      }
       @if (history().known.leavesOut; as caption) {
         <p class="says leaves-out">{{ caption }}</p>
       }
@@ -51,7 +54,12 @@
       }
       @if (joiners().length) {
         <details class="joined" [open]="fewJoiners()">
-          <summary>When each account joined</summary>
+          <summary>Where each account's records begin</summary>
+          <p class="says muted">
+            Each account is counted from the first day of the oldest statement, file or stated
+            balance it has here, which is not when it was opened. Importing an older file can move
+            that day back.
+          </p>
           <ul>
             <li>
               {{ shortDate(history().known.startsOn) }}: starts with
@@ -110,7 +118,9 @@
         <thead>
           <tr>
             <th scope="col">Day</th>
-            <th scope="col" class="amount">What is known</th>
+            <th scope="col" class="amount">
+              {{ history().known.apart ? 'Without property' : 'What is known' }}
+            </th>
             <th scope="col" class="amount">Net worth</th>
             <th scope="col" class="amount">Bank accounts and cards</th>
             @if (history().investments?.points?.length) {
