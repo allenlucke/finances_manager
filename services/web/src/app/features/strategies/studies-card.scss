@@ -1,5 +1,8 @@
-.section {
-  margin-top: 16px;
+:host {
+  display: block;
+  margin-top: 24px;
+  padding-top: 8px;
+  border-top: 1px solid var(--mat-sys-outline-variant);
 }
 
 .stack {
@@ -25,10 +28,6 @@
 .buttons {
   display: flex;
   gap: 12px;
-
-  &.after {
-    margin-top: 12px;
-  }
 }
 
 .small {
@@ -37,7 +36,11 @@
 
 h3 {
   font: var(--mat-sys-title-medium);
-  margin: 16px 0 8px;
+  margin: 16px 0 4px;
+
+  + p {
+    margin-top: 0;
+  }
 }
 
 .panel {
@@ -56,45 +59,15 @@ ul {
   padding-left: 20px;
 }
 
-.state-error.doubt {
-  border-left-color: var(--app-warn);
-}
-
-.symbols {
-  width: 100%;
-  border-collapse: collapse;
-
-  th,
-  td {
-    padding: 2px 8px;
-    border-bottom: 1px solid var(--mat-sys-outline-variant);
-    text-align: left;
-  }
-  .amount {
-    text-align: right;
-  }
-}
-
 @media (max-width: 700px) {
   .fields {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
+  // A list's name is a sentence; in half a phone's width it was cut off.
+  .list {
+    grid-column: 1 / -1;
+  }
   .pair {
     grid-template-columns: minmax(0, 1fr);
-  }
-  .symbols {
-    font-size: 0.75rem;
-
-    th,
-    td {
-      padding: 2px;
-    }
-    .wide {
-      display: none;
-    }
-    button {
-      min-width: 0;
-      padding: 0 4px;
-    }
   }
 }

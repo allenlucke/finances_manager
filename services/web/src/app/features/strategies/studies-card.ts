@@ -16,66 +16,38 @@ import {
   Validators,
 } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
-import { MatCardModule } from '@angular/material/card';
 import { MatFormFieldModule } from '@angular/material/form-field';
-import { MatIconModule } from '@angular/material/icon';
 import { MatInputModule } from '@angular/material/input';
 import { MatProgressBarModule } from '@angular/material/progress-bar';
 import { MatSelectModule } from '@angular/material/select';
-import { MatTooltipModule } from '@angular/material/tooltip';
 import { ApiClient } from '../../core/api';
 import { LoadState } from '../../core/load-state';
 import { StrategyInfo } from '../../core/models';
 import { shortDate, today } from '../../core/money';
-import {
-  StudyPooled,
-  StudyProgress,
-  StudySummary,
-  StudyUniverse,
-  sizeOfList,
-} from '../../core/study-models';
+import { StudyProgress, StudyUniverse } from '../../core/study-models';
 import { counted } from '../../core/words';
-import { Side, SidesTableComponent } from './sides-table';
-import { SliceRow, SliceTableComponent, finePct } from './slice-table';
-import { AskAboutComponent } from '../../shared/ask-about';
 
 type Detail = { status?: number; error?: { detail?: string | null } | null };
 
 const POLL_MS = 4000;
-
-const pooledRow = (p: StudyPooled): SliceRow => ({
-  label: p.label,
-  trades: p.trades,
-  gross: p.avgGrossPct,
-  cost: p.avgCostPct,
-  net: p.avgNetPct,
-  everyDay: p.everyDayAvgNetPct,
-  returns: null,
-});
 
 /**
  * Day studies (D-19): a rule over years of bars, for one symbol, the fixed list one at a time, or
  * the fixed list held as one portfolio.
  *
  * <p>A study takes minutes to hours, so starting one answers at once and this card asks how it is
- * going. Every finished symbol is an ordinary past backtest; the table here puts one study's
- * symbols side by side, with what to doubt above the numbers.
+ * going. Every finished symbol is an ordinary past backtest, and the scoreboard at the top of the
+ * screen has the study as one line.
  */
 @Component({
   selector: 'app-studies-card',
   imports: [
     ReactiveFormsModule,
-    MatCardModule,
     MatFormFieldModule,
     MatInputModule,
     MatSelectModule,
     MatButtonModule,
-    MatIconModule,
     MatProgressBarModule,
-    MatTooltipModule,
-    SidesTableComponent,
-    SliceTableComponent,
-    AskAboutComponent,
   ],
   templateUrl: './studies-card.html',
   styleUrl: './studies-card.scss',
@@ -87,16 +59,16 @@ export class StudiesCardComponent {
   /** The catalog's studies. */
   readonly rules = input.required<StrategyInfo[]>();
   readonly off = input(false);
-  /** A run to compare across its symbols: the one on display, or the newest study kept. */
-  readonly runId = input<number | null>(null);
-  /** Open one symbol's result. */
+  /** The newest run of every question kept, to know whether this study's results can be opened. */
+  readonly kept = input<number[]>([]);
+  /** Open the results of the study that ended, by a run of it. */
   readonly opened = output<number>();
   /** A study ended, so the list of past backtests has grown. */
   readonly ended = output<void>();
 
-  protected readonly progress = new LoadState<StudyProgress | null>('Could not check the study.');
-  protected readonly summary = new LoadState<StudySummary>('Could not compare the symbols.');
-  protected readonly universes = new LoadState<StudyUniverse[]>('Could not load the symbol lists.');
+  readonly progress = new LoadState<StudyProgress | null>('Could not check the study.');
+  /** Read by the screen too: a line of the scoreboard names its list. */
+  readonly universes = new LoadState<StudyUniverse[]>('Could not load the symbol lists.');
   protected readonly notice = signal<string | null>(null);
   protected readonly sending = signal(false);
   private timer: ReturnType<typeof setTimeout> | null = null;
@@ -118,42 +90,16 @@ export class StudiesCardComponent {
   protected readonly kind = signal('');
   protected readonly current = computed(() => this.rules().find((r) => r.kind === this.kind()));
   protected readonly running = computed(() => this.progress.value()?.state === 'running');
-
-  protected readonly parts = computed(() => {
-    const s = this.summary.value();
-    return s ? [s.whole, s.inSample, s.outOfSample].filter((p) => p !== null).map(pooledRow) : [];
+  /** What the screen says while this is put away, so a study under way is never out of sight. */
+  readonly statusLine = computed(() => {
+    const p = this.progress.value();
+    return p?.state === 'running' ? `A study is running. ${this.progressText(p)}` : null;
   });
-  /** A portfolio's comparison: the whole list held equally is what it chose from, and SPY the market. */
-  protected readonly sides = computed<Side[]>(() => {
-    const p = this.summary.value()?.portfolio;
-    if (!p) return [];
-    const name = `Top ${p.top} of ${sizeOfList(p)}`;
-    return [
-      {
-        label: `${name}, after costs`,
-        returnPct: p.returnPct,
-        dropPct: p.maxDrawdownPct,
-        inPct: this.summary.value()?.whole.exposurePct ?? null,
-      },
-      {
-        label: `${name}, before costs`,
-        returnPct: p.returnBeforeCostsPct,
-        dropPct: null,
-        inPct: null,
-      },
-      {
-        label: `All ${sizeOfList(p)} equally`,
-        returnPct: p.wholeListReturnPct,
-        dropPct: p.wholeListMaxDrawdownPct,
-        inPct: 100,
-      },
-      { label: 'SPY', returnPct: p.marketReturnPct, dropPct: p.marketMaxDrawdownPct, inPct: 100 },
-    ];
+  protected readonly keptRun = computed(() => {
+    const p = this.progress.value();
+    if (!p || p.state === 'running') return null;
+    return this.kept().find((id) => p.done.some((d) => d.runId === id)) ?? null;
   });
-  protected readonly years = computed(() => this.summary.value()?.years.map(pooledRow) ?? []);
-  protected readonly readings = computed(() => this.summary.value()?.readings.map(pooledRow) ?? []);
-  protected readonly finePct = finePct;
-  protected readonly sizeOfList = sizeOfList;
   protected readonly shortDate = shortDate;
   protected readonly counted = counted;
 
@@ -162,11 +108,6 @@ export class StudiesCardComponent {
     effect(() => {
       const first = this.rules()[0];
       if (first && !this.form.controls.kind.value) this.form.controls.kind.setValue(first.kind);
-    });
-    effect(() => {
-      const id = this.runId();
-      if (id !== null) this.summary.run(this.api.studySummary(id));
-      else this.summary.clear();
     });
     this.universes.run(this.api.studyUniverses(), (lists) =>
       this.form.controls.universe.setValue(lists?.[0]?.key ?? ''),
@@ -202,8 +143,6 @@ export class StudiesCardComponent {
     if (now?.state === 'running') {
       this.timer = setTimeout(() => this.check(), POLL_MS);
     } else if (now && wasRunning) {
-      const last = now.done.at(-1);
-      if (last) this.summary.run(this.api.studySummary(last.runId));
       this.ended.emit();
     }
   }
@@ -273,11 +212,6 @@ export class StudiesCardComponent {
       error: (error: Detail) =>
         this.notice.set(error?.error?.detail || 'The study could not be stopped.'),
     });
-  }
-
-  /** A drop is shown as the loss it was. */
-  protected drop(value: number | null | undefined): string {
-    return value == null ? '—' : `${(-value).toFixed(1)}%`;
   }
 
   protected finishedCount(p: StudyProgress): number {

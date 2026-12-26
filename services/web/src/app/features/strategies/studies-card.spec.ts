@@ -3,6 +3,7 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { provideZonelessChangeDetection } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { StudiesCardComponent } from './studies-card';
+import { StudyComparisonComponent } from './study-comparison';
 import { StudyReportComponent } from './study-report';
 
 /** A study is a claim over fifty symbols: its doubts come first, and its failures are named. */
@@ -122,45 +123,6 @@ describe('StudiesCardComponent', () => {
     done: [{ symbol: 'SPY', runId: 11, kept: false }],
     failed: [{ symbol: 'AAPL', reason: 'Alpaca answered 503 after reading as far as Mar 3, 2019' }],
   };
-  const pooled = {
-    label: 'Whole period',
-    symbols: 1,
-    trades: 709,
-    avgGrossPct: 0.034,
-    avgCostPct: 0.1,
-    avgNetPct: -0.066,
-    everyDayAvgNetPct: -0.05,
-    madeMoney: 0,
-    beatHold: 0,
-    beatEveryDay: 0,
-  };
-  const adds = 'The signal adds nothing: its trades averaged -0.066% after costs.';
-  const summary = {
-    kind: 'close_overnight_agree',
-    rule: 'Buy the 9:30 am open.',
-    provider: 'alpaca',
-    warnings: [adds],
-    whole: pooled,
-    inSample: null,
-    outOfSample: null,
-    years: [{ ...pooled, label: '2016' }],
-    readings: [],
-    symbols: [
-      {
-        symbol: 'SPY',
-        runId: 11,
-        trades: 709,
-        avgGrossPct: 0.034,
-        avgCostPct: 0.1,
-        avgNetPct: -0.066,
-        everyDayAvgNetPct: -0.05,
-        heldOutAvgNetPct: -0.08,
-        totalReturnPct: -37.5,
-        benchmarkReturnPct: 280.25,
-      },
-    ],
-  };
-
   function open(progress: unknown = null, status = 200) {
     fixture = TestBed.createComponent(StudiesCardComponent);
     component = fixture.componentInstance as unknown as Record<string, any>;
@@ -204,7 +166,7 @@ describe('StudiesCardComponent', () => {
     expect(button('Stop')).toBeUndefined();
   });
 
-  it('starts the whole list, follows it, and then shows the doubts before the numbers', () => {
+  it('starts the whole list, follows it, and leads to its results', () => {
     open();
     const ended = vi.fn();
     fixture.componentInstance.ended.subscribe(ended);
@@ -230,7 +192,6 @@ describe('StudiesCardComponent', () => {
 
     vi.advanceTimersByTime(4000);
     backend.expectOne('/api/v1/studies/current').flush(finished);
-    backend.expectOne('/api/v1/studies/summary/11').flush(summary);
     fixture.detectChanges();
 
     const body = text();
@@ -238,40 +199,17 @@ describe('StudiesCardComponent', () => {
     expect(body).not.toContain('You can leave this screen');
     expect(body).toContain('1 symbol could not be read:');
     expect(body).toContain('AAPL: Alpaca answered 503 after reading as far as Mar 3, 2019');
-    expect(body).toContain('+0.034%');
-    expect(body).toContain('-0.100%');
-    expect(body.indexOf(adds)).toBeGreaterThan(-1);
-    expect(body.indexOf(adds)).toBeLessThan(body.indexOf('+0.034%'));
-    expect(body).toContain('Made money on 0 of 1 symbol.');
-    const heading = [...element().querySelectorAll<HTMLElement>('.symbols th')].find(
-      (th) => th.textContent?.trim() === 'Held out',
-    )!;
-    expect(heading.tabIndex).toBe(0);
-    expect(document.querySelector('.mat-mdc-tooltip')).toBeNull();
-    heading.dispatchEvent(new Event('mouseenter'));
-    vi.advanceTimersByTime(50);
-    expect(document.querySelector('.mat-mdc-tooltip')?.textContent).toContain(
-      'over the last part of the period only',
-    );
+    // Its results are a line of the scoreboard, once that has been read again.
+    expect(button('Show its results')).toBeUndefined();
+    fixture.componentRef.setInput('kept', [4, 11]);
+    fixture.detectChanges();
+    const opened = vi.fn();
+    fixture.componentInstance.opened.subscribe(opened);
+    button('Show its results')!.click();
+    expect(opened).toHaveBeenCalledWith(11);
     expect(ended).toHaveBeenCalledTimes(1);
     // It has ended, so nothing asks again.
     vi.advanceTimersByTime(20000);
-  });
-
-  it('opens one symbol, with buy and hold beside its return', () => {
-    open(finished);
-    fixture.componentRef.setInput('runId', 11);
-    fixture.detectChanges();
-    backend.expectOne('/api/v1/studies/summary/11').flush({ ...summary, warnings: [] });
-    fixture.detectChanges();
-    expect(text()).not.toContain('Read these before the numbers');
-    expect(text()).toContain('-37.5%');
-    expect(text()).toContain('280.3%');
-
-    const opened = vi.fn();
-    fixture.componentInstance.opened.subscribe(opened);
-    button('SPY')!.click();
-    expect(opened).toHaveBeenCalledWith(11);
   });
 
   it('asks for one symbol by name', () => {
@@ -367,6 +305,134 @@ describe('StudiesCardComponent', () => {
     one.flush({ detail: 'No.' }, { status: 422, statusText: 'Unprocessable' });
   });
 
+  it('a stopped study says why', () => {
+    open({ ...finished, state: 'stopped', note: 'Stopped because 3 symbols in a row failed.' });
+    expect(text()).toContain('Stopped because 3 symbols in a row failed.');
+  });
+
+  it('a failed progress request is a sentence', () => {
+    open(null, 500);
+    expect(text()).toContain('Could not check the study.');
+  });
+});
+
+/** A study's results are its symbols put together: the doubts come before the numbers. */
+describe('StudyComparisonComponent', () => {
+  let backend: HttpTestingController;
+  let fixture: ReturnType<typeof TestBed.createComponent<StudyComparisonComponent>>;
+
+  const element = () => fixture.nativeElement as HTMLElement;
+  const text = () => (element().textContent ?? '').replace(/\s+/g, ' ');
+  const button = (label: string) =>
+    [...element().querySelectorAll('button')].find((b) => b.textContent?.trim() === label);
+
+  const pooled = {
+    label: 'Whole period',
+    symbols: 1,
+    trades: 709,
+    avgGrossPct: 0.034,
+    avgCostPct: 0.1,
+    avgNetPct: -0.066,
+    everyDayAvgNetPct: -0.05,
+    madeMoney: 0,
+    beatHold: 0,
+    beatEveryDay: 0,
+  };
+  const adds = 'The signal adds nothing: its trades averaged -0.066% after costs.';
+  const summary = {
+    kind: 'close_overnight_agree',
+    rule: 'Buy the 9:30 am open.',
+    provider: 'alpaca',
+    warnings: [adds],
+    whole: pooled,
+    inSample: null,
+    outOfSample: null,
+    years: [{ ...pooled, label: '2016' }],
+    readings: [],
+    symbols: [
+      {
+        symbol: 'SPY',
+        runId: 11,
+        trades: 709,
+        avgGrossPct: 0.034,
+        avgCostPct: 0.1,
+        avgNetPct: -0.066,
+        everyDayAvgNetPct: -0.05,
+        heldOutAvgNetPct: -0.08,
+        totalReturnPct: -37.5,
+        benchmarkReturnPct: 280.25,
+      },
+    ],
+  };
+
+  function open(answer: unknown = summary, status = 200) {
+    fixture = TestBed.createComponent(StudyComparisonComponent);
+    fixture.componentRef.setInput('runId', 11);
+    fixture.detectChanges();
+    expect(text()).toContain('Loading its symbols.');
+    backend
+      .expectOne('/api/v1/studies/summary/11')
+      .flush(answer as never, { status, statusText: status === 200 ? 'OK' : 'Error' });
+    fixture.detectChanges();
+    expect(text()).not.toContain('Loading its symbols.');
+  }
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    TestBed.configureTestingModule({
+      providers: [
+        provideZonelessChangeDetection(),
+        provideHttpClient(),
+        provideHttpClientTesting(),
+      ],
+    });
+    backend = TestBed.inject(HttpTestingController);
+  });
+
+  afterEach(() => {
+    fixture.destroy();
+    vi.useRealTimers();
+    backend.verify();
+  });
+
+  it('shows the doubts before the numbers', () => {
+    open();
+    const body = text();
+    expect(body).toContain('+0.034%');
+    expect(body).toContain('-0.100%');
+    expect(body.indexOf(adds)).toBeGreaterThan(-1);
+    expect(body.indexOf(adds)).toBeLessThan(body.indexOf('+0.034%'));
+    expect(body).toContain('Made money on 0 of 1 symbol.');
+    const heading = [...element().querySelectorAll<HTMLElement>('.symbols th')].find(
+      (th) => th.textContent?.trim() === 'Held out',
+    )!;
+    expect(heading.tabIndex).toBe(0);
+    expect(document.querySelector('.mat-mdc-tooltip')).toBeNull();
+    heading.dispatchEvent(new Event('mouseenter'));
+    vi.advanceTimersByTime(50);
+    expect(document.querySelector('.mat-mdc-tooltip')?.textContent).toContain(
+      'over the last part of the period only',
+    );
+  });
+
+  it('a comparison that could not be read is a sentence', () => {
+    open(null, 500);
+    expect(text()).toContain('Could not compare the symbols.');
+  });
+
+  it('opens one symbol, with buy and hold beside its return', () => {
+    open({ ...summary, warnings: [] });
+    fixture.detectChanges();
+    expect(text()).not.toContain('Read these before the numbers');
+    expect(text()).toContain('-37.5%');
+    expect(text()).toContain('280.3%');
+
+    const opened = vi.fn();
+    fixture.componentInstance.opened.subscribe(opened);
+    button('SPY')!.click();
+    expect(opened).toHaveBeenCalledWith(11);
+  });
+
   it('says which list a study was of, unless it was the default one', () => {
     open();
     const show = (id: number, extra: object) => {
@@ -401,11 +467,8 @@ describe('StudiesCardComponent', () => {
   });
 
   it('a portfolio is shown beside the whole list and SPY, and not as one symbol', () => {
-    open();
     const first = 'The 50 names were written down in 2026.';
-    fixture.componentRef.setInput('runId', 11);
-    fixture.detectChanges();
-    backend.expectOne('/api/v1/studies/summary/11').flush({
+    open({
       ...summary,
       kind: 'momentum_rotation',
       warnings: [first],
@@ -442,7 +505,7 @@ describe('StudiesCardComponent', () => {
   it('shows how far each symbol fell beside holding it, once that was measured', () => {
     open();
     const show = (extra: object, row: object) => {
-      fixture.componentRef.setInput('runId', (fixture.componentInstance.runId() ?? 11) + 1);
+      fixture.componentRef.setInput('runId', fixture.componentInstance.runId() + 1);
       fixture.detectChanges();
       backend
         .expectOne((r) => r.url.startsWith('/api/v1/studies/summary/'))
@@ -465,16 +528,6 @@ describe('StudiesCardComponent', () => {
     expect(text()).toContain('-12.5%');
     expect(text()).toContain('-33.7%');
     expect(text()).toContain('Before costs it made money on 1.');
-  });
-
-  it('a stopped study says why', () => {
-    open({ ...finished, state: 'stopped', note: 'Stopped because 3 symbols in a row failed.' });
-    expect(text()).toContain('Stopped because 3 symbols in a row failed.');
-  });
-
-  it('a failed progress request is a sentence', () => {
-    open(null, 500);
-    expect(text()).toContain('Could not check the study.');
   });
 });
 

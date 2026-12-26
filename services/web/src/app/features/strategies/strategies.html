@@ -1,72 +1,420 @@
 <div class="page">
-  <div class="page-head">
-    <h1 class="page-title">Strategies</h1>
-    <button
-      mat-stroked-button
-      type="button"
-      (click)="evaluate()"
-      [disabled]="busy() || off()"
-      aria-label="Ask every active strategy for its opinion now"
-    >
-      <mat-icon aria-hidden="true" fontSet="material-symbols-outlined">psychology</mat-icon>
-      Evaluate now
-    </button>
-  </div>
+  <h1 class="page-title">Strategies</h1>
 
-  @if (running()) {
-    <mat-progress-bar mode="indeterminate" aria-label="Running the backtest"></mat-progress-bar>
-  }
-
-  @if (market.error()) {
-    <p class="state-error-inline" role="alert">{{ market.error() }}</p>
-  } @else if (market.value(); as status) {
-    @if (!status.available) {
-      <div class="state-error" role="status">
-        <mat-icon aria-hidden="true" fontSet="material-symbols-outlined">cloud_off</mat-icon>
-        <div>
-          <strong>Market data is off.</strong>
-          <span class="muted">
-            {{ status.detail || 'No provider is configured.' }} A backtest needs bars; strategies
-            can be saved but not run or evaluated.
-          </span>
-        </div>
+  @if (fake()) {
+    <div class="state-error" role="status">
+      <mat-icon aria-hidden="true" fontSet="material-symbols-outlined">science</mat-icon>
+      <div>
+        <strong>These are fake bars.</strong>
+        A random walk from the fake provider. A result marked "fake bars" says nothing about any
+        market.
       </div>
-    } @else if (fake()) {
-      <div class="state-error fake" role="status">
-        <mat-icon aria-hidden="true" fontSet="material-symbols-outlined">science</mat-icon>
-        <div>
-          <strong>These are fake bars.</strong>
-          <span class="muted">
-            A deterministic random walk from the fake provider. Every result on this screen says
-            nothing about any market.
-          </span>
-        </div>
-      </div>
-    }
+    </div>
   }
 
-  <p class="muted lede">
-    A backtest is a claim. Every result shows buy and hold beside it, holds the last part of the
-    period out of sample, and lists what to doubt. A saved strategy that is switched on proposes
-    <strong>drafts</strong> on a timer; it never sends an order.
-  </p>
-
-  @if (notice(); as notice) {
-    <p class="state-error-inline" role="alert">{{ notice }}</p>
-  }
-
-  <div class="grid">
-    <mat-card>
-      <mat-card-header>
-        <mat-card-title><h2 class="card-title">Run a backtest</h2></mat-card-title>
-        <mat-card-subtitle
-          >Next-bar fills, slippage and commission on, whole shares</mat-card-subtitle
-        >
-      </mat-card-header>
-      <mat-card-content>
+  <mat-card class="answer">
+    <mat-card-header>
+      <mat-card-title><h2 class="card-title">What has been tested</h2></mat-card-title>
+      <mat-card-subtitle
+        >Each rule beside simply buying and holding, over the same prices</mat-card-subtitle
+      >
+    </mat-card-header>
+    <mat-card-content>
+      @if (questions.error()) {
+        <p class="state-error-inline" role="alert">{{ questions.error() }}</p>
+      } @else if (questions.isEmpty()) {
+        <p class="muted">
+          No backtests yet. Test a rule below and its result is kept here, beside holding.
+        </p>
+      } @else if (questions.value()?.length) {
+        @if (scoreVerdict(); as said) {
+          <div class="verdict" role="status" aria-label="Verdict">
+            @if (said.symbols) {
+              <p class="lead">{{ said.symbols }}</p>
+            }
+            @for (line of said.portfolios; track $index) {
+              <p>{{ line }}</p>
+            }
+          </div>
+        } @else {
+          <p class="muted">
+            Every test here was on one symbol, which is too few to say whether a rule beats holding.
+          </p>
+        }
         @if (catalog.error()) {
           <p class="state-error-inline" role="alert">{{ catalog.error() }}</p>
         }
+        <table class="score">
+          <thead>
+            <tr>
+              <th scope="col">Rule</th>
+              <th scope="col">Tested on</th>
+              <th scope="col" class="amount">Beat holding</th>
+              <th scope="col" class="amount">Rule returned</th>
+              <th scope="col" class="amount">Holding returned</th>
+              <th scope="col"><span class="visually-hidden">Results</span></th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (row of questions.value(); track keyOf(row)) {
+              <tr class="asked" [class.open]="opened() === row">
+                <td class="rule">
+                  <strong>{{ labelOf(row.kind) }}</strong>
+                  @if (describeParams(row.kind, row.params); as settings) {
+                    <div class="small">{{ settings }}</div>
+                  }
+                  <div class="muted small">
+                    {{ shortDate(row.start) }} to {{ shortDate(row.end) }} ·
+                    {{ barsIn(row.timeframe) }}
+                    @if (row.provider === 'fake') {
+                      · fake bars
+                    }
+                    @if (row.warnings?.length) {
+                      · {{ counted(row.warnings!.length, 'thing') }} to doubt
+                    }
+                  </div>
+                </td>
+                <td class="on">
+                  @if (row.symbol && !row.portfolio) {
+                    <a [routerLink]="['/markets', row.symbol]">{{ row.symbol }}</a>
+                  } @else {
+                    {{ whatOf(row) }}
+                  }
+                </td>
+                <td class="amount beat" data-label="Beat holding">
+                  @if (row.symbols > 1) {
+                    {{ row.beatHold }} of {{ row.symbols }}
+                  } @else {
+                    {{ row.beatHold ? 'yes' : 'no' }}
+                  }
+                </td>
+                <td class="amount returned" data-label="Rule">
+                  <span [class]="pctClass(row.medianReturnPct)">{{
+                    pct(row.medianReturnPct)
+                  }}</span>
+                  @if (row.symbols > 1) {
+                    <span class="muted small note">typical</span>
+                  }
+                </td>
+                <td class="amount held" data-label="Holding">
+                  {{ pct(row.medianBenchmarkReturnPct) }}
+                  @if (row.portfolio; as held) {
+                    <span class="muted small note">all {{ sizeOfList(held) }} equally</span>
+                    <span class="muted small note">SPY {{ pct(held.marketReturnPct) }}</span>
+                  } @else if (row.symbols > 1) {
+                    <span class="muted small note">typical</span>
+                  }
+                </td>
+                <td class="pick">
+                  <button
+                    mat-button
+                    type="button"
+                    (click)="toggleQuestion(row)"
+                    [attr.aria-expanded]="opened() === row"
+                    [attr.aria-label]="
+                      (opened() === row ? 'Hide the results of ' : 'Show the results of ') +
+                      askedAbout(row)
+                    "
+                  >
+                    <mat-icon aria-hidden="true" fontSet="material-symbols-outlined">{{
+                      opened() === row ? 'expand_less' : 'expand_more'
+                    }}</mat-icon>
+                    {{ opened() === row ? 'Hide' : 'Show' }}
+                  </button>
+                </td>
+              </tr>
+              @if (opened() === row) {
+                <tr class="evidence">
+                  <td colspan="6">
+                    <div #evidence role="region" aria-label="Results of one test" tabindex="-1">
+                      <div class="tools">
+                        <span class="muted small facts">
+                          Tested {{ shortMoment(row.createdAt) }} · {{ row.provider }} prices ·
+                          {{ counted(row.trades, 'trade') }}
+                          @if (row.symbols > 1) {
+                            · made money on {{ row.madeMoney }} of {{ row.symbols }}
+                          }
+                          @if (row.runs > row.symbols) {
+                            · {{ counted(row.runs, 'run') }}, the newest of each symbol counted
+                          }
+                        </span>
+                        <app-ask-about
+                          kind="backtest"
+                          [id]="shown()?.id ?? row.runId"
+                          [what]="askedAbout(row, shown())"
+                        />
+                        @if (isStudy(row)) {
+                          <button
+                            mat-icon-button
+                            type="button"
+                            (click)="askToRemoveStudy(row)"
+                            [attr.aria-label]="'Remove the study of ' + labelOf(row.kind)"
+                            matTooltip="Remove every result of this study"
+                          >
+                            <mat-icon aria-hidden="true" fontSet="material-symbols-outlined"
+                              >delete</mat-icon
+                            >
+                          </button>
+                        } @else if (row.symbols === 1) {
+                          <button
+                            mat-icon-button
+                            type="button"
+                            (click)="deleteRun(row.runId)"
+                            [attr.aria-label]="'Remove backtest ' + row.runId"
+                            matTooltip="Remove this backtest"
+                          >
+                            <mat-icon aria-hidden="true" fontSet="material-symbols-outlined"
+                              >delete</mat-icon
+                            >
+                          </button>
+                        }
+                      </div>
+                      @if (removeNotice(); as notice) {
+                        <p class="state-error-inline" role="alert">{{ notice }}</p>
+                      }
+                      @if (removing(); as asked) {
+                        <div
+                          #removePanel
+                          class="panel"
+                          role="region"
+                          aria-label="Confirm removing a study"
+                          tabindex="-1"
+                        >
+                          <p>
+                            <strong
+                              >Remove the study of
+                              {{ describeRule(asked.asked.kind, asked.asked.params) }}
+                              {{
+                                asked.asked.portfolio
+                                  ? 'with the ' + whatOf(asked.asked)
+                                  : 'on ' + counted(asked.symbols, 'symbol')
+                              }}?</strong
+                            >
+                            It covers {{ shortDate(asked.asked.start) }} to
+                            {{ shortDate(asked.asked.end) }}. Every result kept for it goes, and
+                            this cannot be undone.
+                          </p>
+                          <div class="choices">
+                            <button
+                              mat-flat-button
+                              type="button"
+                              (click)="removeStudy()"
+                              [disabled]="removeBusy()"
+                            >
+                              Remove the study
+                            </button>
+                            <button mat-button type="button" (click)="removing.set(null)">
+                              Keep it
+                            </button>
+                          </div>
+                        </div>
+                      }
+                      @if (hasList(row) && (shown() || result.loading() || result.error())) {
+                        <button mat-button class="back" type="button" (click)="backToList()">
+                          <mat-icon aria-hidden="true" fontSet="material-symbols-outlined"
+                            >arrow_back</mat-icon
+                          >
+                          {{
+                            row.portfolio
+                              ? 'Back to the comparison'
+                              : 'Back to all ' + counted(row.symbols, 'symbol')
+                          }}
+                        </button>
+                      }
+                      @if (result.error()) {
+                        <p class="state-error-inline" role="alert">{{ result.error() }}</p>
+                      } @else if (shown(); as run) {
+                        <app-backtest-result
+                          [run]="run"
+                          [info]="infoOf(run.kind)"
+                          (saved)="reloadStrategies()"
+                        />
+                      } @else if (result.loading() || !hasList(row)) {
+                        <p class="muted">Loading that result.</p>
+                      } @else if (isStudy(row)) {
+                        <app-study-comparison
+                          [runId]="row.runId"
+                          [listName]="listNameOf(row)"
+                          (opened)="showSymbol({ id: $event })"
+                        />
+                      } @else {
+                        <p class="muted small">
+                          The best symbol in a list looks better than it is. Do not pick one from
+                          this table.
+                        </p>
+                        @if (questionRuns.error()) {
+                          <p class="state-error-inline" role="alert">{{ questionRuns.error() }}</p>
+                        } @else if (questionRuns.isEmpty()) {
+                          <p class="muted">No symbols are kept for it.</p>
+                        } @else if (questionRuns.value(); as symbolRuns) {
+                          <div class="table-scroll">
+                            <table mat-table class="phone-list" [dataSource]="symbolRuns">
+                              <tr mat-header-row *matHeaderRowDef="symbolColumns"></tr>
+                              <tr mat-row *matRowDef="let run; columns: symbolColumns"></tr>
+                              <ng-container matColumnDef="symbol">
+                                <th mat-header-cell *matHeaderCellDef>Symbol</th>
+                                <td mat-cell *matCellDef="let run" class="cell-main">
+                                  <a class="name-link" [routerLink]="['/markets', run.symbol]"
+                                    ><strong>{{ run.symbol }}</strong></a
+                                  >
+                                </td>
+                              </ng-container>
+                              <ng-container matColumnDef="return">
+                                <th mat-header-cell *matHeaderCellDef class="amount">
+                                  Strategy / hold
+                                </th>
+                                <td
+                                  mat-cell
+                                  *matCellDef="let run"
+                                  class="amount nowrap cell-figure"
+                                >
+                                  <span [class]="pctClass(run.totalReturnPct)">{{
+                                    pct(run.totalReturnPct)
+                                  }}</span>
+                                  <span class="muted"> / {{ pct(run.benchmarkReturnPct) }}</span>
+                                </td>
+                              </ng-container>
+                              <ng-container matColumnDef="oos">
+                                <th mat-header-cell *matHeaderCellDef class="amount">Held out</th>
+                                <td
+                                  mat-cell
+                                  *matCellDef="let run"
+                                  class="amount cell-side"
+                                  [class]="pctClass(run.outOfSampleReturnPct)"
+                                  data-label="Held out"
+                                >
+                                  {{ pct(run.outOfSampleReturnPct) }}
+                                </td>
+                              </ng-container>
+                              <ng-container matColumnDef="trades">
+                                <th mat-header-cell *matHeaderCellDef class="amount">Trades</th>
+                                <td
+                                  mat-cell
+                                  *matCellDef="let run"
+                                  class="amount cell-left"
+                                  data-label="Trades"
+                                >
+                                  {{ run.trades }}
+                                </td>
+                              </ng-container>
+                              <ng-container matColumnDef="actions">
+                                <th mat-header-cell *matHeaderCellDef></th>
+                                <td
+                                  mat-cell
+                                  *matCellDef="let run"
+                                  class="row-actions cell-actions beside"
+                                >
+                                  <button
+                                    mat-button
+                                    type="button"
+                                    (click)="showSymbol(run)"
+                                    [attr.aria-label]="'Show backtest of ' + run.symbol"
+                                  >
+                                    Show
+                                  </button>
+                                  <button
+                                    mat-icon-button
+                                    type="button"
+                                    (click)="deleteRun(run.id)"
+                                    [attr.aria-label]="'Remove backtest of ' + run.symbol"
+                                    matTooltip="Remove this backtest"
+                                  >
+                                    <mat-icon aria-hidden="true" fontSet="material-symbols-outlined"
+                                      >delete</mat-icon
+                                    >
+                                  </button>
+                                </td>
+                              </ng-container>
+                            </table>
+                          </div>
+                        } @else {
+                          <p class="muted">Loading its symbols.</p>
+                        }
+                      }
+                    </div>
+                  </td>
+                </tr>
+              }
+            }
+          </tbody>
+        </table>
+        @if (anyTypical()) {
+          <p class="muted small">
+            Typical is the middle symbol: half did better and half did worse.
+          </p>
+        }
+      } @else {
+        <p class="muted">Loading past backtests.</p>
+      }
+
+      @if (notice(); as notice) {
+        <p class="state-error-inline" role="alert">{{ notice }}</p>
+      }
+      <!-- A result with no line above to open under: its line is on the way, or could not be read. -->
+      @if (!opened()) {
+        @if (result.error()) {
+          <p class="state-error-inline" role="alert">{{ result.error() }}</p>
+        } @else if (shown(); as run) {
+          <div #evidence class="alone" role="region" aria-label="Results of one test" tabindex="-1">
+            <app-backtest-result
+              [run]="run"
+              [info]="infoOf(run.kind)"
+              (saved)="reloadStrategies()"
+            />
+          </div>
+        } @else if (result.loading()) {
+          <p class="muted">Loading that result.</p>
+        }
+      }
+    </mat-card-content>
+  </mat-card>
+
+  <mat-card class="tool">
+    <mat-card-header>
+      <mat-card-title><h2 class="card-title">Test something new</h2></mat-card-title>
+      <mat-card-subtitle>Try a rule on past prices. Nothing here trades</mat-card-subtitle>
+    </mat-card-header>
+    <mat-card-content>
+      @if (market.error()) {
+        <p class="state-error-inline" role="alert">{{ market.error() }}</p>
+      } @else if (off()) {
+        <div class="state-error" role="status">
+          <mat-icon aria-hidden="true" fontSet="material-symbols-outlined">cloud_off</mat-icon>
+          <div>
+            <strong>Market data is off.</strong>
+            {{ market.value()?.detail || 'No provider is configured.' }} A test needs prices, so
+            nothing new can be run. What was already tested is still above.
+          </div>
+        </div>
+      }
+      @if (!testing()) {
+        @if (studiesCard()?.statusLine(); as line) {
+          <p role="status">{{ line }}</p>
+        }
+        @if (studiesCard()?.progress?.error(); as problem) {
+          <p class="state-error-inline" role="alert">{{ problem }}</p>
+        }
+      }
+      <button
+        mat-button
+        class="more"
+        type="button"
+        (click)="testing.set(!testing())"
+        [attr.aria-expanded]="testing()"
+        aria-controls="test-forms"
+      >
+        <mat-icon aria-hidden="true" fontSet="material-symbols-outlined">{{
+          testing() ? 'expand_less' : 'expand_more'
+        }}</mat-icon>
+        {{ testing() ? 'Hide the test forms' : 'Show the test forms' }}
+      </button>
+      <!-- Kept while hidden, so what was typed and a study under way are still there. -->
+      <div id="test-forms" [hidden]="!testing()">
+        <h3 class="sub">Run a backtest</h3>
+        <p class="muted small">
+          One rule on one symbol, answered at once. It buys on the next bar, in whole shares, and
+          pays slippage and commission.
+        </p>
         <form [formGroup]="form" (ngSubmit)="run()" class="stack">
           <mat-form-field appearance="outline" subscriptSizing="dynamic">
             <mat-label>Strategy</mat-label>
@@ -102,7 +450,7 @@
               <mat-label>Bars</mat-label>
               <mat-select formControlName="timeframe">
                 @for (t of allowedTimeframes(); track t) {
-                  <mat-option [value]="t">{{ t }}</mat-option>
+                  <mat-option [value]="t">{{ barsIn(t) }}</mat-option>
                 }
               </mat-select>
             </mat-form-field>
@@ -123,6 +471,7 @@
             <mat-form-field appearance="outline" subscriptSizing="dynamic" class="small-field">
               <mat-label>Slippage (bps)</mat-label>
               <input matInput formControlName="slippageBps" inputmode="decimal" />
+              <mat-hint>100 bps is 1%</mat-hint>
             </mat-form-field>
             <mat-form-field appearance="outline" subscriptSizing="dynamic" class="small-field">
               <mat-label>Commission</mat-label>
@@ -131,7 +480,7 @@
             <mat-form-field appearance="outline" subscriptSizing="dynamic" class="small-field">
               <mat-label>Held out</mat-label>
               <input matInput formControlName="outOfSampleFraction" inputmode="decimal" />
-              <mat-hint>fraction of the period</mat-hint>
+              <mat-hint>share of the period, at its end</mat-hint>
             </mat-form-field>
           </div>
           <div>
@@ -144,35 +493,87 @@
             </button>
           </div>
         </form>
-      </mat-card-content>
-    </mat-card>
+        @if (running()) {
+          <mat-progress-bar
+            mode="indeterminate"
+            aria-label="Running the backtest"
+          ></mat-progress-bar>
+        }
+        @if (runNotice(); as notice) {
+          <p class="state-error-inline" role="alert">{{ notice }}</p>
+        }
+        @if (studies().length) {
+          <app-studies-card
+            [rules]="studies()"
+            [off]="off()"
+            [kept]="keptRuns()"
+            (opened)="openStudy($event)"
+            (ended)="reloadRuns()"
+          />
+        }
+      </div>
+    </mat-card-content>
+  </mat-card>
 
-    <mat-card>
+  @if (strategies.error()) {
+    <p class="state-error-inline" role="alert">{{ strategies.error() }}</p>
+  } @else if (strategies.isEmpty()) {
+    <p class="muted none-saved">
+      No saved strategies. A saved strategy is a rule kept from a backtest that can propose draft
+      orders for you to confirm, and never sends one itself.
+    </p>
+  } @else if (strategies.value()?.length) {
+    <mat-card class="tool">
       <mat-card-header>
         <mat-card-title><h2 class="card-title">Saved strategies</h2></mat-card-title>
         <mat-card-subtitle
-          >On means it proposes drafts on a timer; you confirm them</mat-card-subtitle
+          >One that is on proposes draft orders for you to confirm. It never sends
+          one</mat-card-subtitle
         >
       </mat-card-header>
       <mat-card-content>
-        @if (outcomes(); as list) {
-          <div class="panel" role="status" aria-label="Evaluation outcome">
-            @if (list.length === 0) {
-              <p class="muted">No strategy is switched on, so nothing was asked.</p>
-            } @else {
-              <ul>
-                @for (o of list; track o.strategyId) {
-                  <li>{{ outcomeText(o) }}</li>
-                }
-              </ul>
-            }
-          </div>
+        <button
+          mat-button
+          class="more"
+          type="button"
+          (click)="savedOpen.set(!savedOpen())"
+          [attr.aria-expanded]="savedOpen()"
+          aria-controls="saved-strategies"
+        >
+          <mat-icon aria-hidden="true" fontSet="material-symbols-outlined">{{
+            savedOpen() ? 'expand_less' : 'expand_more'
+          }}</mat-icon>
+          {{ savedOpen() ? 'Hide' : 'Show' }}
+          {{ counted(strategies.value()!.length, 'saved strategy', 'saved strategies') }},
+          {{ activeCount() }} on
+        </button>
+        @if (savedNotice(); as notice) {
+          <p class="state-error-inline" role="alert">{{ notice }}</p>
         }
-        @if (strategies.error()) {
-          <p class="state-error-inline" role="alert">{{ strategies.error() }}</p>
-        } @else if (strategies.isEmpty()) {
-          <p class="muted">No strategies saved yet. Run a backtest, then save its rule.</p>
-        } @else if (strategies.value()) {
+        <div id="saved-strategies" [hidden]="!savedOpen()">
+          <button
+            mat-stroked-button
+            type="button"
+            (click)="evaluate()"
+            [disabled]="busy() || off()"
+            aria-label="Ask every active strategy for its opinion now"
+          >
+            <mat-icon aria-hidden="true" fontSet="material-symbols-outlined">psychology</mat-icon>
+            Evaluate now
+          </button>
+          @if (outcomes(); as list) {
+            <div class="panel" role="status" aria-label="Evaluation outcome">
+              @if (list.length === 0) {
+                <p class="muted">No strategy is switched on, so nothing was asked.</p>
+              } @else {
+                <ul>
+                  @for (o of list; track o.strategyId) {
+                    <li>{{ outcomeText(o) }}</li>
+                  }
+                </ul>
+              }
+            </div>
+          }
           <div class="table-scroll">
             <table mat-table class="phone-list" [dataSource]="strategies.value()!">
               <tr mat-header-row *matHeaderRowDef="strategyColumns"></tr>
@@ -191,7 +592,7 @@
                 <th mat-header-cell *matHeaderCellDef>Rule</th>
                 <td mat-cell *matCellDef="let row">
                   {{ describeRule(row.kind, row.params) }}
-                  <div class="muted small">{{ row.symbol }} · {{ row.timeframe }} bars</div>
+                  <div class="muted small">{{ row.symbol }} · {{ barsIn(row.timeframe) }}</div>
                 </td>
               </ng-container>
               <ng-container matColumnDef="shares">
@@ -248,518 +649,10 @@
               </ng-container>
             </table>
           </div>
-        }
+        </div>
       </mat-card-content>
     </mat-card>
-  </div>
-
-  @if (studies().length) {
-    <app-studies-card
-      [rules]="studies()"
-      [off]="off()"
-      [runId]="comparedRun()"
-      (opened)="show({ id: $event })"
-      (ended)="reloadRuns()"
-    />
+  } @else {
+    <p class="muted">Loading saved strategies.</p>
   }
-
-  @if (shown(); as run) {
-    <mat-card class="section result">
-      <mat-card-header>
-        <mat-card-title>
-          <h2 class="card-title">
-            {{ titleOf(run) }}, {{ run.timeframe }} bars, {{ shortDate(run.start) }} to
-            {{ shortDate(run.end) }}
-          </h2>
-        </mat-card-title>
-        <mat-card-subtitle>
-          {{ run.bars }} bars from {{ run.provider }} · started with {{ money(run.initialCash) }} ·
-          {{ run.slippageBps }} bps slippage · {{ money(run.commission) }} per order
-        </mat-card-subtitle>
-      </mat-card-header>
-      <mat-card-content>
-        <app-ask-about kind="backtest" [id]="run.id" [what]="titleOf(run)" />
-        @if (run.warnings.length) {
-          <div class="state-error doubt" role="status" aria-label="What to doubt">
-            <mat-icon aria-hidden="true" fontSet="material-symbols-outlined">fact_check</mat-icon>
-            <div>
-              <strong>Read these before the numbers.</strong>
-              <ul>
-                @for (w of run.warnings; track $index) {
-                  <li>{{ w }}</li>
-                }
-              </ul>
-            </div>
-          </div>
-        }
-
-        <div class="headline">
-          <div>
-            <div class="muted small">Strategy</div>
-            <div class="big" [class]="pctClass(run.totalReturnPct)">
-              {{ pct(run.totalReturnPct) }}
-            </div>
-          </div>
-          <div>
-            <div class="muted small">
-              {{
-                sizeOf(run)
-                  ? 'All ' + sizeOf(run) + ' equally, same bars'
-                  : 'Buy and hold, same bars'
-              }}
-            </div>
-            <div class="big" [class]="pctClass(run.benchmarkReturnPct)">
-              {{ pct(run.benchmarkReturnPct) }}
-            </div>
-          </div>
-          <div>
-            <div class="muted small">Verdict</div>
-            <div>{{ verdict(run) }}</div>
-          </div>
-          <div>
-            <div class="muted small">Worst drawdown</div>
-            <div>{{ drawdown(run.maxDrawdownPct) }}</div>
-          </div>
-          <div>
-            <div class="muted small">Final equity</div>
-            <div>{{ money(run.finalEquity) }}</div>
-          </div>
-          <div>
-            <div class="muted small">Trades</div>
-            <div>
-              {{ run.trades }}
-              @if (run.dayTrades) {
-                <span class="muted small">({{ run.dayTrades }} same-day)</span>
-              }
-            </div>
-          </div>
-          <div>
-            <div class="muted small">Sharpe</div>
-            <div>{{ run.sharpe === null ? '—' : run.sharpe }}</div>
-          </div>
-        </div>
-
-        @if (run.result; as body) {
-          @if (curvePoints(run); as points) {
-            <figure class="curve">
-              <svg
-                viewBox="0 0 100 40"
-                preserveAspectRatio="none"
-                role="img"
-                aria-labelledby="curve-title"
-              >
-                <title id="curve-title">
-                  Equity from {{ money(run.initialCash) }} to {{ money(run.finalEquity) }}
-                </title>
-                <polyline [attr.points]="points" fill="none" stroke="currentColor" />
-              </svg>
-              <figcaption class="muted small">
-                Equity, {{ barTime(body.equity_curve[0].ts, run.timeframe) }} to
-                {{ barTime(body.equity_curve[body.equity_curve.length - 1].ts, run.timeframe) }}
-              </figcaption>
-            </figure>
-          }
-
-          @if (body.in_sample && body.out_of_sample) {
-            <h3 class="sub">In sample, then out of sample</h3>
-            <div class="table-scroll">
-              <table class="plain">
-                <thead>
-                  <tr>
-                    <th></th>
-                    <th class="amount">Strategy</th>
-                    <th class="amount">
-                      {{ sizeOf(run) ? 'All ' + sizeOf(run) + ' equally' : 'Buy and hold' }}
-                    </th>
-                    <th class="amount">Drawdown</th>
-                    <th class="amount">Trades</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  <tr>
-                    <td>First {{ inSampleShare(run) }} of the period</td>
-                    <td class="amount" [class]="pctClass(body.in_sample.total_return_pct)">
-                      {{ pct(body.in_sample.total_return_pct) }}
-                    </td>
-                    <td class="amount">{{ pct(body.in_sample.benchmark_return_pct) }}</td>
-                    <td class="amount">{{ drawdown(body.in_sample.max_drawdown_pct) }}</td>
-                    <td class="amount">{{ body.in_sample.trades }}</td>
-                  </tr>
-                  <tr>
-                    <td>Last {{ heldOutShare(run) }}, held out</td>
-                    <td class="amount" [class]="pctClass(body.out_of_sample.total_return_pct)">
-                      {{ pct(body.out_of_sample.total_return_pct) }}
-                    </td>
-                    <td class="amount">{{ pct(body.out_of_sample.benchmark_return_pct) }}</td>
-                    <td class="amount">{{ drawdown(body.out_of_sample.max_drawdown_pct) }}</td>
-                    <td class="amount">{{ body.out_of_sample.trades }}</td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
-          }
-
-          @if (body.study; as study) {
-            <app-study-report [study]="study" />
-          }
-
-          <h3 class="sub">Trades</h3>
-          @if (body.trades.length === 0) {
-            <p class="muted">No trade was closed.</p>
-          } @else {
-            <div class="table-scroll">
-              <table mat-table class="phone-list" [dataSource]="body.trades">
-                <tr mat-header-row *matHeaderRowDef="tradeColumns"></tr>
-                <tr mat-row *matRowDef="let t; columns: tradeColumns"></tr>
-                <ng-container matColumnDef="in">
-                  <th mat-header-cell *matHeaderCellDef>In</th>
-                  <td mat-cell *matCellDef="let t" class="nowrap muted cell-left" data-label="In">
-                    {{ barTime(t.entered_at, run.timeframe) }}
-                  </td>
-                </ng-container>
-                <ng-container matColumnDef="out">
-                  <th mat-header-cell *matHeaderCellDef>Out</th>
-                  <td mat-cell *matCellDef="let t" class="nowrap muted cell-side" data-label="Out">
-                    {{ t.exited_at ? barTime(t.exited_at, run.timeframe) : 'open' }}
-                    @if (t.same_day) {
-                      <span class="muted"> · same day</span>
-                    }
-                  </td>
-                </ng-container>
-                <ng-container matColumnDef="quantity">
-                  <th mat-header-cell *matHeaderCellDef class="amount">Shares</th>
-                  <td mat-cell *matCellDef="let t" class="amount" data-label="Shares">
-                    {{ t.quantity }}
-                  </td>
-                </ng-container>
-                <ng-container matColumnDef="prices">
-                  <th mat-header-cell *matHeaderCellDef class="amount">Entry → exit</th>
-                  <td mat-cell *matCellDef="let t" class="amount nowrap cell-main">
-                    {{ dollars(t.entry_price) }} →
-                    {{ dollars(t.exit_price) }}
-                  </td>
-                </ng-container>
-                <ng-container matColumnDef="pnl">
-                  <th mat-header-cell *matHeaderCellDef class="amount">P&L</th>
-                  <td
-                    mat-cell
-                    *matCellDef="let t"
-                    class="amount cell-figure"
-                    [class]="pctClass(t.pnl)"
-                  >
-                    {{ dollars(t.pnl) }}
-                    <span class="muted small"> {{ pct(t.return_pct) }}</span>
-                  </td>
-                </ng-container>
-                <ng-container matColumnDef="why">
-                  <th mat-header-cell *matHeaderCellDef>Why</th>
-                  <td mat-cell *matCellDef="let t" class="muted small">
-                    {{ t.reason_in }} → {{ t.reason_out || '—' }}
-                  </td>
-                </ng-container>
-              </table>
-            </div>
-          }
-        }
-
-        @if (isStudy(run)) {
-          <p class="muted">
-            This rule can be studied but not switched on.
-            @if (!infoOf(run.kind)?.timeframe) {
-              It needs extended-hours prices the live feed does not have.
-            }
-          </p>
-        } @else {
-          <form [formGroup]="saveForm" (ngSubmit)="saveShown()" class="inline-form save">
-            <mat-form-field appearance="outline" subscriptSizing="dynamic" class="name">
-              <mat-label>Save this rule as</mat-label>
-              <input matInput formControlName="name" />
-            </mat-form-field>
-            <mat-form-field appearance="outline" subscriptSizing="dynamic" class="small-field">
-              <mat-label>Shares per signal</mat-label>
-              <input matInput formControlName="quantity" inputmode="decimal" />
-            </mat-form-field>
-            <mat-form-field appearance="outline" subscriptSizing="dynamic" class="name">
-              <mat-label>Notes</mat-label>
-              <input matInput formControlName="notes" placeholder="why you might trust it" />
-            </mat-form-field>
-            <button mat-stroked-button type="submit" [disabled]="saveForm.invalid || saving()">
-              Save strategy
-            </button>
-          </form>
-        }
-      </mat-card-content>
-    </mat-card>
-  }
-
-  <mat-card class="section">
-    <mat-card-header>
-      <mat-card-title><h2 class="card-title">Past backtests</h2></mat-card-title>
-      <mat-card-subtitle
-        >Every result kept, one line per question. Typical is the middle symbol.</mat-card-subtitle
-      >
-    </mat-card-header>
-    <mat-card-content>
-      @if (removeNotice(); as notice) {
-        <p class="state-error-inline" role="alert">{{ notice }}</p>
-      }
-      @if (removing(); as asked) {
-        <div
-          #removePanel
-          class="panel"
-          role="region"
-          aria-label="Confirm removing a study"
-          tabindex="-1"
-        >
-          <p>
-            <strong
-              >Remove the study of {{ describeRule(asked.asked.kind, asked.asked.params) }}
-              {{
-                asked.asked.portfolio
-                  ? 'with the ' + whatOf(asked.asked)
-                  : 'on ' + counted(asked.symbols, 'symbol')
-              }}?</strong
-            >
-            It covers {{ shortDate(asked.asked.start) }} to {{ shortDate(asked.asked.end) }}. Every
-            result kept for it goes, and this cannot be undone.
-          </p>
-          <div class="choices">
-            <button mat-flat-button type="button" (click)="removeStudy()" [disabled]="removeBusy()">
-              Remove the study
-            </button>
-            <button mat-button type="button" (click)="removing.set(null)">Keep it</button>
-          </div>
-        </div>
-      }
-      @if (questions.error()) {
-        <p class="state-error-inline" role="alert">{{ questions.error() }}</p>
-      } @else if (questions.isEmpty()) {
-        <p class="muted">No backtests yet. Run one above and its result is kept here.</p>
-      } @else if (questions.value()) {
-        @if (scoreVerdict(); as said) {
-          <p class="lede" role="status" aria-label="Verdict">{{ said }}</p>
-        }
-        <div class="table-scroll">
-          <table mat-table class="phone-list" [dataSource]="questions.value()!">
-            <tr mat-header-row *matHeaderRowDef="runColumns"></tr>
-            <tr mat-row *matRowDef="let row; columns: runColumns"></tr>
-
-            <ng-container matColumnDef="when">
-              <th mat-header-cell *matHeaderCellDef>When</th>
-              <td mat-cell *matCellDef="let row" class="muted nowrap cell-left">
-                {{ shortMoment(row.createdAt) }}
-              </td>
-            </ng-container>
-            <ng-container matColumnDef="what">
-              <th mat-header-cell *matHeaderCellDef>What</th>
-              <td mat-cell *matCellDef="let row" class="cell-main">
-                <strong>{{ describeRule(row.kind, row.params) }}</strong>
-                <div class="muted small">
-                  @if (row.symbol && !row.portfolio) {
-                    <a [routerLink]="['/markets', row.symbol]">{{ row.symbol }}</a>
-                  } @else {
-                    {{ whatOf(row) }}
-                  }
-                  · {{ row.timeframe }} · {{ row.provider }} bars
-                  @if (row.runs > row.symbols) {
-                    · {{ counted(row.runs, 'run') }}, the newest of each symbol counted
-                  }
-                  @if (row.warnings?.length) {
-                    · {{ counted(row.warnings.length, 'thing') }} to doubt
-                  }
-                </div>
-              </td>
-            </ng-container>
-            <ng-container matColumnDef="period">
-              <th mat-header-cell *matHeaderCellDef>Period</th>
-              <td mat-cell *matCellDef="let row" class="muted nowrap">
-                {{ shortDate(row.start) }} to {{ shortDate(row.end) }}
-              </td>
-            </ng-container>
-            <ng-container matColumnDef="result">
-              <th mat-header-cell *matHeaderCellDef>How it did</th>
-              <td mat-cell *matCellDef="let row">
-                @if (row.symbols > 1) {
-                  <div class="nowrap">Made money {{ row.madeMoney }} of {{ row.symbols }}</div>
-                  <div class="nowrap">Beat holding {{ row.beatHold }} of {{ row.symbols }}</div>
-                } @else {
-                  @if (row.portfolio; as held) {
-                    <div class="nowrap">SPY {{ pct(held.marketReturnPct) }}</div>
-                  }
-                  Held out
-                  <span [class]="pctClass(row.outOfSampleReturnPct)">{{
-                    pct(row.outOfSampleReturnPct)
-                  }}</span>
-                }
-              </td>
-            </ng-container>
-            <ng-container matColumnDef="return">
-              <th mat-header-cell *matHeaderCellDef class="amount">Strategy / hold</th>
-              <td mat-cell *matCellDef="let row" class="amount nowrap cell-figure">
-                <span [class]="pctClass(row.medianReturnPct)">{{ pct(row.medianReturnPct) }}</span>
-                <span class="muted"> / {{ pct(row.medianBenchmarkReturnPct) }}</span>
-                @if (row.portfolio; as held) {
-                  <div class="muted small">all {{ sizeOfList(held) }} equally</div>
-                } @else if (row.symbols > 1) {
-                  <div class="muted small">typical</div>
-                }
-              </td>
-            </ng-container>
-            <ng-container matColumnDef="trades">
-              <th mat-header-cell *matHeaderCellDef class="amount">Trades</th>
-              <td mat-cell *matCellDef="let row" class="amount cell-line" data-label="Trades">
-                {{ row.trades }}
-              </td>
-            </ng-container>
-            <ng-container matColumnDef="actions">
-              <th mat-header-cell *matHeaderCellDef></th>
-              <td mat-cell *matCellDef="let row" class="row-actions cell-actions beside">
-                <app-ask-about kind="backtest" [id]="row.runId" [what]="askedAbout(row)" />
-                @if (row.symbols > 1 && !isStudy(row)) {
-                  <button
-                    mat-button
-                    type="button"
-                    (click)="toggleSymbols(row)"
-                    [attr.aria-expanded]="opened() === row"
-                    [attr.aria-label]="
-                      (opened() === row ? 'Hide the symbols of ' : 'Symbols of ') +
-                      describeRule(row.kind, row.params)
-                    "
-                  >
-                    {{ opened() === row ? 'Hide' : 'Symbols' }}
-                  </button>
-                } @else {
-                  <button
-                    mat-button
-                    type="button"
-                    (click)="show({ id: row.runId })"
-                    [attr.aria-label]="'Show backtest ' + row.runId"
-                  >
-                    Show
-                  </button>
-                }
-                @if (isStudy(row)) {
-                  <button
-                    mat-icon-button
-                    type="button"
-                    (click)="askToRemoveStudy(row)"
-                    [attr.aria-label]="'Remove the study of ' + labelOf(row.kind)"
-                    matTooltip="Remove every result of this study"
-                  >
-                    <mat-icon aria-hidden="true" fontSet="material-symbols-outlined"
-                      >delete</mat-icon
-                    >
-                  </button>
-                } @else if (row.symbols === 1) {
-                  <button
-                    mat-icon-button
-                    type="button"
-                    (click)="deleteRun(row.runId)"
-                    [attr.aria-label]="'Remove backtest ' + row.runId"
-                    matTooltip="Remove this backtest"
-                  >
-                    <mat-icon aria-hidden="true" fontSet="material-symbols-outlined"
-                      >delete</mat-icon
-                    >
-                  </button>
-                }
-              </td>
-            </ng-container>
-          </table>
-        </div>
-        @if (opened(); as asked) {
-          <div
-            #runsPanel
-            class="symbols"
-            role="region"
-            aria-label="Symbols of one backtest"
-            tabindex="-1"
-          >
-            <h3 class="sub">
-              {{ describeRule(asked.kind, asked.params) }}, symbol by symbol,
-              {{ shortDate(asked.start) }} to {{ shortDate(asked.end) }}
-            </h3>
-            <p class="muted small">
-              The best symbol in a list looks better than it is. Do not pick one from this table.
-            </p>
-            @if (questionRuns.error()) {
-              <p class="state-error-inline" role="alert">{{ questionRuns.error() }}</p>
-            } @else if (questionRuns.isEmpty()) {
-              <p class="muted">No symbols are kept for it.</p>
-            } @else if (questionRuns.value(); as symbolRuns) {
-              <div class="table-scroll">
-                <table mat-table class="phone-list" [dataSource]="symbolRuns">
-                  <tr mat-header-row *matHeaderRowDef="symbolColumns"></tr>
-                  <tr mat-row *matRowDef="let run; columns: symbolColumns"></tr>
-                  <ng-container matColumnDef="symbol">
-                    <th mat-header-cell *matHeaderCellDef>Symbol</th>
-                    <td mat-cell *matCellDef="let run" class="cell-main">
-                      <a class="name-link" [routerLink]="['/markets', run.symbol]"
-                        ><strong>{{ run.symbol }}</strong></a
-                      >
-                    </td>
-                  </ng-container>
-                  <ng-container matColumnDef="return">
-                    <th mat-header-cell *matHeaderCellDef class="amount">Strategy / hold</th>
-                    <td mat-cell *matCellDef="let run" class="amount nowrap cell-figure">
-                      <span [class]="pctClass(run.totalReturnPct)">{{
-                        pct(run.totalReturnPct)
-                      }}</span>
-                      <span class="muted"> / {{ pct(run.benchmarkReturnPct) }}</span>
-                    </td>
-                  </ng-container>
-                  <ng-container matColumnDef="oos">
-                    <th mat-header-cell *matHeaderCellDef class="amount">Held out</th>
-                    <td
-                      mat-cell
-                      *matCellDef="let run"
-                      class="amount cell-side"
-                      [class]="pctClass(run.outOfSampleReturnPct)"
-                      data-label="Held out"
-                    >
-                      {{ pct(run.outOfSampleReturnPct) }}
-                    </td>
-                  </ng-container>
-                  <ng-container matColumnDef="trades">
-                    <th mat-header-cell *matHeaderCellDef class="amount">Trades</th>
-                    <td mat-cell *matCellDef="let run" class="amount cell-left" data-label="Trades">
-                      {{ run.trades }}
-                    </td>
-                  </ng-container>
-                  <ng-container matColumnDef="actions">
-                    <th mat-header-cell *matHeaderCellDef></th>
-                    <td mat-cell *matCellDef="let run" class="row-actions cell-actions beside">
-                      <button
-                        mat-button
-                        type="button"
-                        (click)="show(run)"
-                        [attr.aria-label]="'Show backtest of ' + run.symbol"
-                      >
-                        Show
-                      </button>
-                      <button
-                        mat-icon-button
-                        type="button"
-                        (click)="deleteRun(run.id)"
-                        [attr.aria-label]="'Remove backtest of ' + run.symbol"
-                        matTooltip="Remove this backtest"
-                      >
-                        <mat-icon aria-hidden="true" fontSet="material-symbols-outlined"
-                          >delete</mat-icon
-                        >
-                      </button>
-                    </td>
-                  </ng-container>
-                </table>
-              </div>
-            } @else {
-              <p class="muted">Loading its symbols.</p>
-            }
-          </div>
-        }
-      } @else {
-        <p class="muted">Loading past backtests.</p>
-      }
-    </mat-card-content>
-  </mat-card>
 </div>

@@ -25,11 +25,11 @@ const row = (s: StudySlice): SliceRow => ({
   imports: [SidesTableComponent, SliceTableComponent],
   template: `
     @if (sides(); as sides) {
-      <h3>Side by side</h3>
+      <h4>Side by side</h4>
       <app-sides-table [sides]="sides" />
     }
 
-    <h3>The average trade, beside what it cost</h3>
+    <h4>The average trade, beside what it cost</h4>
     <p class="muted">
       {{ study().rule }} Slippage of {{ study().slippage_bps }} bps is taken on every fill.
       @if (study().whole.every_day_trades !== null) {
@@ -38,11 +38,11 @@ const row = (s: StudySlice): SliceRow => ({
     </p>
     <app-slice-table heading="Period" [rows]="parts()" [holdLabel]="holdLabel()" />
 
-    <h3>By year</h3>
+    <h4>By year</h4>
     <app-slice-table heading="Year" [rows]="years()" [holdLabel]="holdLabel()" />
 
     @if (readings().length) {
-      <h3>Every reading of the rule</h3>
+      <h4>Every reading of the rule</h4>
       <p class="muted">
         Over the same days. The best of {{ readings().length }} looks better than it is, so check it
         on the held out part before believing it.
@@ -51,7 +51,7 @@ const row = (s: StudySlice): SliceRow => ({
     }
 
     @if (study().portfolio; as held) {
-      <h3>What it held each month</h3>
+      <h4>What it held each month</h4>
       <details>
         <summary>{{ counted(held.picks.length, 'month') }}, best ranked first</summary>
         <ul>
@@ -62,14 +62,14 @@ const row = (s: StudySlice): SliceRow => ({
       </details>
     }
 
-    <h3>What every day was</h3>
+    <h4>What every day was</h4>
     <ul>
       @for (d of study().days; track d.label) {
         <li>{{ d.label }}: {{ d.days }}</li>
       }
     </ul>
 
-    <h3>How the prices were handled</h3>
+    <h4>How the prices were handled</h4>
     <ul>
       @for (line of study().handling; track line) {
         <li>{{ line }}</li>
@@ -77,8 +77,8 @@ const row = (s: StudySlice): SliceRow => ({
     </ul>
   `,
   styles: `
-    h3 {
-      font: var(--mat-sys-title-medium);
+    h4 {
+      font: var(--mat-sys-title-small);
       margin: 16px 0 8px;
     }
     p {

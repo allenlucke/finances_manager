@@ -1,0 +1,91 @@
+import { Component, computed, effect, inject, input, output } from '@angular/core';
+import { MatButtonModule } from '@angular/material/button';
+import { MatIconModule } from '@angular/material/icon';
+import { MatTooltipModule } from '@angular/material/tooltip';
+import { ApiClient } from '../../core/api';
+import { LoadState } from '../../core/load-state';
+import { StudyPooled, StudySummary, sizeOfList } from '../../core/study-models';
+import { counted } from '../../core/words';
+import { Side, SidesTableComponent } from './sides-table';
+import { SliceRow, SliceTableComponent, finePct } from './slice-table';
+
+const pooledRow = (p: StudyPooled): SliceRow => ({
+  label: p.label,
+  trades: p.trades,
+  gross: p.avgGrossPct,
+  cost: p.avgCostPct,
+  net: p.avgNetPct,
+  everyDay: p.everyDayAvgNetPct,
+  returns: null,
+});
+
+/** One study's symbols side by side, or its one portfolio, with what to doubt above the numbers. */
+@Component({
+  selector: 'app-study-comparison',
+  imports: [
+    MatButtonModule,
+    MatIconModule,
+    MatTooltipModule,
+    SidesTableComponent,
+    SliceTableComponent,
+  ],
+  templateUrl: './study-comparison.html',
+  styleUrl: './study-comparison.scss',
+})
+export class StudyComparisonComponent {
+  private readonly api = inject(ApiClient);
+
+  /** Any run of the study. */
+  readonly runId = input.required<number>();
+  /** The list it ran on, in words. Null for the default one. */
+  readonly listName = input<string | null>(null);
+  /** Open one symbol's result. */
+  readonly opened = output<number>();
+
+  protected readonly summary = new LoadState<StudySummary>('Could not compare the symbols.');
+  protected readonly parts = computed(() => {
+    const s = this.summary.value();
+    return s ? [s.whole, s.inSample, s.outOfSample].filter((p) => p !== null).map(pooledRow) : [];
+  });
+  /** A portfolio's comparison: the whole list held equally is what it chose from, and SPY the market. */
+  protected readonly sides = computed<Side[]>(() => {
+    const p = this.summary.value()?.portfolio;
+    if (!p) return [];
+    const name = `Top ${p.top} of ${sizeOfList(p)}`;
+    return [
+      {
+        label: `${name}, after costs`,
+        returnPct: p.returnPct,
+        dropPct: p.maxDrawdownPct,
+        inPct: this.summary.value()?.whole.exposurePct ?? null,
+      },
+      {
+        label: `${name}, before costs`,
+        returnPct: p.returnBeforeCostsPct,
+        dropPct: null,
+        inPct: null,
+      },
+      {
+        label: `All ${sizeOfList(p)} equally`,
+        returnPct: p.wholeListReturnPct,
+        dropPct: p.wholeListMaxDrawdownPct,
+        inPct: 100,
+      },
+      { label: 'SPY', returnPct: p.marketReturnPct, dropPct: p.marketMaxDrawdownPct, inPct: 100 },
+    ];
+  });
+  protected readonly years = computed(() => this.summary.value()?.years.map(pooledRow) ?? []);
+  protected readonly readings = computed(() => this.summary.value()?.readings.map(pooledRow) ?? []);
+  protected readonly finePct = finePct;
+  protected readonly sizeOfList = sizeOfList;
+  protected readonly counted = counted;
+
+  constructor() {
+    effect(() => this.summary.run(this.api.studySummary(this.runId())));
+  }
+
+  /** A drop is shown as the loss it was. */
+  protected drop(value: number | null | undefined): string {
+    return value == null ? '—' : `${(-value).toFixed(1)}%`;
+  }
+}
