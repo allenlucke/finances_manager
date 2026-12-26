@@ -1,0 +1,115 @@
+<figure class="chart">
+  @if (series().length > 1 || anyPartial()) {
+    <div class="legend">
+      @if (series().length > 1) {
+        @for (s of series(); track s.name) {
+          <span><i [class]="'swatch tone-' + s.tone" aria-hidden="true"></i>{{ s.name }}</span>
+        }
+      }
+      @if (anyPartial()) {
+        <span class="muted">Fainter: the month so far</span>
+      }
+    </div>
+  }
+  <div class="plot" #plot (pointerleave)="point(null)">
+    <!-- Outside what scrolls, so the dollars stay while the months move. -->
+    <svg
+      class="axis"
+      aria-hidden="true"
+      [attr.width]="left()"
+      [attr.height]="height()"
+      [style.flex-basis.px]="left()"
+    >
+      @for (row of rows(); track row.y) {
+        <text class="dollars" [attr.x]="left() - 8" [attr.y]="row.y + 4">{{ row.label }}</text>
+      }
+    </svg>
+    <div class="chart-scroll">
+      <svg
+        #drawing
+        role="img"
+        tabindex="0"
+        [attr.aria-label]="label() + '. Use the arrow keys to read each month.'"
+        [attr.width]="wide()"
+        [attr.height]="height()"
+        (keydown)="key($event)"
+        (focus)="active() === null && point(months().length - 1)"
+        (blur)="point(null)"
+      >
+        @for (row of rows(); track row.y) {
+          @if (!row.zero) {
+            <line class="grid" x1="0" [attr.x2]="wide()" [attr.y1]="row.y" [attr.y2]="row.y" />
+          }
+        }
+        @for (c of columns(); track c.month; let i = $index) {
+          <rect
+            class="hit"
+            y="0"
+            [class.active]="active() === i"
+            [attr.x]="c.x"
+            [attr.width]="slot()"
+            [attr.height]="bottom()"
+            (pointerenter)="point(i)"
+            (pointerdown)="point(i)"
+          />
+          <g [class.partial]="c.partial">
+            @for (bar of c.bars; track $index) {
+              @if (bar.path) {
+                <path [attr.class]="'bar tone-' + bar.tone" [attr.d]="bar.path" />
+              }
+            }
+          </g>
+          <text class="month" [attr.x]="c.middle" [attr.y]="height() - 6">{{ c.tick }}</text>
+        }
+        <line class="baseline" x1="0" [attr.x2]="wide()" [attr.y1]="zero()" [attr.y2]="zero()" />
+      </svg>
+    </div>
+    @if (pointed(); as p) {
+      <div class="tip" aria-hidden="true" [style.--x]="tipX() + 'px'">
+        <span>{{ p.name }}</span>
+        @for (s of series(); track s.name; let i = $index) {
+          <span class="tip-row">
+            <i [class]="'key tone-' + s.tone"></i>
+            <strong>{{ money(p.values[i]) }}</strong>
+            <span>{{ s.name }}</span>
+          </span>
+        }
+      </div>
+    }
+    <span class="visually-hidden" aria-live="polite">
+      @if (pointed(); as p) {
+        {{ p.name }}:
+        @for (s of series(); track s.name; let i = $index) {
+          {{ s.name }} {{ money(p.values[i]) }}.
+        }
+      }
+    </span>
+  </div>
+  @if (table()) {
+    <details class="figures">
+      <summary>Show the figures</summary>
+      <div class="rows" tabindex="0" role="group" [attr.aria-label]="label() + ', the figures'">
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">Month</th>
+              @for (s of series(); track s.name) {
+                <th scope="col" class="amount">{{ s.name }}</th>
+              }
+            </tr>
+          </thead>
+          <tbody>
+            @for (c of newestFirst(); track c.month) {
+              <tr>
+                <th scope="row">{{ c.name }}</th>
+                @for (value of c.values; track $index) {
+                  <td class="amount">{{ money(value) }}</td>
+                }
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    </details>
+  }
+</figure>

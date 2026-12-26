@@ -25,6 +25,7 @@ public interface TransactionRepository extends JpaRepository<Transaction, Long> 
           and (:accountId is null or t.account.id = :accountId)
           and (:categoryId is null or t.category.id = :categoryId
                or exists (select 1 from TransactionSplit s where s.transaction = t and s.category.id = :categoryId))
+          and (:uncategorized = false or (t.category is null and t.transfer = false))
           and (:text = '' or lower(t.description) like concat('%', :text, '%') escape '!'
                or lower(t.note) like concat('%', :text, '%') escape '!')
         order by t.transactionDate desc, t.id desc
@@ -34,6 +35,7 @@ public interface TransactionRepository extends JpaRepository<Transaction, Long> 
                                   @Param("to") LocalDate to,
                                   @Param("accountId") Long accountId,
                                   @Param("categoryId") Long categoryId,
+                                  @Param("uncategorized") boolean uncategorized,
                                   @Param("text") String text,
                                   Pageable pageable);
 

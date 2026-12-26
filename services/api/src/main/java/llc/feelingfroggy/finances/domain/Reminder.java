@@ -39,6 +39,10 @@ public class Reminder extends UserOwned {
     @Column(name = "last_done_on")
     private LocalDate lastDoneOn;
 
+    /** Not mentioned before this day, because the person asked for that. The due date is what it was. */
+    @Column(name = "snoozed_until")
+    private LocalDate snoozedUntil;
+
     protected Reminder() {
     }
 
@@ -76,6 +80,7 @@ public class Reminder extends UserOwned {
      */
     public void complete(LocalDate today) {
         this.lastDoneOn = today;
+        this.snoozedUntil = null;
         if ("once".equals(cadence)) {
             this.active = false;
             return;
@@ -85,6 +90,14 @@ public class Reminder extends UserOwned {
             next = advance(next);
         }
         this.dueOn = next;
+    }
+
+    /** Quiet until tomorrow. It stays due when it was due, so it can come back overdue. */
+    public void snooze(LocalDate today) {
+        if (!active) {
+            throw new DomainRuleViolation("That reminder is already done");
+        }
+        this.snoozedUntil = today.plusDays(1);
     }
 
     private LocalDate advance(LocalDate from) {
@@ -97,9 +110,9 @@ public class Reminder extends UserOwned {
         };
     }
 
-    /** Due within its lead time, or overdue. */
+    /** Due within its lead time, or overdue, and not put off to a later day. */
     public boolean isDue(LocalDate today) {
-        return active && !dueOn.isAfter(today.plusDays(leadDays));
+        return active && (snoozedUntil == null || !snoozedUntil.isAfter(today)) && !dueOn.isAfter(today.plusDays(leadDays));
     }
 
     public String describe(LocalDate today) {
@@ -120,6 +133,9 @@ public class Reminder extends UserOwned {
             this.notes = notes;
         }
         if (dueOn != null) {
+            if (!dueOn.equals(this.dueOn)) {
+                this.snoozedUntil = null;
+            }
             this.dueOn = dueOn;
         }
         if (cadence != null) {
@@ -150,4 +166,5 @@ public class Reminder extends UserOwned {
     public BigDecimal getAmount() { return amount; }
     public boolean isActive() { return active; }
     public LocalDate getLastDoneOn() { return lastDoneOn; }
+    public LocalDate getSnoozedUntil() { return snoozedUntil; }
 }

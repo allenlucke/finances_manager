@@ -36,6 +36,12 @@
           </mat-card-subtitle>
         </mat-card-header>
         <mat-card-content>
+          <app-column-chart
+            label="The tithe and what was tithed, each month"
+            [series]="series"
+            [months]="bars()"
+            [table]="false"
+          />
           <div class="table-scroll">
             <table mat-table [dataSource]="months()">
               <tr mat-header-row *matHeaderRowDef="columns()"></tr>

@@ -1,0 +1,95 @@
+@use 'chart';
+
+:host {
+  display: block;
+  min-width: 0;
+}
+
+@include chart.tones;
+@include chart.axes;
+@include chart.legend;
+@include chart.figures;
+
+.chart {
+  margin: 0 0 16px;
+}
+
+.plot {
+  position: relative;
+  display: flex;
+}
+
+.axis {
+  flex: 0 0 auto;
+}
+
+.dollars {
+  text-anchor: end;
+}
+
+.month {
+  text-anchor: middle;
+}
+
+// Right-to-left only so that a chart wider than a phone opens on the newest months, which is where
+// the bars are. The auto margin keeps a narrower one against its axis all the same.
+.chart-scroll {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-x: auto;
+  direction: rtl;
+
+  svg {
+    direction: ltr;
+    margin-right: auto;
+  }
+}
+
+svg {
+  display: block;
+  outline: none;
+
+  &:focus-visible {
+    outline: 2px solid var(--mat-sys-primary);
+    outline-offset: -2px;
+  }
+}
+
+.bar {
+  fill: var(--tone);
+  pointer-events: none;
+}
+
+.partial .bar {
+  opacity: 0.45;
+}
+
+.hit {
+  fill: transparent;
+
+  &.active {
+    fill: color-mix(in srgb, var(--mat-sys-on-surface) 8%, transparent);
+  }
+}
+
+.swatch {
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+  background: var(--tone);
+}
+
+.tip {
+  @include chart.tip(90px);
+  bottom: calc(100% + 4px);
+}
+
+.tip-row {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.key {
+  @include chart.key;
+}

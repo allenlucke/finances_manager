@@ -180,8 +180,8 @@
       <mat-card-header>
         <mat-card-title><h2 class="card-title">Spending</h2></mat-card-title>
         <mat-card-subtitle
-          >{{ currentMonthLabel() }} so far, by category, against any target you
-          set.</mat-card-subtitle
+          >{{ currentMonthLabel() }} so far, by category, against any target you set. Pick a
+          category to see its transactions.</mat-card-subtitle
         >
       </mat-card-header>
       <mat-card-content>
@@ -208,39 +208,11 @@
             Nothing categorized this month yet.
             <a routerLink="/transactions">Add a transaction</a>.
           </p>
-        } @else {
-          @for (row of thisMonth(); track row.categoryId) {
-            <div class="spend-row">
-              <div class="spend-head">
-                <span>{{ row.categoryName }}</span>
-                <!-- A spend figure is positive; "over budget" is a state, not a sign. It gets its
-                     own class rather than borrowing the one that means "negative amount". -->
-                <span class="amount" [class.amount--over]="overBudget(row)">
-                  {{ money(row.netAmount) }}
-                  @if (row.targetAmount) {
-                    <span class="muted"> / {{ money(row.targetAmount) }}</span>
-                  }
-                </span>
-              </div>
-              @if (row.targetAmount) {
-                <mat-progress-bar
-                  [value]="progress(row)"
-                  [class.over-budget]="overBudget(row)"
-                  [attr.aria-label]="row.categoryName + ' budget used'"
-                ></mat-progress-bar>
-                @if (overBudget(row) && row.remaining !== null) {
-                  <div class="over">
-                    <mat-icon aria-hidden="true" fontSet="material-symbols-outlined"
-                      >warning</mat-icon
-                    >
-                    {{ money(-row.remaining) }} over
-                  </div>
-                }
-              } @else {
-                <div class="muted no-target">No target set</div>
-              }
-            </div>
-          }
+        } @else if (thisMonth().length) {
+          <app-category-bars
+            [label]="'Spending by category, ' + currentMonthLabel() + ' so far'"
+            [bars]="spendingBars()"
+          />
         }
       </mat-card-content>
     </mat-card>

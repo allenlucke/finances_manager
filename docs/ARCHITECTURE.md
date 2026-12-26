@@ -160,7 +160,9 @@ sentence with the number in it, and the screen to go to. Three callers, no other
   person per day after their chosen time when the digest is enabled for them.
 
 Reminders (`/api/v1/reminders`) are the person's own dated items and feed the same list once they
-are within their lead time.
+are within their lead time. One can be put off until tomorrow (`POST /reminders/{id}/snooze`, V32)
+without moving the day it is due. The web app lists what is due today or overdue in a dialog when it
+is opened, once a day in each browser (`DueReminders`).
 
 ## The ledger's rhythm (M9, D-21)
 
@@ -173,7 +175,9 @@ report for the needs-a-look list. `SnapshotService` writes `net_worth_snapshot` 
 the `DigestScheduler` tick (and on request), read by `GET /api/v1/reports/net-worth/history`. The
 dashboard's graph is `NetWorthHistoryService` instead: past days worked out from the ledger on
 request (`GET /api/v1/reports/net-worth/worked-history`), so it is not limited to the days the app
-was running. `HoldingsWalkService` takes an investment account back past its first positions file,
+was running. Its `netWorth` line starts only when every account is known; its `known` line goes back
+to the first one, and names each account that joins, its day and its amount, so the jump is not read
+as a gain. `GET /api/v1/accounts/{id}/worked-history` is the same for one account. `HoldingsWalkService` takes an investment account back past its first positions file,
 from `security_movement` (what a brokerage history says moved, written by the import) and
 `daily_close` (filled in by `CloseHistoryService` with each quote refresh, never by the graph). A row
 that names its security in words or by a CUSIP is resolved by `security_name_match`, which

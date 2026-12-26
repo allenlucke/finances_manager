@@ -13,7 +13,8 @@ import { allBooksLabel, booksLabel } from '../../core/books';
 import { counted } from '../../core/words';
 import { LoadState } from '../../core/load-state';
 import { money, toneClass } from '../../core/money';
-import { LedgerEntity, PaidForBusiness, YearReview } from '../../core/models';
+import { CategoryYear, LedgerEntity, PaidForBusiness, YearReview } from '../../core/models';
+import { CategoryBar, CategoryBarsComponent } from '../../shared/category-bars';
 
 /**
  * A year in review, per set of books or all of them: what came in and went out by category,
@@ -25,6 +26,7 @@ import { LedgerEntity, PaidForBusiness, YearReview } from '../../core/models';
   imports: [
     FormsModule,
     RouterLink,
+    CategoryBarsComponent,
     MatCardModule,
     MatTableModule,
     MatFormFieldModule,
@@ -64,10 +66,30 @@ export class ReportsComponent {
     (this.review.value()?.categories ?? []).filter((c) => c.kind === 'expense'),
   );
 
+  protected readonly expenseBars = computed(() => this.bars(this.expenses()));
+  protected readonly incomeBars = computed(() => this.bars(this.income()));
+
   constructor() {
     this.entities.run(this.api.entities());
     this.reload();
     this.paid.run(this.api.paidForBusiness());
+  }
+
+  /** Each leads to its transactions in the year, when the year on show is of every set of books. */
+  private bars(categories: CategoryYear[]): CategoryBar[] {
+    const year = this.review.value()?.year;
+    const every = this.review.value()?.ledgerEntityId === null;
+    return categories.map((c) => ({
+      key: c.categoryId,
+      name: c.name,
+      amount: c.amount,
+      ...(every
+        ? {
+            link: '/transactions',
+            query: { categoryId: c.categoryId, from: `${year}-01-01`, to: `${year}-12-31` },
+          }
+        : {}),
+    }));
   }
 
   protected reload(): void {

@@ -3,6 +3,7 @@ import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { provideZonelessChangeDetection } from '@angular/core';
 import { provideRouter } from '@angular/router';
+import { readLine } from '../../shared/read-chart.testing';
 import { CashflowComponent } from './cashflow';
 
 /** Recurring charges show their evidence, a missing one says so in words, and a failure is a sentence. */
@@ -20,6 +21,13 @@ describe('CashflowComponent', () => {
     monthlyRecurringOut: 135.49,
     liquidCash: 84.56,
     runwayWeeks: 2.7,
+    forecast: [
+      { date: '2026-10-10', amount: 84.56 },
+      { date: '2026-10-15', amount: 69.07 },
+      { date: '2026-10-20', amount: -50.93 },
+      { date: '2026-10-25', amount: -50.93 },
+    ],
+    lowest: { date: '2026-10-20', amount: -50.93 } as { date: string; amount: number } | null,
     muted: [{ key: 'z', label: 'CORNER COFFEE' }],
     series: [
       {
@@ -377,5 +385,36 @@ describe('CashflowComponent', () => {
     fixture.detectChanges();
     expect(text()).toContain('CITY POWER was $310.00');
     expect(text()).toContain('Hidden by the assistant on Sep 26, 2026');
+  });
+
+  it('draws the cash day by day, marks the lowest and says when it is below nothing', () => {
+    flush(report);
+    fixture.detectChanges();
+    const card = (fixture.nativeElement as HTMLElement).querySelector('.forecast')!;
+    const said = () => (card.textContent ?? '').replace(/\s+/g, ' ');
+
+    expect(readLine(card)).toEqual([
+      { across: 0, dollars: 85 },
+      { across: 33, dollars: 69 },
+      { across: 67, dollars: -51 },
+      { across: 100, dollars: -51 },
+    ]);
+    expect(card.querySelector('.mark-name')?.textContent?.trim()).toBe('Lowest, -$50.93');
+    expect(said()).toContain('Lowest on Oct 20, 2026: -$50.93, which is less than you have.');
+    expect(said()).toContain('One-off spending is not in it');
+    const svg = card.querySelector('svg')!;
+    svg.dispatchEvent(new KeyboardEvent('keydown', { key: 'Home' }));
+    svg.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight' }));
+    fixture.detectChanges();
+    expect(card.querySelector('.tip')?.textContent).toContain('NETFLIX.COM -$15.49');
+  });
+
+  it('with no cash on hand says so instead of drawing a line along zero', () => {
+    flush({ ...report, liquidCash: 0, runwayWeeks: null, forecast: [], lowest: null });
+    fixture.detectChanges();
+    const card = (fixture.nativeElement as HTMLElement).querySelector('.forecast')!;
+    expect(card.querySelector('svg')).toBeNull();
+    expect(card.textContent).toContain('so there is nothing to draw.');
+    expect(card.textContent).not.toContain('Lowest');
   });
 });

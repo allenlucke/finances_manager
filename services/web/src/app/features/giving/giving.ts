@@ -10,8 +10,16 @@ import { MatTableModule } from '@angular/material/table';
 import { RouterLink } from '@angular/router';
 import { ApiClient } from '../../core/api';
 import { LoadState } from '../../core/load-state';
-import { isoDate, money, monthLabel, shortDate, sumMoney } from '../../core/money';
+import {
+  firstOfThisMonth,
+  isoDate,
+  money,
+  monthLabel,
+  shortDate,
+  sumMoney,
+} from '../../core/money';
 import { Category, GivingReport, OverTime } from '../../core/models';
+import { ColumnChartComponent, ColumnMonth, ColumnSeries } from '../../shared/column-chart';
 
 /** The name offered when nothing in the list is where tithes go. */
 const TITHING = 'Tithing';
@@ -37,6 +45,7 @@ function listed(names: string[]): string {
   selector: 'app-giving',
   imports: [
     RouterLink,
+    ColumnChartComponent,
     FormsModule,
     MatCardModule,
     MatCheckboxModule,
@@ -143,6 +152,17 @@ export class GivingComponent {
     );
   });
 
+  protected readonly series: ColumnSeries[] = [
+    { name: 'Tithe', tone: 'due' },
+    { name: 'Tithed', tone: 'out' },
+  ];
+  protected readonly bars = computed<ColumnMonth[]>(() =>
+    (this.report.value()?.months ?? []).map((m) => ({
+      month: m.month,
+      values: [m.due, m.given],
+      partial: m.month === firstOfThisMonth(),
+    })),
+  );
   /** Newest month first: the one under way is the one being looked at. */
   protected readonly months = computed(() => [...(this.report.value()?.months ?? [])].reverse());
   /** What the saved plan does, not what the checkbox on the form says at the moment. */

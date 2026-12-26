@@ -1,0 +1,27 @@
+ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+li {
+  padding: 12px 0;
+  border-bottom: 1px solid var(--mat-sys-outline-variant);
+  color: var(--mat-sys-on-surface);
+}
+
+.overdue {
+  color: var(--app-warn);
+}
+
+.answers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 8px;
+}
+
+.small {
+  margin: 12px 0 0;
+  font: var(--mat-sys-body-small);
+}

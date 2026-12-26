@@ -11,6 +11,7 @@ import { money, shortDate, toneClass } from '../../core/money';
 import { CashflowReport, RecurringSeries } from '../../core/models';
 import { HiddenLine, HiddenListComponent } from '../findings/hidden-list';
 import { HideFindingComponent } from '../findings/hide-finding';
+import { TimeChartComponent, TimeMarker, TimePoint } from '../../shared/time-chart';
 import { EndingFormComponent } from './ending-form';
 
 /**
@@ -30,6 +31,7 @@ import { EndingFormComponent } from './ending-form';
     HiddenListComponent,
     HideFindingComponent,
     EndingFormComponent,
+    TimeChartComponent,
   ],
   templateUrl: './cashflow.html',
   styleUrl: './cashflow.scss',
@@ -90,6 +92,24 @@ export class CashflowComponent {
   protected readonly net = computed(() => {
     const r = this.report.value();
     return r ? r.expectedIn - r.expectedOut : null;
+  });
+
+  protected readonly forecast = computed<TimePoint[]>(() =>
+    (this.report.value()?.forecast ?? []).map((p) => ({ asOf: p.date, amount: p.amount })),
+  );
+  protected readonly low = computed<TimeMarker[]>(() => {
+    const lowest = this.report.value()?.lowest;
+    return lowest
+      ? [{ asOf: lowest.date, label: `Lowest, ${money(lowest.amount)}`, weight: 1 }]
+      : [];
+  });
+  /** What is expected on a day of the forecast, under its figure. */
+  protected readonly expectedOn = computed(() => {
+    const upcoming = this.report.value()?.upcoming ?? [];
+    return (asOf: string): string[] =>
+      upcoming
+        .filter((u) => u.date === asOf)
+        .map((u) => `${u.label} ${money(this.signed(u.amount, u.direction))}`);
   });
 
   constructor() {

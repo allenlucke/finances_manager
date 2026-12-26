@@ -11,10 +11,12 @@ import { ApiClient } from '../../core/api';
 import { LoadState, RELOAD } from '../../core/load-state';
 import { counted } from '../../core/words';
 import { NeedsALookComponent } from './needs-a-look';
+import { CategoryBar, CategoryBarsComponent } from '../../shared/category-bars';
 import { NetWorthHistoryComponent } from './net-worth-history';
 import {
   amountClass,
   firstOfThisMonth,
+  isoDate,
   money,
   monthLabel,
   shortDate,
@@ -42,6 +44,7 @@ import {
 @Component({
   selector: 'app-dashboard',
   imports: [
+    CategoryBarsComponent,
     NeedsALookComponent,
     NetWorthHistoryComponent,
     MatCardModule,
@@ -151,6 +154,24 @@ export class DashboardComponent {
       .sort((a, b) => b.netAmount - a.netAmount);
   });
 
+  /** A bar a category, each leading to the month's transactions in it. */
+  protected readonly spendingBars = computed<CategoryBar[]>(() => {
+    const now = this.now();
+    const query = {
+      from: this.monthStart(),
+      to: isoDate(new Date(now.getFullYear(), now.getMonth() + 1, 0)),
+    };
+    return this.thisMonth().map((row) => ({
+      key: `${row.categoryId}-${row.ledgerEntityId}`,
+      name: row.categoryName,
+      note: this.otherBooks(row.ledgerEntityId),
+      amount: Number(row.netAmount),
+      target: row.targetAmount ? Number(row.targetAmount) : null,
+      link: '/transactions',
+      query: { categoryId: row.categoryId, ...query },
+    }));
+  });
+
   /**
    * The month's denominator: everything that moved, not only what has a category. The spending
    * card below lists categorized rows, so a month that is mostly still in the review queue looked
@@ -224,23 +245,17 @@ export class DashboardComponent {
     });
   }
 
+  /** Whose books a row is in when they are not the household's: two can each have the category. */
+  private otherBooks(id: number): string | null {
+    const entity = this.entities.value()?.find((candidate) => candidate.id === id);
+    return entity && entity.kind !== 'personal' ? entity.name : null;
+  }
+
   private isHeld(id: number): boolean {
     return this.entities.value()?.find((entity) => entity.id === id)?.kind === 'held';
   }
 
   protected accountName(id: number): string {
     return this.accounts.value()?.find((account) => account.id === id)?.name ?? 'an account';
-  }
-
-  /** Percentage of a target consumed, capped for the bar's sake but not for the number shown. */
-  protected progress(row: SpendRow): number {
-    if (!row.targetAmount || Number(row.targetAmount) === 0) {
-      return 0;
-    }
-    return Math.min(100, (Number(row.netAmount) / Number(row.targetAmount)) * 100);
-  }
-
-  protected overBudget(row: SpendRow): boolean {
-    return row.remaining !== null && Number(row.remaining) < 0;
   }
 }

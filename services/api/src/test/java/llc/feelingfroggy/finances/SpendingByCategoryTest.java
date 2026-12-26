@@ -147,6 +147,26 @@ class SpendingByCategoryTest extends PostgresIntegrationTest {
         assertThat(api.putJson("/api/v1/transactions/" + store + "/note", Map.of("note", "School things")).status())
             .isEqualTo(200);
         assertThat(lines(spending(last, "&q=school"))).containsExactly("Groceries 167.40", "Clothing 45.00");
+
+        // One category, and of the split only the part filed under it. What has none is asked for by name.
+        assertThat(lines(spending(last, "&categoryId=" + clothing))).containsExactly("Clothing 45.00");
+        assertThat(lines(spending(last, "&categoryId=" + groceries + "&accountId=" + card)))
+            .containsExactly("Groceries 100.00");
+        assertThat(lines(spending(last, "&uncategorized=true"))).containsExactly("none 60.00");
+        // The ledger takes the same two, and lists the split row whole under either of its categories.
+        assertThat(listed(last, "&categoryId=" + clothing)).containsExactly("Big store");
+        assertThat(listed(last, "&categoryId=" + groceries))
+            .containsExactly("Big store return", "Corner market", "Big store");
+        // The card payment has no category either, and is not waiting for one.
+        assertThat(listed(last, "&uncategorized=true")).containsExactly("Who knows", "Mystery");
+    }
+
+    private List<String> listed(LocalDate month, String more) {
+        var response = api.get("/api/v1/transactions?from=" + month + "&to=" + month.plusMonths(1).minusDays(1) + more);
+        assertThat(response.status()).as(response.body()).isEqualTo(200);
+        var found = new ArrayList<String>();
+        response.json().get("content").forEach(t -> found.add(t.get("description").asText()));
+        return found;
     }
 
     @Test

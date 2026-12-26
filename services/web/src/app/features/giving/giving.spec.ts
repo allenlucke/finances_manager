@@ -445,4 +445,19 @@ describe('GivingComponent', () => {
     expect(step(2)).not.toContain('nothing in');
     expect(step(2)).not.toContain('$0.00');
   });
+
+  it('draws the tithe beside what was tithed, each month', () => {
+    flushGiving(standing);
+    fixture.detectChanges();
+    const chart = (fixture.nativeElement as HTMLElement).querySelector('app-column-chart')!;
+    expect(chart.querySelectorAll('path.tone-due')).toHaveLength(2);
+    expect(chart.querySelectorAll('path.tone-out')).toHaveLength(2);
+    chart
+      .querySelector('.chart-scroll svg')!
+      .dispatchEvent(new KeyboardEvent('keydown', { key: 'Home' }));
+    fixture.detectChanges();
+    expect(chart.querySelector('.tip')?.textContent?.replace(/\s+/g, ' ').trim()).toBe(
+      'January 2027$547.66Tithe$500.00Tithed',
+    );
+  });
 });

@@ -511,6 +511,14 @@ public class DigestService {
         return reminders.save(r);
     }
 
+    /** Off the list and out of the push until tomorrow. */
+    @Transactional
+    public Reminder snoozeReminder(Long userId, Long id) {
+        var r = reminders.findByIdAndUserId(id, userId).orElseThrow(() -> new DomainRuleViolation("No such reminder"));
+        r.snooze(LocalDate.now(clock));
+        return reminders.save(r);
+    }
+
     @Transactional
     public void deleteReminder(Long userId, Long id) {
         reminders.delete(reminders.findByIdAndUserId(id, userId)

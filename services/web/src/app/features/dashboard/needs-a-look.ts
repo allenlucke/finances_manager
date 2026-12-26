@@ -1,4 +1,15 @@
-import { Component, computed, inject, signal } from '@angular/core';
+import {
+  Component,
+  ElementRef,
+  Injector,
+  afterNextRender,
+  computed,
+  effect,
+  inject,
+  signal,
+  untracked,
+} from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormBuilder, FormGroupDirective, ReactiveFormsModule, Validators } from '@angular/forms';
 import { clearAfterSave } from '../../core/forms';
 import { MatButtonModule } from '@angular/material/button';
@@ -9,7 +20,7 @@ import { MatInputModule } from '@angular/material/input';
 import { MatSelectModule } from '@angular/material/select';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { MatTooltipModule } from '@angular/material/tooltip';
-import { RouterLink } from '@angular/router';
+import { ActivatedRoute, RouterLink } from '@angular/router';
 import { ApiClient } from '../../core/api';
 import { counted } from '../../core/words';
 import { LoadState } from '../../core/load-state';
@@ -21,6 +32,8 @@ import {
   Reminder,
   ReminderCadence,
 } from '../../core/models';
+import { doneWords, isPutOff, whenDue } from '../../core/reminders';
+import { DueReminders } from '../reminders/due-reminders';
 import { HiddenListComponent } from '../findings/hidden-list';
 import { HideFindingComponent } from '../findings/hide-finding';
 
@@ -55,6 +68,8 @@ export class NeedsALookComponent {
   private readonly api = inject(ApiClient);
   private readonly forms = inject(FormBuilder);
   private readonly snackBar = inject(MatSnackBar);
+  private readonly injector = inject(Injector);
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
 
   protected readonly items = new LoadState<DigestItem[]>('Could not work out what needs a look.');
   protected readonly hidden = new LoadState<HiddenItem[]>('Could not load what is hidden.');
@@ -96,6 +111,26 @@ export class NeedsALookComponent {
   constructor() {
     this.settings.run(this.api.digestSettings());
     this.reload();
+    // The dialog of what is due can answer for a reminder that is on this list.
+    const due = inject(DueReminders);
+    let seen = due.changed();
+    effect(() => {
+      if (due.changed() !== seen) {
+        seen = due.changed();
+        untracked(() => this.reload());
+      }
+    });
+    // "Open" in that dialog leads here.
+    inject(ActivatedRoute)
+      .fragment.pipe(takeUntilDestroyed())
+      .subscribe((fragment) => fragment === 'reminders' && this.showReminders());
+  }
+
+  private showReminders(): void {
+    afterNextRender(
+      () => this.host.querySelector('.reminders')?.scrollIntoView?.({ block: 'start' }),
+      { injector: this.injector },
+    );
   }
 
   protected reload(): void {
@@ -169,13 +204,7 @@ export class NeedsALookComponent {
     this.api.completeReminder(reminder.id).subscribe({
       next: (after) => {
         this.reload();
-        this.snackBar.open(
-          after.active
-            ? `Done. Next: ${shortDate(after.dueOn)}.`
-            : `Done. "${after.title}" is finished.`,
-          undefined,
-          { duration: 4000 },
-        );
+        this.snackBar.open(doneWords(after), undefined, { duration: 4000 });
       },
       error: () => this.notice.set('Could not mark that done.'),
     });
@@ -204,24 +233,14 @@ export class NeedsALookComponent {
     return names[link] ?? link;
   }
 
-  /** "overdue by 3 days", "due today", "due in 12 days". Computed from the date, never guessed. */
-  protected when(reminder: Reminder): string {
-    const due = new Date(reminder.dueOn + 'T00:00:00');
-    const now = new Date(today() + 'T00:00:00');
-    const days = Math.round((due.getTime() - now.getTime()) / 86_400_000);
-    if (days < 0) return `overdue by ${-days} day${days === -1 ? '' : 's'}`;
-    if (days === 0) return 'due today';
-    if (days === 1) return 'due tomorrow';
-    return `due in ${days} days`;
-  }
+  protected readonly when = whenDue;
+  protected readonly isPutOff = isPutOff;
 
   protected cadenceLabel(value: ReminderCadence): string {
     return this.cadences.find((c) => c.value === value)?.label ?? value;
   }
 
   protected dueClass(reminder: Reminder): string {
-    const due = new Date(reminder.dueOn + 'T00:00:00');
-    const now = new Date(today() + 'T00:00:00');
-    return due < now ? 'overdue' : '';
+    return reminder.dueOn < today() ? 'overdue' : '';
   }
 }

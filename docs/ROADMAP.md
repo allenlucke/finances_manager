@@ -716,6 +716,12 @@ accounts are known and saying which one starts last. Property is in net worth on
 shares held on a day times that day's closing price, which replaces one query fragment
 (`NetWorthHistoryService.HOLDINGS_WORTH`) and lets the net worth line go back further.
 
+**Built 2026-12-25: graphs that show something.** Net worth goes back to the first account known,
+with a mark on each day another joins; the accounts, the cash ahead, the months, the year, the budget
+and the tithe are drawn with three shared charts (`shared/time-chart`, `column-chart`,
+`category-bars`; inline SVG, no library), each read by pointer or arrow keys and each with its figures
+in a table. A category in a chart opens its transactions.
+
 **Next:** a tax-year export (CSV) from the year review once the LLC's categories are settled;
 inflow series named as paydays in the forecast.
 

@@ -602,6 +602,14 @@ def test_worked_history_is_a_read_that_says_unknown_is_not_zero(api):
     # The third line leaves accounts out, and prices can still be on their way.
     assert "NOT all investments" in tool.description
     assert "``fillingIn``" in tool.description
+    # An account joining the line of what is known is not a gain.
+    assert "not money made or lost" in tool.description
+    assert "``joined``" in tool.description
+
+
+def test_a_reminder_is_put_off_until_tomorrow(api):
+    server.snooze_reminder(4)
+    assert (api.last.method, api.last.url.path) == ("POST", "/api/v1/reminders/4/snooze")
 
 
 def test_a_name_is_matched_by_what_the_history_calls_it(api):

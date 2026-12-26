@@ -1,3 +1,5 @@
+@use 'chart';
+
 // Six colours, checked with every pair next to every other (not only neighbours, because slices are
 // in order of size) against this app's cards: worst pair for colour-blind readers 14.5 light and
 // 12.2 dark where 8 is the bar, 27.2 and 22.7 for everyone else where 15 is. Three of the light ones
@@ -54,6 +56,10 @@ svg {
     opacity: 0.8;
   }
 
+  &.pickable {
+    cursor: pointer;
+  }
+
   &:focus-visible {
     stroke: var(--mat-sys-on-surface);
   }
@@ -78,19 +84,8 @@ text {
 // for every slice: beside its slice it covered the total in the middle, and under the ring it would
 // cover the first lines of the table on a phone.
 .tip {
-  --half: 80px;
-  position: absolute;
-  z-index: 1;
+  @include chart.tip(80px);
   bottom: calc(100% + 4px);
-  left: clamp(var(--half), var(--x), calc(100% - var(--half)));
-  width: calc(2 * var(--half));
-  padding: 6px 10px;
-  border-radius: 6px;
-  background: var(--mat-sys-inverse-surface);
-  color: var(--mat-sys-inverse-on-surface);
-  font: var(--mat-sys-body-small);
-  transform: translateX(-50%);
-  pointer-events: none;
 
   strong {
     margin-right: 6px;
@@ -110,10 +105,7 @@ text {
 }
 
 .key {
-  flex: 0 0 12px;
-  height: 3px;
-  border-radius: 2px;
-  background: var(--tone);
+  @include chart.key;
 }
 
 .figures {
@@ -154,6 +146,21 @@ tbody th {
 
 tr.active {
   background: var(--mat-sys-surface-container-high);
+}
+
+// A name that filters the list. It looks like the name it is, underlined like every other link.
+.pick {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  text-decoration: underline;
+  text-decoration-color: var(--mat-sys-outline);
+  text-underline-offset: 3px;
+  overflow-wrap: anywhere;
+  cursor: pointer;
 }
 
 .within th {

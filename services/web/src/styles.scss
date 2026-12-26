@@ -31,9 +31,15 @@ html {
   --app-warn: light-dark(#8a5300, #ffb95c);
   --app-warn-container: light-dark(#fff1d6, #3d2e12);
   --app-on-warn-container: light-dark(#4a2c00, #ffddb0);
-  // Chart marks. Checked for colour-blind separation against both surfaces; see trends.scss.
+  // Chart marks: blue is money in or held, orange is money out, green is what was kept. Every pair
+  // was checked against this app's cards: worst for colour-blind readers 12.6 light and 12.8 dark
+  // where 8 is the bar, 23.0 and 19.4 for everyone else where 15 is. Orange and green are under 3:1
+  // on the light card, which is why every chart has its figures in words or a table. Grey is no
+  // series: it is what a figure is held against.
   --series-in: light-dark(#257de0, #338ced);
   --series-out: light-dark(#f47230, #e76624);
+  --series-kept: light-dark(#00b894, #00a888);
+  --series-due: light-dark(#828282, #8a8a8a);
 }
 
 * {
@@ -217,19 +223,6 @@ body {
   padding-left: 12px;
 }
 
-// An over-budget category must not look like one comfortably under — it is the single signal the
-// dashboard's spending rows exist to give.
-//
-// This lives in the GLOBAL stylesheet, not the dashboard component's, and that is the whole point:
-// the element being coloured belongs to Angular Material's own view, so a component-scoped rule is
-// rewritten by view encapsulation and never matches. Two other approaches also fail and both look
-// correct — `[color]="warn"` is ignored by Material 3, and overriding
-// `--mdc-linear-progress-active-indicator-color` sets the variable but loses to Material's own
-// `border-color` rule on the inner element.
-.over-budget .mdc-linear-progress__bar-inner {
-  border-color: var(--mat-sys-error);
-}
-
 // --- Structure --------------------------------------------------------------------------------
 // Every page has an <h1> and every card a <h2>. mat-card-title renders a div, so without these
 // the app had no heading elements at all and screen-reader heading navigation was impossible.
@@ -297,29 +290,6 @@ body {
 
 .state-error-inline {
   color: var(--mat-sys-error, #b3261e);
-}
-
-// --- Money semantics ----------------------------------------------------------------------------
-// Over budget is a state, not a sign. Spend figures are positive, so borrowing .amount--negative
-// for "over" put a positive number in red — the one screen where colour carried a meaning the
-// sign did not. This class carries the state, and the "$X over" line beside it carries the words.
-.amount--over {
-  color: var(--mat-sys-error, #b3261e);
-  font-weight: 500;
-}
-
-.over {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.25rem;
-  color: var(--mat-sys-error, #b3261e);
-  font-size: 0.85rem;
-
-  mat-icon {
-    font-size: 1rem;
-    width: 1rem;
-    height: 1rem;
-  }
 }
 
 // Which account a transfer moved to, as text beside the row rather than a mouse-only tooltip.

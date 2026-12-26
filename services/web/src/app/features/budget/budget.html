@@ -348,6 +348,14 @@
             Nothing was spent under a category in {{ monthLabel(shownMonth()!) }}.
           </p>
         }
+        @if (monthBars().length) {
+          <app-category-bars
+            class="month-bars"
+            [label]="'Spent by category, ' + monthLabel(shownMonth()!)"
+            [bars]="monthBars()"
+            [table]="false"
+          />
+        }
         <div class="table-scroll" [hidden]="monthSpend().length === 0">
           <table mat-table class="phone-list" [dataSource]="monthSpend()">
             <tr mat-header-row *matHeaderRowDef="historyColumns"></tr>

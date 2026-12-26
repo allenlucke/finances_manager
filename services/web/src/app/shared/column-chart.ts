@@ -1,0 +1,150 @@
+import { Component, ElementRef, computed, input, signal, viewChild } from '@angular/core';
+import { money, monthLabel } from '../core/money';
+import { Tone, axisLabels, hostWidth, monthTicks, scale, stepTo } from './chart-scale';
+
+export interface ColumnSeries {
+  name: string;
+  tone: Tone;
+}
+
+/** A month and its figure in each series, in their order. */
+export interface ColumnMonth {
+  month: string;
+  values: number[];
+  /** The month under way: drawn fainter and said to be "so far". */
+  partial?: boolean;
+}
+
+const TOP = 8;
+const BAR = 24;
+const GAP = 2;
+const FOOT = 22;
+
+/**
+ * Money by month, a column a series. The dollar axis stays where it is while the months scroll, and
+ * a chart wider than a phone opens on the newest. Pointing at a month, or walking to it with the
+ * arrow keys, says every figure in it.
+ */
+@Component({
+  selector: 'app-column-chart',
+  templateUrl: './column-chart.html',
+  styleUrl: './column-chart.scss',
+})
+export class ColumnChartComponent {
+  readonly label = input.required<string>();
+  readonly series = input.required<ColumnSeries[]>();
+  /** Oldest first. */
+  readonly months = input.required<ColumnMonth[]>();
+  readonly height = input(200);
+  /** Off where the screen has a table of the same figures already. */
+  readonly table = input(true);
+
+  protected readonly active = signal<number | null>(null);
+  protected readonly tipX = signal(0);
+  protected readonly money = money;
+  protected readonly foot = FOOT;
+  private readonly drawing = viewChild.required<ElementRef<SVGElement>>('drawing');
+  private readonly plot = viewChild.required<ElementRef<HTMLElement>>('plot');
+  private readonly host = hostWidth();
+
+  private readonly axis = computed(() =>
+    scale([0, ...this.months().flatMap((m) => m.values)], true),
+  );
+  private readonly labels = computed(() => axisLabels(this.axis().ticks));
+  protected readonly left = computed(
+    () => Math.max(...this.labels().map((l) => l.length)) * 6.5 + 8,
+  );
+  protected readonly slot = computed(() => {
+    const least = this.series().length * 14 + 14;
+    const share = (this.host() - this.left() - 4) / this.months().length;
+    return Math.max(least, Math.min(share, this.series().length * (BAR + GAP) + 48));
+  });
+  protected readonly wide = computed(() => this.slot() * this.months().length);
+  protected readonly bottom = computed(() => this.height() - FOOT);
+  protected readonly zero = computed(() => this.y(0));
+  protected readonly rows = computed(() =>
+    this.axis().ticks.map((tick, i) => ({
+      y: this.y(tick),
+      label: this.labels()[i],
+      zero: tick === 0,
+    })),
+  );
+  protected readonly anyPartial = computed(() => this.months().some((m) => m.partial));
+
+  protected readonly columns = computed(() => {
+    const ticks = monthTicks(this.months().map((m) => m.month));
+    const count = this.series().length;
+    const slot = this.slot();
+    const bar = Math.min(BAR, (slot - 12) / count - GAP);
+    const group = count * bar + (count - 1) * GAP;
+    return this.months().map((m, i) => ({
+      month: m.month,
+      name: monthLabel(m.month) + (m.partial ? ' so far' : ''),
+      tick: ticks[i],
+      x: i * slot,
+      middle: (i + 0.5) * slot,
+      partial: m.partial ?? false,
+      values: m.values,
+      bars: m.values.map((value, s) => ({
+        tone: this.series()[s].tone,
+        path: column(
+          i * slot + (slot - group) / 2 + s * (bar + GAP),
+          bar,
+          this.zero(),
+          this.y(value),
+        ),
+      })),
+    }));
+  });
+  protected readonly newestFirst = computed(() => [...this.columns()].reverse());
+  protected readonly pointed = computed(() => {
+    const at = this.active();
+    return at === null ? null : (this.columns()[at] ?? null);
+  });
+
+  protected point(at: number | null): void {
+    this.active.set(at);
+    if (at === null) return;
+    // Where the month is on the screen now, which depends on how far it has been scrolled.
+    const moved =
+      this.drawing().nativeElement.getBoundingClientRect().left -
+      this.plot().nativeElement.getBoundingClientRect().left;
+    this.tipX.set(moved + this.columns()[at].middle);
+  }
+
+  protected key(event: KeyboardEvent): void {
+    if (event.key === 'Escape') {
+      this.point(null);
+      return;
+    }
+    const to = stepTo(event.key, this.active(), this.months().length);
+    if (to !== null) {
+      event.preventDefault();
+      this.drawing().nativeElement.querySelectorAll('.hit')[to]?.scrollIntoView?.({
+        block: 'nearest',
+        inline: 'nearest',
+      });
+      this.point(to);
+    }
+  }
+
+  private y(value: number): number {
+    const { low, high } = this.axis();
+    return this.bottom() - ((value - low) / (high - low)) * (this.bottom() - TOP);
+  }
+}
+
+/** A bar from the zero line: square there, rounded at the end that says how much. */
+function column(x: number, width: number, zero: number, y: number): string {
+  const tall = Math.abs(y - zero);
+  if (tall === 0) return '';
+  const end = tall < 1 ? zero + Math.sign(y - zero) : y;
+  const r = Math.min(4, width / 2, Math.abs(end - zero)) * Math.sign(zero - end);
+  const [a, b] = [x, x + width].map((n) => n.toFixed(2));
+  const [inner, outer] = [end + r, end].map((n) => n.toFixed(2));
+  const c = Math.abs(r);
+  return (
+    `M${a},${zero.toFixed(2)}V${inner}Q${a},${outer} ${(x + c).toFixed(2)},${outer}` +
+    `H${(x + width - c).toFixed(2)}Q${b},${outer} ${b},${inner}V${zero.toFixed(2)}Z`
+  );
+}

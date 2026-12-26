@@ -100,11 +100,18 @@ public class RecurringService {
      *     missing ones excluded — a rate, independent of the window
      * @param liquidCash the positive balances of checking, savings and cash accounts
      * @param runwayWeeks how many weeks that cash covers the monthly rate; null without both
+     * @param forecast that cash at the end of each day of the window, today first, with what is
+     *     expected taken off or added on its day; empty when there is no cash to start from
+     * @param lowest the lowest of them, the first such day when there are several; null with none
      */
     public record Report(List<Series> series, List<Expected> upcoming, List<Anomaly> anomalies,
                          BigDecimal expectedOut, BigDecimal expectedIn, int days,
                          BigDecimal monthlyRecurringOut, BigDecimal liquidCash, BigDecimal runwayWeeks,
-                         List<Muted> muted) {
+                         List<Muted> muted, List<Balance> forecast, Balance lowest) {
+    }
+
+    /** What the cash on hand would come to at the end of a day. */
+    public record Balance(LocalDate date, BigDecimal amount) {
     }
 
     private record Row(long id, long accountId, String accountName, String description, String merchant,
@@ -250,10 +257,28 @@ public class RecurringService {
             runway = liquid.divide(perDay, 6, RoundingMode.HALF_UP)
                 .divide(BigDecimal.valueOf(7), 1, RoundingMode.HALF_UP);
         }
+        List<Balance> forecast = liquid == null || liquid.signum() <= 0 ? List.of()
+            : forecast(today, horizon, liquid, upcoming);
         var mutedList = muted.entrySet().stream().map(e -> new Muted(e.getKey(), e.getValue())).toList();
         return new Report(series, upcoming, anomalies, out.setScale(2, RoundingMode.HALF_UP),
             in.setScale(2, RoundingMode.HALF_UP), days, monthlyOut,
-            liquid == null ? BigDecimal.ZERO : liquid.setScale(2, RoundingMode.HALF_UP), runway, mutedList);
+            liquid == null ? BigDecimal.ZERO : liquid.setScale(2, RoundingMode.HALF_UP), runway, mutedList,
+            forecast, forecast.stream().min(Comparator.comparing(Balance::amount)).orElse(null));
+    }
+
+    /** @param upcoming in the order of their dates, none before {@code today} or after {@code horizon} */
+    private static List<Balance> forecast(LocalDate today, LocalDate horizon, BigDecimal start, List<Expected> upcoming) {
+        var days = new ArrayList<Balance>();
+        BigDecimal balance = start.setScale(2, RoundingMode.HALF_UP);
+        int next = 0;
+        for (LocalDate day = today; !day.isAfter(horizon); day = day.plusDays(1)) {
+            for (; next < upcoming.size() && !upcoming.get(next).date().isAfter(day); next++) {
+                Expected e = upcoming.get(next);
+                balance = "debit".equals(e.direction()) ? balance.subtract(e.amount()) : balance.add(e.amount());
+            }
+            days.add(new Balance(day, balance));
+        }
+        return days;
     }
 
     /** Occurrences per month for a cadence. */

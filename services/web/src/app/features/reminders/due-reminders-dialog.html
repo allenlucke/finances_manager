@@ -1,0 +1,53 @@
+<h2 mat-dialog-title>Reminders due</h2>
+<mat-dialog-content>
+  @if (problem(); as problem) {
+    <p class="state-error-inline" role="alert">{{ problem }}</p>
+  }
+  <ul>
+    @for (r of due(); track r.id) {
+      <li>
+        <div>
+          <strong>{{ r.title }}</strong>
+          @if (r.amount !== null) {
+            <span class="muted"> · {{ money(r.amount) }}</span>
+          }
+          <div [class.overdue]="whenDue(r).startsWith('overdue')">
+            {{ whenDue(r) }} ({{ shortDate(r.dueOn) }})
+          </div>
+          @if (r.notes) {
+            <div class="muted">{{ r.notes }}</div>
+          }
+        </div>
+        <div class="answers">
+          <button
+            mat-stroked-button
+            type="button"
+            [disabled]="busy() !== null"
+            [attr.aria-label]="'Done: ' + r.title"
+            (click)="done(r)"
+          >
+            Done
+          </button>
+          <button
+            mat-button
+            type="button"
+            [disabled]="busy() !== null"
+            [attr.aria-label]="'Remind me tomorrow: ' + r.title"
+            (click)="tomorrow(r)"
+          >
+            Remind me tomorrow
+          </button>
+          <button mat-button type="button" [attr.aria-label]="'Open: ' + r.title" (click)="open()">
+            Open
+          </button>
+        </div>
+      </li>
+    }
+  </ul>
+  <p class="muted small">
+    Shown once a day, when something is due. Closing this leaves them on the dashboard.
+  </p>
+</mat-dialog-content>
+<mat-dialog-actions align="end">
+  <button mat-button mat-dialog-close type="button">Close</button>
+</mat-dialog-actions>
