@@ -11,6 +11,8 @@ export interface TimePoint {
 export interface TimeMarker {
   asOf: string;
   label: string;
+  /** The same in fewer words, for where the label has no room, as on a phone. */
+  short?: string;
   /** How much it matters: when there is no room for every name, the largest are named. */
   weight: number;
 }
@@ -24,6 +26,7 @@ interface Placed extends TimeMarker {
 
 /** Room for a name: a row, the line down from it at `x`, and the side of that line it is on. */
 interface Spot {
+  label: string;
   lane: number;
   x: number;
   from: number;
@@ -197,18 +200,23 @@ export class TimeChartComponent {
     const top = Math.min(...[...best.values()].map((spot) => spot.lane));
     return shown.map((m) => {
       const spot = best.get(m.asOf);
-      return { ...m, lane: spot ? spot.lane - top : null, anchor: spot?.anchor ?? 'start' };
+      return {
+        ...m,
+        label: spot?.label ?? m.label,
+        lane: spot ? spot.lane - top : null,
+        anchor: spot?.anchor ?? 'start',
+      };
     });
   }
 
   private fit(marks: (TimeMarker & { x: number })[], lanes: number[]): Map<string, Spot> {
     const taken = new Map<string, Spot>();
-    for (const { asOf, x, label } of [...marks].sort((a, b) => b.weight - a.weight)) {
-      const long = label.length * CHAR + 8;
-      const spot = lanes
-        .flatMap((lane): Spot[] => [
-          { lane, x, from: x, to: x + long, anchor: 'start' },
-          { lane, x, from: x - long, to: x, anchor: 'end' },
+    for (const { asOf, x, label, short } of [...marks].sort((a, b) => b.weight - a.weight)) {
+      const spot = [label, short ?? label]
+        .flatMap((text) => lanes.map((lane) => ({ text, lane, long: text.length * CHAR + 8 })))
+        .flatMap(({ text, lane, long }): Spot[] => [
+          { label: text, lane, x, from: x, to: x + long, anchor: 'start' },
+          { label: text, lane, x, from: x - long, to: x, anchor: 'end' },
         ])
         .find(
           (s) =>

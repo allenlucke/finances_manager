@@ -197,8 +197,10 @@ the `DigestScheduler` tick (and on request), read by `GET /api/v1/reports/net-wo
 dashboard's graph is `NetWorthHistoryService` instead: past days worked out from the ledger on
 request (`GET /api/v1/reports/net-worth/worked-history`), so it is not limited to the days the app
 was running. Its `netWorth` line starts only when every account is known; its `known` line goes back
-to the first one, and names each account that joins, its day and its amount, so the jump is not read
-as a gain. A debt and what it is secured by (`account.secured_by_account_id`) join there as one.
+to the first one, and names each account, the day its records begin and its amount then, so the jump is
+not read as a gain. Property and the debts tied to it (`account.secured_by_account_id`) are not in that
+line but beside it, in `known.apart`, with a sentence; its last point plus their net is net worth. A debt
+tied to anything else is counted there together with it.
 `GET /api/v1/accounts/{id}/worked-history` is the same for one account. `HoldingsWalkService` takes an investment account back past its first positions file,
 from `security_movement` (what a brokerage history says moved, written by the import) and
 `daily_close` (filled in by `CloseHistoryService` with each quote refresh, never by the graph). A row

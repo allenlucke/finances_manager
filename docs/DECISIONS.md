@@ -693,6 +693,21 @@ where its last point is not the headline net worth, and a note says which accoun
 *Only that line.* Net worth, balances, the day an account is known from, and an account's own graph do
 not know of the tie.
 
+**Addendum: property is beside the line, not in it (2026-12-26).** On real data the line of what is known
+ran for four years and then ended in a wall: a house, its mortgage and one more account all began in the
+last five days, under the words "3 accounts join". A house has one stated figure and no past, so a wall is
+all it can ever draw there. Every account of type `property`, and every debt tied to one, is now left out of
+that line and returned beside it (`known.apart`) with today's balances, the days they were stated and a
+sentence. The line's last point plus their net is the headline. The addendum above still holds for a debt
+tied to something else, such as a brokerage account. For property the two are apart together, and if one of
+them has nothing on record the other is apart by itself.
+
+*Net worth itself is unchanged,* in the headline and in the line that starts once every account is known.
+
+*"Joined" was the wrong word.* It read as something the account did on that day. The day is only where the
+account's oldest record begins, so the graph now says "counted from here", and says over the list that it is
+not when the account was opened and that an older file can move it back.
+
 ### D-22 — Categorization, wired: history first, rules second, every decision kept
 *Decided 2026-09-26 with Allen. D-15 named the tiers; this is how the first two run.*
 

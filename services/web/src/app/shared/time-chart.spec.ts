@@ -77,6 +77,16 @@ describe('TimeChartComponent', () => {
     expect(root.querySelectorAll('.ring')).toHaveLength(2);
   });
 
+  it('names a marked day in fewer words only when the whole of it has no room', () => {
+    const marked = (label: string) =>
+      draw({ markers: [{ asOf: '2026-12-05', label, short: 'Loan, -$3,500', weight: 1 }] }).all(
+        '.mark-name',
+      );
+    expect(marked('Loan counted from here, -$3,500')).toEqual(['Loan counted from here, -$3,500']);
+    TestBed.resetTestingModule();
+    expect(marked('x'.repeat(200))).toEqual(['Loan, -$3,500']);
+  });
+
   it('marks a day it has no room to name, and leaves out one off the axis', () => {
     const { all, root } = draw({
       markers: [

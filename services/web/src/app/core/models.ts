@@ -881,19 +881,40 @@ export interface WorkedLine {
 }
 
 /**
- * The day an account joined, and what it was worth then. A debt is below zero. Something owned and
- * the debts secured by it join as one: `name` has all of them and `amount` is their net.
+ * The day an account is counted from, and what it was worth then. A debt is below zero. Something
+ * owned and the debts secured by it are one: `name` has all of them and `amount` is their net.
  */
 export interface JoinedAccount {
   accountId: number;
   name: string;
   asOf: string;
   amount: number;
-  /** Each of them by itself. Empty for an account that joins alone. */
+  /** Each of them by itself. Empty for an account by itself. */
   together: { accountId: number; name: string; amount: number }[];
 }
 
-/** Every account known on each day. One is left out before its first day, never taken as zero. */
+/**
+ * What the known line leaves out on purpose: property and the debts tied to it, as of today. A house
+ * has a stated figure and no past, so in a line over time it could only be a wall.
+ */
+export interface KeptApart {
+  /** All of it together. With the line's last point it is net worth, unless `neverIn` has a name. */
+  net: number;
+  /** What is apart, how much, from when and why, as a person reads it. */
+  sentence: string;
+  /** A property and every debt tied to it. */
+  groups: {
+    name: string;
+    net: number;
+    /** `asOf` is the day of the stated figure; null when nobody stated one. */
+    accounts: { accountId: number; name: string; amount: number; asOf: string | null }[];
+  }[];
+}
+
+/**
+ * Every account known on each day, but for what is `apart`. One is left out before its first day,
+ * never taken as zero.
+ */
 export interface KnownLine extends WorkedLine {
   /** In the order they came in; those of the first day are what the line starts with. */
   joined: JoinedAccount[];
@@ -901,11 +922,13 @@ export interface KnownLine extends WorkedLine {
   leavesOut: string | null;
   /** Accounts with a balance that are in none of it; `notes` says why. Usually empty. */
   neverIn: string[];
+  /** Null when there is no property. */
+  apart: KeptApart | null;
 }
 
 export interface WorkedHistory {
   banks: WorkedLine;
-  /** Only from the day every account is known; the same as `known` from then on, unless `neverIn`. */
+  /** Every account, property too, and only from the day all of them are known. */
   netWorth: WorkedLine;
   known: KnownLine;
   /** The investment accounts known before their first positions file. Null with no such file. */
