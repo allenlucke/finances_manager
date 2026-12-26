@@ -40,6 +40,7 @@ from finances_ai.market.provider import (
 )
 from finances_ai.market.trading_days import trading_days
 from finances_ai.models import ClosesResponse, DailyClose, Quote
+from finances_ai.symbol_models import Dividend, ShareSplit, SymbolAbout
 
 TOKEN_VARIABLE = "TIINGO_API_TOKEN"
 TIINGO_URL = "https://api.tiingo.com"
@@ -68,6 +69,15 @@ class CloseSource(Protocol):
     def closes(self, symbol: str, start: date, end: date) -> list[DailyClose] | None:
         """Daily closes, oldest first. Empty when there is nothing in those dates; None when the
         source does not carry the symbol."""
+
+    def about(self, symbol: str) -> SymbolAbout | None:
+        """What the symbol is, or None when the source does not carry it."""
+
+    def payouts(
+        self, symbol: str, start: date, end: date
+    ) -> tuple[list[Dividend], list[ShareSplit]] | None:
+        """What it paid out and how it split, by the day it took effect; None when the source does
+        not carry the symbol."""
 
 
 def close_moment(day: date) -> datetime:
@@ -133,15 +143,64 @@ class TiingoCloses:
             for day, price, split in rows
         ]
 
+    def about(self, symbol: str) -> SymbolAbout | None:
+        """``GET /tiingo/daily/{ticker}``: its name, where it is listed, a description, and the
+        first and last day it has prices for."""
+        body = self._ask(symbol, "", {})
+        if body is None:
+            return None
+        if not isinstance(body, dict) or "ticker" not in body:
+            raise MarketDataError("Tiingo answered something that is not a description")
+        return SymbolAbout(
+            symbol=symbol,
+            outcome="found",
+            source=self.name,
+            name=_words(body.get("name")),
+            exchange=_words(body.get("exchangeCode")),
+            description=_words(body.get("description")),
+            priced_from=_day_or_none(body.get("startDate")),
+            priced_to=_day_or_none(body.get("endDate")),
+        )
+
+    def payouts(
+        self, symbol: str, start: date, end: date
+    ) -> tuple[list[Dividend], list[ShareSplit]] | None:
+        """From the same rows as the prices: ``divCash`` is dated the ex-date, and
+        ``splitFactor`` is 1 on an ordinary day."""
+        params = {"startDate": start.isoformat(), "endDate": end.isoformat()}
+        body = self._prices(symbol, params)
+        if body is None:
+            return None
+        dividends, splits = [], []
+        for raw in body:
+            day, _, split = _row(raw)
+            paid = raw.get("divCash")
+            if isinstance(paid, int | Decimal) and not isinstance(paid, bool) and paid > 0:
+                dividends.append(Dividend(ex_date=day, amount=Decimal(paid)))
+            if split is not None and split != 1:
+                splits.append(ShareSplit(ex_date=day, old_shares=1, new_shares=split))
+        return dividends, splits
+
     def _rows(
         self, symbol: str, params: dict[str, str]
     ) -> list[tuple[date, Decimal, Decimal | None]] | None:
+        body = self._prices(symbol, params)
+        return None if body is None else sorted((_row(raw) for raw in body), key=lambda r: r[0])
+
+    def _prices(self, symbol: str, params: dict[str, str]) -> list | None:
+        body = self._ask(symbol, "/prices", params)
+        if body is not None and not isinstance(body, list):
+            raise MarketDataError("Tiingo answered something that is not a price list")
+        return body
+
+    def _ask(self, symbol: str, what: str, params: dict[str, str]) -> object | None:
+        """The answer as it came, or None when Tiingo does not carry the symbol."""
         if not SYMBOL.match(symbol):
             return None
         # Tiingo writes a share class with a dash: BRK-B, where a broker's file says BRK.B.
         ticker = quote(symbol.replace(".", "-"), safe="")
         try:
-            response = self._client.get(f"/tiingo/daily/{ticker}/prices", params=params)
+            response = self._client.get(f"/tiingo/daily/{ticker}{what}", params=params)
         except httpx.HTTPError as exc:
             raise SourceStopped(f"Tiingo could not be reached ({type(exc).__name__})") from exc
         if response.status_code == 404:
@@ -163,13 +222,25 @@ class TiingoCloses:
                 return None
             if "limit" in detail or "allocation" in detail:
                 raise SourceStopped("Tiingo's request limit is used up for now")
-        if not isinstance(body, list):
             raise MarketDataError("Tiingo answered something that is not a price list")
-        return sorted((_row(raw) for raw in body), key=lambda row: row[0])
+        if body is None:
+            raise MarketDataError("Tiingo answered something that is not a price list")
+        return body
 
 
 def _refuse(name: str) -> None:
     raise ValueError(f"{name} is not a price")
+
+
+def _words(value: object) -> str | None:
+    return value.strip() or None if isinstance(value, str) else None
+
+
+def _day_or_none(value: object) -> date | None:
+    try:
+        return date.fromisoformat(str(value)[:10])
+    except ValueError:
+        return None
 
 
 def _row(raw: object) -> tuple[date, Decimal, Decimal | None]:
@@ -216,6 +287,24 @@ class FakeCloses:
         if symbol in FakeProvider.UNPRICED:
             return None
         return FakeProvider.closes_of(symbol, start, end)
+
+    def about(self, symbol: str) -> SymbolAbout | None:
+        if symbol in FakeProvider.UNPRICED:
+            return None
+        return SymbolAbout(
+            symbol=symbol,
+            outcome="found",
+            source=self.name,
+            name=f"{symbol} (made-up fund name)",
+            description="A made-up fund, for a stack with no vendor.",
+        )
+
+    def payouts(
+        self, symbol: str, start: date, end: date
+    ) -> tuple[list[Dividend], list[ShareSplit]] | None:
+        if symbol in FakeProvider.UNPRICED:
+            return None
+        return [Dividend(ex_date=end - timedelta(days=20), amount=Decimal("0.31"))], []
 
 
 def second_source_from_env(environ: dict[str, str]) -> CloseSource | None:

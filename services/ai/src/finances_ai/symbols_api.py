@@ -1,0 +1,78 @@
+"""What is known about one symbol besides its price (M7, D-18), an address for each part.
+
+Each part is asked for by itself so that one the plan does not cover, or one that is slow, costs the
+others nothing. A source that could not be asked is an outcome of the answer and not a 502, as it is
+for closing prices. 503 when no provider is configured.
+"""
+
+from __future__ import annotations
+
+import logging
+import os
+from typing import Annotated
+
+from fastapi import APIRouter, HTTPException, Query
+
+from finances_ai.market.closes import second_source_from_env
+from finances_ai.market.profile import (
+    Profile,
+    profile_from_env,
+    symbol_about,
+    symbol_actions,
+    symbol_news,
+)
+from finances_ai.market.provider import MarketDataError, MarketDataUnavailable
+from finances_ai.symbol_models import SymbolAbout, SymbolActions, SymbolAnswer, SymbolNews
+
+logger = logging.getLogger(__name__)
+router = APIRouter(prefix="/market/symbols")
+
+_TICKER = r"[A-Za-z0-9][A-Za-z0-9.\-]{0,15}"
+Ticker = Annotated[str, Query(pattern=rf"^{_TICKER}$")]
+# A ticker, or a crypto pair such as ZZC/USD.
+Symbol = Annotated[str, Query(pattern=rf"^({_TICKER}|[A-Za-z0-9]{{2,10}}/[A-Za-z]{{3,4}})$")]
+Second = Annotated[
+    bool, Query(description="Whether one of the second source's requests may be spent")
+]
+
+
+def _profile() -> Profile:
+    try:
+        return profile_from_env(dict(os.environ))
+    except MarketDataUnavailable as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except MarketDataError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+
+def _logged(part: str, answer: SymbolAnswer) -> None:
+    # Never the symbol: it says what someone is thinking of buying.
+    if answer.outcome == "could_not_ask":
+        logger.warning("symbol %s: %s", part, answer.detail)
+    logger.info("symbol %s outcome=%s source=%s", part, answer.outcome, answer.source)
+
+
+@router.get("/about", response_model=SymbolAbout)
+def about(symbol: Symbol, second: Second = False) -> SymbolAbout:
+    """Its name, where it is listed, and whether it can be traded."""
+    source = second_source_from_env(dict(os.environ))
+    answer = symbol_about(_profile(), source, symbol.upper(), second)
+    _logged("about", answer)
+    return answer
+
+
+@router.get("/actions", response_model=SymbolActions)
+def actions(symbol: Ticker, second: Second = False) -> SymbolActions:
+    """Dividends and splits of the last five years. ``second`` for what the second source prices."""
+    source = second_source_from_env(dict(os.environ))
+    answer = symbol_actions(_profile(), source, symbol.upper(), second)
+    _logged("actions", answer)
+    return answer
+
+
+@router.get("/news", response_model=SymbolNews)
+def news(symbol: Symbol) -> SymbolNews:
+    """Headlines of the last thirty days: the words, who wrote them, when, and a link."""
+    answer = symbol_news(_profile(), symbol.upper())
+    _logged("news", answer)
+    return answer

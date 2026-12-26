@@ -1,0 +1,595 @@
+import { TestBed } from '@angular/core/testing';
+import { provideHttpClient } from '@angular/common/http';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import { provideZonelessChangeDetection } from '@angular/core';
+import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/router';
+import { BehaviorSubject } from 'rxjs';
+import { SymbolComponent } from './symbol';
+
+/**
+ * Seven parts, each with a request of its own. What is pinned is what a person reads: which part
+ * is loading, which failed, which has nothing, and who said each figure and when.
+ */
+describe('SymbolComponent', () => {
+  const PARTS = '/api/v1/market/symbols/';
+  const ALERTS = '/api/v1/market/alerts';
+  const LIMIT =
+    "Alpaca's free plan does not provide: fundamentals such as earnings, P/E and market value.";
+  const AT = '2026-12-24T17:00:00Z';
+
+  let backend: HttpTestingController;
+  let fixture: ReturnType<typeof TestBed.createComponent<SymbolComponent>>;
+  let params: BehaviorSubject<ReturnType<typeof convertToParamMap>>;
+
+  const element = () => fixture.nativeElement as HTMLElement;
+  const text = () => (element().textContent ?? '').replace(/\s+/g, ' ');
+  const card = (name: string) =>
+    (element().querySelector(`mat-card.${name}`)?.textContent ?? '').replace(/\s+/g, ' ');
+  const button = (label: string) =>
+    [...element().querySelectorAll('button')].find((b) => b.textContent?.includes(label));
+
+  const points = [
+    { date: '2025-12-23', close: 100 },
+    { date: '2026-06-23', close: 130 },
+    { date: '2026-12-23', close: 125 },
+  ];
+  const latest = {
+    price: 126.5,
+    previousClose: 125,
+    previousCloseAt: null,
+    changePct: 1.2,
+    asOf: AT,
+    closeDate: null as string | null,
+    source: 'alpaca',
+    behind: 'It is asked every 5 minutes, so this can be that far behind.',
+  };
+  const prices = {
+    symbol: 'AAPL',
+    known: true,
+    name: 'Example Company',
+    crypto: false,
+    cash: false,
+    latest: latest as typeof latest | null,
+    noQuote: null as string | null,
+    points,
+    sources: ['alpaca'],
+    ranges: [
+      { key: '1m', label: '1 month', from: null, to: null, changePct: null, whole: true },
+      { key: '1y', label: '1 year', from: points[0], to: points[2], changePct: 25, whole: true },
+      { key: '5y', label: '5 years', from: points[0], to: points[2], changePct: 25, whole: false },
+    ],
+    high: points[1],
+    low: points[0],
+    yearIsWhole: true,
+    history: 'Closing prices are kept from Dec 23, 2025 to Dec 23, 2026.',
+    notes: [] as string[],
+    wantsMore: false,
+  };
+  const position = {
+    accountId: 4,
+    accountName: 'Example brokerage',
+    snapshotAsOf: '2026-12-01',
+    quantity: 10,
+    snapshotValue: 1200,
+    costBasis: 900 as number | null,
+    livePrice: 126.5,
+    liveValue: 1265 as number | null,
+    quoteAsOf: AT,
+    quoteCloseDate: null,
+    quoteSource: 'alpaca',
+    paid: 1000,
+    received: 0,
+    historyFrom: '2025-12-23' as string | null,
+    historyShares: 10,
+    historyIsWhole: true,
+  };
+  const owned = {
+    positions: [position],
+    heldForOthers: [] as object[],
+    total: { quantity: 10, snapshotValue: 1200, liveValue: 1265 } as object | null,
+    trades: [] as object[],
+    unreadable: 0,
+  };
+  const test = {
+    runId: 12,
+    kind: 'sma_cross',
+    params: { fast: '5', slow: '20' },
+    timeframe: '1Day',
+    start: '2016-01-04',
+    end: '2026-12-23',
+    provider: 'alpaca',
+    trades: 84,
+    returnPct: 41.2,
+    holdReturnPct: 212.4,
+    outOfSampleReturnPct: null,
+    createdAt: AT,
+  };
+  const told = (outcome: string, answer: object | null, over: object = {}) => ({
+    symbol: 'AAPL',
+    outcome,
+    says: null,
+    answeredAt: AT,
+    answer,
+    notProvided: null,
+    ...over,
+  });
+  const about = {
+    source: 'alpaca',
+    name: 'Example Company',
+    exchange: 'NASDAQ',
+    assetClass: 'us_equity',
+    status: 'active',
+    tradable: true,
+    fractionable: null,
+    description: null,
+    pricedFrom: null,
+    pricedTo: null,
+  };
+  const dividend = {
+    exDate: '2026-11-10',
+    amount: 0.26,
+    payableDate: '2026-11-14',
+    special: false,
+  };
+  const actions = {
+    source: 'alpaca',
+    since: '2021-12-24',
+    dividends: [dividend],
+    splits: [{ exDate: '2024-06-10', oldShares: 1, newShares: 10 }],
+  };
+  const news = {
+    source: 'alpaca',
+    since: '2026-11-24',
+    articles: [
+      {
+        headline: 'A made-up headline',
+        source: 'example wire',
+        at: AT,
+        url: 'https://news.example/1',
+      },
+    ],
+  };
+  const alert = {
+    id: 9,
+    securityId: 1,
+    symbol: 'AAPL',
+    rule: 'above',
+    threshold: 200,
+    active: true,
+    armed: true,
+    lastFiredAt: null,
+    note: null,
+    crypto: false,
+  };
+
+  const usual: Record<string, unknown> = {
+    [`${PARTS}prices`]: prices,
+    [`${PARTS}owned`]: owned,
+    [`${PARTS}tested`]: [test],
+    [`${PARTS}about`]: told('found', about, { notProvided: LIMIT }),
+    [`${PARTS}actions`]: told('found', actions),
+    [`${PARTS}news`]: told('found', news),
+    [ALERTS]: [alert, { ...alert, id: 10, symbol: 'SPY', threshold: 700 }],
+    '/api/v1/strategies/catalog': [
+      { kind: 'sma_cross', label: 'Moving-average crossover', params: [] },
+    ],
+  };
+  const FAILS = Symbol('fails');
+
+  /** Answers every request waiting. A part given FAILS answers with a 500. */
+  function answer(overrides: Record<string, unknown> = {}) {
+    const all: Record<string, unknown> = { ...usual, ...overrides };
+    for (const request of backend.match((r) => r.method === 'GET' && r.url in all)) {
+      const body = all[request.request.url];
+      if (body === FAILS) request.flush(null, { status: 500, statusText: 'Error' });
+      else request.flush(body as never);
+    }
+    fixture.detectChanges();
+  }
+  /** One part answered its own way, and the rest as usual. */
+  const part = (name: string, body: unknown) => answer({ [PARTS + name]: body });
+
+  function open(symbol = 'AAPL') {
+    params = new BehaviorSubject(convertToParamMap({ symbol }));
+    TestBed.configureTestingModule({
+      providers: [
+        provideZonelessChangeDetection(),
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        provideRouter([]),
+        { provide: ActivatedRoute, useValue: { paramMap: params } },
+      ],
+    });
+    backend = TestBed.inject(HttpTestingController);
+    fixture = TestBed.createComponent(SymbolComponent);
+    fixture.detectChanges();
+  }
+
+  afterEach(() => backend.verify());
+
+  it('says of each part that it is loading, and nothing about it being empty', () => {
+    open();
+    expect(card('prices')).toContain('Loading prices.');
+    expect(card('owned')).toContain('Loading what you own of it.');
+    expect(card('owned')).not.toContain('You do not own any');
+    expect(card('alerts')).toContain('Loading its alerts.');
+    expect(card('alerts')).not.toContain('No alerts');
+    expect(card('tested')).toContain('Loading what was tested.');
+    expect(card('tested')).not.toContain('Nothing yet');
+    expect(card('about')).toContain('Loading its details.');
+    expect(card('actions')).toContain('Loading its dividends and splits.');
+    expect(card('news')).toContain('Loading its news.');
+    answer();
+    expect(text()).not.toContain('Loading');
+  });
+
+  const failures: [string, string, string, string][] = [
+    ['prices', `${PARTS}prices`, 'Could not load the prices.', 'Closing prices are kept'],
+    ['owned', `${PARTS}owned`, 'Could not load what you own of it.', 'You do not own any'],
+    ['alerts', ALERTS, 'Could not load its alerts.', 'No alerts on it yet'],
+    ['tested', `${PARTS}tested`, 'Could not load what was tested on it.', 'Nothing yet'],
+    ['about', `${PARTS}about`, 'Could not load its details.', 'NASDAQ'],
+    ['actions', `${PARTS}actions`, 'Could not load its dividends and splits.', 'None since'],
+    ['news', `${PARTS}news`, 'Could not load its news.', 'No headlines'],
+  ];
+  it.each(failures)(
+    'a failed request for %s is said in its own card only',
+    (name, url, says, not) => {
+      open();
+      answer({ [url]: FAILS });
+      expect(card(name)).toContain(says);
+      expect(card(name)).not.toContain(not);
+      expect(element().querySelectorAll('[role="alert"]')).toHaveLength(1);
+    },
+  );
+
+  describe('the price', () => {
+    it('is a moment with its time, its source and how far behind it can be', () => {
+      open();
+      answer();
+      expect(card('prices')).toContain('$126.50');
+      expect(card('prices')).toContain('+1.20%');
+      expect(card('prices')).toMatch(/As of Dec 24, 2026, \d+:00 (AM|PM) · Alpaca/);
+      expect(card('prices')).toContain('asked every 5 minutes');
+      expect(card('prices')).not.toContain('As of close of');
+      expect(text()).not.toContain('made up');
+    });
+
+    it("of a fund is a day's close, and has no age", () => {
+      open();
+      part('prices', {
+        ...prices,
+        latest: { ...latest, closeDate: '2026-12-23', source: 'tiingo' },
+      });
+      expect(card('prices')).toContain('As of close of Dec 23, 2026 · Tiingo.');
+      expect(card('prices')).toContain('that day');
+      expect(card('prices')).not.toMatch(/(minute|hour|day)s? old/);
+      answer();
+    });
+
+    it('changes with the stretch, says from which close to which, and gives the year', () => {
+      open();
+      answer();
+      expect(card('prices')).toContain(
+        '+25.00% from the close of Dec 23, 2025 ($100.00) to the close of Dec 23, 2026 ($125.00).',
+      );
+      expect(card('prices')).toContain('52-week high $130.00 Jun 23, 2026');
+      expect(card('prices')).toContain('52-week low $100.00 Dec 23, 2025');
+      expect(card('prices')).not.toContain('do not reach back');
+
+      button('5 years')!.click();
+      fixture.detectChanges();
+      expect(button('5 years')!.getAttribute('aria-pressed')).toBe('true');
+      expect(card('prices')).toContain('do not reach back the whole 5 years');
+
+      button('1 month')!.click();
+      fixture.detectChanges();
+      expect(card('prices')).toContain('No closing prices are kept from the last 1 month.');
+      expect(element().querySelector('app-symbol-chart')).toBeNull();
+    });
+
+    it('one close is not a change, and no star is explained that is not there', () => {
+      open();
+      const only = points[2];
+      part('prices', {
+        ...prices,
+        points: [only],
+        ranges: [
+          { key: '1y', label: '1 year', from: only, to: only, changePct: null, whole: false },
+        ],
+      });
+      expect(card('prices')).toContain('One closing price is kept here');
+      expect(card('prices')).not.toContain('*');
+      answer();
+    });
+
+    it('with no closes draws nothing and asks once for more, without fetching any itself', () => {
+      open();
+      const none = { ...prices, points: [], ranges: [], sources: [], high: null, low: null };
+      part('prices', { ...none, history: 'No closing prices are kept.', wantsMore: true });
+      expect(card('prices')).toContain('No closing prices are kept.');
+      expect(element().querySelector('app-symbol-chart')).toBeNull();
+
+      const asked = backend.expectOne(`${PARTS}closes`);
+      expect(asked.request.method).toBe('POST');
+      expect(asked.request.body).toEqual({ symbol: 'AAPL' });
+      asked.flush({ ...none, history: 'They have been asked for, back to Dec 24, 2016.' });
+      fixture.detectChanges();
+      expect(card('prices')).toContain('They have been asked for, back to Dec 24, 2016.');
+      answer();
+    });
+
+    it('says when older closes could not be asked for, and keeps the line', () => {
+      open();
+      part('prices', { ...prices, wantsMore: true });
+      backend.expectOne(`${PARTS}closes`).flush(null, { status: 500, statusText: 'Error' });
+      fixture.detectChanges();
+      expect(card('prices')).toContain('Older closing prices could not be asked for just now.');
+      expect(element().querySelector('app-symbol-chart')).not.toBeNull();
+      answer();
+    });
+
+    it('that nobody gives says why', () => {
+      open();
+      part('prices', { ...prices, latest: null, noQuote: 'No price source carries this.' });
+      expect(card('prices')).toContain('No price source carries this.');
+      expect(card('prices')).not.toContain('Refresh prices to ask');
+      answer();
+    });
+
+    it('from the stand-in is called made up at the top of the page', () => {
+      open();
+      part('prices', { ...prices, latest: { ...latest, source: 'fake' } });
+      expect(text()).toContain('Some of this is made up.');
+      expect(card('prices')).toContain('· fake');
+      answer();
+    });
+  });
+
+  describe('what is owned', () => {
+    it("has the file's value first, the quote's beside it, and what was paid", () => {
+      open();
+      answer();
+      expect(card('owned')).toContain('$1,200.00');
+      expect(card('owned')).toContain('10 shares, as of Dec 1, 2026');
+      expect(card('owned')).toContain('$1,265.00 at the latest quote');
+      expect(card('owned')).toContain('Paid $900.00, by the positions file.');
+      expect(card('owned')).toContain(
+        'Purchases since Dec 23, 2025 cost $1,000.00, by its history.',
+      );
+      expect(card('owned')).not.toContain('not everything that was paid');
+      expect(card('owned')).not.toContain('Held for others');
+      expect(element().querySelector('.owned a')!.getAttribute('href')).toBe('/accounts/4');
+    });
+
+    it('says when the history does not account for every share', () => {
+      open();
+      part('owned', {
+        ...owned,
+        positions: [{ ...position, costBasis: null, historyShares: 4, historyIsWhole: false }],
+      });
+      expect(card('owned')).toContain('accounts for 4 of its 10 shares');
+      expect(card('owned')).not.toContain('by the positions file.');
+      answer();
+    });
+
+    it('keeps what is held for others out of the total and off the line', () => {
+      open();
+      part('owned', {
+        ...owned,
+        positions: [position, { ...position, accountId: 5, accountName: 'Example retirement' }],
+        total: { quantity: 20, snapshotValue: 2400, liveValue: 2530 },
+        heldForOthers: [
+          { ...position, accountId: 6, accountName: 'Kept for another', snapshotValue: 77 },
+        ],
+        trades: [
+          {
+            date: '2026-06-23',
+            accountId: 6,
+            accountName: 'Kept for another',
+            kind: 'buy',
+            quantity: 1,
+            cash: -130,
+            price: 130,
+            heldForOthers: true,
+          },
+        ],
+      });
+      answer();
+      expect(card('owned')).toContain('All together, 20 shares$2,400.00');
+      expect(card('owned')).toContain('Held for othersNot yours, and not in the figures above.');
+      expect(card('owned')).toContain('$77.00');
+      expect(card('owned')).toContain(
+        'Bought 1 at $130.00 Jun 23, 2026, Kept for another, held for others',
+      );
+      expect(element().querySelector('app-symbol-chart .mark')).toBeNull();
+    });
+
+    it('is none, and is said to be none', () => {
+      open();
+      part('owned', { ...owned, positions: [], total: null });
+      expect(card('owned')).toContain('You do not own any.');
+      expect(card('owned')).not.toContain('It was held before');
+      answer();
+    });
+  });
+
+  describe('alerts', () => {
+    it("lists this symbol's alone, and says when there are none", () => {
+      open();
+      answer();
+      expect(card('alerts')).toContain('rises above $200.00');
+      expect(card('alerts')).toContain('armed · never fired');
+      expect(card('alerts')).not.toContain('$700.00');
+      expect(card('alerts')).not.toContain('No alerts on it yet.');
+
+      params.next(convertToParamMap({ symbol: 'VTI' }));
+      answer();
+      expect(card('alerts')).toContain('No alerts on it yet.');
+    });
+
+    it('sets one on this symbol with its price as a string, and shows it', () => {
+      open();
+      answer({ [ALERTS]: [] });
+      const threshold = element().querySelector<HTMLInputElement>('[formControlName="threshold"]')!;
+      threshold.value = '210.50';
+      threshold.dispatchEvent(new Event('input'));
+      fixture.detectChanges();
+      button('Set alert')!.click();
+
+      const sent = backend.expectOne((r) => r.method === 'POST' && r.url === ALERTS);
+      expect(sent.request.body).toEqual({
+        symbol: 'AAPL',
+        rule: 'above',
+        threshold: '210.50',
+        note: null,
+      });
+      sent.flush(alert);
+      answer({ [ALERTS]: [{ ...alert, threshold: 210.5 }] });
+      expect(card('alerts')).toContain('rises above $210.50');
+    });
+
+    it('pauses one and removes one', () => {
+      open();
+      answer();
+      element().querySelector<HTMLButtonElement>('.alerts button[role="switch"]')!.click();
+      const paused = backend.expectOne(`${ALERTS}/9/active`);
+      expect(paused.request.body).toEqual({ active: false });
+      paused.flush({ ...alert, active: false });
+      answer({ [ALERTS]: [{ ...alert, active: false }] });
+      expect(card('alerts')).toContain('paused');
+      expect(card('alerts')).not.toContain('armed');
+
+      element()
+        .querySelector<HTMLButtonElement>('[aria-label="Remove: rises above $200.00"]')!
+        .click();
+      backend.expectOne((r) => r.method === 'DELETE' && r.url === `${ALERTS}/9`).flush(null);
+      answer({ [ALERTS]: [] });
+      expect(card('alerts')).toContain('No alerts on it yet.');
+    });
+  });
+
+  describe('what was tested', () => {
+    it('has holding beside every return, and a link to the result', () => {
+      open();
+      answer();
+      expect(card('tested')).toContain('Moving-average crossover (fast 5, slow 20)');
+      expect(card('tested')).toContain('+41.20% the rule');
+      expect(card('tested')).toContain('+212.40% holding');
+      expect(card('tested')).toContain('84 trades, alpaca bars');
+      expect(element().querySelector('.tested a')!.getAttribute('href')).toBe('/strategies?run=12');
+    });
+
+    it('is nothing yet, and says where a rule can be tried', () => {
+      open();
+      part('tested', []);
+      expect(card('tested')).toContain('Nothing yet.');
+      expect(card('tested')).toContain('A rule can be tried on Strategies.');
+      answer();
+    });
+  });
+
+  describe('what the source says', () => {
+    it('is shown with who said it and when, and what the plan does not give', () => {
+      open();
+      answer();
+      expect(card('about')).toContain('NASDAQ');
+      expect(card('about')).toContain('US stock or fund');
+      expect(card('about')).toMatch(/From Alpaca, Dec 24, 2026/);
+      expect(card('about')).toContain(LIMIT);
+      // Not said by the source, so not answered with a no.
+      expect(card('about')).not.toContain('Part of a share');
+
+      expect(card('actions')).toContain('Split 10 for 1 Jun 10, 2024');
+      expect(card('actions')).toContain('Nov 10, 2026, paid Nov 14, 2026');
+      expect(card('actions')).toContain('$0.26 a share');
+      expect(card('news')).toContain('example wire, Dec 24, 2026');
+      const link = element().querySelector('.news a')!;
+      expect(link.getAttribute('href')).toBe('https://news.example/1');
+      expect(link.getAttribute('rel')).toContain('noopener');
+    });
+
+    it('still names what the plan does not give when the details could not be read', () => {
+      open();
+      part(
+        'about',
+        told('could_not_ask', null, { says: 'Alpaca could not be asked.', notProvided: LIMIT }),
+      );
+      expect(card('about')).toContain('Alpaca could not be asked.');
+      expect(card('about')).toContain('does not provide: fundamentals');
+      expect(card('about')).not.toContain('From Alpaca');
+      answer();
+    });
+
+    it('says none only when it was asked and there were none', () => {
+      open();
+      answer({
+        [`${PARTS}actions`]: told('nothing_in_range', { ...actions, dividends: [], splits: [] }),
+        [`${PARTS}news`]: told('not_in_plan', null, {
+          says: 'The free plan does not cover news.',
+        }),
+      });
+      expect(card('actions')).toContain('None since Dec 24, 2021.');
+      expect(card('news')).toContain('The free plan does not cover news.');
+      expect(card('news')).not.toContain('No headlines since');
+      answer();
+    });
+
+    it('shows six dividends until the rest are asked for', () => {
+      open();
+      const many = Array.from({ length: 8 }, (_, i) => ({
+        ...dividend,
+        exDate: `2026-0${i + 1}-10`,
+      }));
+      part('actions', told('found', { ...actions, dividends: many }));
+      const count = () => (card('actions').match(/a share/g) ?? []).length;
+      expect(count()).toBe(6);
+      button('Show all 8 dividends')!.click();
+      fixture.detectChanges();
+      expect(count()).toBe(8);
+      answer();
+    });
+  });
+
+  it('sends a crypto pair whole, as a parameter', () => {
+    open('BTC/USD');
+    const requests = backend.match((r) => r.url.startsWith(PARTS));
+    expect(requests).toHaveLength(6);
+    for (const request of requests) {
+      expect(request.request.params.get('symbol')).toBe('BTC/USD');
+    }
+    answer();
+  });
+
+  it("another symbol never stands under the last one's figures", () => {
+    open();
+    answer();
+    params.next(convertToParamMap({ symbol: 'VTI' }));
+    fixture.detectChanges();
+    expect(text()).not.toContain('$126.50');
+    expect(card('prices')).toContain('Loading prices.');
+    answer();
+  });
+
+  it('a symbol nothing here knows is offered to watch, with no empty cards about it', () => {
+    open('ZZZZ');
+    part('prices', {
+      ...prices,
+      symbol: 'ZZZZ',
+      name: null,
+      known: false,
+      latest: null,
+      points: [],
+      ranges: [],
+      history: 'Nothing here follows ZZZZ yet.',
+    });
+    expect(text()).toContain('Nothing here follows ZZZZ yet.');
+    expect(element().querySelector('mat-card.owned')).toBeNull();
+    button('Watch ZZZZ')!.click();
+    const sent = backend.expectOne((r) => r.method === 'POST' && r.url.endsWith('/watchlist'));
+    expect(sent.request.body.symbol).toBe('ZZZZ');
+    sent.flush({ symbol: 'ZZZZ' });
+    answer();
+    expect(element().querySelector('mat-card.owned')).not.toBeNull();
+  });
+});

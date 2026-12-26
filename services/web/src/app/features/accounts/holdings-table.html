@@ -6,7 +6,13 @@
     <ng-container matColumnDef="symbol">
       <th mat-header-cell *matHeaderCellDef>Holding</th>
       <td mat-cell *matCellDef="let row" class="cell-main">
-        <strong>{{ row.symbol }}</strong>
+        @if (row.cash) {
+          <strong>{{ row.symbol }}</strong>
+        } @else {
+          <a class="name-link" [routerLink]="['/markets', row.symbol]"
+            ><strong>{{ row.symbol }}</strong></a
+          >
+        }
         @if (row.name) {
           <span class="muted"> {{ row.name }}</span>
         }

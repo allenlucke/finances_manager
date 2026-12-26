@@ -2,7 +2,7 @@ import { TestBed } from '@angular/core/testing';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { provideZonelessChangeDetection } from '@angular/core';
-import { provideRouter } from '@angular/router';
+import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/router';
 import { StrategiesComponent } from './strategies';
 
 /**
@@ -426,6 +426,32 @@ describe('StrategiesComponent', () => {
     );
   });
 
+  it('opens the one result its address names, and none when it names none', () => {
+    answerAll();
+    fixture.detectChanges();
+    expect(text()).not.toContain('Buy and hold returned 8.25%');
+
+    TestBed.resetTestingModule();
+    TestBed.configureTestingModule({
+      providers: [
+        provideZonelessChangeDetection(),
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        provideRouter([]),
+        {
+          provide: ActivatedRoute,
+          useValue: { snapshot: { queryParamMap: convertToParamMap({ run: '3' }) } },
+        },
+      ],
+    });
+    fixture = TestBed.createComponent(StrategiesComponent);
+    backend = TestBed.inject(HttpTestingController);
+    backend.expectOne('/api/v1/backtests/3').flush(run);
+    answerAll();
+    fixture.detectChanges();
+    expect(text()).toContain('Buy and hold returned 8.25%');
+  });
+
   it('a failed backtests request is a sentence, not "No backtests yet"', () => {
     answerAll({ '/api/v1/backtests/questions': { body: null, status: 500 } });
     fixture.detectChanges();
@@ -477,6 +503,9 @@ describe('StrategiesComponent', () => {
       expect(rows()[1]).not.toContain('Made money');
       expect(rows()[1]).not.toContain('typical');
       expect(rows()[1]).not.toContain('runs');
+      // Only the line about one symbol leads to a symbol's page.
+      const links = [...element().querySelectorAll('a[href^="/markets/"]')];
+      expect(links.map((a) => a.getAttribute('href'))).toEqual(['/markets/AAPL']);
     });
 
     it('says nothing beat holding only when that is so of every one put to many symbols', () => {

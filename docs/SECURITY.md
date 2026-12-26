@@ -102,7 +102,11 @@ a wrong secret.
   `TIINGO_API_TOKEN` is set, which also lives only here; it is sent a ticker and a date range, never
   a share count), the paper broker (`paper-api.alpaca.markets`, only when
   `TRADING_BROKER=alpaca_paper`; the code refuses any other Alpaca host, and the live endpoint is
-  not a configuration value in this release) and, later, the inference endpoint. Compose gives it no egress control yet, so
+  not a configuration value in this release) and, later, the inference endpoint. One read uses the
+  paper broker's host with trading off: a symbol's own page asks `/v2/assets/{symbol}` there for its
+  name and exchange, with the market-data key. That page also asks the vendor for news and corporate
+  actions and the second source for a fund's description. Each request carries the symbol and dates,
+  never that it is held or how much of it. Compose gives it no egress control yet, so
   "nothing else" is a rule rather than an enforced property; an internal-only network with a proxy
   is the homelab follow-up. The API's own outbound connection is to the ntfy topic in `NTFY_URL`,
   carrying a symbol and a price and nothing about accounts or balances.

@@ -1,5 +1,6 @@
 package llc.feelingfroggy.finances.ai;
 
+import com.fasterxml.jackson.annotation.JsonAlias;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -104,6 +105,48 @@ public class MarketDataClient {
         }
     }
 
+    /** What a symbol is. A source that could not be asked is an outcome of the answer, as for closes. */
+    public SymbolAbout about(String symbol, boolean second) {
+        return part("about", symbol, second, SymbolAbout.class);
+    }
+
+    /** Dividends and splits. {@code second} for what the second source prices: a mutual fund. */
+    public SymbolActions actions(String symbol, boolean second) {
+        return part("actions", symbol, second, SymbolActions.class);
+    }
+
+    /** Headlines, newest first. Only the first source has any. */
+    public SymbolNews news(String symbol) {
+        return part("news", symbol, false, SymbolNews.class);
+    }
+
+    private <T> T part(String part, String symbol, boolean second, Class<T> type) {
+        try {
+            T response = restClient.get()
+                .uri(uriBuilder -> uriBuilder.path("/market/symbols/" + part)
+                    .queryParam("symbol", symbol)
+                    .queryParam("second", second)
+                    .build())
+                .retrieve()
+                .body(type);
+            if (response == null) {
+                throw new AiServiceClient.AiServiceException("The market-data service returned nothing.");
+            }
+            return response;
+        } catch (RestClientResponseException e) {
+            String detail = AiServiceClient.detailOf(e.getResponseBodyAsString());
+            if (e.getStatusCode().value() == 503) {
+                throw new MarketDataOff(detail == null ? "Market data is not configured." : detail);
+            }
+            throw new AiServiceClient.AiServiceException(
+                detail == null ? "The market-data service refused the request." : detail, e);
+        } catch (AiServiceClient.AiServiceException | MarketDataOff e) {
+            throw e;
+        } catch (Exception e) {
+            throw new AiServiceClient.AiServiceException("The market-data service could not be reached.", e);
+        }
+    }
+
     public MarketStatus status() {
         try {
             var status = restClient.get().uri("/market/status").retrieve().body(MarketStatus.class);
@@ -179,6 +222,55 @@ public class MarketDataClient {
         public WireClose(LocalDate date, BigDecimal close, BigDecimal splitFactor, String source) {
             this(date, close, splitFactor, source, null);
         }
+    }
+
+    /**
+     * What one source said about a symbol. The outcomes are {@code found}, {@code nothing_in_range},
+     * {@code not_carried}, {@code not_in_plan} and {@code could_not_ask}; see
+     * {@code finances_ai.symbol_models}. The names are read as the service writes them and written as
+     * this API does.
+     */
+    public interface SymbolAnswer {
+        String outcome();
+
+        String source();
+
+        boolean secondAsked();
+
+        String detail();
+    }
+
+    /** Null is what the source did not say, never a no. */
+    public record SymbolAbout(String outcome, String source, @JsonAlias("second_asked") boolean secondAsked,
+                              String detail, String name, String exchange,
+                              @JsonAlias("asset_class") String assetClass, String status, Boolean tradable,
+                              Boolean fractionable, String description,
+                              @JsonAlias("priced_from") LocalDate pricedFrom,
+                              @JsonAlias("priced_to") LocalDate pricedTo) implements SymbolAnswer {
+    }
+
+    public record SymbolActions(String outcome, String source, @JsonAlias("second_asked") boolean secondAsked,
+                                String detail, LocalDate since, List<Dividend> dividends,
+                                List<ShareSplit> splits) implements SymbolAnswer {
+    }
+
+    /** @param amount dollars for each share as it was that day, not adjusted for a later split */
+    public record Dividend(@JsonAlias("ex_date") LocalDate exDate, BigDecimal amount,
+                           @JsonAlias("payable_date") LocalDate payableDate, boolean special) {
+    }
+
+    /** {@code newShares} for every {@code oldShares} held. */
+    public record ShareSplit(@JsonAlias("ex_date") LocalDate exDate,
+                             @JsonAlias("old_shares") BigDecimal oldShares,
+                             @JsonAlias("new_shares") BigDecimal newShares) {
+    }
+
+    public record SymbolNews(String outcome, String source, @JsonAlias("second_asked") boolean secondAsked,
+                             String detail, LocalDate since, List<Headline> articles) implements SymbolAnswer {
+    }
+
+    /** @param url a web address, or null when the source gave none that is one */
+    public record Headline(String headline, String source, Instant at, String url) {
     }
 
     /**

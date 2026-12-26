@@ -33,6 +33,9 @@ import org.springframework.transaction.support.TransactionTemplate;
  * request to a source however many years it covers, and each is kept as it arrives, so a run that
  * stops part way loses nothing and the next one goes on from there.
  *
+ * <p>What is filled in is what the accounts' histories need, and what somebody looking at a symbol
+ * asked for ({@code close_request}, V33).
+ *
  * <p>"Could not ask" is not an answer about the symbol: it is tried again in an hour, and nothing
  * that was already covered is forgotten.
  */
@@ -139,11 +142,30 @@ public class CloseHistoryService {
         return new Filled(asked, warnings);
     }
 
-    /** What the accounts' histories need and do not have, less what was asked about too recently. */
+    /**
+     * Asks for a security's closes over these days, on top of whatever an account's history needs. No
+     * request is made here: the refreshes work through it. Asking again only ever widens it.
+     */
+    public void want(Long userId, long securityId, LocalDate from, LocalDate to) {
+        jdbc.update("""
+            INSERT INTO close_request (user_id, security_id, wanted_from, wanted_to) VALUES (?, ?, ?, ?)
+            ON CONFLICT (security_id) DO UPDATE
+            SET wanted_from = LEAST(close_request.wanted_from, EXCLUDED.wanted_from),
+                wanted_to = GREATEST(close_request.wanted_to, EXCLUDED.wanted_to)
+            """, userId, securityId, Date.valueOf(from), Date.valueOf(to));
+    }
+
+    /** What the accounts' histories need and somebody asked to see, and is not in yet, less what was
+     * asked about too recently. */
     private List<Need> due(Long userId, Instant now) {
         Map<Long, Need> needs = walks.walks(userId).stream().flatMap(w -> w.needs().stream())
             .collect(Collectors.toMap(Need::securityId, n -> n, Need::with));
-        if (needs.isEmpty()) {
+        List<Need> wanted = jdbc.query("""
+            SELECT r.security_id, s.symbol, r.wanted_from, r.wanted_to
+            FROM close_request r JOIN security s ON s.id = r.security_id WHERE r.user_id = ?
+            """, (rs, i) -> new Need(rs.getLong("security_id"), rs.getString("symbol"),
+                rs.getObject("wanted_from", LocalDate.class), rs.getObject("wanted_to", LocalDate.class)), userId);
+        if (needs.isEmpty() && wanted.isEmpty()) {
             return List.of();
         }
         Map<Long, State> known = new HashMap<>();
@@ -155,6 +177,17 @@ public class CloseHistoryService {
                     rs.getObject("covered_from", LocalDate.class), rs.getObject("covered_to", LocalDate.class),
                     rs.getBoolean("gaps"), rs.getObject("ask_again_at", OffsetDateTime.class).toInstant()));
             }, userId);
+        // An account's history first and by itself: ten years of a share can need the second source
+        // where the days it was held did not, and net worth must not wait for that.
+        for (Need want : wanted) {
+            Need held = needs.get(want.securityId());
+            State state = known.get(want.securityId());
+            if (held == null) {
+                needs.put(want.securityId(), want);
+            } else if (state != null && (state.covers(held) || "empty".equals(state.outcome()))) {
+                needs.put(want.securityId(), held.with(want));
+            }
+        }
         return needs.values().stream()
             .filter(need -> {
                 State state = known.get(need.securityId());

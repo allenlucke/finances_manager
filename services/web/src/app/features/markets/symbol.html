@@ -1,0 +1,571 @@
+<div class="page">
+  <p class="back"><a routerLink="/markets">Back to Markets</a></p>
+  <div class="page-head">
+    <h1 class="page-title">
+      {{ prices.value()?.symbol ?? symbol() }}
+      @if (name(); as called) {
+        <span class="muted name">{{ called }}</span>
+      }
+    </h1>
+    @if (!unknown()) {
+      <button
+        mat-stroked-button
+        type="button"
+        (click)="refresh()"
+        [disabled]="refreshing()"
+        matTooltip="Asks for today's prices, and for a few more of the past ones"
+      >
+        <mat-icon aria-hidden="true" fontSet="material-symbols-outlined">refresh</mat-icon>
+        Refresh prices
+      </button>
+    }
+  </div>
+  @if (refreshing()) {
+    <mat-progress-bar mode="indeterminate" aria-label="Refreshing prices"></mat-progress-bar>
+  }
+
+  @if (fake()) {
+    <div class="state-error" role="status">
+      <mat-icon aria-hidden="true" fontSet="material-symbols-outlined">science</mat-icon>
+      <div>
+        <strong>Some of this is made up.</strong>
+        It came from the stand-in for a stack with no price source, and is marked fake.
+      </div>
+    </div>
+  }
+
+  @if (unknown()) {
+    <mat-card>
+      <mat-card-content>
+        <p>{{ prices.value()!.history }}</p>
+        <button mat-flat-button type="button" (click)="watch()" [disabled]="saving()">
+          Watch {{ prices.value()!.symbol }}
+        </button>
+      </mat-card-content>
+    </mat-card>
+  } @else {
+    <mat-card class="prices">
+      <mat-card-header>
+        <mat-card-title><h2 class="card-title">Price over time</h2></mat-card-title>
+      </mat-card-header>
+      <mat-card-content>
+        @if (prices.error()) {
+          <p class="state-error-inline" role="alert">{{ prices.error() }}</p>
+        } @else if (prices.value(); as p) {
+          @if (p.latest; as now) {
+            <div class="latest">
+              <span class="figure">{{ priceOf(now.price) }}</span>
+              <span [class]="toneClass(now.changePct)">{{ pct(now.changePct) }}</span>
+              <span class="muted">{{
+                since({
+                  changePct: now.changePct,
+                  closeDate: now.closeDate,
+                  crypto: p.crypto,
+                  previousCloseAt: now.previousCloseAt,
+                }) ?? (now.changePct === null ? '' : 'since the close before')
+              }}</span>
+            </div>
+            <p class="muted small">
+              As of {{ quoted(now.asOf, now.closeDate, now.source)
+              }}{{ now.closeDate ? '' : ', ' + age(now.asOf) }}. {{ now.behind }}
+            </p>
+          } @else if (!p.cash) {
+            <p class="muted">{{ p.noQuote ?? 'No quote yet. Refresh prices to ask for one.' }}</p>
+          }
+
+          @if (p.points.length) {
+            <div class="ranges" role="group" aria-label="How far back">
+              @for (r of p.ranges; track r.key) {
+                <button
+                  type="button"
+                  class="range"
+                  [class.on]="picked() === r.key"
+                  [attr.aria-pressed]="picked() === r.key"
+                  (click)="picked.set(r.key)"
+                >
+                  <span>{{ r.label }}</span>
+                  <span class="move" [class]="toneClass(r.changePct)"
+                    >{{ pct(r.changePct) }}{{ r.whole || r.changePct === null ? '' : '*' }}</span
+                  >
+                </button>
+              }
+            </div>
+            @if (range(); as r) {
+              @if (r.from && r.to && drawn().length) {
+                <app-symbol-chart
+                  [symbol]="p.symbol"
+                  [points]="drawn()"
+                  [latest]="p.latest"
+                  [trades]="myTrades()"
+                  [stretch]="r.label"
+                />
+                <p class="small">
+                  @if (r.changePct === null) {
+                    One closing price is kept here, so there is no change to work out.
+                  } @else {
+                    <strong>{{ pct(r.changePct) }}</strong> from the close of
+                    {{ shortDate(r.from.date) }} ({{ priceOf(r.from.close) }}) to the close of
+                    {{ shortDate(r.to.date) }} ({{ priceOf(r.to.close) }}).
+                  }
+                  @if (!r.whole && r.changePct !== null) {
+                    <span class="muted"
+                      >* The closes kept do not reach back the whole {{ r.label }}, so it is
+                      measured from the first one there is.</span
+                    >
+                  }
+                </p>
+              } @else {
+                <p class="muted">
+                  No closing prices are kept from the last {{ r.label }}. Pick a longer stretch.
+                </p>
+              }
+            }
+            @if (p.high && p.low) {
+              <dl class="stats">
+                <div>
+                  <dt>52-week high</dt>
+                  <dd>
+                    {{ priceOf(p.high.close) }}
+                    <span class="muted small">{{ shortDate(p.high.date) }}</span>
+                  </dd>
+                </div>
+                <div>
+                  <dt>52-week low</dt>
+                  <dd>
+                    {{ priceOf(p.low.close) }}
+                    <span class="muted small">{{ shortDate(p.low.date) }}</span>
+                  </dd>
+                </div>
+              </dl>
+              <p class="muted small">
+                By closing price.
+                @if (!p.yearIsWhole) {
+                  The closes kept do not reach a full year back, so the year may have had others.
+                }
+              </p>
+            }
+          }
+          <p class="muted small history">
+            {{ p.history }}
+            @if (askFailed(); as failed) {
+              {{ failed }}
+            }
+            @for (note of p.notes; track note) {
+              {{ note }}
+            }
+            @if (p.sources.length) {
+              Closes from
+              @for (s of p.sources; track s; let last = $last) {
+                {{ sourceName(s) }}{{ last ? '.' : ' and' }}
+              }
+            }
+          </p>
+        } @else {
+          <p class="muted">Loading prices.</p>
+        }
+      </mat-card-content>
+    </mat-card>
+
+    <mat-card class="owned">
+      <mat-card-header>
+        <mat-card-title><h2 class="card-title">What you own of it</h2></mat-card-title>
+        <mat-card-subtitle
+          >The value your positions file gave is the one balances use. The one at the latest quote
+          is a moment.</mat-card-subtitle
+        >
+      </mat-card-header>
+      <mat-card-content>
+        @if (owned.error()) {
+          <p class="state-error-inline" role="alert">{{ owned.error() }}</p>
+        } @else if (owned.value(); as o) {
+          @if (!o.positions.length) {
+            <p class="muted">
+              {{ myTrades().length ? 'None now. It was held before.' : 'You do not own any.' }}
+            </p>
+          }
+          @for (p of o.positions; track p.accountId) {
+            <div class="position">
+              <div class="line">
+                <a class="name-link" [routerLink]="['/accounts', p.accountId]">{{
+                  p.accountName
+                }}</a>
+                <span class="amount">{{ money(p.snapshotValue) }}</span>
+              </div>
+              <div class="line muted small">
+                <span
+                  >{{ p.quantity === null ? 'Shares not stated' : counted(p.quantity, 'share') }},
+                  as of {{ shortDate(p.snapshotAsOf) }}</span
+                >
+                <span class="amount">
+                  @if (p.liveValue !== null && p.quoteAsOf) {
+                    {{ money(p.liveValue) }} at the latest quote
+                  } @else {
+                    no value at a quote
+                  }
+                </span>
+              </div>
+              <p class="muted small">{{ paidWords(p) }}</p>
+            </div>
+          }
+          @if (o.total && o.positions.length > 1) {
+            <div class="line total">
+              <span
+                >All together{{
+                  o.total.quantity === null ? '' : ', ' + counted(o.total.quantity, 'share')
+                }}</span
+              >
+              <span class="amount">{{ money(o.total.snapshotValue) }}</span>
+            </div>
+            @if (o.total.liveValue !== null) {
+              <div class="line muted small">
+                <span></span>
+                <span class="amount">{{ money(o.total.liveValue) }} at the latest quote</span>
+              </div>
+            }
+          }
+          @if (o.positions.length && prices.value()?.latest; as now) {
+            <p class="muted small">
+              The latest quote is {{ priceOf(now.price) }}, as of
+              {{ quoted(now.asOf, now.closeDate, now.source) }}.
+            </p>
+          }
+          @if (o.heldForOthers.length) {
+            <h3>Held for others</h3>
+            <p class="muted small">Not yours, and not in the figures above.</p>
+            @for (p of o.heldForOthers; track p.accountId) {
+              <div class="line">
+                <span
+                  >{{ p.accountName }}
+                  <span class="muted small"
+                    >{{ p.quantity === null ? '' : counted(p.quantity, 'share') + ', ' }}as of
+                    {{ shortDate(p.snapshotAsOf) }}</span
+                  ></span
+                >
+                <span class="amount">{{ money(p.snapshotValue) }}</span>
+              </div>
+            }
+          }
+          @if (o.trades.length) {
+            <h3>Bought, sold and moved</h3>
+            <ul class="plain">
+              @for (t of shownTrades(); track $index) {
+                <li class="line">
+                  <span
+                    >{{ tradeWords(t) }}{{ t.price === null ? '' : ' at ' + priceOf(t.price) }}
+                    <span class="muted small"
+                      >{{ shortDate(t.date) }}, {{ t.accountName
+                      }}{{ t.heldForOthers ? ', held for others' : '' }}</span
+                    ></span
+                  >
+                  <span class="amount">{{
+                    t.kind === 'buy' || t.kind === 'sell' ? money(t.cash) : 'no cash'
+                  }}</span>
+                </li>
+              }
+            </ul>
+            @if (!allTrades() && o.trades.length > shownTrades().length) {
+              <button mat-button type="button" (click)="allTrades.set(true)">
+                Show all {{ o.trades.length }}
+              </button>
+            }
+            <p class="muted small">
+              From the imported histories, with shares and prices as they were that day.
+            </p>
+          }
+          @if (o.unreadable) {
+            <p class="muted small">
+              {{ counted(o.unreadable, 'row') }} of the histories about it could not be read, and
+              {{ o.unreadable === 1 ? 'is' : 'are' }} not here.
+            </p>
+          }
+        } @else {
+          <p class="muted">Loading what you own of it.</p>
+        }
+      </mat-card-content>
+    </mat-card>
+
+    <mat-card class="alerts">
+      <mat-card-header>
+        <mat-card-title><h2 class="card-title">Price alerts</h2></mat-card-title>
+        <mat-card-subtitle
+          >An alert fires once, then waits until the condition is false before it can fire
+          again.</mat-card-subtitle
+        >
+      </mat-card-header>
+      <mat-card-content>
+        <form
+          #alertF="ngForm"
+          [formGroup]="alertForm"
+          (ngSubmit)="addAlert(alertF)"
+          class="alert-form"
+        >
+          <mat-form-field appearance="outline" subscriptSizing="dynamic">
+            <mat-label>When it</mat-label>
+            <mat-select formControlName="rule">
+              @for (rule of rules; track rule.value) {
+                <mat-option [value]="rule.value">{{ rule.label }}</mat-option>
+              }
+            </mat-select>
+          </mat-form-field>
+          <mat-form-field appearance="outline" subscriptSizing="dynamic">
+            <mat-label>{{
+              alertForm.controls.rule.value === 'pct_move' ? 'Percent' : 'Price'
+            }}</mat-label>
+            <input matInput formControlName="threshold" inputmode="decimal" placeholder="0.00" />
+          </mat-form-field>
+          <mat-form-field appearance="outline" subscriptSizing="dynamic" class="note">
+            <mat-label>Note</mat-label>
+            <input matInput formControlName="note" />
+          </mat-form-field>
+          <button mat-stroked-button type="submit" [disabled]="alertForm.invalid || saving()">
+            Set alert
+          </button>
+        </form>
+        @if (alerts.error()) {
+          <p class="state-error-inline" role="alert">{{ alerts.error() }}</p>
+        } @else if (alerts.value()) {
+          @for (a of mine(); track a.id) {
+            <div class="line alert">
+              <span
+                >{{ describe(a) }}
+                <span class="muted small"
+                  >{{ a.note ? a.note + ' · ' : '' }}{{ alertState(a) }} ·
+                  {{
+                    a.lastFiredAt ? 'last fired ' + shortMoment(a.lastFiredAt) : 'never fired'
+                  }}</span
+                ></span
+              >
+              <span class="does">
+                <mat-slide-toggle
+                  [checked]="a.active"
+                  (change)="toggleAlert(a, $event.checked)"
+                  [aria-label]="(a.active ? 'Pause: ' : 'Resume: ') + describe(a)"
+                  [matTooltip]="
+                    a.active ? 'On. Switch off to pause it.' : 'Paused. Switch on to watch again.'
+                  "
+                ></mat-slide-toggle>
+                <button
+                  mat-icon-button
+                  type="button"
+                  (click)="deleteAlert(a)"
+                  [attr.aria-label]="'Remove: ' + describe(a)"
+                  matTooltip="Remove this alert"
+                >
+                  <mat-icon aria-hidden="true" fontSet="material-symbols-outlined">delete</mat-icon>
+                </button>
+              </span>
+            </div>
+          } @empty {
+            <p class="muted">No alerts on it yet.</p>
+          }
+        } @else {
+          <p class="muted">Loading its alerts.</p>
+        }
+      </mat-card-content>
+    </mat-card>
+
+    <mat-card class="tested">
+      <mat-card-header>
+        <mat-card-title><h2 class="card-title">What has been tested on it</h2></mat-card-title>
+        <mat-card-subtitle
+          >Each rule beside buying and holding over the same days.</mat-card-subtitle
+        >
+      </mat-card-header>
+      <mat-card-content>
+        @if (tested.error()) {
+          <p class="state-error-inline" role="alert">{{ tested.error() }}</p>
+        } @else if (tested.isEmpty()) {
+          <p class="muted">
+            Nothing yet.
+            @if (!prices.value()?.crypto) {
+              A rule can be tried on <a routerLink="/strategies">Strategies</a>.
+            } @else {
+              Rules can be tried on shares and funds only.
+            }
+          </p>
+        } @else if (tested.value(); as tests) {
+          <ul class="plain">
+            @for (t of tests; track t.runId) {
+              <li class="line">
+                <span
+                  ><a routerLink="/strategies" [queryParams]="{ run: t.runId }">{{
+                    ruleWords(t)
+                  }}</a>
+                  <span class="muted small"
+                    >{{ shortDate(t.start) }} to {{ shortDate(t.end) }},
+                    {{ counted(t.trades, 'trade') }}, {{ t.provider }} bars</span
+                  ></span
+                >
+                <span class="amount returns">
+                  <span>{{ pct(t.returnPct) }} the rule</span>
+                  <span>{{ pct(t.holdReturnPct) }} holding</span>
+                </span>
+              </li>
+            }
+          </ul>
+        } @else {
+          <p class="muted">Loading what was tested.</p>
+        }
+      </mat-card-content>
+    </mat-card>
+
+    <mat-card class="about">
+      <mat-card-header>
+        <mat-card-title><h2 class="card-title">About it</h2></mat-card-title>
+      </mat-card-header>
+      <mat-card-content>
+        @if (about.error()) {
+          <p class="state-error-inline" role="alert">{{ about.error() }}</p>
+        } @else if (about.value(); as told) {
+          @if (told.says) {
+            <p class="muted">{{ told.says }}</p>
+          }
+          @if (told.outcome === 'found' && told.answer; as a) {
+            <dl class="facts">
+              @if (a.name) {
+                <dt>Name</dt>
+                <dd>{{ a.name }}</dd>
+              }
+              @if (a.exchange) {
+                <dt>Listed on</dt>
+                <dd>{{ a.exchange }}</dd>
+              }
+              @if (classWords(a); as kind) {
+                <dt>Kind</dt>
+                <dd>{{ kind }}</dd>
+              }
+              @if (a.status) {
+                <dt>Status</dt>
+                <dd>{{ a.status }}</dd>
+              }
+              @if (a.tradable !== null) {
+                <dt>Can be traded at Alpaca</dt>
+                <dd>{{ a.tradable ? 'yes' : 'no' }}</dd>
+              }
+              @if (a.fractionable !== null) {
+                <dt>Part of a share</dt>
+                <dd>{{ a.fractionable ? 'can be bought' : 'cannot be bought' }}</dd>
+              }
+              @if (a.pricedFrom) {
+                <dt>Priced since</dt>
+                <dd>{{ shortDate(a.pricedFrom) }}</dd>
+              }
+            </dl>
+            @if (a.description) {
+              <p>{{ a.description }}</p>
+            }
+            <p class="muted small">
+              From {{ sourceName(a.source ?? '') }}, {{ shortMoment(told.answeredAt) }}.
+            </p>
+          }
+          @if (told.notProvided) {
+            <p class="muted small limit">{{ told.notProvided }}</p>
+          }
+        } @else {
+          <p class="muted">Loading its details.</p>
+        }
+      </mat-card-content>
+    </mat-card>
+
+    <mat-card class="actions">
+      <mat-card-header>
+        <mat-card-title><h2 class="card-title">Dividends and splits</h2></mat-card-title>
+      </mat-card-header>
+      <mat-card-content>
+        @if (actions.error()) {
+          <p class="state-error-inline" role="alert">{{ actions.error() }}</p>
+        } @else if (actions.value(); as told) {
+          @if (told.says) {
+            <p class="muted">{{ told.says }}</p>
+          }
+          @if (told.answer; as a) {
+            @if (told.outcome === 'nothing_in_range') {
+              <p class="muted">None since {{ shortDate(a.since) }}.</p>
+            }
+            <ul class="plain">
+              @for (s of a.splits; track s.exDate) {
+                <li class="line">
+                  <span
+                    >Split {{ s.newShares }} for {{ s.oldShares }}
+                    <span class="muted small">{{ shortDate(s.exDate) }}</span></span
+                  >
+                </li>
+              }
+              @for (d of shownDividends(); track $index) {
+                <li class="line">
+                  <span
+                    >{{ d.special ? 'Special dividend' : 'Dividend' }}
+                    <span class="muted small"
+                      >{{ shortDate(d.exDate)
+                      }}{{ d.payableDate ? ', paid ' + shortDate(d.payableDate) : '' }}</span
+                    ></span
+                  >
+                  <span class="amount">{{ '$' + d.amount }} a share</span>
+                </li>
+              }
+            </ul>
+            @if (!allDividends() && a.dividends.length > shownDividends().length) {
+              <button mat-button type="button" (click)="allDividends.set(true)">
+                Show all {{ counted(a.dividends.length, 'dividend') }}
+              </button>
+            }
+            @if (told.outcome === 'found' || told.outcome === 'nothing_in_range') {
+              <p class="muted small">
+                Since {{ shortDate(a.since) }}, by the day a buyer stops getting it. From
+                {{ sourceName(a.source ?? '') }}, {{ shortMoment(told.answeredAt) }}.
+              </p>
+            }
+          }
+        } @else {
+          <p class="muted">Loading its dividends and splits.</p>
+        }
+      </mat-card-content>
+    </mat-card>
+
+    <mat-card class="news">
+      <mat-card-header>
+        <mat-card-title><h2 class="card-title">News</h2></mat-card-title>
+        <mat-card-subtitle>Headlines only. Each opens at the site that wrote it.</mat-card-subtitle>
+      </mat-card-header>
+      <mat-card-content>
+        @if (news.error()) {
+          <p class="state-error-inline" role="alert">{{ news.error() }}</p>
+        } @else if (news.value(); as told) {
+          @if (told.says) {
+            <p class="muted">{{ told.says }}</p>
+          }
+          @if (told.answer; as a) {
+            @if (told.outcome === 'nothing_in_range') {
+              <p class="muted">No headlines since {{ shortDate(a.since) }}.</p>
+            }
+            <ul class="plain">
+              @for (h of a.articles; track $index) {
+                <li class="line">
+                  <span>
+                    @if (h.url) {
+                      <a [href]="h.url" target="_blank" rel="noopener noreferrer">{{
+                        h.headline
+                      }}</a>
+                    } @else {
+                      {{ h.headline }}
+                    }
+                    <span class="muted small"
+                      >{{ h.source ? h.source + ', ' : '' }}{{ shortMoment(h.at) }}</span
+                    >
+                  </span>
+                </li>
+              }
+            </ul>
+            @if (told.outcome === 'found' || told.outcome === 'nothing_in_range') {
+              <p class="muted small">
+                From {{ sourceName(a.source ?? '') }}, {{ shortMoment(told.answeredAt) }}.
+              </p>
+            }
+          }
+        } @else {
+          <p class="muted">Loading its news.</p>
+        }
+      </mat-card-content>
+    </mat-card>
+  }
+</div>

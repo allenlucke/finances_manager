@@ -1,0 +1,125 @@
+<figure class="chart">
+  <div class="frame" #frame>
+    <svg
+      [attr.width]="width()"
+      [attr.height]="height"
+      [attr.viewBox]="'0 0 ' + width() + ' ' + height"
+      role="img"
+      tabindex="0"
+      [attr.aria-label]="
+        symbol() +
+        ' daily closing prices, ' +
+        stretch() +
+        ': ' +
+        priceOf(points()[0].close) +
+        ' on ' +
+        shortDate(points()[0].date) +
+        ' to ' +
+        priceOf(points().at(-1)!.close) +
+        ' on ' +
+        shortDate(points().at(-1)!.date) +
+        '. Left and right arrows read each day.'
+      "
+      (pointermove)="point($event)"
+      (pointerdown)="point($event)"
+      (pointerleave)="at.set(null)"
+      (blur)="at.set(null)"
+      (keydown)="key($event)"
+    >
+      @for (g of gridLines(); track g.label) {
+        <line class="grid" [attr.x1]="left()" [attr.x2]="right()" [attr.y1]="g.y" [attr.y2]="g.y" />
+        <text class="tick" [attr.x]="left() - 8" [attr.y]="g.y + 4" text-anchor="end">
+          {{ g.label }}
+        </text>
+      }
+      @for (d of dates(); track $index) {
+        <text class="tick" [attr.x]="d.x" [attr.y]="height - 6" [attr.text-anchor]="d.anchor">
+          {{ d.label }}
+        </text>
+      }
+      @if (shown(); as day) {
+        <line class="cross" [attr.x1]="day.x" [attr.x2]="day.x" y1="8" [attr.y2]="baseline" />
+      }
+      @if (points().length > 1) {
+        <path class="line" [attr.d]="line()" />
+      } @else {
+        <circle class="dot" r="4" [attr.cx]="placed()[0].x" [attr.cy]="placed()[0].y" />
+      }
+      @for (m of marks(); track $index) {
+        <path
+          class="mark"
+          [class.sell]="m.kind === 'sell'"
+          [attr.transform]="'translate(' + m.x + ' ' + m.y + ')'"
+          [attr.d]="m.kind === 'buy' ? 'M0 -7L6 4H-6Z' : 'M0 7L6 -4H-6Z'"
+        />
+      }
+      @if (ring(); as r) {
+        <circle class="ring" r="5" [attr.cx]="r.x" [attr.cy]="r.y" />
+      }
+      @if (shown(); as day) {
+        <circle class="dot" r="4" [attr.cx]="day.x" [attr.cy]="day.y" />
+      }
+    </svg>
+    @if (shown(); as day) {
+      <div class="tip" [class.before]="day.side === 'before'" [style.left.px]="day.x" role="status">
+        <strong>{{ priceOf(day.close) }}</strong>
+        <span>{{ shortDate(day.date) }}</span>
+        @for (t of day.trades; track $index) {
+          <span>{{ t }}</span>
+        }
+      </div>
+    }
+  </div>
+  <figcaption class="legend">
+    <span
+      ><svg class="key" viewBox="0 0 16 12" aria-hidden="true">
+        <path class="line" d="M1 6H15" /></svg
+      >Close each day</span
+    >
+    @if (bought()) {
+      <span
+        ><svg class="key" viewBox="0 0 16 14" aria-hidden="true">
+          <path class="mark" transform="translate(8 8)" d="M0 -7L6 4H-6Z" /></svg
+        >Bought</span
+      >
+    }
+    @if (sold()) {
+      <span
+        ><svg class="key" viewBox="0 0 16 14" aria-hidden="true">
+          <path class="mark sell" transform="translate(8 6)" d="M0 7L6 -4H-6Z" /></svg
+        >Sold</span
+      >
+    }
+    @if (moment(); as m) {
+      <span class="moment"
+        ><svg class="key" viewBox="0 0 16 14" aria-hidden="true">
+          <circle class="ring" cx="8" cy="7" r="5" /></svg
+        >Latest quote, {{ priceOf(m.price) }}, as of
+        {{ quoted(m.asOf, m.closeDate, m.source) }}</span
+      >
+    }
+  </figcaption>
+</figure>
+<details class="figures" (toggle)="tableOpen.set($any($event.target).open)">
+  <summary class="muted">Show the figures ({{ counted(points().length, 'day') }})</summary>
+  @if (tableOpen()) {
+    <div class="rows">
+      <table>
+        <thead>
+          <tr>
+            <th scope="col">Day</th>
+            <th scope="col" class="amount">Close</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (p of newestFirst(); track p.date) {
+            <tr>
+              <td>{{ shortDate(p.date) }}</td>
+              <td class="amount">{{ priceOf(p.close) }}</td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  }
+</details>

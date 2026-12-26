@@ -103,14 +103,16 @@ public class PriceLookupService {
 
     /**
      * Requests the second source has left this hour, over everything that asks it: these quotes and
-     * the past closes ({@code close_backfill}). Every person on this install spends the same token,
+     * the past closes ({@code close_backfill}) and what a fund is ({@code symbol_profile}). Every person on this install spends the same token,
      * so the count is not per person.
      */
     int leftThisHour(Instant now) {
+        OffsetDateTime since = at(now.minus(Duration.ofHours(1)));
         Integer spent = jdbc.queryForObject("""
             SELECT (SELECT count(*) FROM price_lookup WHERE second_asked_at > ?)
                  + (SELECT count(*) FROM close_backfill WHERE second_asked_at > ?)
-            """, Integer.class, at(now.minus(Duration.ofHours(1))), at(now.minus(Duration.ofHours(1))));
+                 + (SELECT count(*) FROM symbol_profile WHERE second_asked_at > ?)
+            """, Integer.class, since, since, since);
         return PER_HOUR - (spent == null ? 0 : spent);
     }
 

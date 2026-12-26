@@ -418,6 +418,18 @@ def test_holdings_at_market_and_alert_events_read_the_market_endpoints(api):
     assert dict(api.last.url.params) == {"size": "10"}
 
 
+def test_symbol_detail_sends_a_pair_as_a_parameter_and_only_reads(api):
+    import asyncio
+
+    server.symbol_detail("BTC/USD")
+    assert api.last.method == "GET"
+    assert api.last.url.path == "/api/v1/market/symbols/detail"
+    assert dict(api.last.url.params) == {"symbol": "BTC/USD"}
+
+    tool = next(t for t in asyncio.run(server.mcp.list_tools()) if t.name == "symbol_detail")
+    assert tool.annotations == server.READS
+
+
 def test_a_proposed_order_is_recorded_as_the_assistants_and_sends_strings(api):
     import json
 

@@ -17,6 +17,7 @@ import { MatSlideToggleModule } from '@angular/material/slide-toggle';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { MatTableModule } from '@angular/material/table';
 import { MatTooltipModule } from '@angular/material/tooltip';
+import { ActivatedRoute, RouterLink } from '@angular/router';
 import { ApiClient } from '../../core/api';
 import { counted } from '../../core/words';
 import { LoadState, RELOAD } from '../../core/load-state';
@@ -48,6 +49,7 @@ type Detail = { status?: number; error?: { detail?: string | null } | null };
 @Component({
   selector: 'app-strategies',
   imports: [
+    RouterLink,
     ReactiveFormsModule,
     MatCardModule,
     MatTableModule,
@@ -221,6 +223,9 @@ export class StrategiesComponent {
 
   constructor() {
     this.reload();
+    // A symbol's page links to one result: /strategies?run=12.
+    const run = Number(inject(ActivatedRoute).snapshot.queryParamMap.get('run'));
+    if (run) this.show({ id: run });
     this.form.controls.kind.valueChanges.subscribe((kind) => this.chooseKind(kind));
     // The question opens above a list that can be long, so it is brought to the person.
     effect(() => this.removePanel()?.nativeElement.focus());

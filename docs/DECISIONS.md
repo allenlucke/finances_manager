@@ -389,6 +389,27 @@ the figure from the positions file.
 *Daily closes for a range* (`GET /market/closes` in the AI service) are there for a later release to
 price past holdings with. (Used since the same day: see the addendum to D-21.)
 
+**Addendum: a page for one symbol, and what a free plan says about it (2026-12-25).** Every symbol
+leads to `/markets/{symbol}`: its price over time, what is owned of it, its alerts, what was tested on
+it, its details, its dividends and splits, and headlines. Each part has a request and a failure of its
+own.
+
+*The page never fetches a price history.* It draws the closes already kept, and leaves a note
+(`close_request`, V33) that ten years are wanted. The price refreshes fill it in under the same hourly
+allowance as everything else, after what an account's own history needs.
+
+*What the free plan gives was read in Alpaca's documentation, not tried.* Details (`/v2/assets`),
+corporate actions and news each have an address, and no page says which plan covers the last two. So a
+403 is an answer of its own, `not_in_plan`, and is worded as the plan's limit. There is no address for
+fundamentals, earnings or ratings, and the page says so in a sentence instead of leaving a gap. Funds
+come from Tiingo: a name, a description, and the dividends in its price rows.
+
+*Answers are kept* (`symbol_profile`): details for 30 days, the rest for less. A failure keeps the
+earlier answer, with its date and the reason, and is tried again in an hour.
+
+*Closes are drawn in today's shares,* divided by every split since, or a 10 for 1 split reads as a loss
+of nine tenths. Trades are listed with the shares and prices of their day.
+
 ### D-19 — Strategies and backtests: a backtest is a claim, and a strategy proposes
 *Decided 2026-09-26 with Allen ("go to town on all your ideas"), building on D-18.*
 
