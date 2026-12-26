@@ -60,7 +60,7 @@ test.describe('Backtests and studies', () => {
 
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto('/strategies');
-    await expect(page.locator('td[data-label="Beat holding"]')).toHaveText(/^\s*\d of 2\s*$/);
+    await expect(page.locator('td[data-label="Did it beat holding?"]')).toHaveText(/^\s*On \d of 2\s*$/);
     await page.getByRole('button', { name: /^Show the results of Buy the dip/ }).click();
     await expect(page.getByText('2 symbols together')).toBeVisible();
     const trash = page.getByRole('button', { name: /^Remove the study of/ });

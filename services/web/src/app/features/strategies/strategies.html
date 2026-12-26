@@ -49,7 +49,7 @@
             <tr>
               <th scope="col">Rule</th>
               <th scope="col">Tested on</th>
-              <th scope="col" class="amount">Beat holding</th>
+              <th scope="col" class="amount">Did it beat holding?</th>
               <th scope="col" class="amount">Rule returned</th>
               <th scope="col" class="amount">Holding returned</th>
               <th scope="col"><span class="visually-hidden">Results</span></th>
@@ -81,9 +81,9 @@
                     {{ whatOf(row) }}
                   }
                 </td>
-                <td class="amount beat" data-label="Beat holding">
+                <td class="amount beat" data-label="Did it beat holding?">
                   @if (row.symbols > 1) {
-                    {{ row.beatHold }} of {{ row.symbols }}
+                    On {{ row.beatHold }} of {{ row.symbols }}
                   } @else {
                     {{ row.beatHold ? 'yes' : 'no' }}
                   }
