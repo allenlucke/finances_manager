@@ -16,8 +16,8 @@
           <p class="state-error-inline" role="alert">{{ targets.error() }}</p>
         } @else if (targets.value() && activeTargets().length === 0) {
           <p class="muted">
-            No targets set. Spending is still tracked without them. To set several at once, use
-            "Start from what you actually spent" above.
+            No targets set. Spending is still tracked without them. To set one, click Set beside a
+            category. To set several at once, use "Start from what you actually spent" above.
           </p>
         } @else if (targets.value()) {
           <div class="table-scroll">
@@ -57,7 +57,15 @@
               </ng-container>
               <ng-container matColumnDef="to">
                 <th mat-header-cell *matHeaderCellDef>Until</th>
-                <td mat-cell *matCellDef="let row" class="muted cell-wide">ongoing</td>
+                <td
+                  mat-cell
+                  *matCellDef="let row"
+                  class="muted nowrap"
+                  data-label="Until"
+                  [class.cell-wide]="row.effectiveTo === null"
+                >
+                  {{ row.effectiveTo === null ? 'ongoing' : shortDate(row.effectiveTo) }}
+                </td>
               </ng-container>
             </table>
           </div>
@@ -121,69 +129,6 @@
     <div class="forms">
       <mat-card>
         <mat-card-header>
-          <mat-card-title><h2 class="card-title">Set a target</h2></mat-card-title>
-        </mat-card-header>
-        <mat-card-content>
-          @if (entities.error()) {
-            <p class="state-error-inline" role="alert">
-              {{ entities.error() }}
-            </p>
-          }
-          @if (categories.isEmpty()) {
-            <p class="muted">A target belongs to a category, so add a category first.</p>
-          }
-          <form #targetF="ngForm" [formGroup]="targetForm" (ngSubmit)="setTarget(targetF)">
-            <mat-form-field appearance="outline">
-              <mat-label>Category</mat-label>
-              <mat-select formControlName="categoryId">
-                @for (category of categories.value() ?? []; track category.id) {
-                  <mat-option [value]="category.id">{{ category.name }}</mat-option>
-                }
-              </mat-select>
-            </mat-form-field>
-            <mat-form-field appearance="outline">
-              <mat-label>Books</mat-label>
-              <mat-select formControlName="ledgerEntityId">
-                @for (entity of entities.value() ?? []; track entity.id) {
-                  <mat-option [value]="entity.id">{{ booksLabel(entity) }}</mat-option>
-                }
-              </mat-select>
-            </mat-form-field>
-            <mat-form-field appearance="outline">
-              <mat-label>Amount</mat-label>
-              <input matInput formControlName="amount" inputmode="decimal" placeholder="0.00" />
-              <span matTextPrefix>$&nbsp;</span>
-            </mat-form-field>
-            <mat-form-field appearance="outline">
-              <mat-label>Per</mat-label>
-              <mat-select formControlName="cadence">
-                @for (cadence of cadences; track cadence.value) {
-                  <mat-option [value]="cadence.value">{{ cadence.label }}</mat-option>
-                }
-              </mat-select>
-              <mat-hint>Compared to spending as a monthly figure</mat-hint>
-            </mat-form-field>
-            <mat-form-field appearance="outline">
-              <mat-label>Starting</mat-label>
-              <input matInput [matDatepicker]="fromPicker" formControlName="effectiveFrom" />
-              <mat-datepicker-toggle matIconSuffix [for]="fromPicker"></mat-datepicker-toggle>
-              <mat-datepicker #fromPicker></mat-datepicker>
-              <mat-hint>Governs the month it starts in</mat-hint>
-            </mat-form-field>
-            <button
-              mat-flat-button
-              type="submit"
-              [disabled]="targetForm.invalid || saving()"
-              matTooltip="Replacing a target keeps the old one as history"
-            >
-              Set target
-            </button>
-          </form>
-        </mat-card-content>
-      </mat-card>
-
-      <mat-card>
-        <mat-card-header>
           <mat-card-title><h2 class="card-title">Add a category</h2></mat-card-title>
         </mat-card-header>
         <mat-card-content>
@@ -206,12 +151,98 @@
           </form>
         </mat-card-content>
       </mat-card>
+
+      <mat-card>
+        <mat-card-header>
+          <mat-card-title
+            ><h2 class="card-title">A yearly target, or a later start</h2></mat-card-title
+          >
+          <mat-card-subtitle>
+            For an ordinary monthly target, click the figure beside the category
+          </mat-card-subtitle>
+        </mat-card-header>
+        <mat-card-content>
+          <button
+            mat-button
+            class="fold"
+            type="button"
+            (click)="unusual.set(!unusual())"
+            [attr.aria-expanded]="unusual()"
+            aria-controls="unusual-target"
+          >
+            <mat-icon aria-hidden="true" fontSet="material-symbols-outlined">{{
+              unusual() ? 'expand_less' : 'expand_more'
+            }}</mat-icon>
+            {{ unusual() ? 'Hide the form' : 'Show the form' }}
+          </button>
+          <div id="unusual-target" [hidden]="!unusual()">
+            @if (entities.error()) {
+              <p class="state-error-inline" role="alert">
+                {{ entities.error() }}
+              </p>
+            }
+            @if (categories.isEmpty()) {
+              <p class="muted">A target belongs to a category, so add a category first.</p>
+            }
+            <form #targetF="ngForm" [formGroup]="targetForm" (ngSubmit)="setTarget(targetF)">
+              <mat-form-field appearance="outline">
+                <mat-label>Category</mat-label>
+                <mat-select formControlName="categoryId">
+                  @for (category of categories.value() ?? []; track category.id) {
+                    <mat-option [value]="category.id">{{ category.name }}</mat-option>
+                  }
+                </mat-select>
+              </mat-form-field>
+              <mat-form-field appearance="outline">
+                <mat-label>Books</mat-label>
+                <mat-select formControlName="ledgerEntityId">
+                  @for (entity of entities.value() ?? []; track entity.id) {
+                    <mat-option [value]="entity.id">{{ booksLabel(entity) }}</mat-option>
+                  }
+                </mat-select>
+              </mat-form-field>
+              <mat-form-field appearance="outline">
+                <mat-label>Amount</mat-label>
+                <input matInput formControlName="amount" inputmode="decimal" placeholder="0.00" />
+                <span matTextPrefix>$&nbsp;</span>
+              </mat-form-field>
+              <mat-form-field appearance="outline">
+                <mat-label>Per</mat-label>
+                <mat-select formControlName="cadence">
+                  @for (cadence of cadences; track cadence.value) {
+                    <mat-option [value]="cadence.value">{{ cadence.label }}</mat-option>
+                  }
+                </mat-select>
+                <mat-hint>Compared to spending as a monthly figure</mat-hint>
+              </mat-form-field>
+              <mat-form-field appearance="outline">
+                <mat-label>Starting</mat-label>
+                <input matInput [matDatepicker]="fromPicker" formControlName="effectiveFrom" />
+                <mat-datepicker-toggle matIconSuffix [for]="fromPicker"></mat-datepicker-toggle>
+                <mat-datepicker #fromPicker></mat-datepicker>
+                <mat-hint>Governs the month it starts in</mat-hint>
+              </mat-form-field>
+              <button
+                mat-flat-button
+                type="submit"
+                [disabled]="targetForm.invalid || saving()"
+                matTooltip="Replacing a target keeps the old one as history"
+              >
+                Set target
+              </button>
+            </form>
+          </div>
+        </mat-card-content>
+      </mat-card>
     </div>
 
     <mat-card class="categories">
       <mat-card-header>
         <mat-card-title><h2 class="card-title">Categories</h2></mat-card-title>
-        <mat-card-subtitle> Most need no target; spending is tracked either way </mat-card-subtitle>
+        <mat-card-subtitle>
+          Click a figure, or Set, to change it from this month on. Most need no target; spending is
+          tracked either way
+        </mat-card-subtitle>
       </mat-card-header>
       <mat-card-content>
         @if (categories.error()) {
@@ -222,14 +253,26 @@
             goes out.
           </p>
         } @else if (categories.value()) {
+          @if (spend.error()) {
+            <p class="state-error-inline" role="alert">
+              Could not load the targets, so none are shown here. Reload the page to try again.
+            </p>
+          } @else if (entities.error()) {
+            <p class="state-error-inline" role="alert">{{ entities.error() }}</p>
+          }
           <div class="table-scroll">
-            <table mat-table [dataSource]="sortedCategories()">
+            <table mat-table class="phone-list" [dataSource]="sortedCategories()" [trackBy]="byId">
               <tr mat-header-row *matHeaderRowDef="categoryColumns"></tr>
               <tr mat-row *matRowDef="let row; columns: categoryColumns"></tr>
 
               <ng-container matColumnDef="name">
                 <th mat-header-cell *matHeaderCellDef>Category</th>
-                <td mat-cell *matCellDef="let row" [class.child]="row.parentId !== null">
+                <td
+                  mat-cell
+                  *matCellDef="let row"
+                  class="cell-main"
+                  [class.child]="row.parentId !== null"
+                >
                   {{ row.name }}
                   @if (row.parentId !== null) {
                     <!-- The indent says this to the eye and to nobody else. -->
@@ -294,11 +337,47 @@
               </ng-container>
               <ng-container matColumnDef="kind">
                 <th mat-header-cell *matHeaderCellDef>Kind</th>
-                <td mat-cell *matCellDef="let row" class="muted">{{ row.kind }}</td>
+                <td mat-cell *matCellDef="let row" class="muted cell-side">{{ row.kind }}</td>
+              </ng-container>
+              <ng-container matColumnDef="target">
+                <th mat-header-cell *matHeaderCellDef class="amount">Target / month</th>
+                <td
+                  mat-cell
+                  *matCellDef="let row"
+                  class="amount cell-left"
+                  [attr.data-label]="row.kind === 'income' ? 'Expected' : 'Target'"
+                >
+                  @if (household(); as books) {
+                    @if (spend.value() && !spend.error()) {
+                      @if (row.kind === 'income') {
+                        <span class="muted desk-only">Expected</span>
+                      }
+                      <app-target-cell
+                        [categoryId]="row.id"
+                        [ledgerEntityId]="books.id"
+                        [name]="row.name"
+                        [amount]="householdTarget(row)"
+                        [income]="row.kind === 'income'"
+                        [note]="categoryNote(row)"
+                        (saved)="
+                          targetSaved(
+                            {
+                              categoryId: row.id,
+                              ledgerEntityId: books.id,
+                              name: row.name,
+                              income: row.kind === 'income',
+                            },
+                            $event
+                          )
+                        "
+                      />
+                    }
+                  }
+                </td>
               </ng-container>
               <ng-container matColumnDef="actions">
                 <th mat-header-cell *matHeaderCellDef></th>
-                <td mat-cell *matCellDef="let row" class="nowrap">
+                <td mat-cell *matCellDef="let row" class="nowrap cell-figure">
                   <!-- "Edit", not "Rename": a label containing "name" is found by anything looking
                      for the Name field of the form above. -->
                   <app-ask-about kind="category" [id]="row.id" [what]="row.name" />
@@ -344,6 +423,11 @@
             }
           </mat-select>
         </mat-form-field>
+        @if (shownMonthIsPast()) {
+          <p class="muted past-month">
+            A finished month keeps the target it had. To change this month's, use Categories above.
+          </p>
+        }
         @if (monthSpend().length === 0) {
           <p class="muted">
             Nothing was spent under a category in {{ monthLabel(shownMonth()!) }}.
@@ -358,7 +442,12 @@
           />
         }
         <div class="table-scroll" [hidden]="monthSpend().length === 0">
-          <table mat-table class="phone-list" [dataSource]="monthSpend()">
+          <table
+            mat-table
+            class="phone-list"
+            [dataSource]="monthSpend()"
+            [trackBy]="byMonthAndBooks"
+          >
             <tr mat-header-row *matHeaderRowDef="historyColumns"></tr>
             <tr mat-row *matRowDef="let row; columns: historyColumns"></tr>
 
@@ -384,9 +473,31 @@
                 *matCellDef="let row"
                 class="amount muted cell-left"
                 data-label="Target"
-                [class.cell-none]="row.targetAmount === null"
+                [class.cell-none]="row.targetAmount === null && shownMonthIsPast()"
               >
-                {{ row.targetAmount === null ? '—' : money(row.targetAmount) }}
+                @if (shownMonthIsPast()) {
+                  {{ row.targetAmount === null ? '—' : money(row.targetAmount) }}
+                } @else {
+                  <app-target-cell
+                    [categoryId]="row.categoryId"
+                    [ledgerEntityId]="row.ledgerEntityId"
+                    [name]="row.categoryName"
+                    [amount]="row.targetAmount"
+                    [income]="false"
+                    [note]="targetNote(row.categoryId, row.ledgerEntityId)"
+                    (saved)="
+                      targetSaved(
+                        {
+                          categoryId: row.categoryId,
+                          ledgerEntityId: row.ledgerEntityId,
+                          name: row.categoryName,
+                          income: false,
+                        },
+                        $event
+                      )
+                    "
+                  />
+                }
               </td>
             </ng-container>
             <ng-container matColumnDef="remaining">
@@ -419,7 +530,12 @@
       </mat-card-header>
       <mat-card-content>
         <div class="table-scroll">
-          <table mat-table class="phone-list" [dataSource]="monthIncome()">
+          <table
+            mat-table
+            class="phone-list"
+            [dataSource]="monthIncome()"
+            [trackBy]="byMonthAndBooks"
+          >
             <tr mat-header-row *matHeaderRowDef="incomeColumns"></tr>
             <tr mat-row *matRowDef="let row; columns: incomeColumns"></tr>
 
@@ -447,9 +563,31 @@
                 *matCellDef="let row"
                 class="amount muted cell-left"
                 data-label="Expected"
-                [class.cell-none]="row.targetAmount === null"
+                [class.cell-none]="row.targetAmount === null && shownMonthIsPast()"
               >
-                {{ row.targetAmount === null ? '—' : money(row.targetAmount) }}
+                @if (shownMonthIsPast()) {
+                  {{ row.targetAmount === null ? '—' : money(row.targetAmount) }}
+                } @else {
+                  <app-target-cell
+                    [categoryId]="row.categoryId"
+                    [ledgerEntityId]="row.ledgerEntityId"
+                    [name]="row.categoryName"
+                    [amount]="row.targetAmount"
+                    [income]="true"
+                    [note]="targetNote(row.categoryId, row.ledgerEntityId)"
+                    (saved)="
+                      targetSaved(
+                        {
+                          categoryId: row.categoryId,
+                          ledgerEntityId: row.ledgerEntityId,
+                          name: row.categoryName,
+                          income: true,
+                        },
+                        $event
+                      )
+                    "
+                  />
+                }
               </td>
             </ng-container>
           </table>

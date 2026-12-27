@@ -1,0 +1,99 @@
+:host {
+  display: inline-block;
+  max-width: 100%;
+}
+
+.figure {
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+  min-height: 32px;
+  // The padding is taken back on the right, so the figure stays near the column's edge.
+  margin: 0 -8px 0 0;
+  padding: 0 8px;
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+  color: var(--mat-sys-on-surface);
+  background: none;
+  border: 0;
+  border-radius: 4px;
+  cursor: pointer;
+
+  &.none {
+    color: var(--mat-sys-primary);
+  }
+
+  &:hover {
+    background: var(--mat-sys-surface-container-high);
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--mat-sys-primary);
+  }
+
+  mat-icon {
+    width: 16px;
+    height: 16px;
+    font-size: 16px;
+    color: var(--mat-sys-on-surface-variant);
+  }
+}
+
+.editor {
+  padding: 4px 0;
+  text-align: left;
+  white-space: normal;
+}
+
+.line {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  align-items: center;
+}
+
+input {
+  box-sizing: border-box;
+  width: 92px;
+  height: 36px;
+  padding: 0 8px;
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  color: inherit;
+  background: var(--mat-sys-surface);
+  border: 1px solid var(--mat-sys-outline);
+  border-radius: 4px;
+}
+
+p {
+  max-width: 36ch;
+  margin: 6px 0 0;
+  font: var(--mat-sys-body-small);
+}
+
+@media (max-width: 700px) {
+  // A line of its own under the label: beside it, the words below the box had nowhere to wrap.
+  :host(.open) {
+    display: block;
+  }
+
+  .figure {
+    min-height: 44px;
+    margin: 0;
+  }
+
+  input {
+    height: 44px;
+    // Under 16px an iPhone zooms the page in when the box is touched.
+    font-size: 16px;
+  }
+
+  .line button {
+    min-height: 44px;
+  }
+
+  p {
+    max-width: none;
+  }
+}

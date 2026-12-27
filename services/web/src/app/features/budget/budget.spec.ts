@@ -4,6 +4,7 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { provideZonelessChangeDetection } from '@angular/core';
 import { provideNativeDateAdapter } from '@angular/material/core';
 import { MatSnackBar } from '@angular/material/snack-bar';
+import { firstOfThisMonth } from '../../core/money';
 import { BudgetComponent } from './budget';
 
 describe('BudgetComponent', () => {
@@ -372,5 +373,284 @@ describe('BudgetComponent', () => {
     fixture.detectChanges();
     expect(open).toHaveBeenCalledWith(detail, undefined, { duration: 6000 });
     expect(labelled<HTMLInputElement>('New name for Clothing')!.value).toBe('Utilities');
+  });
+
+  describe('a target typed on its own row', () => {
+    const month = firstOfThisMonth();
+    const next = '2199-01-01';
+    const element = () => fixture.nativeElement as HTMLElement;
+    const words = (e: Element | null | undefined) => e?.textContent?.replace(/\s+/g, ' ').trim();
+    const cell = (table: string, column: string, name: string) => {
+      const card = [...element().querySelectorAll('mat-card')].find(
+        (c) => words(c.querySelector('h2')) === table,
+      )!;
+      const row = [...card.querySelectorAll('tr.mat-mdc-row')].find((r) =>
+        words(r.querySelector('td'))?.startsWith(name),
+      )!;
+      return row.querySelector<HTMLElement>(`td.mat-column-${column}`)!;
+    };
+    const figure = (c: HTMLElement) => c.querySelector<HTMLButtonElement>('button.figure')!;
+    const box = (c: HTMLElement) => c.querySelector<HTMLInputElement>('input');
+    const press = (c: HTMLElement, key: string) => {
+      box(c)!.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }));
+      fixture.detectChanges();
+    };
+    const type = (c: HTMLElement, text: string) => {
+      if (!box(c)) {
+        figure(c).click();
+        fixture.detectChanges();
+      }
+      box(c)!.value = text;
+      box(c)!.dispatchEvent(new Event('input'));
+      fixture.detectChanges();
+    };
+    const spent = (
+      categoryId: number,
+      categoryName: string,
+      targetAmount: number | null,
+      more: object = {},
+    ) => ({
+      month,
+      categoryId,
+      categoryName,
+      categoryKind: 'expense',
+      ledgerEntityId: 1,
+      netAmount: 100,
+      targetAmount,
+      remaining: targetAmount === null ? null : targetAmount - 100,
+      transactionCount: 1,
+      ...more,
+    });
+    const target = (categoryId: number, amount: number, more: object = {}) => ({
+      id: categoryId * 10,
+      categoryId,
+      ledgerEntityId: 1,
+      amount,
+      cadence: 'monthly',
+      effectiveFrom: month,
+      effectiveTo: null,
+      note: null,
+      ...more,
+    });
+    const income = { categoryKind: 'income', netAmount: -3000 };
+    const answer = (targets: unknown[], spend: unknown[]) => {
+      backend
+        .expectOne('/api/v1/categories')
+        .flush([category(1, 'Clothing'), category(2, 'Fuel'), category(3, 'Pay', null, 'income')]);
+      backend.expectOne('/api/v1/targets').flush(targets);
+      backend.expectOne((r) => r.url.startsWith('/api/v1/reports/spend-vs-target')).flush(spend);
+      fixture.detectChanges();
+    };
+    const start = (
+      targets: unknown[] = [target(1, 400)],
+      spend: unknown[] = [
+        spent(1, 'Clothing', 400),
+        spent(2, 'Fuel', null),
+        spent(3, 'Pay', null, income),
+      ],
+    ) => {
+      backend.expectOne('/api/v1/entities').flush([
+        { id: 2, name: 'Example Studio', kind: 'business', active: true },
+        { id: 1, name: 'Personal', kind: 'personal', active: true },
+      ]);
+      answer(targets, spend);
+    };
+
+    it('saves on Enter, and every table shows the new figure', () => {
+      start();
+      const row = cell('Categories', 'target', 'Clothing');
+      expect(words(figure(row))).toContain('$400.00');
+      figure(row).click();
+      fixture.detectChanges();
+      expect(box(row)!.value).toBe('400.00');
+      type(row, ' 450.5 ');
+      press(row, 'Enter');
+
+      const request = backend.expectOne('/api/v1/targets/this-month');
+      expect(request.request.method).toBe('PUT');
+      expect(request.request.body).toEqual({ categoryId: 1, ledgerEntityId: 1, amount: '450.5' });
+      request.flush(target(1, 450.5));
+      answer(
+        [target(1, 450.5)],
+        [spent(1, 'Clothing', 450.5), spent(2, 'Fuel', null), spent(3, 'Pay', null, income)],
+      );
+      expect(box(row)).toBeNull();
+      expect(words(cell('Categories', 'target', 'Clothing'))).toContain('$450.50');
+      expect(words(cell('Spending by month', 'target', 'Clothing'))).toContain('$450.50');
+      expect(words(cell('Spending by month', 'remaining', 'Clothing'))).toBe('$350.50');
+      expect(words(cell('Targets in effect', 'amount', 'Clothing'))).toContain('$450.50');
+      expect(text()).not.toContain('$400.00');
+    });
+
+    it('posts nothing on Escape, on Cancel, or when the figure was not changed', () => {
+      start();
+      const row = cell('Categories', 'target', 'Clothing');
+      type(row, '999');
+      press(row, 'Escape');
+      expect(box(row)).toBeNull();
+      type(row, '999');
+      button('Cancel')?.click();
+      fixture.detectChanges();
+      expect(box(row)).toBeNull();
+      figure(row).click();
+      fixture.detectChanges();
+      expect(box(row)!.value).toBe('400.00');
+      press(row, 'Enter');
+      expect(box(row)).toBeNull();
+      expect(words(row)).toContain('$400.00');
+      // afterEach: verify() fails on any request nobody expected.
+    });
+
+    it('refuses what is not dollars and cents, beside the box, and posts nothing', () => {
+      start();
+      const row = cell('Spending by month', 'target', 'Fuel');
+      expect(words(figure(row))).toMatch(/^Set/);
+      const sentence = 'Type an amount in dollars and cents, like 250 or 1200.00.';
+      for (const wrong of ['abc', '-5', '12.345', '1,200']) {
+        type(row, wrong);
+        expect(words(row)).not.toContain(sentence);
+        press(row, 'Enter');
+        expect(words(row.querySelector('[role=alert]'))).toBe(sentence);
+      }
+    });
+
+    it('says why the server refused, keeps what was typed, and the old figure stays', () => {
+      start();
+      const row = cell('Categories', 'target', 'Clothing');
+      type(row, '500');
+      button('Save')?.click();
+      const detail = 'The change violates a data rule. Nothing was saved.';
+      backend
+        .expectOne('/api/v1/targets/this-month')
+        .flush({ detail }, { status: 409, statusText: 'Conflict' });
+      fixture.detectChanges();
+      expect(words(row.querySelector('[role=alert]'))).toBe(detail);
+      expect(box(row)!.value).toBe('500');
+      press(row, 'Enter');
+      backend
+        .expectOne('/api/v1/targets/this-month')
+        .flush(null, { status: 502, statusText: 'Bad gateway' });
+      fixture.detectChanges();
+      expect(words(row.querySelector('[role=alert]'))).toBe(
+        'Could not save the target. Nothing was changed.',
+      );
+      press(row, 'Escape');
+      expect(words(row)).toContain('$400.00');
+      expect(words(row)).not.toContain('Could not save');
+    });
+
+    it('ends a target when the box is emptied, and says one set for later still starts', () => {
+      const open = vi.spyOn(TestBed.inject(MatSnackBar), 'open');
+      start([
+        target(1, 400, { effectiveTo: next }),
+        target(1, 600, { id: 11, effectiveFrom: next }),
+      ]);
+      const row = cell('Categories', 'target', 'Clothing');
+      type(row, '');
+      expect(words(row)).toContain('Empty it and save to have no target.');
+      press(row, 'Enter');
+      const request = backend.expectOne((r) => r.url === '/api/v1/targets/this-month');
+      expect(request.request.method).toBe('DELETE');
+      expect(request.request.params.toString()).toBe('categoryId=1&ledgerEntityId=1');
+      request.flush(null);
+      answer([], [spent(1, 'Clothing', null)]);
+      expect(open).toHaveBeenCalledWith(
+        'Clothing has no target from this month on. Spending is still tracked. ' +
+          'The one set to start Jan 1, 2199 still does.',
+        undefined,
+        { duration: 6000 },
+      );
+      expect(words(figure(cell('Categories', 'target', 'Clothing')))).toMatch(/^Set/);
+    });
+
+    it("edits the household's on the category's row and the row's own books below", () => {
+      start(
+        [
+          target(1, 1200, { cadence: 'yearly', effectiveFrom: '2020-01-01' }),
+          target(1, 70, { id: 12, ledgerEntityId: 2 }),
+        ],
+        [spent(1, 'Clothing', 70, { ledgerEntityId: 2 }), spent(1, 'Clothing', 100)],
+      );
+      const row = cell('Categories', 'target', 'Clothing');
+      expect(words(row)).toContain('$100.00');
+      expect(words(row)).not.toContain('Example Studio');
+      figure(row).click();
+      fixture.detectChanges();
+      expect(words(row)).toContain(
+        'This one is for Personal. Example Studio has its own, which this does not change. ' +
+          'It was set as $1,200.00 a year. A new amount here is a month.',
+      );
+      press(row, 'Escape');
+
+      const theirs = cell('Spending by month', 'target', 'Clothing · Example Studio');
+      type(theirs, '80');
+      press(theirs, 'Enter');
+      const request = backend.expectOne('/api/v1/targets/this-month');
+      expect(request.request.body).toEqual({ categoryId: 1, ledgerEntityId: 2, amount: '80' });
+      request.flush(target(1, 80, { ledgerEntityId: 2 }));
+      answer([], []);
+    });
+
+    it('sets what is expected on an income row, in its own words', () => {
+      start();
+      const row = cell('Income by month', 'expected', 'Pay');
+      expect(figure(row).getAttribute('aria-label')).toBe('Set the expected amount for Pay');
+      type(row, '3000');
+      press(row, 'Enter');
+      const request = backend.expectOne('/api/v1/targets/this-month');
+      expect(request.request.body).toEqual({ categoryId: 3, ledgerEntityId: 1, amount: '3000' });
+      request.flush(target(3, 3000));
+      answer([target(3, 3000)], [spent(3, 'Pay', 3000, income)]);
+      expect(words(cell('Income by month', 'expected', 'Pay'))).toContain('$3,000.00');
+      expect(words(cell('Categories', 'target', 'Pay'))).toContain('$3,000.00');
+    });
+
+    it('only reads the target of a finished month, and says where to change it', () => {
+      start([target(1, 400)], [spent(1, 'Clothing', 400, { month: '2020-01-01' })]);
+      const row = cell('Spending by month', 'target', 'Clothing');
+      expect(words(row)).toBe('$400.00');
+      expect(figure(row)).toBeNull();
+      expect(text()).toContain('A finished month keeps the target it had.');
+    });
+
+    it('keeps a box open on one row while another is saved', () => {
+      start();
+      const clothing = cell('Categories', 'target', 'Clothing');
+      const fuel = cell('Categories', 'target', 'Fuel');
+      type(clothing, '10');
+      type(fuel, '55');
+      press(clothing, 'Enter');
+      backend.expectOne('/api/v1/targets/this-month').flush(target(1, 10));
+      answer([target(1, 10)], [spent(1, 'Clothing', 10), spent(2, 'Fuel', null)]);
+      expect(box(cell('Categories', 'target', 'Fuel'))!.value).toBe('55');
+    });
+
+    it('says the targets could not be loaded rather than offering to set them', () => {
+      backend
+        .expectOne('/api/v1/entities')
+        .flush([{ id: 1, name: 'Personal', kind: 'personal', active: true }]);
+      backend.expectOne('/api/v1/categories').flush([category(1, 'Clothing')]);
+      backend.expectOne('/api/v1/targets').flush([]);
+      backend
+        .expectOne((r) => r.url.startsWith('/api/v1/reports/spend-vs-target'))
+        .flush(null, { status: 500, statusText: 'Error' });
+      fixture.detectChanges();
+      expect(text()).toContain('Could not load the targets, so none are shown here.');
+      expect(figure(cell('Categories', 'target', 'Clothing'))).toBeNull();
+    });
+
+    it('folds the form for unusual targets away until it is asked for', () => {
+      start();
+      expect(text()).not.toContain('Could not load the targets');
+      const form = element().querySelector<HTMLElement>('#unusual-target')!;
+      const toggle = element().querySelector<HTMLButtonElement>('[aria-controls=unusual-target]')!;
+      expect(form.hidden).toBe(true);
+      expect(toggle.getAttribute('aria-expanded')).toBe('false');
+      expect(text()).toContain('A yearly target, or a later start');
+      toggle.click();
+      fixture.detectChanges();
+      expect(form.hidden).toBe(false);
+      expect(toggle.getAttribute('aria-expanded')).toBe('true');
+    });
   });
 });

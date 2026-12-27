@@ -43,4 +43,18 @@ public interface TargetRepository extends JpaRepository<Target, Long> {
     Optional<Target> findOpen(@Param("userId") Long userId,
                               @Param("categoryId") Long categoryId,
                               @Param("entityId") Long entityId);
+
+    /** Every target still in effect after {@code on}, or yet to start, the earliest first. */
+    @Query("""
+        select t from Target t
+        where t.userId = :userId
+          and t.category.id = :categoryId
+          and t.ledgerEntity.id = :entityId
+          and (t.effectiveTo is null or t.effectiveTo > :on)
+        order by t.effectiveFrom
+        """)
+    List<Target> findNotEndedBy(@Param("userId") Long userId,
+                                @Param("categoryId") Long categoryId,
+                                @Param("entityId") Long entityId,
+                                @Param("on") LocalDate on);
 }

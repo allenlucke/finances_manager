@@ -14,10 +14,13 @@ import llc.feelingfroggy.finances.repo.CategoryRepository;
 import llc.feelingfroggy.finances.repo.LedgerEntityRepository;
 import llc.feelingfroggy.finances.repo.TargetRepository;
 import llc.feelingfroggy.finances.service.BudgetProposalService;
+import llc.feelingfroggy.finances.service.TargetService;
 import org.springframework.http.HttpStatus;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -28,9 +31,9 @@ import org.springframework.web.server.ResponseStatusException;
 /**
  * Budgets and income forecasts, as effective-dated rows.
  *
- * <p>There is no "update a target" operation on purpose. Changing an amount closes the current row
- * and opens a new one, which keeps the history of what the budget used to be — free, and needed by
- * any honest comparison across months.
+ * <p>Changing an amount closes the current row and opens a new one, which keeps the history of what
+ * the budget used to be — free, and needed by any honest comparison across months. The one row that
+ * is replaced is one that started this month, by {@link TargetService}.
  */
 @RestController
 @RequestMapping("/api/v1/targets")
@@ -42,16 +45,19 @@ public class TargetController {
     private final CurrentUser currentUser;
     private final java.time.Clock clock;
     private final BudgetProposalService proposals;
+    private final TargetService service;
 
     public TargetController(TargetRepository targets, CategoryRepository categories,
                             LedgerEntityRepository entities, CurrentUser currentUser,
-                            java.time.Clock clock, BudgetProposalService proposals) {
+                            java.time.Clock clock, BudgetProposalService proposals,
+                            TargetService service) {
         this.targets = targets;
         this.categories = categories;
         this.entities = entities;
         this.currentUser = currentUser;
         this.clock = clock;
         this.proposals = proposals;
+        this.service = service;
     }
 
     @GetMapping
@@ -100,6 +106,25 @@ public class TargetController {
         return TargetView.of(targets.save(target));
     }
 
+    /** A monthly target from the 1st of this month, whatever is already set. See {@link TargetService}. */
+    @PutMapping("/this-month")
+    @Transactional
+    public TargetView setFromThisMonth(@Valid @RequestBody MonthlyTarget request) {
+        Long userId = currentUser.id();
+        var category = categories.findByIdAndUserId(request.categoryId(), userId)
+            .orElseThrow(() -> new ResponseStatusException(HttpStatus.BAD_REQUEST, "Unknown category"));
+        var entity = entities.findByIdAndUserId(request.ledgerEntityId(), userId)
+            .orElseThrow(() -> new ResponseStatusException(HttpStatus.BAD_REQUEST, "Unknown entity"));
+        return TargetView.of(service.setFromThisMonth(userId, category, entity, request.amount()));
+    }
+
+    /** No target from the 1st of this month on. The months before keep theirs. */
+    @DeleteMapping("/this-month")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void endFromThisMonth(@RequestParam Long categoryId, @RequestParam Long ledgerEntityId) {
+        service.endFromThisMonth(currentUser.id(), categoryId, ledgerEntityId);
+    }
+
     /** A monthly amount per category from the last full months. Reads only: nothing is saved. */
     @GetMapping("/proposal")
     public BudgetProposalService.Proposal proposal(@RequestParam(defaultValue = "3") int months,
@@ -116,6 +141,10 @@ public class TargetController {
     @Transactional
     public List<TargetView> setAll(@Valid @RequestBody SetTargets request) {
         return request.targets().stream().map(this::set).toList();
+    }
+
+    public record MonthlyTarget(@NotNull Long categoryId, @NotNull Long ledgerEntityId,
+                                @NotNull BigDecimal amount) {
     }
 
     public record SetTargets(@NotEmpty List<@Valid SetTarget> targets) {

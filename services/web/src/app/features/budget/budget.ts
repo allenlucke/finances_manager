@@ -16,10 +16,19 @@ import { ApiClient } from '../../core/api';
 import { booksLabel } from '../../core/books';
 import { counted } from '../../core/words';
 import { LoadState } from '../../core/load-state';
-import { amountClass, isoDate, money, monthLabel, shortDate } from '../../core/money';
+import {
+  amountClass,
+  firstOfThisMonth,
+  isoDate,
+  money,
+  monthLabel,
+  shortDate,
+  today,
+} from '../../core/money';
 import { Category, CategoryKind, LedgerEntity, SpendRow, Target } from '../../core/models';
 import { CategoryBar, CategoryBarsComponent } from '../../shared/category-bars';
 import { StartBudgetComponent } from './start-budget';
+import { TargetCellComponent } from './target-cell';
 import { AskAboutComponent } from '../../shared/ask-about';
 
 /**
@@ -44,6 +53,7 @@ import { AskAboutComponent } from '../../shared/ask-about';
     MatProgressBarModule,
     MatTooltipModule,
     StartBudgetComponent,
+    TargetCellComponent,
     CategoryBarsComponent,
     AskAboutComponent,
   ],
@@ -80,7 +90,9 @@ export class BudgetComponent {
   protected readonly targetColumns = ['category', 'entity', 'amount', 'from', 'to'];
   protected readonly historyColumns = ['category', 'spent', 'target', 'remaining'];
   protected readonly incomeColumns = ['category', 'received', 'expected'];
-  protected readonly categoryColumns = ['name', 'kind', 'actions'];
+  protected readonly categoryColumns = ['name', 'kind', 'target', 'actions'];
+  /** The form for a target the rows cannot say: by the year, or from another day. */
+  protected readonly unusual = signal(false);
   /** The category being edited, and what has been typed or chosen so far. */
   protected readonly editing = signal<number | null>(null);
   protected readonly categoryDraft = signal<{ name: string; parentId: number | null }>({
@@ -128,14 +140,34 @@ export class BudgetComponent {
     effectiveFrom: [new Date() as Date | null, Validators.required],
   });
 
-  /** Only the currently-open target per category; closed rows are history. */
+  /** Not ended yet. One that ends when a later one starts is still the one in effect until then. */
   protected readonly activeTargets = computed(() =>
-    (this.targets.value() ?? []).filter((target) => target.effectiveTo === null),
+    (this.targets.value() ?? []).filter((target) => !this.ended(target)),
   );
 
   protected readonly pastTargets = computed(() =>
-    (this.targets.value() ?? []).filter((target) => target.effectiveTo !== null),
+    (this.targets.value() ?? []).filter((target) => this.ended(target)),
   );
+
+  /** The household's own books: the ones a category's row sets a target for. */
+  protected readonly household = computed(() => {
+    const entities = this.entities.value() ?? [];
+    return entities.find((entity) => entity.kind === 'personal') ?? entities[0] ?? null;
+  });
+
+  /**
+   * This month's target for each category in the household's books. Read from the same rows as the
+   * tables below, already worked out by the month, so the two can never show different figures.
+   */
+  private readonly householdTargets = computed(() => {
+    const books = this.household()?.id;
+    const month = firstOfThisMonth();
+    return new Map(
+      (this.spend.value() ?? [])
+        .filter((row) => row.month === month && row.ledgerEntityId === books)
+        .map((row) => [row.categoryId, row.targetAmount]),
+    );
+  });
 
   /**
    * Expense rows only. The spend view reports income as a negative "spend" (it flips the sign so
@@ -192,9 +224,19 @@ export class BudgetComponent {
     this.recentIncome().filter((row) => row.month === this.shownMonth()),
   );
 
+  /** A target is changed from this month on, so a past month's is only read. */
+  protected readonly shownMonthIsPast = computed(
+    () => (this.shownMonth() ?? '') < firstOfThisMonth(),
+  );
+
+  // Rows are kept through a reload, so saving one figure does not close a box open on another.
+  protected readonly byId = (_: number, row: Category) => row.id;
+  protected readonly byMonthAndBooks = (_: number, row: SpendRow) =>
+    `${row.month}/${row.categoryId}/${row.ledgerEntityId}`;
+
   constructor() {
-    this.entities.run(this.api.entities(), (entities) => {
-      const personal = entities.find((entity) => entity.kind === 'personal') ?? entities[0];
+    this.entities.run(this.api.entities(), () => {
+      const personal = this.household();
       if (personal) {
         this.targetForm.patchValue({ ledgerEntityId: personal.id });
       }
@@ -217,6 +259,67 @@ export class BudgetComponent {
   protected otherBooks(id: number): string | null {
     const entity = this.entities.value()?.find((candidate) => candidate.id === id);
     return entity && entity.kind !== 'personal' ? entity.name : null;
+  }
+
+  protected householdTarget(category: Category): number | null {
+    return this.householdTargets().get(category.id) ?? null;
+  }
+
+  /** What to know before typing over a target: whose it is, and that it was not a monthly one. */
+  protected targetNote(categoryId: number, ledgerEntityId: number): string | null {
+    const live = this.activeTargets().filter((target) => target.categoryId === categoryId);
+    const mine = live
+      .filter((target) => target.ledgerEntityId === ledgerEntityId)
+      .find((target) => target.effectiveFrom <= today());
+    return mine && mine.cadence !== 'monthly'
+      ? `It was set as ${money(mine.amount)} ${this.cadenceLabel(mine.cadence)}. A new amount here is a month.`
+      : null;
+  }
+
+  /** The same, on a category's own row, which has to say which books it means when there are more. */
+  protected categoryNote(category: Category): string | null {
+    const mine = this.household();
+    if (!mine) {
+      return null;
+    }
+    const others = [
+      ...new Set(
+        this.activeTargets()
+          .filter((t) => t.categoryId === category.id && t.ledgerEntityId !== mine.id)
+          .map((t) => this.entityName(t.ledgerEntityId)),
+      ),
+    ];
+    const whose = others.length
+      ? `This one is for ${mine.name}. ${others.join(' and ')} ${others.length === 1 ? 'has its' : 'have their'} own, which this does not change.`
+      : null;
+    return [whose, this.targetNote(category.id, mine.id)].filter(Boolean).join(' ') || null;
+  }
+
+  /** After a figure is typed on a row: every table asks again, and a later target is not forgotten. */
+  protected targetSaved(
+    row: { categoryId: number; ledgerEntityId: number; name: string; income: boolean },
+    amount: string | null,
+  ): void {
+    const later = this.activeTargets()
+      .filter((t) => t.categoryId === row.categoryId && t.ledgerEntityId === row.ledgerEntityId)
+      .map((t) => t.effectiveFrom)
+      .filter((from) => from.slice(0, 7) > today().slice(0, 7))
+      .sort()[0];
+    const what = row.income ? 'expected amount' : 'target';
+    const said =
+      amount === null
+        ? `${row.name} has no ${what} from this month on. ${row.income ? 'What comes in' : 'Spending'} is still tracked.`
+        : `${row.name}: ${money(Number(amount))} a month, from this month on.`;
+    this.reload();
+    this.snackBar.open(
+      later ? `${said} The one set to start ${shortDate(later)} still does.` : said,
+      undefined,
+      { duration: later ? 6000 : 3500 },
+    );
+  }
+
+  private ended(target: Target): boolean {
+    return target.effectiveTo !== null && target.effectiveTo <= today();
   }
 
   protected cadenceLabel(cadence: string): string {

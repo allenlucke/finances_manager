@@ -273,6 +273,11 @@ either: it runs on the Mac with `make assistant`, and only `services/api` calls 
 - **A starting budget is proposed, never set.** `BudgetProposalService` averages full months only, says
   how many it had, and leaves blank what has no spending or already has a target. Nothing is a target
   until a person saves it, and then all are saved or none.
+- **A target typed on a category's row is for the whole of this month, and always takes.**
+  `TargetService` is the one place that works it out: one from an earlier month ends on the 1st and is
+  kept, one that started this month is replaced, one set for a later month still starts then. An empty
+  box ends it. A finished month's target is only read. The form and the bulk save keep their own rule,
+  which refuses an overlap by date. `SpendingByCategoryTest`, `budget.spec.ts`.
 - **A month under way is not a month.** Money over time marks the current month incomplete, draws
   it fainter, and leaves it out of every average: three weeks of December is not a cheap December.
   What was kept is income less spending, and a transfer is neither, so money moved to savings or a
