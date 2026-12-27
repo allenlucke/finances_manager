@@ -389,23 +389,96 @@ class ReportingViewsTest extends PostgresIntegrationTest {
     }
 
     @Test
-    @DisplayName("a yearly target is compared as a twelfth, not as a whole")
+    @DisplayName("a quarterly target is compared as a third, not as a whole")
     void cadenceIsNormalizedToTheMonth() {
-        // $1,200 a year against $150 this month used to report "$1,050 remaining".
+        // $300 a quarter against $150 this month used to report "$150 remaining".
         jdbc.update("""
             INSERT INTO target (user_id, category_id, ledger_entity_id, amount, cadence, effective_from)
-            VALUES (?, ?, ?, 1200.00, 'yearly', '2026-01-01')
+            VALUES (?, ?, ?, 300.00, 'quarterly', '2026-01-01')
             """, userId, groceriesId, personalId);
         txn(cardId, "2026-08-14", "150.00", "debit", "KROGER", groceriesId, "k-1");
 
         var row = jdbc.queryForMap("""
-            SELECT target_amount, target_cadence, remaining FROM v_spend_vs_target
+            SELECT target_amount, target_cadence, remaining, year_target FROM v_spend_vs_target
             WHERE category_id = ? AND month = '2026-08-01'
             """, groceriesId);
 
         assertThat((BigDecimal) row.get("target_amount")).isEqualByComparingTo("100.00");
-        assertThat(row.get("target_cadence")).isEqualTo("yearly");
+        assertThat(row.get("target_cadence")).isEqualTo("quarterly");
         assertThat((BigDecimal) row.get("remaining")).isEqualByComparingTo("-50.00");
+        assertThat(row.get("year_target")).isNull();
+    }
+
+    /** One month of a category: "spent | monthly target, left | year's target, spent, left". */
+    private String standing(long categoryId, String month) {
+        return jdbc.queryForObject("""
+            SELECT trim_scale(net_amount) || ' | ' || COALESCE(trim_scale(target_amount)::text, '-')
+                   || ', ' || COALESCE(trim_scale(remaining)::text, '-')
+                   || ' | ' || COALESCE(trim_scale(year_target)::text, '-')
+                   || ', ' || COALESCE(trim_scale(year_spent)::text, '-')
+                   || ', ' || COALESCE(trim_scale(year_remaining)::text, '-')
+            FROM v_spend_vs_target
+            WHERE user_id = ? AND category_id = ? AND ledger_entity_id = ? AND month = ?::date
+            """, String.class, userId, categoryId, personalId, month);
+    }
+
+    @Test
+    @DisplayName("a yearly target is held against the calendar year, worked out by hand")
+    void yearlyTargetIsMeasuredOverTheYear() {
+        long equipment = insert("INSERT INTO category (user_id, name, kind) VALUES (" + userId
+            + ", 'Computer equipment', 'expense') RETURNING id");
+        // $4,800 a year from March, cut to $1,000 a year from July, then $90 a month from February.
+        for (String[] target : new String[][] {
+            {"4800.00", "yearly", "2024-03-01", "2024-07-01"},
+            {"1000.00", "yearly", "2024-07-01", "2025-02-01"},
+            {"90.00", "monthly", "2025-02-01", null}}) {
+            jdbc.update("""
+                INSERT INTO target (user_id, category_id, ledger_entity_id, amount, cadence, effective_from, effective_to)
+                VALUES (?, ?, ?, ?::numeric, ?, ?::date, ?::date)
+                """, userId, equipment, personalId, target[0], target[1], target[2], target[3]);
+        }
+        // Last year's is not this year's.
+        txn(cardId, "2023-12-30", "700.00", "debit", "Monitor", equipment, "y-0");
+        txn(cardId, "2024-01-15", "60.00", "debit", "Cable", equipment, "y-1");
+        txn(cardId, "2024-03-10", "1200.00", "debit", "Laptop", equipment, "y-2");
+        txn(cardId, "2024-05-05", "150.00", "credit", "Laptop, part refunded", equipment, "y-3");
+        // $200.00 at a store, $75.00 of it equipment.
+        txn(cardId, "2024-06-08", "200.00", "debit", "Store", groceriesId, "y-4");
+        jdbc.update("""
+            INSERT INTO transaction_split (user_id, transaction_id, category_id, amount)
+            SELECT user_id, id, ?, 75.00 FROM transaction WHERE dedupe_key = 'y-4'
+            """, equipment);
+        // The business's own, on the household's card.
+        txn(cardId, "2024-06-09", "500.00", "debit", "Server", equipment, "y-5");
+        jdbc.update("UPDATE transaction SET ledger_entity_id = ? WHERE dedupe_key = 'y-5'", businessId);
+
+        // Before the target began: no target of any kind.
+        assertThat(standing(equipment, "2024-01-01")).isEqualTo("60 | -, - | -, -, -");
+        // The big month: 60 + 1,200. Nothing says over or under by the month.
+        assertThat(standing(equipment, "2024-03-01")).isEqualTo("1200 | -, - | 4800, 1260, 3540");
+        assertThat(standing(equipment, "2024-04-01")).isEqualTo("0 | -, - | 4800, 1260, 3540");
+        assertThat(standing(equipment, "2024-05-01")).isEqualTo("-150 | -, - | 4800, 1110, 3690");
+        assertThat(standing(equipment, "2024-06-01")).isEqualTo("75 | -, - | 4800, 1185, 3615");
+        // The smaller target is the whole year's from the month it starts, and 1,185 is past it.
+        assertThat(standing(equipment, "2024-07-01")).isEqualTo("0 | -, - | 1000, 1185, -185");
+        assertThat(standing(equipment, "2024-12-01")).isEqualTo("0 | -, - | 1000, 1185, -185");
+        // A new year starts from nothing.
+        assertThat(standing(equipment, "2025-01-01")).isEqualTo("0 | -, - | 1000, 0, 1000");
+        assertThat(standing(equipment, "2025-02-01")).isEqualTo("0 | 90, 90 | -, -, -");
+    }
+
+    @Test
+    @DisplayName("a yearly amount expected on an income category has nothing left of it")
+    void yearlyIncome() {
+        long pay = insert("INSERT INTO category (user_id, name, kind) VALUES (" + userId
+            + ", 'Pay', 'income') RETURNING id");
+        jdbc.update("""
+            INSERT INTO target (user_id, category_id, ledger_entity_id, amount, cadence, effective_from)
+            VALUES (?, ?, ?, 60000.00, 'yearly', '2025-01-01')
+            """, userId, pay, personalId);
+        txn(checkingId, "2025-01-31", "5000.00", "credit", "Pay", pay, "p-1");
+        txn(checkingId, "2025-02-28", "5000.00", "credit", "Pay", pay, "p-2");
+        assertThat(standing(pay, "2025-02-01")).isEqualTo("-5000 | -, - | 60000, -10000, -");
     }
 
     @Test

@@ -197,7 +197,7 @@ def review_queue(page: int = 0, size: int = 50) -> Any:
 
 @mcp.tool(annotations=READS)
 def spending(date_from: str | None = None, date_to: str | None = None) -> Any:
-    """Spending by category against its budget target, per month.
+    """Spending by category against its budget target, per month, or per year for a yearly target.
 
     Args:
         date_from: ISO date; defaults to the start of the current month on the server.
@@ -205,6 +205,12 @@ def spending(date_from: str | None = None, date_to: str | None = None) -> Any:
 
     Returns one row per category per month, with ``netAmount`` spent, the ``targetAmount`` if a
     budget is set, and what ``remaining``. Books held for someone else are left out.
+
+    A yearly target (``targetCadence`` yearly) is an allowance for the calendar year, for things
+    bought now and then. Its row has no ``targetAmount`` or ``remaining``; instead ``yearSpent`` is
+    everything since January 1 to the end of that month, against ``yearTarget``, with
+    ``yearRemaining`` left. Never call such a category over or under on one month, and never divide
+    its target by twelve to do so.
     """
     return _guard(
         lambda: client().get(
@@ -1432,7 +1438,9 @@ def set_target(
         ledger_entity_id: which set of books.
         amount: a decimal string such as "450.00". Pass a string, never a float — binary floats
             cannot represent most money amounts exactly.
-        cadence: ``weekly``, ``monthly``, ``quarterly`` or ``yearly``. Defaults to monthly.
+        cadence: ``weekly``, ``monthly``, ``quarterly`` or ``yearly``. Defaults to monthly. A yearly
+            one is held against the calendar year, which suits things bought now and then; the
+            others are held against each month.
         effective_from: ISO date this target starts applying.
         note: free text.
     """
@@ -1461,11 +1469,13 @@ def propose_budget(months: int = 3, ledger_entity_id: int | None = None) -> Any:
 
     Each entry in ``categories`` has ``amounts``, one per month of ``window``, the ``average`` and
     the ``proposed`` monthly amount. A null ``proposed`` means there is nothing to suggest: nothing
-    was spent, or refunds came to as much. ``currentTarget`` is a target already in effect. A window
-    month with ``onRecord`` false is unknown, not zero, and is in no average (``countedMonths`` says
-    how many are). ``uncategorizedOut`` is money out in those months that is in none of the amounts:
-    say so. Show the person the amounts with the months they came from, and call ``set_target`` for
-    each only after they agree to it.
+    was spent, or refunds came to as much. ``proposedYearly`` is the same money for a year. Where
+    ``proposedCadence`` is yearly, ``cadenceReason`` says why ("spent in 3 of 12 months"): suggest
+    the yearly amount with cadence yearly, so one big month is not over budget. ``currentTarget`` is
+    a target already in effect. A window month with ``onRecord`` false is unknown, not zero, and is
+    in no average (``countedMonths`` says how many are). ``uncategorizedOut`` is money out in those
+    months that is in none of the amounts: say so. Show the person the amounts with the months they
+    came from, and call ``set_target`` for each only after they agree to it.
     """
     params: dict[str, Any] = {"months": months}
     if ledger_entity_id is not None:

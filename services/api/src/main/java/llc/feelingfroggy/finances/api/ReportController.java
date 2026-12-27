@@ -70,6 +70,10 @@ public class ReportController {
      * Spend against target by month. Defaults to the last twelve months, and to the household's
      * own books: every reader lists these rows together, so spending in books held for someone
      * else would read as the household's. Ask for those books by id to see it.
+     *
+     * <p>A yearly target is not a monthly one: its row has no {@code targetAmount} or
+     * {@code remaining}, and says in the {@code year} fields how the calendar year stands at the
+     * end of that month, whatever range was asked for.
      */
     @GetMapping("/spend-vs-target")
     public List<SpendRow> spendVsTarget(@RequestParam(required = false) LocalDate from,
@@ -87,7 +91,8 @@ public class ReportController {
 
         return jdbc.query("""
             SELECT month, category_id, category_name, category_kind, ledger_entity_id,
-                   net_amount, target_amount, remaining, transaction_count
+                   net_amount, target_amount, remaining, transaction_count,
+                   target_cadence, year_target, year_spent, year_remaining
             FROM v_spend_vs_target
             WHERE user_id = ? AND month >= date_trunc('month', ?::date) AND month <= ?::date
             """ + entityClause + """
@@ -102,7 +107,11 @@ public class ReportController {
                 rs.getBigDecimal("net_amount"),
                 rs.getBigDecimal("target_amount"),
                 rs.getBigDecimal("remaining"),
-                rs.getInt("transaction_count")),
+                rs.getInt("transaction_count"),
+                rs.getString("target_cadence"),
+                rs.getBigDecimal("year_target"),
+                rs.getBigDecimal("year_spent"),
+                rs.getBigDecimal("year_remaining")),
             args.toArray());
     }
 
@@ -491,9 +500,16 @@ public class ReportController {
                               LocalDate oldestSnapshot, BigDecimal heldForOthers) {
     }
 
+    /**
+     * @param targetAmount  what the month is held against; null with no target, or a yearly one
+     * @param yearTarget    a yearly target's amount; null for any other
+     * @param yearSpent     since January 1, to the end of {@code month}; null without a yearly target
+     * @param yearRemaining below zero when the year is over; null for income
+     */
     public record SpendRow(LocalDate month, Long categoryId, String categoryName, String categoryKind,
                            Long ledgerEntityId, BigDecimal netAmount, BigDecimal targetAmount,
-                           BigDecimal remaining, int transactionCount) {
+                           BigDecimal remaining, int transactionCount, String targetCadence,
+                           BigDecimal yearTarget, BigDecimal yearSpent, BigDecimal yearRemaining) {
     }
 
     /**

@@ -336,22 +336,31 @@ public class DigestService {
     /**
      * Comes back in a new month, when the target is changed, or when it is over by a further quarter
      * of the target. One more small purchase in a month already over is the same finding.
+     *
+     * <p>A yearly target is over only when the calendar year is, never on one month, and a new month
+     * of the same year is the same finding.
      */
     private List<Found> overBudget(Long userId, LocalDate today) {
         return jdbc.query("""
-            SELECT ledger_entity_id, category_id, month, category_name, net_amount, target_amount, remaining
+            SELECT ledger_entity_id, category_id, month, category_name, year_target IS NOT NULL AS yearly,
+                   COALESCE(year_target, target_amount) AS target, -COALESCE(year_remaining, remaining) AS over
             FROM v_spend_vs_target
             WHERE user_id = ? AND month = date_trunc('month', ?::date) AND category_kind = 'expense'
-              AND remaining IS NOT NULL AND remaining < 0
-            ORDER BY remaining
+              AND COALESCE(year_remaining, remaining) < 0
+            ORDER BY over DESC
             """,
-            (rs, i) -> Found.of("budget",
-                rs.getString("category_name") + " is " + dollars(rs.getBigDecimal("remaining").negate())
-                    + " over its " + dollars(rs.getBigDecimal("target_amount")) + " target this month",
-                "/budget", Finding.sized("budget:" + rs.getLong("ledger_entity_id") + ":" + rs.getLong("category_id"),
-                    "medium", rs.getBigDecimal("remaining").negate(),
-                    rs.getBigDecimal("target_amount").multiply(new BigDecimal("0.25")),
-                    rs.getObject("month", LocalDate.class), rs.getBigDecimal("target_amount"))),
+            (rs, i) -> {
+                boolean yearly = rs.getBoolean("yearly");
+                BigDecimal target = rs.getBigDecimal("target");
+                BigDecimal over = rs.getBigDecimal("over");
+                LocalDate month = rs.getObject("month", LocalDate.class);
+                return Found.of("budget",
+                    rs.getString("category_name") + " is " + dollars(over) + " over its " + dollars(target)
+                        + (yearly ? " target for the year" : " target this month"),
+                    "/budget", Finding.sized("budget:" + rs.getLong("ledger_entity_id") + ":" + rs.getLong("category_id"),
+                        "medium", over, target.multiply(new BigDecimal("0.25")),
+                        yearly ? "year " + month.getYear() : month, target));
+            },
             userId, today);
     }
 

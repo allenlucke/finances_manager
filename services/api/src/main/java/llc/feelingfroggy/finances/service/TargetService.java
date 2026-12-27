@@ -4,6 +4,7 @@ import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.LocalDate;
 import java.util.Optional;
+import llc.feelingfroggy.finances.domain.Cadence;
 import llc.feelingfroggy.finances.domain.Category;
 import llc.feelingfroggy.finances.domain.DomainRuleViolation;
 import llc.feelingfroggy.finances.domain.LedgerEntity;
@@ -37,13 +38,15 @@ public class TargetService {
     }
 
     @Transactional
-    public Target setFromThisMonth(Long userId, Category category, LedgerEntity books, BigDecimal amount) {
+    public Target setFromThisMonth(Long userId, Category category, LedgerEntity books, BigDecimal amount,
+                                   Cadence cadence) {
         if (amount.signum() < 0 || amount.stripTrailingZeros().scale() > 2 || amount.compareTo(TOO_MUCH) >= 0) {
             throw new DomainRuleViolation("A target is an amount in dollars and cents, like 250 or 250.00.");
         }
         LocalDate month = LocalDate.now(clock).withDayOfMonth(1);
         Cleared cleared = clearFrom(month, userId, category.getId(), books.getId());
         var target = new Target(userId, category, books, amount, month);
+        target.setCadence(cadence);
         target.setNote(cleared.note());
         cleared.nextStart().ifPresent(target::closeOn);
         return targets.save(target);

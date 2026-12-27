@@ -26,9 +26,16 @@ import {
   today,
 } from '../../core/money';
 import { Category, CategoryKind, LedgerEntity, SpendRow, Target } from '../../core/models';
+import {
+  CADENCES,
+  cadenceLabel,
+  shownTarget,
+  YEARLY_MEANS,
+  yearStanding,
+} from '../../core/targets';
 import { CategoryBar, CategoryBarsComponent } from '../../shared/category-bars';
 import { StartBudgetComponent } from './start-budget';
-import { TargetCellComponent } from './target-cell';
+import { SavedTarget, TargetCellComponent } from './target-cell';
 import { AskAboutComponent } from '../../shared/ask-about';
 
 /**
@@ -80,18 +87,17 @@ export class BudgetComponent {
   protected readonly amountClass = amountClass;
   protected readonly monthLabel = monthLabel;
 
-  protected readonly cadences = [
-    { value: 'weekly', label: 'a week' },
-    { value: 'monthly', label: 'a month' },
-    { value: 'quarterly', label: 'a quarter' },
-    { value: 'yearly', label: 'a year' },
-  ];
+  protected readonly cadences = CADENCES;
+  protected readonly cadenceLabel = cadenceLabel;
+  protected readonly yearlyMeans = YEARLY_MEANS;
+  protected readonly yearStanding = yearStanding;
+  protected readonly shownTarget = shownTarget;
 
   protected readonly targetColumns = ['category', 'entity', 'amount', 'from', 'to'];
   protected readonly historyColumns = ['category', 'spent', 'target', 'remaining'];
   protected readonly incomeColumns = ['category', 'received', 'expected'];
   protected readonly categoryColumns = ['name', 'kind', 'target', 'actions'];
-  /** The form for a target the rows cannot say: by the year, or from another day. */
+  /** The form for a target the rows cannot say: by the week or quarter, or from another day. */
   protected readonly unusual = signal(false);
   /** The category being edited, and what has been typed or chosen so far. */
   protected readonly editing = signal<number | null>(null);
@@ -156,16 +162,16 @@ export class BudgetComponent {
   });
 
   /**
-   * This month's target for each category in the household's books. Read from the same rows as the
-   * tables below, already worked out by the month, so the two can never show different figures.
+   * This month's row for each category in the household's books. The same rows as the tables below,
+   * so the two can never show different figures.
    */
-  private readonly householdTargets = computed(() => {
+  private readonly householdRows = computed(() => {
     const books = this.household()?.id;
     const month = firstOfThisMonth();
     return new Map(
       (this.spend.value() ?? [])
         .filter((row) => row.month === month && row.ledgerEntityId === books)
-        .map((row) => [row.categoryId, row.targetAmount]),
+        .map((row) => [row.categoryId, row]),
     );
   });
 
@@ -207,7 +213,7 @@ export class BudgetComponent {
     this.recentSpend().filter((row) => row.month === this.shownMonth()),
   );
 
-  /** The month's spending, most first, each against its target where it has one. */
+  /** The month's spending, most first, each against its target where it has a monthly one. */
   protected readonly monthBars = computed<CategoryBar[]>(() =>
     [...this.monthSpend()]
       .sort((a, b) => b.netAmount - a.netAmount)
@@ -261,18 +267,18 @@ export class BudgetComponent {
     return entity && entity.kind !== 'personal' ? entity.name : null;
   }
 
-  protected householdTarget(category: Category): number | null {
-    return this.householdTargets().get(category.id) ?? null;
+  protected householdTarget(category: Category): ReturnType<typeof shownTarget> {
+    return shownTarget(this.householdRows().get(category.id));
   }
 
-  /** What to know before typing over a target: whose it is, and that it was not a monthly one. */
+  /** What to know before typing over a target: that the figure shown is not the one entered. */
   protected targetNote(categoryId: number, ledgerEntityId: number): string | null {
     const live = this.activeTargets().filter((target) => target.categoryId === categoryId);
     const mine = live
       .filter((target) => target.ledgerEntityId === ledgerEntityId)
       .find((target) => target.effectiveFrom <= today());
-    return mine && mine.cadence !== 'monthly'
-      ? `It was set as ${money(mine.amount)} ${this.cadenceLabel(mine.cadence)}. A new amount here is a month.`
+    return mine && (mine.cadence === 'weekly' || mine.cadence === 'quarterly')
+      ? `It was set as ${money(mine.amount)} ${cadenceLabel(mine.cadence)}, and is shown by the month. A new amount here replaces it.`
       : null;
   }
 
@@ -298,7 +304,7 @@ export class BudgetComponent {
   /** After a figure is typed on a row: every table asks again, and a later target is not forgotten. */
   protected targetSaved(
     row: { categoryId: number; ledgerEntityId: number; name: string; income: boolean },
-    amount: string | null,
+    set: SavedTarget | null,
   ): void {
     const later = this.activeTargets()
       .filter((t) => t.categoryId === row.categoryId && t.ledgerEntityId === row.ledgerEntityId)
@@ -307,9 +313,9 @@ export class BudgetComponent {
       .sort()[0];
     const what = row.income ? 'expected amount' : 'target';
     const said =
-      amount === null
+      set === null
         ? `${row.name} has no ${what} from this month on. ${row.income ? 'What comes in' : 'Spending'} is still tracked.`
-        : `${row.name}: ${money(Number(amount))} a month, from this month on.`;
+        : `${row.name}: ${money(Number(set.amount))} ${cadenceLabel(set.cadence)}, from this month on.`;
     this.reload();
     this.snackBar.open(
       later ? `${said} The one set to start ${shortDate(later)} still does.` : said,
@@ -320,10 +326,6 @@ export class BudgetComponent {
 
   private ended(target: Target): boolean {
     return target.effectiveTo !== null && target.effectiveTo <= today();
-  }
-
-  protected cadenceLabel(cadence: string): string {
-    return this.cadences.find((c) => c.value === cadence)?.label ?? cadence;
   }
 
   protected addCategory(directive?: FormGroupDirective): void {

@@ -155,10 +155,12 @@
       <mat-card>
         <mat-card-header>
           <mat-card-title
-            ><h2 class="card-title">A yearly target, or a later start</h2></mat-card-title
+            ><h2 class="card-title">
+              A weekly or quarterly target, or a later start
+            </h2></mat-card-title
           >
           <mat-card-subtitle>
-            For an ordinary monthly target, click the figure beside the category
+            For a monthly or yearly target, click the figure beside the category
           </mat-card-subtitle>
         </mat-card-header>
         <mat-card-content>
@@ -206,14 +208,18 @@
                 <input matInput formControlName="amount" inputmode="decimal" placeholder="0.00" />
                 <span matTextPrefix>$&nbsp;</span>
               </mat-form-field>
-              <mat-form-field appearance="outline">
+              <mat-form-field appearance="outline" subscriptSizing="dynamic">
                 <mat-label>Per</mat-label>
                 <mat-select formControlName="cadence">
                   @for (cadence of cadences; track cadence.value) {
                     <mat-option [value]="cadence.value">{{ cadence.label }}</mat-option>
                   }
                 </mat-select>
-                <mat-hint>Compared to spending as a monthly figure</mat-hint>
+                <mat-hint>{{
+                  targetForm.controls.cadence.value === 'yearly'
+                    ? yearlyMeans
+                    : 'Compared to spending as a monthly figure'
+                }}</mat-hint>
               </mat-form-field>
               <mat-form-field appearance="outline">
                 <mat-label>Starting</mat-label>
@@ -340,7 +346,7 @@
                 <td mat-cell *matCellDef="let row" class="muted cell-side">{{ row.kind }}</td>
               </ng-container>
               <ng-container matColumnDef="target">
-                <th mat-header-cell *matHeaderCellDef class="amount">Target / month</th>
+                <th mat-header-cell *matHeaderCellDef class="amount">Target</th>
                 <td
                   mat-cell
                   *matCellDef="let row"
@@ -356,7 +362,8 @@
                         [categoryId]="row.id"
                         [ledgerEntityId]="books.id"
                         [name]="row.name"
-                        [amount]="householdTarget(row)"
+                        [amount]="householdTarget(row).amount"
+                        [cadence]="householdTarget(row).cadence"
                         [income]="row.kind === 'income'"
                         [note]="categoryNote(row)"
                         (saved)="
@@ -467,22 +474,26 @@
               </td>
             </ng-container>
             <ng-container matColumnDef="target">
-              <th mat-header-cell *matHeaderCellDef class="amount">Target / month</th>
+              <th mat-header-cell *matHeaderCellDef class="amount">Target</th>
               <td
                 mat-cell
                 *matCellDef="let row"
                 class="amount muted cell-left"
                 data-label="Target"
-                [class.cell-none]="row.targetAmount === null && shownMonthIsPast()"
+                [class.cell-none]="shownTarget(row).amount === null && shownMonthIsPast()"
               >
                 @if (shownMonthIsPast()) {
-                  {{ row.targetAmount === null ? '—' : money(row.targetAmount) }}
+                  @let had = shownTarget(row);
+                  {{
+                    had.amount === null ? '—' : money(had.amount) + ' ' + cadenceLabel(had.cadence)
+                  }}
                 } @else {
                   <app-target-cell
                     [categoryId]="row.categoryId"
                     [ledgerEntityId]="row.ledgerEntityId"
                     [name]="row.categoryName"
-                    [amount]="row.targetAmount"
+                    [amount]="shownTarget(row).amount"
+                    [cadence]="shownTarget(row).cadence"
                     [income]="false"
                     [note]="targetNote(row.categoryId, row.ledgerEntityId)"
                     (saved)="
@@ -506,11 +517,14 @@
                 mat-cell
                 *matCellDef="let row"
                 class="cell-side"
-                data-label="Left"
-                [class.cell-none]="row.remaining === null"
+                [class.year]="row.yearTarget !== null"
+                [class.over]="row.yearRemaining < 0"
+                [attr.data-label]="row.yearTarget === null ? 'Left' : null"
+                [class.cell-none]="row.remaining === null && row.yearTarget === null"
                 [class]="amountClass(row.remaining)"
               >
-                {{ row.remaining === null ? '—' : money(row.remaining) }}
+                <!-- A yearly target has no figure for one month, only how the year stands. -->
+                {{ yearStanding(row) ?? (row.remaining === null ? '—' : money(row.remaining)) }}
               </td>
             </ng-container>
           </table>
@@ -557,22 +571,26 @@
               </td>
             </ng-container>
             <ng-container matColumnDef="expected">
-              <th mat-header-cell *matHeaderCellDef class="amount">Expected / month</th>
+              <th mat-header-cell *matHeaderCellDef class="amount">Expected</th>
               <td
                 mat-cell
                 *matCellDef="let row"
                 class="amount muted cell-left"
                 data-label="Expected"
-                [class.cell-none]="row.targetAmount === null && shownMonthIsPast()"
+                [class.cell-none]="shownTarget(row).amount === null && shownMonthIsPast()"
               >
                 @if (shownMonthIsPast()) {
-                  {{ row.targetAmount === null ? '—' : money(row.targetAmount) }}
+                  @let had = shownTarget(row);
+                  {{
+                    had.amount === null ? '—' : money(had.amount) + ' ' + cadenceLabel(had.cadence)
+                  }}
                 } @else {
                   <app-target-cell
                     [categoryId]="row.categoryId"
                     [ledgerEntityId]="row.ledgerEntityId"
                     [name]="row.categoryName"
-                    [amount]="row.targetAmount"
+                    [amount]="shownTarget(row).amount"
+                    [cadence]="shownTarget(row).cadence"
                     [income]="true"
                     [note]="targetNote(row.categoryId, row.ledgerEntityId)"
                     (saved)="
@@ -587,6 +605,9 @@
                       )
                     "
                   />
+                }
+                @if (yearStanding(row); as standing) {
+                  <div class="year">{{ standing }}</div>
                 }
               </td>
             </ng-container>

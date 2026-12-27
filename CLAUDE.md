@@ -272,7 +272,14 @@ either: it runs on the Mac with `make assistant`, and only `services/api` calls 
   `SpendingByCategoryTest` works a month by hand.
 - **A starting budget is proposed, never set.** `BudgetProposalService` averages full months only, says
   how many it had, and leaves blank what has no spending or already has a target. Nothing is a target
-  until a person saves it, and then all are saved or none.
+  until a person saves it, and then all are saved or none. Categories with nothing spent in the chosen
+  books and no target there are folded under their count.
+- **A yearly target is an allowance for the calendar year, and no month is judged by it.**
+  `v_spend_vs_target` leaves its monthly columns empty and fills the `year_` ones: spent since January 1
+  to the end of the shown month, months before the target began included, against the yearly amount in
+  effect for that month. A new reader uses those or says nothing; it never divides by twelve. The
+  proposal suggests one for what was bought in fewer than half of at least 6 counted months, and says
+  why. Over it is amber. `ReportingViewsTest` works two years by hand.
 - **A target typed on a category's row is for the whole of this month, and always takes.**
   `TargetService` is the one place that works it out: one from an earlier month ends on the 1st and is
   kept, one that started this month is replaced, one set for a later month still starts then. An empty

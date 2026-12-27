@@ -863,6 +863,34 @@ describe('DashboardComponent', () => {
     targetAmount: target,
     remaining: target === null ? null : target - amount,
     transactionCount: 2,
+    targetCadence: null as string | null,
+    yearTarget: null as number | null,
+    yearSpent: null as number | null,
+    yearRemaining: null as number | null,
+  });
+
+  it('never calls a yearly target over for one big month, and says how the year stands', () => {
+    answerAll({
+      '/api/v1/entities': ok(books),
+      '/api/v1/reports/spend-vs-target': ok([
+        {
+          ...spent(4, 'Computer equipment', 1100, null),
+          targetCadence: 'yearly',
+          yearTarget: 4800,
+          yearSpent: 1115,
+          yearRemaining: 3685,
+        },
+        spent(5, 'Groceries', 430, 400),
+      ]),
+    });
+    fixture.detectChanges();
+    const bars = [...host().querySelectorAll('app-category-bars li')];
+    expect(bars[0].textContent?.replace(/\s+/g, ' ').trim()).toBe(
+      'Computer equipment · $1,115.00 of $4,800.00 this year, $3,685.00 left $1,100.00',
+    );
+    expect(bars[0].querySelector('.bar.over')).toBeNull();
+    expect(bars[0].querySelector('.target')).toBeNull();
+    expect(bars[1].textContent).toContain('$30.00 over');
   });
 
   it('draws the month by category, most first, each a link to its transactions in the month', () => {

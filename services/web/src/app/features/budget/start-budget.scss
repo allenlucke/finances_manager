@@ -18,9 +18,17 @@
   color: var(--app-warn);
 }
 
-h3 {
-  margin: 20px 0 0;
-  font: var(--mat-sys-title-small);
+.means {
+  max-width: 760px;
+  margin: 0 0 4px;
+}
+
+.fold {
+  // The count can take two lines on a phone.
+  height: auto;
+  min-height: 40px;
+  margin-top: 8px;
+  text-align: left;
 }
 
 .small {
@@ -58,6 +66,36 @@ h3 {
   margin-right: 8px;
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
+}
+
+.entry {
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: column;
+  gap: 4px;
+  align-items: flex-end;
+
+  // The box's own width, so the two line up.
+  select {
+    width: 96px;
+    height: 32px;
+    padding: 0 4px;
+    font: inherit;
+    font-size: 0.875rem;
+    color: inherit;
+    background: var(--mat-sys-surface);
+    border: 1px solid var(--mat-sys-outline);
+    border-radius: 4px;
+  }
+}
+
+@media (max-width: 700px) {
+  // Under 16px an iPhone zooms the page in when one is touched.
+  .entry select {
+    width: 116px;
+    height: 44px;
+    font-size: 16px;
+  }
 }
 
 .box {

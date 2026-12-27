@@ -258,6 +258,14 @@ class SpendingByCategoryTest extends PostgresIntegrationTest {
         assertThat(named(rows, "Pets").get("average").isNull()).isTrue();
         assertThat(jdbc.queryForObject("SELECT count(*) FROM target", Integer.class)).isZero();
 
+        // By the month, with three months to go on, and the year beside it: 567.40 over 2, times 12.
+        rows.forEach(r -> {
+            assertThat(r.get("proposedCadence").asText()).isEqualTo("monthly");
+            assertThat(r.get("cadenceReason").isNull()).isTrue();
+        });
+        assertThat(money(named(rows, "Groceries"), "proposedYearly")).isEqualByComparingTo("3404.40");
+        assertThat(named(rows, "Travel").get("proposedYearly").isNull()).isTrue();
+
         // The shop's books: one month, 500.00.
         var theirs = api.get("/api/v1/targets/proposal?months=6&ledgerEntityId=" + business).json();
         assertThat(money(named(theirs.get("categories"), "Groceries"), "proposed")).isEqualByComparingTo("500.00");
@@ -266,6 +274,70 @@ class SpendingByCategoryTest extends PostgresIntegrationTest {
         var refused = api.get("/api/v1/targets/proposal?months=5");
         assertThat(refused.status()).isEqualTo(422);
         assertThat(refused.body()).contains("Choose the last 3, 6 or 12 full months.");
+    }
+
+    @Test
+    @DisplayName("what is bought now and then is proposed by the year, with why")
+    void proposedByTheYear() {
+        long checking = account(personal, "Checking", "checking");
+        long groceries = category("Groceries", "expense");
+        long equipment = category("Computer equipment", "expense");
+        long software = category("Software", "expense");
+        long travel = category("Travel", "expense");
+        for (int back = 1; back <= 12; back++) {
+            row(checking, thisMonth.minusMonths(back), "400.00", "debit", "Market", groceries);
+        }
+        // 1,000.00 in 3 of 12 months. A month bought and returned in is not one it was spent on.
+        row(checking, thisMonth.minusMonths(11), "700.00", "debit", "Laptop", equipment);
+        row(checking, thisMonth.minusMonths(8), "200.00", "debit", "Monitor", equipment);
+        row(checking, thisMonth.minusMonths(2), "100.00", "debit", "Keyboard", equipment);
+        row(checking, thisMonth.minusMonths(5), "80.00", "debit", "Mouse", equipment);
+        row(checking, thisMonth.minusMonths(5).plusDays(1), "80.00", "credit", "Mouse returned", equipment);
+        // Exactly half of the months is not fewer than half.
+        for (int back = 1; back <= 11; back += 2) {
+            row(checking, thisMonth.minusMonths(back), "30.00", "debit", "Licence", software);
+        }
+        row(checking, thisMonth.minusMonths(4), "50.00", "credit", "Airline refund", travel);
+
+        var rows = api.get("/api/v1/targets/proposal?months=12").json().get("categories");
+        var lumpy = named(rows, "Computer equipment");
+        assertThat(lumpy.get("proposedCadence").asText()).isEqualTo("yearly");
+        assertThat(lumpy.get("cadenceReason").asText()).isEqualTo("spent in 3 of 12 months");
+        // 1,000 over 12 is 83.33, and the year is the 1,000 it came from, not 83.33 times 12.
+        assertThat(money(lumpy, "proposed")).isEqualByComparingTo("83.33");
+        assertThat(money(lumpy, "proposedYearly")).isEqualByComparingTo("1000.00");
+        for (String steady : List.of("Groceries", "Software", "Travel")) {
+            assertThat(named(rows, steady).get("proposedCadence").asText()).as(steady).isEqualTo("monthly");
+            assertThat(named(rows, steady).get("cadenceReason").isNull()).as(steady).isTrue();
+        }
+
+        // Six months: the keyboard alone, 100.00, 1 of 6. Three months are too few to say.
+        var half = named(api.get("/api/v1/targets/proposal?months=6").json().get("categories"), "Computer equipment");
+        assertThat(half.get("cadenceReason").asText()).isEqualTo("spent in 1 of 6 months");
+        assertThat(money(half, "proposedYearly")).isEqualByComparingTo("200.00");
+        var quarter = named(api.get("/api/v1/targets/proposal?months=3").json().get("categories"), "Computer equipment");
+        assertThat(quarter.get("proposedCadence").asText()).isEqualTo("monthly");
+        assertThat(quarter.get("cadenceReason").isNull()).isTrue();
+
+        // Saved with the cadence chosen, and the proposal then says so.
+        assertThat(api.postJson("/api/v1/targets/all", Map.of("targets", List.of(
+            Map.of("categoryId", equipment, "ledgerEntityId", personal, "amount", "1000.00", "cadence", "yearly"),
+            Map.of("categoryId", groceries, "ledgerEntityId", personal, "amount", "400.00", "cadence", "monthly"))))
+            .status()).isEqualTo(201);
+        assertThat(jdbc.queryForList("SELECT cadence FROM target ORDER BY amount", String.class))
+            .containsExactly("monthly", "yearly");
+        var saved = named(api.get("/api/v1/targets/proposal").json().get("categories"), "Computer equipment");
+        assertThat(saved.get("currentCadence").asText()).isEqualTo("yearly");
+    }
+
+    @Test
+    @DisplayName("twelve months asked for and five on record is too few to propose by the year")
+    void tooFewMonthsForAYear() {
+        long checking = account(personal, "Checking", "checking");
+        row(checking, thisMonth.minusMonths(5), "700.00", "debit", "Laptop", category("Computer equipment", "expense"));
+        var p = api.get("/api/v1/targets/proposal?months=12").json();
+        assertThat(p.get("countedMonths").asInt()).isEqualTo(5);
+        assertThat(named(p.get("categories"), "Computer equipment").get("proposedCadence").asText()).isEqualTo("monthly");
     }
 
     @Test
@@ -321,14 +393,51 @@ class SpendingByCategoryTest extends PostgresIntegrationTest {
         assertThat(set.status()).as(set.body()).isEqualTo(201);
     }
 
-    /** What the report compares a month with, or null when it has no row or no target. */
+    /** What the report compares a month with, or null when it has no row or no monthly target. */
     private BigDecimal reported(long category, LocalDate month) {
-        for (var r : api.get("/api/v1/reports/spend-vs-target?ledgerEntityId=" + personal).json()) {
+        var r = reportRow(category, month, "");
+        return r == null || r.get("targetAmount").isNull() ? null : r.get("targetAmount").decimalValue();
+    }
+
+    private JsonNode reportRow(long category, LocalDate month, String more) {
+        for (var r : api.get("/api/v1/reports/spend-vs-target?ledgerEntityId=" + personal + more).json()) {
             if (r.get("categoryId").asLong() == category && r.get("month").asText().equals(month.toString())) {
-                return r.get("targetAmount").isNull() ? null : r.get("targetAmount").decimalValue();
+                return r;
             }
         }
         return null;
+    }
+
+    @Test
+    @DisplayName("a yearly target typed on the row stays yearly, and a new one can be either")
+    void typedByTheYear() {
+        long equipment = category("Computer equipment", "expense");
+        target(equipment, "1200.00", "yearly", last);
+        var set = api.putJson("/api/v1/targets/this-month", Map.of("categoryId", equipment,
+            "ledgerEntityId", personal, "amount", "4800.00", "cadence", "yearly"));
+        assertThat(set.status()).as(set.body()).isEqualTo(200);
+        assertThat(set.json().get("cadence").asText()).isEqualTo("yearly");
+        assertThat(targetsOf(equipment)).containsExactly(
+            "1200 yearly " + last + " " + thisMonth, "4800 yearly " + thisMonth + " on");
+
+        // One purchase of 1,115.00 on the 1st. January 1 to now, although only this month was asked for.
+        LocalDate january = thisMonth.withDayOfYear(1);
+        long checking = account(personal, "Checking", "checking");
+        row(checking, january, "15.00", "debit", "Cable", equipment);
+        row(checking, thisMonth, "1100.00", "debit", "Laptop", equipment);
+        var r = reportRow(equipment, thisMonth, "&from=" + thisMonth);
+        assertThat(r.get("targetAmount").isNull()).isTrue();
+        assertThat(r.get("remaining").isNull()).isTrue();
+        assertThat(r.get("targetCadence").asText()).isEqualTo("yearly");
+        assertThat(money(r, "yearTarget")).isEqualByComparingTo("4800.00");
+        assertThat(money(r, "yearSpent")).isEqualByComparingTo("1115.00");
+        assertThat(money(r, "yearRemaining")).isEqualByComparingTo("3685.00");
+
+        // Not saying is monthly, as it always was.
+        assertThat(fromThisMonth(equipment, personal, "90.00").json().get("cadence").asText()).isEqualTo("monthly");
+        r = reportRow(equipment, thisMonth, "");
+        assertThat(money(r, "targetAmount")).isEqualByComparingTo("90.00");
+        assertThat(r.get("yearTarget").isNull()).isTrue();
     }
 
     @Test
@@ -351,7 +460,9 @@ class SpendingByCategoryTest extends PostgresIntegrationTest {
         assertThat(fromThisMonth(travel, personal, "250.00").status()).isEqualTo(200);
         assertThat(targetsOf(travel)).containsExactly(
             "1200 yearly " + before + " " + thisMonth, "250 monthly " + thisMonth + " on");
-        assertThat(reported(travel, last)).isEqualByComparingTo("100.00");
+        // A finished month keeps its yearly target, which is no monthly figure.
+        assertThat(reported(travel, last)).isNull();
+        assertThat(money(reportRow(travel, last, ""), "yearTarget")).isEqualByComparingTo("1200.00");
         assertThat(reported(travel, thisMonth)).isEqualByComparingTo("250.00");
     }
 

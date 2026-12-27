@@ -13,6 +13,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import llc.feelingfroggy.finances.domain.Cadence;
 import llc.feelingfroggy.finances.domain.Category;
 import llc.feelingfroggy.finances.domain.CategoryKind;
 import llc.feelingfroggy.finances.domain.DomainRuleViolation;
@@ -31,6 +32,9 @@ import org.springframework.transaction.annotation.Transactional;
  * the average of the last few full months, with those months beside it. It reads and proposes. What a
  * person accepts becomes ordinary {@code target} rows; there is no second kind of budget.
  *
+ * <p>A category bought now and then is proposed by the year: the same money, held against the year
+ * rather than the month (see {@code v_spend_vs_target}).
+ *
  * <p>The month under way is never in an average, and neither is a month before the first row of these
  * books: nobody knows what was spent in it, and taken as zero it would halve every figure.
  */
@@ -40,6 +44,9 @@ public class BudgetProposalService {
     private static final Set<Integer> SPANS = Set.of(3, 6, 12);
     private static final DateTimeFormatter MONTH = DateTimeFormatter.ofPattern("MMMM uuuu", Locale.US);
 
+    /** Fewer months than this cannot show that something is bought only now and then. */
+    private static final int ENOUGH_TO_CALL_YEARLY = 6;
+
     /** @param onRecord false for a month before the first row of these books: unknown, not zero */
     public record ProposalMonth(LocalDate month, boolean onRecord) {
     }
@@ -48,10 +55,15 @@ public class BudgetProposalService {
      * @param amounts       one figure per month of the window, in order, refunds taken off
      * @param average       over the months on record; null when nothing was spent in any of them
      * @param proposed      the average, or null when there is none or refunds came to as much
+     * @param proposedYearly the same money for twelve months, from the average before it was rounded
+     * @param proposedCadence "yearly" when it was spent on in fewer than half of the counted months
+     *                      and there are enough of them to say so; otherwise "monthly"
+     * @param cadenceReason why it is proposed by the year, in words; null when it is not
      * @param currentTarget the target already in effect, as it was entered; null when there is none
      */
     public record ProposedTarget(Long categoryId, String name, String parentName, List<BigDecimal> amounts,
-                                 BigDecimal average, BigDecimal proposed, BigDecimal currentTarget,
+                                 BigDecimal average, BigDecimal proposed, BigDecimal proposedYearly,
+                                 String proposedCadence, String cadenceReason, BigDecimal currentTarget,
                                  String currentCadence) {
     }
 
@@ -126,13 +138,21 @@ public class BudgetProposalService {
             if (amounts == null && current == null && !category.isActive()) {
                 continue;
             }
-            BigDecimal average = amounts == null ? null
-                : amounts.stream().reduce(BigDecimal.ZERO, BigDecimal::add)
-                    .divide(BigDecimal.valueOf(counted), 2, RoundingMode.HALF_UP);
+            BigDecimal total = amounts == null ? null : amounts.stream().reduce(BigDecimal.ZERO, BigDecimal::add);
+            BigDecimal average = total == null ? null
+                : total.divide(BigDecimal.valueOf(counted), 2, RoundingMode.HALF_UP);
+            boolean proposes = average != null && average.signum() > 0;
+            // A month whose refunds came to as much as its spending is not one it was spent on.
+            long spentIn = amounts == null ? 0 : amounts.stream().filter(a -> a.signum() > 0).count();
+            boolean nowAndThen = proposes && counted >= ENOUGH_TO_CALL_YEARLY && spentIn * 2 < counted;
             rows.add(new ProposedTarget(category.getId(), category.getName(),
                 category.getParent() == null ? null : category.getParent().getName(),
                 amounts == null ? Collections.nCopies(months, BigDecimal.ZERO) : List.copyOf(amounts),
-                average, average != null && average.signum() > 0 ? average : null,
+                average, proposes ? average : null,
+                proposes ? total.multiply(BigDecimal.valueOf(12))
+                    .divide(BigDecimal.valueOf(counted), 2, RoundingMode.HALF_UP) : null,
+                (nowAndThen ? Cadence.YEARLY : Cadence.MONTHLY).code(),
+                nowAndThen ? "spent in " + spentIn + " of " + counted + " months" : null,
                 current == null ? null : current.getAmount(),
                 current == null ? null : current.getCadence().code()));
         }

@@ -1,7 +1,9 @@
+import { NgTemplateOutlet } from '@angular/common';
 import { Component, computed, inject, input, output, signal } from '@angular/core';
 import { MatButtonModule } from '@angular/material/button';
 import { MatCardModule } from '@angular/material/card';
 import { MatFormFieldModule } from '@angular/material/form-field';
+import { MatIconModule } from '@angular/material/icon';
 import { MatProgressBarModule } from '@angular/material/progress-bar';
 import { MatSelectModule } from '@angular/material/select';
 import { ApiClient } from '../../core/api';
@@ -9,29 +11,29 @@ import { booksLabel } from '../../core/books';
 import { LoadState } from '../../core/load-state';
 import { money, monthLabel, sumMoney } from '../../core/money';
 import { LedgerEntity, ProposedTarget, TargetProposal } from '../../core/models';
+import { cadenceLabel, ChosenCadence, YEARLY_MEANS } from '../../core/targets';
 import { counted } from '../../core/words';
 
 const AMOUNT = /^\d+(\.\d{1,2})?$/;
-const CADENCE: Record<string, string> = {
-  weekly: 'a week',
-  monthly: 'a month',
-  quarterly: 'a quarter',
-  yearly: 'a year',
-};
 
 /**
  * A first budget from what was actually spent. The server works out an average per category; here it
  * is shown beside the months it came from, in a box that can be changed. Nothing is saved before the
  * button at the bottom, and then all of it is or none is.
  *
+ * <p>Something bought now and then starts by the year. The two amounts are the same money and both
+ * come from the server; switching a box nobody has typed in switches which of them it holds.
+ *
  * <p>A category that already has a target starts blank, so saving never replaces one by accident.
  */
 @Component({
   selector: 'app-start-budget',
   imports: [
+    NgTemplateOutlet,
     MatButtonModule,
     MatCardModule,
     MatFormFieldModule,
+    MatIconModule,
     MatProgressBarModule,
     MatSelectModule,
   ],
@@ -51,6 +53,10 @@ export class StartBudgetComponent {
   protected readonly entityId = signal<number | null>(null);
   /** What is in each box, by category. Strings all the way: no amount is rounded here. */
   protected readonly amounts = signal<Record<number, string | undefined>>({});
+  /** What each box is an amount for, by category. */
+  protected readonly cadences = signal<Record<number, ChosenCadence | undefined>>({});
+  /** Whether the categories with nothing to say are unfolded. */
+  protected readonly showRest = signal(false);
   protected readonly saving = signal(false);
   protected readonly saveError = signal<string | null>(null);
 
@@ -58,12 +64,20 @@ export class StartBudgetComponent {
   protected readonly money = money;
   protected readonly counted = counted;
   protected readonly booksLabel = booksLabel;
+  protected readonly yearlyMeans = YEARLY_MEANS;
 
-  protected readonly spent = computed(() =>
-    (this.proposal.value()?.categories ?? []).filter((c) => c.average !== null),
+  /** Spent on in these books in those months, or with a target there already. */
+  protected readonly listed = computed(() =>
+    (this.proposal.value()?.categories ?? []).filter((c) => this.hasSomethingToSay(c)),
   );
-  protected readonly unspent = computed(() =>
-    (this.proposal.value()?.categories ?? []).filter((c) => c.average === null),
+  /** The rest: every other category, most of them only ever used in another set of books. */
+  protected readonly rest = computed(() =>
+    (this.proposal.value()?.categories ?? []).filter((c) => !this.hasSomethingToSay(c)),
+  );
+  protected readonly anyYearly = computed(() =>
+    [...this.listed(), ...(this.showRest() ? this.rest() : [])].some(
+      (c) => this.per(c) === 'yearly',
+    ),
   );
   private readonly filled = computed(() =>
     (this.proposal.value()?.categories ?? [])
@@ -77,8 +91,20 @@ export class StartBudgetComponent {
       : null;
   });
   protected readonly count = computed(() => this.filled().length);
-  protected readonly total = computed(() =>
-    sumMoney(this.filled().map((row) => Number(row.amount))),
+  /** "2 monthly targets, $383.70 a month in all, and 1 yearly target, $4,800.00 a year". */
+  protected readonly totals = computed(() =>
+    (['monthly', 'yearly'] as const)
+      .map((cadence) => ({
+        cadence,
+        rows: this.filled().filter((row) => this.per(row.category) === cadence),
+      }))
+      .filter(({ rows }) => rows.length > 0)
+      .map(
+        ({ cadence, rows }) =>
+          `${counted(rows.length, `${cadence} target`)}, ` +
+          `${money(sumMoney(rows.map((row) => Number(row.amount))))} ${cadenceLabel(cadence)} in all`,
+      )
+      .join(', and '),
   );
 
   protected begin(): void {
@@ -106,6 +132,28 @@ export class StartBudgetComponent {
     this.amounts.update((amounts) => ({ ...amounts, [category.categoryId]: amount }));
   }
 
+  protected per(category: ProposedTarget): ChosenCadence {
+    return this.cadences()[category.categoryId] ?? category.proposedCadence;
+  }
+
+  protected setPer(category: ProposedTarget, value: string): void {
+    const next: ChosenCadence = value === 'yearly' ? 'yearly' : 'monthly';
+    // The same money either way, until somebody has typed an amount of their own.
+    const untouched = proposedFor(category, this.per(category));
+    if (untouched !== null && this.amounts()[category.categoryId] === untouched) {
+      this.setAmount(category, proposedFor(category, next)!);
+    }
+    this.cadences.update((cadences) => ({ ...cadences, [category.categoryId]: next }));
+  }
+
+  /** The month and the year side by side, so it is plain that they are the same money. */
+  protected averageOf(category: ProposedTarget): string {
+    const average = `Average ${money(category.average)}`;
+    return category.proposed === null
+      ? `${average}.`
+      : `${average} a month, which is ${money(category.proposedYearly)} a year.`;
+  }
+
   /** "Oct $410.20", for each month there is a record of. */
   protected monthsOf(category: ProposedTarget): string[] {
     return (this.proposal.value()?.window ?? []).flatMap((m, i) =>
@@ -116,7 +164,7 @@ export class StartBudgetComponent {
   protected current(category: ProposedTarget): string | null {
     return category.currentTarget === null
       ? null
-      : `${money(category.currentTarget)} ${CADENCE[category.currentCadence ?? 'monthly']}`;
+      : `${money(category.currentTarget)} ${cadenceLabel(category.currentCadence ?? 'monthly')}`;
   }
 
   protected save(): void {
@@ -132,6 +180,7 @@ export class StartBudgetComponent {
           categoryId: row.category.categoryId,
           ledgerEntityId: proposal.ledgerEntityId,
           amount: row.amount,
+          cadence: this.per(row.category),
         })),
       )
       .subscribe({
@@ -148,9 +197,15 @@ export class StartBudgetComponent {
       });
   }
 
+  private hasSomethingToSay(category: ProposedTarget): boolean {
+    return category.average !== null || category.currentTarget !== null;
+  }
+
   private load(): void {
     this.saveError.set(null);
     this.amounts.set({});
+    this.cadences.set({});
+    this.showRest.set(false);
     // Another span's figures must not sit under this one's name while it loads.
     this.proposal.value.set(null);
     this.proposal.run(this.api.targetProposal(this.months(), this.entityId()), (proposal) => {
@@ -159,9 +214,15 @@ export class StartBudgetComponent {
         Object.fromEntries(
           proposal.categories
             .filter((c) => c.proposed !== null && c.currentTarget === null)
-            .map((c) => [c.categoryId, c.proposed!.toFixed(2)]),
+            .map((c) => [c.categoryId, proposedFor(c, c.proposedCadence)!]),
         ),
       );
     });
   }
+}
+
+/** What the server proposes for a month or a year, as it goes in the box. */
+function proposedFor(category: ProposedTarget, cadence: ChosenCadence): string | null {
+  const amount = cadence === 'yearly' ? category.proposedYearly : category.proposed;
+  return amount?.toFixed(2) ?? null;
 }
