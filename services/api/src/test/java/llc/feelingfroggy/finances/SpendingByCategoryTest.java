@@ -301,4 +301,102 @@ class SpendingByCategoryTest extends PostgresIntegrationTest {
         assertThat(named(saved, "Groceries").get("currentCadence").asText()).isEqualTo("monthly");
         assertThat(api.postJson("/api/v1/targets/all", Map.of("targets", List.of())).status()).isEqualTo(400);
     }
+
+    /** Every target of a category, oldest first, as "amount cadence from to". */
+    private List<String> targetsOf(long category) {
+        return jdbc.queryForList("""
+            SELECT trim_scale(amount) || ' ' || cadence || ' ' || effective_from || ' ' || COALESCE(effective_to::text, 'on')
+            FROM target WHERE category_id = ? ORDER BY ledger_entity_id, effective_from
+            """, String.class, category);
+    }
+
+    private ApiClient.Response fromThisMonth(long category, long books, String amount) {
+        return api.putJson("/api/v1/targets/this-month",
+            Map.of("categoryId", category, "ledgerEntityId", books, "amount", amount));
+    }
+
+    private void target(long category, String amount, String cadence, LocalDate from) {
+        var set = api.postJson("/api/v1/targets", Map.of("categoryId", category, "ledgerEntityId", personal,
+            "amount", amount, "cadence", cadence, "effectiveFrom", from.toString()));
+        assertThat(set.status()).as(set.body()).isEqualTo(201);
+    }
+
+    /** What the report compares a month with, or null when it has no row or no target. */
+    private BigDecimal reported(long category, LocalDate month) {
+        for (var r : api.get("/api/v1/reports/spend-vs-target?ledgerEntityId=" + personal).json()) {
+            if (r.get("categoryId").asLong() == category && r.get("month").asText().equals(month.toString())) {
+                return r.get("targetAmount").isNull() ? null : r.get("targetAmount").decimalValue();
+            }
+        }
+        return null;
+    }
+
+    @Test
+    @DisplayName("a target typed on the row always takes, and only this month's own is replaced")
+    void typedOnTheRow() {
+        long groceries = category("Groceries", "expense");
+        assertThat(fromThisMonth(groceries, personal, "400.00").status()).isEqualTo(200);
+        assertThat(targetsOf(groceries)).containsExactly("400 monthly " + thisMonth + " on");
+        // Again the same month: replaced, not refused. Another set of books is its own.
+        assertThat(fromThisMonth(groceries, personal, "450").status()).isEqualTo(200);
+        assertThat(fromThisMonth(groceries, business, "90.5").status()).isEqualTo(200);
+        assertThat(targetsOf(groceries)).containsExactlyInAnyOrder(
+            "450 monthly " + thisMonth + " on", "90.5 monthly " + thisMonth + " on");
+
+        // 1,200 a year from two months ago, then 300 a month from the 10th of this one: the first
+        // ran to the 10th. Typing 250 takes the whole month, so the first now ends on the 1st.
+        long travel = category("Travel", "expense");
+        target(travel, "1200.00", "yearly", before);
+        target(travel, "300.00", "monthly", thisMonth.plusDays(9));
+        assertThat(fromThisMonth(travel, personal, "250.00").status()).isEqualTo(200);
+        assertThat(targetsOf(travel)).containsExactly(
+            "1200 yearly " + before + " " + thisMonth, "250 monthly " + thisMonth + " on");
+        assertThat(reported(travel, last)).isEqualByComparingTo("100.00");
+        assertThat(reported(travel, thisMonth)).isEqualByComparingTo("250.00");
+    }
+
+    @Test
+    @DisplayName("one already set for a later month still starts then")
+    void laterTargetStands() {
+        long fuel = category("Fuel", "expense");
+        LocalDate next = thisMonth.plusMonths(1);
+        target(fuel, "80.00", "monthly", last);
+        target(fuel, "120.00", "monthly", next);
+        var set = fromThisMonth(fuel, personal, "95.00");
+        assertThat(set.json().get("effectiveTo").asText()).isEqualTo(next.toString());
+        assertThat(targetsOf(fuel)).containsExactly("80 monthly " + last + " " + thisMonth,
+            "95 monthly " + thisMonth + " " + next, "120 monthly " + next + " on");
+    }
+
+    @Test
+    @DisplayName("ending a target leaves the finished months theirs, and ending none is no error")
+    void endingATarget() {
+        long groceries = category("Groceries", "expense");
+        target(groceries, "400.00", "monthly", last);
+        assertThat(fromThisMonth(groceries, personal, "450.00").status()).isEqualTo(200);
+        assertThat(fromThisMonth(groceries, business, "90.00").status()).isEqualTo(200);
+
+        String end = "/api/v1/targets/this-month?categoryId=" + groceries + "&ledgerEntityId=" + personal;
+        assertThat(api.delete(end).status()).isEqualTo(204);
+        assertThat(targetsOf(groceries)).containsExactlyInAnyOrder("400 monthly " + last + " " + thisMonth,
+            "90 monthly " + thisMonth + " on");
+        assertThat(reported(groceries, last)).isEqualByComparingTo("400.00");
+        assertThat(reported(groceries, thisMonth)).isNull();
+        assertThat(api.delete(end).status()).isEqualTo(204);
+    }
+
+    @Test
+    @DisplayName("an amount that is not dollars and cents is refused in words, and nothing changes")
+    void refusedAmounts() {
+        long groceries = category("Groceries", "expense");
+        fromThisMonth(groceries, personal, "400.00");
+        for (String wrong : List.of("-5", "12.345", "1000000000000")) {
+            var refused = fromThisMonth(groceries, personal, wrong);
+            assertThat(refused.status()).as(wrong).isEqualTo(422);
+            assertThat(refused.json().get("detail").asText())
+                .isEqualTo("A target is an amount in dollars and cents, like 250 or 250.00.");
+        }
+        assertThat(targetsOf(groceries)).containsExactly("400 monthly " + thisMonth + " on");
+        assertThat(fromThisMonth(999_999, personal, "5").status()).isEqualTo(400);
+    }
 }

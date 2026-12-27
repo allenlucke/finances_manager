@@ -204,7 +204,8 @@ looks actionable but does nothing.
   transfer — it must be refused with an explanation, not silently accepted. Delete a row, watch for
   Undo, let it expire, then restore the row from the deleted list. Set the date range backwards (end
   before start): the ledger should say so rather than show nothing.
-- **Budget.** Create a category and set a target with a start date and a cadence. Set one below what
+- **Budget.** Create a category and type a target on its own row; every table should show it at once.
+  Open "A yearly target, or a later start" and set one with a start date and a cadence. Set one below what
   has been spent and check the over-budget state is legible without colour. Add a second target
   overlapping the first: the refusal should name the date. Income is reported in its own words
   (received / expected), never as "over budget".

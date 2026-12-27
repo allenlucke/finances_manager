@@ -243,6 +243,20 @@ export class ApiClient {
     return this.http.post<Target>(`${this.base}/targets`, body);
   }
 
+  /** A monthly target from the 1st of this month, whatever is already set. */
+  setTargetFromThisMonth(body: {
+    categoryId: number;
+    ledgerEntityId: number;
+    amount: string;
+  }): Observable<Target> {
+    return this.http.put<Target>(`${this.base}/targets/this-month`, body);
+  }
+
+  /** No target from this month on. The months before keep theirs. */
+  endTargetFromThisMonth(params: { categoryId: number; ledgerEntityId: number }): Observable<void> {
+    return this.http.delete<void>(`${this.base}/targets/this-month`, { params });
+  }
+
   /** Several targets, all of them or none. */
   setTargets(
     targets: { categoryId: number; ledgerEntityId: number; amount: string }[],

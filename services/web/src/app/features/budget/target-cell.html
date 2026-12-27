@@ -1,0 +1,45 @@
+@if (editing()) {
+  <div class="editor" (keydown.escape)="close()">
+    <div class="line">
+      <span class="muted" aria-hidden="true">$</span>
+      <input
+        #box
+        type="text"
+        inputmode="decimal"
+        enterkeyhint="done"
+        autocomplete="off"
+        placeholder="0.00"
+        [value]="draft()"
+        [readOnly]="saving()"
+        [attr.aria-label]="'Monthly ' + noun() + ' for ' + name() + ', in dollars'"
+        [attr.aria-invalid]="problem() !== null"
+        (input)="type(box.value)"
+        (keydown.enter)="$event.preventDefault(); save()"
+      />
+      <button mat-stroked-button type="button" [disabled]="saving()" (click)="save()">Save</button>
+      <button mat-button type="button" [disabled]="saving()" (click)="close()">Cancel</button>
+    </div>
+    @if (problem()) {
+      <p class="state-error-inline" role="alert">{{ problem() }}</p>
+    }
+    @if (amount() !== null) {
+      <p class="muted hint">Empty it and save to have no {{ noun() }}.</p>
+    }
+    @if (note()) {
+      <p class="muted hint">{{ note() }}</p>
+    }
+  </div>
+} @else {
+  <button
+    #figure
+    type="button"
+    class="figure"
+    [class.none]="amount() === null"
+    [attr.aria-label]="label()"
+    [matTooltip]="note() ?? ''"
+    (click)="open()"
+  >
+    {{ amount() === null ? 'Set' : money(amount()) }}
+    <mat-icon aria-hidden="true" fontSet="material-symbols-outlined">edit</mat-icon>
+  </button>
+}

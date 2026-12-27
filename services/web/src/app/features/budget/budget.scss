@@ -57,6 +57,29 @@ form {
   margin-top: 16px;
 }
 
+.fold {
+  margin-bottom: 8px;
+}
+
+.past-month {
+  margin: 0 0 8px;
+}
+
+// An open box needs the whole line on a phone; beside "Kind" or "Left" it ran out of room.
+@media (max-width: 700px) {
+  .cell-left:has(app-target-cell.open) {
+    order: 5;
+    grid-column: 1 / -1;
+    overflow: visible;
+    white-space: normal;
+  }
+
+  // The row already says it there, as the cell's own label.
+  .desk-only {
+    display: none;
+  }
+}
+
 .mat-mdc-cell.child {
   padding-left: 40px;
 }
@@ -99,11 +122,16 @@ form {
 @media (min-width: 701px) {
   .categories {
     .mat-column-name {
-      width: 64%;
+      width: 32%;
     }
 
     .mat-column-kind {
-      width: 22%;
+      width: 12%;
+    }
+
+    // Room for the box and its two buttons on one line.
+    .mat-column-target {
+      width: 42%;
     }
   }
 }
