@@ -244,6 +244,28 @@ class DigestTest extends PostgresIntegrationTest {
     }
 
     @Test
+    @DisplayName("a yearly target is news when the year is over it, never for one big month")
+    void yearlyTarget() {
+        long checking = account("Everyday checking");
+        LocalDate today = LocalDate.now(java.time.ZoneId.of("America/Chicago"));
+        long equipment = api.postJson("/api/v1/categories", Map.of("name", "Computer equipment", "kind", "expense"))
+            .json().get("id").asLong();
+        api.postJson("/api/v1/targets", Map.of("categoryId", equipment, "ledgerEntityId", entityId,
+            "amount", "1200", "cadence", "yearly", "effectiveFrom", today.withDayOfMonth(1).toString()));
+        java.util.function.BiConsumer<String, String> spend = (amount, what) -> assertThat(
+            api.postJson("/api/v1/transactions", Map.of("accountId", checking, "transactionDate", today.toString(),
+                "amount", amount, "direction", "debit", "description", what, "categoryId", equipment)).status())
+            .isEqualTo(201);
+
+        // Nine times a twelfth of it, in one day.
+        spend.accept("900.00", "Laptop");
+        assertThat(texts("/api/v1/digest/preview")).isEmpty();
+        spend.accept("360.00", "Monitor");
+        assertThat(texts("/api/v1/digest/preview"))
+            .containsExactly("Computer equipment is $60.00 over its $1,200.00 target for the year");
+    }
+
+    @Test
     @DisplayName("a hidden item leaves the list and the push, and comes back when it is materially worse")
     void hiding() {
         long checking = account("Everyday checking");

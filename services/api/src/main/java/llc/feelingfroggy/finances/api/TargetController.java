@@ -106,16 +106,20 @@ public class TargetController {
         return TargetView.of(targets.save(target));
     }
 
-    /** A monthly target from the 1st of this month, whatever is already set. See {@link TargetService}. */
+    /**
+     * A target from the 1st of this month, whatever is already set. See {@link TargetService}. It is
+     * a monthly one unless the request says otherwise, whatever cadence the one before it had.
+     */
     @PutMapping("/this-month")
     @Transactional
-    public TargetView setFromThisMonth(@Valid @RequestBody MonthlyTarget request) {
+    public TargetView setFromThisMonth(@Valid @RequestBody TargetFromThisMonth request) {
         Long userId = currentUser.id();
         var category = categories.findByIdAndUserId(request.categoryId(), userId)
             .orElseThrow(() -> new ResponseStatusException(HttpStatus.BAD_REQUEST, "Unknown category"));
         var entity = entities.findByIdAndUserId(request.ledgerEntityId(), userId)
             .orElseThrow(() -> new ResponseStatusException(HttpStatus.BAD_REQUEST, "Unknown entity"));
-        return TargetView.of(service.setFromThisMonth(userId, category, entity, request.amount()));
+        return TargetView.of(service.setFromThisMonth(userId, category, entity, request.amount(),
+            request.cadence() == null ? Cadence.MONTHLY : request.cadence()));
     }
 
     /** No target from the 1st of this month on. The months before keep theirs. */
@@ -125,7 +129,7 @@ public class TargetController {
         service.endFromThisMonth(currentUser.id(), categoryId, ledgerEntityId);
     }
 
-    /** A monthly amount per category from the last full months. Reads only: nothing is saved. */
+    /** An amount per category from the last full months. Reads only: nothing is saved. */
     @GetMapping("/proposal")
     public BudgetProposalService.Proposal proposal(@RequestParam(defaultValue = "3") int months,
                                                    @RequestParam(required = false) Long ledgerEntityId) {
@@ -143,8 +147,8 @@ public class TargetController {
         return request.targets().stream().map(this::set).toList();
     }
 
-    public record MonthlyTarget(@NotNull Long categoryId, @NotNull Long ledgerEntityId,
-                                @NotNull BigDecimal amount) {
+    public record TargetFromThisMonth(@NotNull Long categoryId, @NotNull Long ledgerEntityId,
+                                      @NotNull BigDecimal amount, Cadence cadence) {
     }
 
     public record SetTargets(@NotEmpty List<@Valid SetTarget> targets) {

@@ -304,9 +304,21 @@ GROUP BY r.user_id, r.ledger_entity_id, r.category_id, c.name, c.kind,
 
 -- Spend against the target in force for that month.
 --
--- THE TARGET IS NORMALIZED TO A MONTHLY FIGURE. Targets carry a cadence, and this view used to
--- ignore it: a $1,200/year target against $150 of monthly spend reported "$1,050 remaining".
--- weekly × 52/12, quarterly ÷ 3, yearly ÷ 12. `target_cadence` still says what was entered.
+-- A WEEKLY OR QUARTERLY TARGET IS NORMALIZED TO A MONTHLY FIGURE: weekly × 52/12, quarterly ÷ 3.
+-- `target_cadence` still says what was entered.
+--
+-- A YEARLY TARGET IS AN ALLOWANCE FOR THE CALENDAR YEAR and is never held against one month. As a
+-- twelfth, one large purchase read as over budget and the quiet months as under. So target_amount
+-- and remaining are NULL for it, which leaves a reader of the monthly columns nothing to judge by,
+-- and the year_ columns, NULL for every other cadence, say how the year stands at the end of the
+-- shown month:
+--   * year_spent is everything in the category since January 1, by the same rules as net_amount,
+--     the months before the target began included: the allowance is for the year, not for what was
+--     left of it when somebody wrote it down;
+--   * when the target changed during the year, the one in effect for the shown month is the whole
+--     year's allowance. Nothing is prorated, and an earlier month keeps the one it had;
+--   * a month before the target began has no target, monthly or yearly.
+-- year_remaining is NULL for income, which has nothing to be left of.
 --
 -- WHICH TARGET GOVERNS A MONTH: the most recently started one that had begun before the month
 -- ended and had not ended before the month began. The previous `effective_from <= month` compared
@@ -332,8 +344,19 @@ SELECT s.user_id,
        tg.cadence        AS target_cadence,
        CASE WHEN tg.monthly_amount IS NULL THEN NULL
             ELSE (tg.monthly_amount - s.net_amount)::NUMERIC(19,4)
-       END AS remaining
+       END AS remaining,
+       tg.year_amount    AS year_target,
+       CASE WHEN tg.year_amount IS NOT NULL THEN s.year_to_month END AS year_spent,
+       CASE WHEN s.category_kind = 'expense'
+            THEN (tg.year_amount - s.year_to_month)::NUMERIC(19,4)
+       END AS year_remaining
 FROM (
+  SELECT m.*,
+         -- A category has one row a month here, so this is January through the row's own month.
+         (SUM(m.net_amount) OVER (
+             PARTITION BY m.user_id, m.ledger_entity_id, m.category_id, DATE_TRUNC('year', m.month)
+             ORDER BY m.month))::NUMERIC(19,4) AS year_to_month
+  FROM (
     SELECT user_id, ledger_entity_id, category_id, category_name, category_kind, month,
            net_amount, transaction_count
     FROM v_monthly_category_spend
@@ -352,6 +375,7 @@ FROM (
         SELECT 1 FROM v_monthly_category_spend x
         WHERE x.user_id = t.user_id AND x.ledger_entity_id = t.ledger_entity_id
           AND x.category_id = t.category_id AND x.month = m.month::DATE)
+  ) m
 ) s
 LEFT JOIN LATERAL (
     SELECT t.cadence,
@@ -359,8 +383,8 @@ LEFT JOIN LATERAL (
                 WHEN 'weekly'    THEN t.amount * 52 / 12
                 WHEN 'monthly'   THEN t.amount
                 WHEN 'quarterly' THEN t.amount / 3
-                WHEN 'yearly'    THEN t.amount / 12
-            END)::NUMERIC(19,4) AS monthly_amount
+            END)::NUMERIC(19,4) AS monthly_amount,
+           CASE WHEN t.cadence = 'yearly' THEN t.amount END AS year_amount
     FROM target t
     WHERE t.user_id          = s.user_id
       AND t.category_id      = s.category_id

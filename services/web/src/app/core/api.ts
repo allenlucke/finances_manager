@@ -235,7 +235,10 @@ export class ApiClient {
     categoryId: number;
     ledgerEntityId: number;
     amount: string;
-    /** weekly, monthly, quarterly or yearly. The server normalizes it to a monthly figure. */
+    /**
+     * weekly, monthly, quarterly or yearly. The server compares a yearly one with the calendar year
+     * and the others with the month.
+     */
     cadence?: string;
     effectiveFrom?: string;
     note?: string | null;
@@ -243,11 +246,12 @@ export class ApiClient {
     return this.http.post<Target>(`${this.base}/targets`, body);
   }
 
-  /** A monthly target from the 1st of this month, whatever is already set. */
+  /** A target from the 1st of this month, whatever is already set. Monthly unless it says. */
   setTargetFromThisMonth(body: {
     categoryId: number;
     ledgerEntityId: number;
     amount: string;
+    cadence?: string;
   }): Observable<Target> {
     return this.http.put<Target>(`${this.base}/targets/this-month`, body);
   }
@@ -259,12 +263,12 @@ export class ApiClient {
 
   /** Several targets, all of them or none. */
   setTargets(
-    targets: { categoryId: number; ledgerEntityId: number; amount: string }[],
+    targets: { categoryId: number; ledgerEntityId: number; amount: string; cadence?: string }[],
   ): Observable<Target[]> {
     return this.http.post<Target[]>(`${this.base}/targets/all`, { targets });
   }
 
-  /** A monthly amount per category from the last full months. Reads only. */
+  /** An amount per category from the last full months. Reads only. */
   targetProposal(months: number, ledgerEntityId: number | null): Observable<TargetProposal> {
     let params = new HttpParams().set('months', months);
     if (ledgerEntityId !== null) params = params.set('ledgerEntityId', ledgerEntityId);

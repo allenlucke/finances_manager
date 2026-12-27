@@ -52,18 +52,32 @@
   align-items: center;
 }
 
-input {
+// One thing to the line-breaker, so Cancel never lands on a line by itself.
+.buttons {
+  display: flex;
+  gap: 4px;
+}
+
+input,
+select {
   box-sizing: border-box;
-  width: 92px;
   height: 36px;
   padding: 0 8px;
   font: inherit;
-  font-variant-numeric: tabular-nums;
-  text-align: right;
   color: inherit;
   background: var(--mat-sys-surface);
   border: 1px solid var(--mat-sys-outline);
   border-radius: 4px;
+}
+
+input {
+  width: 92px;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.warn {
+  color: var(--app-warn);
 }
 
 p {
@@ -83,7 +97,8 @@ p {
     margin: 0;
   }
 
-  input {
+  input,
+  select {
     height: 44px;
     // Under 16px an iPhone zooms the page in when the box is touched.
     font-size: 16px;

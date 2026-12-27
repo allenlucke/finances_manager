@@ -235,10 +235,17 @@ export interface SpendRow {
   categoryKind: CategoryKind;
   ledgerEntityId: number;
   netAmount: number;
-  /** Null when no target is set, which is the normal case. */
+  /** By the month. Null when no target is set, which is the normal case, or when it is a yearly one. */
   targetAmount: number | null;
   remaining: number | null;
   transactionCount: number;
+  /** As it was entered; null with no target. */
+  targetCadence: string | null;
+  /** A yearly target, and the calendar year against it to the end of `month`. Null for any other. */
+  yearTarget: number | null;
+  yearSpent: number | null;
+  /** Below zero when the year is over it. Null for income. */
+  yearRemaining: number | null;
 }
 
 /**
@@ -306,6 +313,11 @@ export interface ProposedTarget {
   average: number | null;
   /** Null when there is nothing to propose: no spending, or refunds came to as much. */
   proposed: number | null;
+  /** The same money for a whole year. */
+  proposedYearly: number | null;
+  /** Yearly when it is bought only now and then, and then `cadenceReason` says why. */
+  proposedCadence: 'monthly' | 'yearly';
+  cadenceReason: string | null;
   currentTarget: number | null;
   currentCadence: string | null;
 }

@@ -205,7 +205,9 @@ looks actionable but does nothing.
   Undo, let it expire, then restore the row from the deleted list. Set the date range backwards (end
   before start): the ledger should say so rather than show nothing.
 - **Budget.** Create a category and type a target on its own row; every table should show it at once.
-  Open "A yearly target, or a later start" and set one with a start date and a cadence. Set one below what
+  Switch one to "a year": its row under Spending by month should say how the year stands, and one large
+  purchase should not read as over budget. Open "A weekly or quarterly target, or a later start" and set
+  one with a start date and a cadence. Set one below what
   has been spent and check the over-budget state is legible without colour. Add a second target
   overlapping the first: the refusal should name the date. Income is reported in its own words
   (received / expected), never as "over budget".

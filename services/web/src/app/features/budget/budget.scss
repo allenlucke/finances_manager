@@ -80,6 +80,25 @@ form {
   }
 }
 
+// How a year stands is a sentence, and may take two lines. Over it is a caution, never a failure.
+.year {
+  white-space: normal;
+
+  &.over {
+    color: var(--app-warn);
+  }
+}
+
+@media (max-width: 700px) {
+  // A line of its own: beside the target it squeezed both.
+  .mat-mdc-cell.cell-side.year {
+    order: 4;
+    grid-column: 1 / -1;
+    justify-self: start;
+    text-align: left;
+  }
+}
+
 .mat-mdc-cell.child {
   padding-left: 40px;
 }

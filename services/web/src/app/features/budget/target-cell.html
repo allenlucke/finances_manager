@@ -11,16 +11,39 @@
         placeholder="0.00"
         [value]="draft()"
         [readOnly]="saving()"
-        [attr.aria-label]="'Monthly ' + noun() + ' for ' + name() + ', in dollars'"
+        [attr.aria-label]="
+          (per() === 'yearly' ? 'Yearly ' : 'Monthly ') + noun() + ' for ' + name() + ', in dollars'
+        "
         [attr.aria-invalid]="problem() !== null"
         (input)="type(box.value)"
         (keydown.enter)="$event.preventDefault(); save()"
       />
-      <button mat-stroked-button type="button" [disabled]="saving()" (click)="save()">Save</button>
-      <button mat-button type="button" [disabled]="saving()" (click)="close()">Cancel</button>
+      <select
+        #choice
+        [disabled]="saving()"
+        [attr.aria-label]="'Per month or per year, for ' + name()"
+        (change)="choose(choice.value)"
+      >
+        <option value="monthly" [selected]="per() === 'monthly'">a month</option>
+        <option value="yearly" [selected]="per() === 'yearly'">a year</option>
+      </select>
+      <div class="buttons">
+        <button mat-stroked-button type="button" [disabled]="saving()" (click)="save()">
+          Save
+        </button>
+        <button mat-button type="button" [disabled]="saving()" (click)="close()">Cancel</button>
+      </div>
     </div>
     @if (problem()) {
       <p class="state-error-inline" role="alert">{{ problem() }}</p>
+    }
+    @if (unread()) {
+      <p class="hint warn">
+        That amount was for {{ cadenceLabel(cadence()) }}. Check it before you save.
+      </p>
+    }
+    @if (per() === 'yearly' && !income()) {
+      <p class="muted hint">{{ yearlyMeans }}</p>
     }
     @if (amount() !== null) {
       <p class="muted hint">Empty it and save to have no {{ noun() }}.</p>
@@ -39,7 +62,11 @@
     [matTooltip]="note() ?? ''"
     (click)="open()"
   >
-    {{ amount() === null ? 'Set' : money(amount()) }}
+    @if (amount() === null) {
+      Set
+    } @else {
+      {{ money(amount()) }} <span class="muted">{{ cadenceLabel(cadence()) }}</span>
+    }
     <mat-icon aria-hidden="true" fontSet="material-symbols-outlined">edit</mat-icon>
   </button>
 }

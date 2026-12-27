@@ -18,7 +18,16 @@ describe('StartBudgetComponent', () => {
   const button = (label: string) =>
     [...root().querySelectorAll('button')].find((b) => b.textContent?.trim() === label);
   const box = (name: string) =>
-    root().querySelector<HTMLInputElement>(`[aria-label="Monthly budget for ${name}"]`)!;
+    root().querySelector<HTMLInputElement>(`input[aria-label$="ly budget for ${name}"]`)!;
+  const per = (name: string) =>
+    root().querySelector<HTMLSelectElement>(`[aria-label="Per month or per year, for ${name}"]`)!;
+  const choose = (name: string, cadence: string) => {
+    per(name).value = cadence;
+    per(name).dispatchEvent(new Event('change'));
+    fixture.detectChanges();
+  };
+  const fold = () => root().querySelector<HTMLButtonElement>('[aria-controls=nothing-spent]');
+  const folded = () => root().querySelector<HTMLElement>('#nothing-spent')!;
   const type = (name: string, value: string) => {
     box(name).value = value;
     box(name).dispatchEvent(new Event('input'));
@@ -32,6 +41,9 @@ describe('StartBudgetComponent', () => {
     amounts,
     average: proposed,
     proposed,
+    proposedYearly: proposed === null ? null : Math.round(proposed * 1200) / 100,
+    proposedCadence: 'monthly',
+    cadenceReason: null as string | null,
     currentTarget: null as number | null,
     currentCadence: null as string | null,
   });
@@ -94,7 +106,9 @@ describe('StartBudgetComponent', () => {
     expect(text()).toContain('The month under way is left out.');
     expect(text()).toContain('1 transaction worth $60.00 in those months has no category yet');
     expect(box('Groceries').value).toBe('283.70');
-    expect(text()).toContain('Average $283.70. By month: Oct $400.00,Nov $167.40.');
+    expect(text()).toContain(
+      'Average $283.70 a month, which is $3,404.40 a year. By month: Oct $400.00,Nov $167.40.',
+    );
     // A month nobody has records for is not a month of nothing.
     expect(text()).not.toContain('Sep $');
     expect(text()).toContain('Electric under Utilities');
@@ -104,8 +118,6 @@ describe('StartBudgetComponent', () => {
     expect(text()).toContain('Its target is $1,450.00 a month already.');
     expect(box('Travel').value).toBe('');
     expect(text()).toContain('Refunds came to as much as the spending');
-    expect(text()).toContain('Nothing spent in those months');
-    expect(box('Pets').value).toBe('');
     // 283.70 + 100.00.
     expect(text()).toContain('This sets 2 monthly targets, $383.70 a month in all');
   });
@@ -122,14 +134,98 @@ describe('StartBudgetComponent', () => {
     const save = backend.expectOne('/api/v1/targets/all');
     expect(save.request.body).toEqual({
       targets: [
-        { categoryId: 1, ledgerEntityId: 1, amount: '250' },
-        { categoryId: 5, ledgerEntityId: 1, amount: '20.50' },
+        { categoryId: 1, ledgerEntityId: 1, amount: '250', cadence: 'monthly' },
+        { categoryId: 5, ledgerEntityId: 1, amount: '20.50', cadence: 'monthly' },
       ],
     });
     save.flush([{ id: 1 }, { id: 2 }]);
     fixture.detectChanges();
     expect(saved).toEqual([2]);
     expect(text()).not.toContain('Groceries');
+  });
+
+  it('folds away what had nothing spent, with its count, and opens it with its empty boxes', () => {
+    const quiet = { ...row(6, 'Garden', [0, 0, 0], null), currentTarget: 30 };
+    const others = [row(5, 'Pets', [0, 0, 0], null), row(7, 'Trade shows', [0, 0, 0], null)];
+    begin({ ...proposal, categories: [...proposal.categories.slice(0, 4), quiet, ...others] });
+    expect(fold()!.textContent).toContain('2 categories with nothing spent in these months');
+    expect(fold()!.getAttribute('aria-expanded')).toBe('false');
+    expect(folded().hidden).toBe(true);
+    const inside = () => [...folded().querySelectorAll('.name')].map((n) => n.textContent);
+    // One with a target already has something to say, and so has one that refunds brought to nothing.
+    expect(inside()).toEqual(['Pets', 'Trade shows']);
+
+    fold()!.click();
+    fixture.detectChanges();
+    expect(folded().hidden).toBe(false);
+    expect(fold()!.getAttribute('aria-expanded')).toBe('true');
+    expect(box('Pets').value).toBe('');
+  });
+
+  it('has nothing to unfold when every category was spent on, and never calls unknown nothing', () => {
+    begin({ ...proposal, categories: proposal.categories.slice(0, 2) });
+    expect(fold()).toBeNull();
+    button('Close without saving')!.click();
+    fixture.detectChanges();
+    begin({ ...proposal, countedMonths: 0, categories: [row(5, 'Pets', [0, 0, 0], null)] });
+    expect(fold()!.textContent).toContain('1 category with no full month to go on');
+    expect(text()).not.toContain('nothing spent');
+  });
+
+  describe('per month or per year', () => {
+    const lumpy = {
+      ...row(8, 'Computer equipment', [0, 0, 1000], 83.33),
+      proposedYearly: 1000,
+      proposedCadence: 'yearly',
+      cadenceReason: 'spent in 3 of 12 months',
+    };
+    const means =
+      'For things bought now and then. It is measured over the calendar year, so one big month is not over budget.';
+
+    it('starts by the year where it was bought now and then, and says why', () => {
+      begin({ ...proposal, categories: [proposal.categories[0], lumpy] });
+      expect(per('Computer equipment').value).toBe('yearly');
+      expect(box('Computer equipment').value).toBe('1000.00');
+      expect(text()).toContain('By the year, because it was spent in 3 of 12 months.');
+      expect(text()).toContain('Average $83.33 a month, which is $1,000.00 a year');
+      expect(text()).toContain(means);
+      expect(per('Groceries').value).toBe('monthly');
+      expect(text()).toContain(
+        'This sets 1 monthly target, $283.70 a month in all, and 1 yearly target, $1,000.00 a year in all, starting this month.',
+      );
+    });
+
+    it('says nothing about years while every row is by the month', () => {
+      begin();
+      expect(per('Groceries').value).toBe('monthly');
+      expect(text()).not.toContain(means);
+      expect(text()).not.toContain('By the year');
+    });
+
+    it('switches the same money, leaves a typed amount alone, and saves what was chosen', () => {
+      begin({ ...proposal, categories: [...proposal.categories.slice(0, 2), lumpy] });
+      choose('Groceries', 'yearly');
+      expect(box('Groceries').value).toBe('3404.40');
+      choose('Groceries', 'monthly');
+      expect(box('Groceries').value).toBe('283.70');
+      choose('Computer equipment', 'monthly');
+      expect(box('Computer equipment').value).toBe('83.33');
+      choose('Computer equipment', 'yearly');
+      type('Electric', '1300');
+      choose('Electric', 'yearly');
+      expect(box('Electric').value).toBe('1300');
+
+      button('Save this budget')!.click();
+      const save = backend.expectOne('/api/v1/targets/all');
+      expect(save.request.body.targets).toEqual([
+        { categoryId: 1, ledgerEntityId: 1, amount: '283.70', cadence: 'monthly' },
+        { categoryId: 2, ledgerEntityId: 1, amount: '1300', cadence: 'yearly' },
+        { categoryId: 8, ledgerEntityId: 1, amount: '1000.00', cadence: 'yearly' },
+      ]);
+      save.flush([{ id: 1 }, { id: 2 }, { id: 3 }]);
+      fixture.detectChanges();
+      expect(saved).toEqual([3]);
+    });
   });
 
   it('says which amount cannot be read, and only then', () => {

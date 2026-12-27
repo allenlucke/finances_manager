@@ -7,6 +7,9 @@ import { MatSnackBar } from '@angular/material/snack-bar';
 import { firstOfThisMonth } from '../../core/money';
 import { BudgetComponent } from './budget';
 
+/** What a row says when its target is not a yearly one. */
+const noYear = { targetCadence: null, yearTarget: null, yearSpent: null, yearRemaining: null };
+
 describe('BudgetComponent', () => {
   let backend: HttpTestingController;
   let component: Record<string, any>;
@@ -49,6 +52,7 @@ describe('BudgetComponent', () => {
           targetAmount: 3000,
           remaining: 6000,
           transactionCount: 1,
+          ...noYear,
         },
       ]);
     fixture.detectChanges();
@@ -75,6 +79,7 @@ describe('BudgetComponent', () => {
       targetAmount: null,
       remaining: null,
       transactionCount: 1,
+      ...noYear,
     };
     backend
       .expectOne((r) => r.url.startsWith('/api/v1/reports/spend-vs-target'))
@@ -152,6 +157,7 @@ describe('BudgetComponent', () => {
           targetAmount: 400,
           remaining: 250,
           transactionCount: 3,
+          ...noYear,
         },
         {
           month: '2026-08-01',
@@ -163,6 +169,7 @@ describe('BudgetComponent', () => {
           targetAmount: 3000,
           remaining: 6000,
           transactionCount: 1,
+          ...noYear,
         },
       ]);
 
@@ -191,6 +198,7 @@ describe('BudgetComponent', () => {
       targetAmount: null,
       remaining: null,
       transactionCount: 1,
+      ...noYear,
     });
     backend.expectOne('/api/v1/entities').flush([]);
     backend.expectOne('/api/v1/categories').flush([]);
@@ -419,6 +427,7 @@ describe('BudgetComponent', () => {
       targetAmount,
       remaining: targetAmount === null ? null : targetAmount - 100,
       transactionCount: 1,
+      ...noYear,
       ...more,
     });
     const target = (categoryId: number, amount: number, more: object = {}) => ({
@@ -468,7 +477,12 @@ describe('BudgetComponent', () => {
 
       const request = backend.expectOne('/api/v1/targets/this-month');
       expect(request.request.method).toBe('PUT');
-      expect(request.request.body).toEqual({ categoryId: 1, ledgerEntityId: 1, amount: '450.5' });
+      expect(request.request.body).toEqual({
+        categoryId: 1,
+        ledgerEntityId: 1,
+        amount: '450.5',
+        cadence: 'monthly',
+      });
       request.flush(target(1, 450.5));
       answer(
         [target(1, 450.5)],
@@ -566,7 +580,7 @@ describe('BudgetComponent', () => {
     it("edits the household's on the category's row and the row's own books below", () => {
       start(
         [
-          target(1, 1200, { cadence: 'yearly', effectiveFrom: '2020-01-01' }),
+          target(1, 300, { cadence: 'quarterly', effectiveFrom: '2020-01-01' }),
           target(1, 70, { id: 12, ledgerEntityId: 2 }),
         ],
         [spent(1, 'Clothing', 70, { ledgerEntityId: 2 }), spent(1, 'Clothing', 100)],
@@ -578,7 +592,7 @@ describe('BudgetComponent', () => {
       fixture.detectChanges();
       expect(words(row)).toContain(
         'This one is for Personal. Example Studio has its own, which this does not change. ' +
-          'It was set as $1,200.00 a year. A new amount here is a month.',
+          'It was set as $300.00 a quarter, and is shown by the month. A new amount here replaces it.',
       );
       press(row, 'Escape');
 
@@ -586,9 +600,152 @@ describe('BudgetComponent', () => {
       type(theirs, '80');
       press(theirs, 'Enter');
       const request = backend.expectOne('/api/v1/targets/this-month');
-      expect(request.request.body).toEqual({ categoryId: 1, ledgerEntityId: 2, amount: '80' });
+      expect(request.request.body).toEqual({
+        categoryId: 1,
+        ledgerEntityId: 2,
+        amount: '80',
+        cadence: 'monthly',
+      });
       request.flush(target(1, 80, { ledgerEntityId: 2 }));
       answer([], []);
+    });
+
+    describe('by the year', () => {
+      const yearly = (target: number, soFar: number, more: object = {}) => ({
+        targetCadence: 'yearly',
+        yearTarget: target,
+        yearSpent: soFar,
+        yearRemaining: target - soFar,
+        ...more,
+      });
+      const means = 'It is measured over the calendar year, so one big month is not over budget.';
+      const choice = (c: HTMLElement) => c.querySelector<HTMLSelectElement>('select')!;
+      const choose = (c: HTMLElement, per: string) => {
+        choice(c).value = per;
+        choice(c).dispatchEvent(new Event('change'));
+        fixture.detectChanges();
+      };
+      const thisYear = [
+        spent(1, 'Clothing', null, { netAmount: 1100, ...yearly(4800, 1115) }),
+        spent(2, 'Fuel', 80),
+      ];
+
+      it('says how the year stands, and nothing over or under for the month', () => {
+        start([target(1, 4800, { cadence: 'yearly' }), target(2, 80)], thisYear);
+        const left = cell('Spending by month', 'remaining', 'Clothing');
+        expect(words(left)).toBe('$1,115.00 of $4,800.00 this year, $3,685.00 left');
+        expect(left.className).not.toMatch(/over|negative|positive|cell-none/);
+        // Not "Left $1,115.00 of" on a phone.
+        expect(left.hasAttribute('data-label')).toBe(false);
+        expect(words(cell('Spending by month', 'spent', 'Clothing'))).toBe('$1,100.00');
+        expect(words(cell('Spending by month', 'target', 'Clothing'))).toContain(
+          '$4,800.00 a year',
+        );
+        expect(words(cell('Categories', 'target', 'Clothing'))).toContain('$4,800.00 a year');
+        expect(words(cell('Targets in effect', 'amount', 'Clothing'))).toBe('$4,800.00 a year');
+        // A twelfth of it is said nowhere, and the bar is held against nothing.
+        expect(text()).not.toContain('$400.00');
+        const bar = [...element().querySelectorAll('app-category-bars li')].map(words);
+        expect(bar[0]).toBe('Clothing $1,100.00');
+        // The monthly one beside it is still judged by the month.
+        const fuel = cell('Spending by month', 'remaining', 'Fuel');
+        expect(words(fuel)).toBe('-$20.00');
+        expect(fuel.getAttribute('data-label')).toBe('Left');
+      });
+
+      it('is a caution, not a failure, once the year is over it', () => {
+        start([], [spent(1, 'Clothing', null, yearly(1000, 1185, { month: '2020-07-01' }))]);
+        const over = cell('Spending by month', 'remaining', 'Clothing');
+        expect(words(over)).toBe('$1,185.00 of $1,000.00 in 2020, $185.00 over');
+        expect(over.classList).toContain('over');
+        expect(over.className).not.toContain('negative');
+        expect(words(cell('Spending by month', 'target', 'Clothing'))).toBe('$1,000.00 a year');
+      });
+
+      it('says what came in of a yearly amount expected, with nothing left or over', () => {
+        start(
+          [],
+          [
+            spent(3, 'Pay', null, {
+              ...income,
+              ...yearly(60000, -10000, { yearRemaining: null }),
+            }),
+          ],
+        );
+        const expected = words(cell('Income by month', 'expected', 'Pay'));
+        expect(expected).toContain('$60,000.00 a year');
+        expect(expected).toMatch(/\$10,000\.00 of \$60,000\.00 this year$/);
+      });
+
+      it('edits a yearly target by the year, and it stays yearly', () => {
+        const open = vi.spyOn(TestBed.inject(MatSnackBar), 'open');
+        start([target(1, 4800, { cadence: 'yearly' })], thisYear);
+        const row = cell('Categories', 'target', 'Clothing');
+        figure(row).click();
+        fixture.detectChanges();
+        expect(box(row)!.value).toBe('4800.00');
+        expect(box(row)!.getAttribute('aria-label')).toBe('Yearly target for Clothing, in dollars');
+        expect(choice(row).selectedOptions[0].text).toBe('a year');
+        expect(words(row)).toContain(means);
+        type(row, '5000');
+        press(row, 'Enter');
+        const request = backend.expectOne('/api/v1/targets/this-month');
+        expect(request.request.body).toEqual({
+          categoryId: 1,
+          ledgerEntityId: 1,
+          amount: '5000',
+          cadence: 'yearly',
+        });
+        request.flush(target(1, 5000, { cadence: 'yearly' }));
+        answer([], []);
+        expect(open).toHaveBeenCalledWith(
+          'Clothing: $5,000.00 a year, from this month on.',
+          undefined,
+          { duration: 3500 },
+        );
+      });
+
+      it('switches a monthly one to a year, and says the amount was for a month', () => {
+        start();
+        const row = cell('Categories', 'target', 'Clothing');
+        const check = 'That amount was for a month. Check it before you save.';
+        figure(row).click();
+        fixture.detectChanges();
+        expect(choice(row).selectedOptions[0].text).toBe('a month');
+        expect(words(row)).not.toContain(means);
+        expect(words(row)).not.toContain(check);
+        choose(row, 'yearly');
+        expect(words(row)).toContain(means);
+        expect(words(row)).toContain(check);
+        type(row, '4800');
+        expect(words(row)).not.toContain(check);
+        press(row, 'Enter');
+        const request = backend.expectOne('/api/v1/targets/this-month');
+        expect(request.request.body).toMatchObject({ amount: '4800', cadence: 'yearly' });
+        request.flush(target(1, 4800, { cadence: 'yearly' }));
+        answer([], []);
+      });
+
+      it('sends a change of period alone, and nothing for a period chosen beside no amount', () => {
+        start([target(1, 4800, { cadence: 'yearly' })], thisYear);
+        const row = cell('Categories', 'target', 'Clothing');
+        figure(row).click();
+        fixture.detectChanges();
+        choose(row, 'monthly');
+        press(row, 'Enter');
+        const request = backend.expectOne('/api/v1/targets/this-month');
+        expect(request.request.body).toMatchObject({ amount: '4800.00', cadence: 'monthly' });
+        request.flush(target(1, 4800));
+        answer([], []);
+
+        const unset = cell('Categories', 'target', 'Fuel');
+        figure(unset).click();
+        fixture.detectChanges();
+        choose(unset, 'yearly');
+        press(unset, 'Enter');
+        expect(box(unset)).toBeNull();
+        // afterEach: verify() fails on any request nobody expected.
+      });
     });
 
     it('sets what is expected on an income row, in its own words', () => {
@@ -598,7 +755,12 @@ describe('BudgetComponent', () => {
       type(row, '3000');
       press(row, 'Enter');
       const request = backend.expectOne('/api/v1/targets/this-month');
-      expect(request.request.body).toEqual({ categoryId: 3, ledgerEntityId: 1, amount: '3000' });
+      expect(request.request.body).toEqual({
+        categoryId: 3,
+        ledgerEntityId: 1,
+        amount: '3000',
+        cadence: 'monthly',
+      });
       request.flush(target(3, 3000));
       answer([target(3, 3000)], [spent(3, 'Pay', 3000, income)]);
       expect(words(cell('Income by month', 'expected', 'Pay'))).toContain('$3,000.00');
@@ -608,7 +770,7 @@ describe('BudgetComponent', () => {
     it('only reads the target of a finished month, and says where to change it', () => {
       start([target(1, 400)], [spent(1, 'Clothing', 400, { month: '2020-01-01' })]);
       const row = cell('Spending by month', 'target', 'Clothing');
-      expect(words(row)).toBe('$400.00');
+      expect(words(row)).toBe('$400.00 a month');
       expect(figure(row)).toBeNull();
       expect(text()).toContain('A finished month keeps the target it had.');
     });
@@ -646,7 +808,7 @@ describe('BudgetComponent', () => {
       const toggle = element().querySelector<HTMLButtonElement>('[aria-controls=unusual-target]')!;
       expect(form.hidden).toBe(true);
       expect(toggle.getAttribute('aria-expanded')).toBe('false');
-      expect(text()).toContain('A yearly target, or a later start');
+      expect(text()).toContain('A weekly or quarterly target, or a later start');
       toggle.click();
       fixture.detectChanges();
       expect(form.hidden).toBe(false);

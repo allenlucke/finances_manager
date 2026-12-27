@@ -22,6 +22,7 @@ import {
   shortDate,
   today,
 } from '../../core/money';
+import { yearStanding } from '../../core/targets';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import {
   Account,
@@ -164,7 +165,10 @@ export class DashboardComponent {
     return this.thisMonth().map((row) => ({
       key: `${row.categoryId}-${row.ledgerEntityId}`,
       name: row.categoryName,
-      note: this.otherBooks(row.ledgerEntityId),
+      // A yearly target draws no line across one month's bar; how the year stands is said instead.
+      note:
+        [this.otherBooks(row.ledgerEntityId), yearStanding(row)].filter(Boolean).join(' · ') ||
+        null,
       amount: Number(row.netAmount),
       target: row.targetAmount ? Number(row.targetAmount) : null,
       link: '/transactions',
