@@ -42,6 +42,9 @@ public class MovementService {
         private int added;
         private int valued;
         private int healed;
+        private int replaced;
+        /** Every account, day and wording this file has a row for, kept or left out. */
+        private final Set<List<Object>> rows = new HashSet<>();
 
         private Keeper(Long userId, Long batchId) {
             this.userId = userId;
@@ -51,6 +54,7 @@ public class MovementService {
         public void keep(Long accountId, ParsedMovement row) {
             // The one identity there is (TransactionService), with the shares told to it as well.
             String told = told(row);
+            rows.add(List.of(accountId, row.tradeDate(), row.description()));
             String key = TransactionService.dedupeKey(accountId, row.tradeDate(), row.cash(), told);
             int occurrence = seen.merge(key, 1, Integer::sum);
             if (occurrence > 1) {
@@ -86,6 +90,7 @@ public class MovementService {
          */
         public void leaveOut(Long accountId, ParsedMovement row) {
             rounded.add(new Rounded(accountId, row));
+            rows.add(List.of(accountId, row.tradeDate(), row.description()));
         }
 
         /**
@@ -114,7 +119,26 @@ public class MovementService {
                     """, r.accountId(), TransactionService.dedupeKey(r.accountId(), r.row().tradeDate(),
                     r.row().cash(), told, null, occurrence));
             }
+            // The same row of the same file, read another way before: a fee once taken for a sale, say.
+            // Its shares and cash are part of its identity, so the old reading is still here beside the
+            // new one and both would be counted. This file has the row and no longer reads it that way.
+            for (List<Object> row : rows) {
+                var here = jdbc.query("""
+                    SELECT id, dedupe_key FROM security_movement
+                    WHERE account_id = ? AND trade_date = ? AND description = ?
+                    """, (rs, i) -> Map.entry(rs.getLong("id"), rs.getString("dedupe_key")), row.toArray());
+                for (var old : here) {
+                    if (!keys.contains(old.getValue())) {
+                        replaced += jdbc.update("DELETE FROM security_movement WHERE id = ?", old.getKey());
+                    }
+                }
+            }
             return added;
+        }
+
+        /** How many rows an earlier import had read another way, and this one replaced or left out. */
+        public int replaced() {
+            return replaced;
         }
 
         /** How many rows an earlier import could not read turned out to be rounded to nothing. */

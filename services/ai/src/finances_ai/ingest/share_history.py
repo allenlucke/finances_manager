@@ -344,8 +344,9 @@ def _money_alone(row: _Row) -> tuple[_Moved | None, str | None]:
         return None, _NO_SHARE_COUNT
     amount = row.amount or Decimal(0)
     if row.kind == "fee" and row.price and row.stated_shares is not None:
-        # Paid in shares, as the price says, and fewer of them than the file shows. No cash moved.
-        return _Moved("in_kind", shares=Decimal(0), stated=abs(amount), flow="fee"), None
+        # Paid in shares, as the price says, and fewer of them than the file shows. No cash moved,
+        # so it is rounded to nothing or it is a hole, like any other row that should move shares.
+        return None, _NO_SHARE_COUNT
     if row.kind == "fee":
         given_back = bool(_GIVEN_BACK.search(row.type))
         return _Moved("cash", cash=abs(amount) if given_back else -abs(amount), flow="fee"), None

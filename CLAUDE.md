@@ -228,7 +228,9 @@ either: it runs on the Mac with `make assistant`, and only `services/api` calls 
   its movement (V42), never in `daily_close`, which is only for what a price source said. A share count of
   0 whose dollars are no more than rounding hides moved nothing the file can show: it is left out, counted
   in one sentence, and drops the unreadable row an earlier import kept for it. An empty count is still a
-  hole. `MovementImportTest.roundedToZero`, `test_share_history.py`.
+  hole. A fee taken in shares too few to show is not a fee paid in cash. A row's shares and cash are part of its
+  identity, so when a file is read again and reads a row another way, the old reading is taken out and said;
+  otherwise both are counted. `MovementImportTest.roundedToZero`, `readAnotherWayBefore`, `test_share_history.py`.
 - **One account's money comes from one file, and its shares may come from another.** A history of shares
   imported as shares only adds movements and never a transaction. Its dollars are compared with the
   ledger month by month, and a month that differs is named with both figures as a warning. Two or three

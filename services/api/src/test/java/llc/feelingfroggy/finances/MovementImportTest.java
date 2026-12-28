@@ -586,6 +586,53 @@ class MovementImportTest extends PostgresIntegrationTest {
         assertThat(holes(plan)).isEqualTo(1);
     }
 
+    @Test
+    @DisplayName("a row an earlier import read another way is replaced, so a fee once taken for a sale is not counted twice")
+    void readAnotherWayBefore() {
+        long plan = plan();
+        long other = api.postJson("/api/v1/accounts", Map.of("name", "Another plan", "accountType", "RETIREMENT",
+            "ledgerEntityId", books)).id();
+        var put = share("2025-06-03", null, "in_kind", "PLAN01", "10", "0", "100.00", "10.00", "put_in", "Contribution PLAN01");
+        // As it was read before: a sale of 0.4 shares that left 4.00 of cash, and a fee of 0.02 in cash.
+        var asASale = share("2025-06-27", null, "trade", "PLAN01", "-0.4", "4.00", null, "10.00", null, "Advisory Fee PLAN01");
+        var inCash = share("2025-06-27", null, "cash", "PLAN01", "0", "-0.02", null, null, "fee", "Advisory Fee PLAN02");
+        sendRounded(plan, List.of(put, asASale, inCash), List.of());
+        sendRounded(other, List.of(put, asASale, inCash), List.of());
+        assertThat(count("security_movement")).isEqualTo(6);
+
+        // As it is read now: 0.4 shares given up for the fee and no cash, and the other too few to show.
+        var asAFee = share("2025-06-27", null, "in_kind", "PLAN01", "-0.4", "0", "4.00", "10.00", "fee", "Advisory Fee PLAN01");
+        var said = sendRounded(plan, List.of(put, asAFee), List.of(noShares("2025-06-27", "Advisory Fee PLAN02")));
+
+        assertThat(said).contains("2 movements were here from an earlier import that read their rows another way."
+            + " They were taken out, so no row is counted twice.");
+        assertThat(jdbc.queryForList("""
+            SELECT kind || ' ' || quantity::float8 || ' ' || cash::float8 FROM security_movement
+            WHERE account_id = ? ORDER BY trade_date, id
+            """, String.class, plan)).containsExactly("in_kind 10 0", "in_kind -0.4 0");
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM security_movement WHERE account_id = ?", Integer.class,
+            other)).as("another account's rows are its own").isEqualTo(3);
+        var moved = everything("security_movement");
+
+        assertThat(sendRounded(plan, List.of(put, asAFee), List.of(noShares("2025-06-27", "Advisory Fee PLAN02"))))
+            .noneMatch(n -> n.contains("another way") || n.startsWith("Kept"));
+        assertThat(everything("security_movement")).isEqualTo(moved);
+    }
+
+    @Test
+    @DisplayName("two rows worded alike on one day with different shares are both kept, and a row this file lacks is left alone")
+    void wordedAlikeIsNotReadAnotherWay() {
+        long plan = plan();
+        var first = share("2025-06-03", null, "in_kind", "PLAN01", "10", "0", "100.00", "10.00", "put_in", "Contribution PLAN01");
+        var second = share("2025-06-03", null, "in_kind", "PLAN01", "5", "0", "50.00", "10.00", "put_in", "Contribution PLAN01");
+        var later = share("2025-07-02", null, "in_kind", "PLAN01", "5", "0", "55.00", "11.00", "put_in", "Contribution PLAN01");
+        sendRounded(plan, List.of(first, second, later), List.of());
+
+        // A shorter file that stops before July says nothing of July.
+        assertThat(sendRounded(plan, List.of(first, second), List.of())).noneMatch(n -> n.contains("another way"));
+        assertThat(count("security_movement")).isEqualTo(3);
+    }
+
     // ---------- days no file covers (V30) ----------
 
     private List<String> importCovering(String first, String last, boolean stated, String... moveDays) {

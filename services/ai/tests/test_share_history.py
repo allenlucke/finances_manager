@@ -299,6 +299,11 @@ def test_a_fee_in_shares_too_few_to_show_is_not_a_fee_paid_in_cash():
         ("in_kind", "PLAN02", D("-0.150"), D("0"), D("3.00")),
     ]
     assert sum(m.cash for m in result.movements) == 0
+    assert [m.description for m in result.rounded_to_zero] == ["Advisory Fee PLAN03"]
+    assert result.warnings == [
+        "1 row moved less than a thousandth of a share, which the file shows as 0: $0.02. "
+        "It is left out."
+    ]
 
 
 def test_a_dividend_or_a_fee_of_a_cent_is_still_cash():

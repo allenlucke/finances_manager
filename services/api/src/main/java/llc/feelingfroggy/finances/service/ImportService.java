@@ -508,6 +508,13 @@ public class ImportService {
                 + " shares as 0 because they were rounded.");
         }
 
+        if (keeper.replaced() > 0) {
+            notes.add((keeper.replaced() == 1 ? "1 movement was" : keeper.replaced() + " movements were")
+                + " here from an earlier import that read " + (keeper.replaced() == 1 ? "its row" : "their rows")
+                + " another way. " + (keeper.replaced() == 1 ? "It was" : "They were")
+                + " taken out, so no row is counted twice.");
+        }
+
         if (parsed.covers() != null) {
             coverage.record(userId, batchId, spokenFor.keySet(), parsed.covers());
             var gaps = coverage.gaps(userId);
