@@ -94,6 +94,7 @@ test.describe('Journey', () => {
     await expect(page.getByRole('cell', { name: 'Groceries' }).first()).toBeVisible();
 
     await goTo(page, 'Transactions', 'Add a transaction');
+    await page.getByRole('button', { name: 'Add a transaction' }).click();
     // Role-scoped: getByLabel('Account') also matches the toolbar's "Account menu for ..." button.
     await page.getByRole('combobox', { name: 'Account' }).click();
     await page.getByRole('option', { name: account, exact: true }).click();
@@ -112,6 +113,7 @@ test.describe('Journey', () => {
   }) => {
     await signIn(page);
     await goTo(page, 'Transactions', 'Add a transaction');
+    await page.getByRole('button', { name: 'Add a transaction' }).click();
 
     // Not cosmetic: it mirrors the server rule that a transfer is never categorized, so the user
     // cannot construct a request the API will reject with a 422.

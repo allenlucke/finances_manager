@@ -59,8 +59,6 @@
     </mat-card>
   </section>
 
-  <app-needs-a-look />
-
   @if (unreconciled().length) {
     <mat-card class="alert">
       <mat-card-content>
@@ -125,96 +123,100 @@
     </mat-card>
   }
 
-  <div class="grid">
-    <mat-card>
-      <mat-card-header>
-        <mat-card-title><h2 class="card-title">Accounts</h2></mat-card-title>
-        <mat-card-subtitle
-          >What each one holds. Negative means owed. Open one to see how it got
-          there.</mat-card-subtitle
-        >
-      </mat-card-header>
-      <mat-card-content>
-        @if (accounts.error()) {
-          <p class="state-error-inline">{{ accounts.error() }}</p>
-        } @else if (accounts.isEmpty()) {
-          <p class="muted">No accounts yet. <a routerLink="/accounts">Add one</a> to start.</p>
-        } @else if (accounts.value()) {
-          <div class="table-scroll">
-            <table mat-table [dataSource]="activeAccounts()">
-              <tr mat-header-row *matHeaderRowDef="accountColumns"></tr>
-              <tr mat-row *matRowDef="let row; columns: accountColumns"></tr>
+  <div class="columns">
+    <app-needs-a-look />
 
-              <ng-container matColumnDef="name">
-                <th mat-header-cell *matHeaderCellDef>Account</th>
-                <td mat-cell *matCellDef="let account">
-                  <a class="name-link" [routerLink]="['/accounts', account.id]">{{
-                    account.name
-                  }}</a>
-                  @if (account.balanceSource === 'holdings') {
-                    <div class="muted as-of">as of {{ shortDate(account.balanceAsOf) }}</div>
-                  }
-                </td>
-              </ng-container>
+    <div class="stack">
+      <mat-card>
+        <mat-card-header>
+          <mat-card-title><h2 class="card-title">Accounts</h2></mat-card-title>
+          <mat-card-subtitle
+            >What each one holds. Negative means owed. Open one to see how it got
+            there.</mat-card-subtitle
+          >
+        </mat-card-header>
+        <mat-card-content>
+          @if (accounts.error()) {
+            <p class="state-error-inline">{{ accounts.error() }}</p>
+          } @else if (accounts.isEmpty()) {
+            <p class="muted">No accounts yet. <a routerLink="/accounts">Add one</a> to start.</p>
+          } @else if (accounts.value()) {
+            <div class="table-scroll">
+              <table mat-table [dataSource]="activeAccounts()">
+                <tr mat-header-row *matHeaderRowDef="accountColumns"></tr>
+                <tr mat-row *matRowDef="let row; columns: accountColumns"></tr>
 
-              <ng-container matColumnDef="type">
-                <th mat-header-cell *matHeaderCellDef>Type</th>
-                <td mat-cell *matCellDef="let account" class="muted">
-                  {{ account.accountType.replace('_', ' ') }}
-                </td>
-              </ng-container>
+                <ng-container matColumnDef="name">
+                  <th mat-header-cell *matHeaderCellDef>Account</th>
+                  <td mat-cell *matCellDef="let account">
+                    <a class="name-link" [routerLink]="['/accounts', account.id]">{{
+                      account.name
+                    }}</a>
+                    @if (account.balanceSource === 'holdings') {
+                      <div class="muted as-of">as of {{ shortDate(account.balanceAsOf) }}</div>
+                    }
+                  </td>
+                </ng-container>
 
-              <ng-container matColumnDef="balance">
-                <th mat-header-cell *matHeaderCellDef class="amount">Balance</th>
-                <td mat-cell *matCellDef="let account" [class]="amountClass(account.balance)">
-                  {{ money(account.balance) }}
-                </td>
-              </ng-container>
-            </table>
-          </div>
-        }
-      </mat-card-content>
-    </mat-card>
+                <ng-container matColumnDef="type">
+                  <th mat-header-cell *matHeaderCellDef>Type</th>
+                  <td mat-cell *matCellDef="let account" class="muted">
+                    {{ account.accountType.replace('_', ' ') }}
+                  </td>
+                </ng-container>
 
-    <mat-card>
-      <mat-card-header>
-        <mat-card-title><h2 class="card-title">Spending</h2></mat-card-title>
-        <mat-card-subtitle
-          >{{ currentMonthLabel() }} so far, by category, against any target you set. Pick a
-          category to see its transactions.</mat-card-subtitle
-        >
-      </mat-card-header>
-      <mat-card-content>
-        @if (thisMonthTotals(); as totals) {
-          <!-- The denominator. The rows below are categorized spend only, and a month that is
-               mostly still in the review queue looked cheap here with nothing to say so. -->
-          <p class="totals">
-            <span class="amount">{{ money(totals.moneyOut) }}</span> out this month
-            @if (totals.uncategorizedCount > 0) {
-              <span class="muted">
-                · {{ money(totals.uncategorizedOut) }} in
-                {{ counted(totals.uncategorizedCount, 'row') }} not yet categorized:
-                <a routerLink="/import">review</a>
-              </span>
-            }
-          </p>
-        } @else if (totals.error()) {
-          <p class="state-error-inline">{{ totals.error() }}</p>
-        }
-        @if (spend.error()) {
-          <p class="state-error-inline">{{ spend.error() }}</p>
-        } @else if (thisMonth().length === 0 && !spend.loading()) {
-          <p class="muted">
-            Nothing categorized this month yet.
-            <a routerLink="/transactions">Add a transaction</a>.
-          </p>
-        } @else if (thisMonth().length) {
-          <app-category-bars
-            [label]="'Spending by category, ' + currentMonthLabel() + ' so far'"
-            [bars]="spendingBars()"
-          />
-        }
-      </mat-card-content>
-    </mat-card>
+                <ng-container matColumnDef="balance">
+                  <th mat-header-cell *matHeaderCellDef class="amount">Balance</th>
+                  <td mat-cell *matCellDef="let account" [class]="amountClass(account.balance)">
+                    {{ money(account.balance) }}
+                  </td>
+                </ng-container>
+              </table>
+            </div>
+          }
+        </mat-card-content>
+      </mat-card>
+
+      <mat-card>
+        <mat-card-header>
+          <mat-card-title><h2 class="card-title">Spending</h2></mat-card-title>
+          <mat-card-subtitle
+            >{{ currentMonthLabel() }} so far, by category, against any target you set. Pick a
+            category to see its transactions.</mat-card-subtitle
+          >
+        </mat-card-header>
+        <mat-card-content>
+          @if (thisMonthTotals(); as totals) {
+            <!-- The denominator. The rows below are categorized spend only, and a month that is
+                 mostly still in the review queue looked cheap here with nothing to say so. -->
+            <p class="totals">
+              <span class="amount">{{ money(totals.moneyOut) }}</span> out this month
+              @if (totals.uncategorizedCount > 0) {
+                <span class="muted">
+                  · {{ money(totals.uncategorizedOut) }} in
+                  {{ counted(totals.uncategorizedCount, 'row') }} not yet categorized:
+                  <a routerLink="/import">review</a>
+                </span>
+              }
+            </p>
+          } @else if (totals.error()) {
+            <p class="state-error-inline">{{ totals.error() }}</p>
+          }
+          @if (spend.error()) {
+            <p class="state-error-inline">{{ spend.error() }}</p>
+          } @else if (thisMonth().length === 0 && !spend.loading()) {
+            <p class="muted">
+              Nothing categorized this month yet.
+              <a routerLink="/transactions">Add a transaction</a>.
+            </p>
+          } @else if (thisMonth().length) {
+            <app-category-bars
+              [label]="'Spending by category, ' + currentMonthLabel() + ' so far'"
+              [bars]="spendingBars()"
+            />
+          }
+        </mat-card-content>
+      </mat-card>
+    </div>
   </div>
 </div>

@@ -177,6 +177,19 @@ tr.active {
   background: var(--tone);
 }
 
+// Its words in line with the table's, not its unseen edge.
+.more {
+  margin-left: -12px;
+}
+
+@media (max-width: 700px) {
+  // The names are buttons: a finger's height each, in rows no taller for it.
+  tbody .pick {
+    margin: -5px 0;
+    padding: 12px 0;
+  }
+}
+
 .netted {
   margin-top: 12px;
 

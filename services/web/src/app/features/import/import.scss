@@ -58,6 +58,13 @@
   font: var(--mat-sys-body-medium);
 }
 
+// The picker and both ways out of it on one line: each row was two lines tall for the last button.
+@media (min-width: 1000px) {
+  .mat-column-category {
+    width: 420px;
+  }
+}
+
 // On a phone the picker has the row to itself and the two ways out of it sit beneath.
 @media (max-width: 700px) {
   .upload mat-form-field {
@@ -130,10 +137,6 @@
   }
 }
 
-details.detail summary {
-  cursor: pointer;
-}
-
 .review-tools {
   display: flex;
   flex-wrap: wrap;
@@ -164,5 +167,5 @@ details.detail summary {
 
 // The way to the rest of a list, under its last row.
 .more {
-  margin-top: 8px;
+  margin: 8px 0 0 -12px;
 }

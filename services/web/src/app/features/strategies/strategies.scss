@@ -8,12 +8,6 @@
   p {
     margin: 0 0 4px;
   }
-
-  // The answer to the one question this screen is for.
-  .lead {
-    font: var(--mat-sys-title-large);
-    text-wrap: pretty;
-  }
 }
 
 // --- The scoreboard -------------------------------------------------------------------------------
@@ -132,7 +126,8 @@
   .score > tbody > tr {
     display: grid;
     position: relative;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    // The right half holds a question and its answer, which ran past the edge of the card.
+    grid-template-columns: minmax(0, 4fr) minmax(0, 5fr);
     gap: 4px 12px;
     padding: 12px 0;
     border-bottom: 1px solid var(--mat-sys-outline-variant);
@@ -149,6 +144,7 @@
 
     > td.amount {
       text-align: left;
+      white-space: normal;
     }
 
     > [data-label]::before {

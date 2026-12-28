@@ -68,6 +68,22 @@ tr.missing {
   color: var(--app-warn);
 }
 
+// "due soon" broke over two lines and made every row as tall as the longest.
+.standing {
+  min-width: 84px;
+}
+
+// On a phone it shares a line with when it last came. One that says more than a word or two wraps
+// inside its share of the line.
+@media (max-width: 700px) {
+  .mat-mdc-cell.standing {
+    grid-column: 2;
+    justify-self: end;
+    max-width: 38vw;
+    text-align: right;
+  }
+}
+
 // Names run to three lines here, and at Material's zero they touched the lines between rows.
 .mat-mdc-cell {
   padding-top: 6px;

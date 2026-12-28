@@ -145,10 +145,8 @@
                 empty="Nothing was spent from this account in that time."
                 [pickable]="true"
                 (picked)="pick($event)"
-              />
-              @if (spending.value()?.categories?.length) {
-                <p class="muted small">Pick a category to list only its transactions.</p>
-              }
+                >Pick a category to list only its transactions.</app-spending-donut
+              >
             </mat-card-content>
           </mat-card>
         }

@@ -56,7 +56,11 @@ export class ColumnChartComponent {
   );
   protected readonly slot = computed(() => {
     const least = this.series().length * 14 + 14;
-    const share = (this.host() - this.left() - 4) / this.months().length;
+    const room = this.host() - this.left();
+    const share = (room - 4) / this.months().length;
+    // Wider than the screen: whole months fill it, or the oldest in view is cut and reads as a
+    // month with one of its figures missing.
+    if (share < least) return room / Math.max(1, Math.floor(room / least));
     return Math.max(least, Math.min(share, this.series().length * (BAR + GAP) + 48));
   });
   protected readonly wide = computed(() => this.slot() * this.months().length);

@@ -117,17 +117,36 @@ export function dateTicks(
 }
 
 /**
- * Names under a run of months. Past a year or so every name collides and says nothing about which
- * year: then it is one a quarter, the year in place of January, and the newest month.
+ * Names under a run of months. January carries the year when it is not the first, or a year and a
+ * month shows two Decembers with nothing between them to say which is which. Past a year or so every
+ * name collides and says nothing about which year: then it is one a quarter, the year in place of
+ * January, and the newest month.
  */
 export function monthTicks(months: string[]): string[] {
   return months.map((iso, i) => {
     const name = monthLabel(iso).slice(0, 3);
-    if (months.length <= 13) return name;
     const month = Number(iso.slice(5, 7));
+    if (months.length <= 13) return month === 1 && i > 0 ? iso.slice(0, 4) : name;
     if (month === 1) return iso.slice(0, 4);
     return i === months.length - 1 || month % 3 === 1 ? name : '';
   });
+}
+
+/**
+ * Leaves out a name that would run into the one beside it: the first has a year in it and is pushed
+ * in from the edge. Of two, the one without the year goes, or a graph never says one.
+ */
+export function apart<T extends { label: string; from: number; to: number }>(ticks: T[]): T[] {
+  const kept: T[] = [];
+  for (const tick of ticks) {
+    const last = kept.at(-1);
+    if (last && tick.from < last.to + 6) {
+      if (last.label.length > tick.label.length) continue;
+      kept.pop();
+    }
+    kept.push(tick);
+  }
+  return kept;
 }
 
 /** How wide the component is, kept up to date. A chart is drawn at its real size, so text is too. */

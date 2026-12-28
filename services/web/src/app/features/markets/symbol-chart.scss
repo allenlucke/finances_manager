@@ -107,11 +107,6 @@
 .figures {
   max-width: 420px;
 
-  summary {
-    cursor: pointer;
-    padding: 8px 0;
-  }
-
   // Years of days: they scroll in their own box, not down the whole page.
   .rows {
     max-height: 320px;

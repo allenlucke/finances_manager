@@ -62,6 +62,9 @@ export class TransactionsComponent {
   private readonly snackBar = inject(MatSnackBar);
   private readonly route = inject(ActivatedRoute);
 
+  /** The entry form is put away until wanted: the page is for the ledger. */
+  protected readonly adding = signal(false);
+
   /** The most rows one request asks for. Shown, so a truncated ledger says it is truncated. */
   protected readonly pageSize = 200;
 

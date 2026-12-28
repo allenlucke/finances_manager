@@ -105,6 +105,7 @@
           @if (others().length) {
             <button
               mat-button
+              class="more"
               type="button"
               [attr.aria-expanded]="showOther()"
               (click)="showOther.set(!showOther())"
@@ -132,6 +133,8 @@
           @if (report.heldForOthers !== 0) {
             {{ money(report.heldForOthers) }} spent in books held for someone else is left out.
           }
+          <!-- What the screen adds, such as that a category can be picked. -->
+          <ng-content />
         </p>
       </div>
     </div>

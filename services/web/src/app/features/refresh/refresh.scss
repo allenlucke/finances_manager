@@ -2,15 +2,6 @@ mat-card {
   margin-bottom: 16px;
 }
 
-.summary {
-  margin: 0 0 8px;
-  font: var(--mat-sys-title-medium);
-
-  &.due {
-    color: var(--mat-sys-on-surface);
-  }
-}
-
 .muted {
   color: var(--mat-sys-on-surface-variant);
 }

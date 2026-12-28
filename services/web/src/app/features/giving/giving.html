@@ -6,7 +6,7 @@
   } @else if (report.value(); as r) {
     <mat-card class="standing">
       <mat-card-content>
-        <p class="summary">{{ r.summary }}</p>
+        <p class="lead">{{ r.summary }}</p>
         @if (r.plan; as plan) {
           <p class="muted small">
             Tithed means payments filed under {{ plan.givingCategory.name }} and its sub-categories,

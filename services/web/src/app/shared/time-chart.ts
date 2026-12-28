@@ -1,6 +1,15 @@
 import { Component, computed, input, signal } from '@angular/core';
 import { money, shortDate } from '../core/money';
-import { Tone, axisLabels, dateTicks, daysBetween, hostWidth, scale, stepTo } from './chart-scale';
+import {
+  Tone,
+  apart,
+  axisLabels,
+  dateTicks,
+  daysBetween,
+  hostWidth,
+  scale,
+  stepTo,
+} from './chart-scale';
 
 export interface TimePoint {
   asOf: string;
@@ -106,14 +115,17 @@ export class TimeChartComponent {
   protected readonly days = computed(() => {
     const room = this.width() - this.left() - RIGHT;
     const most = Math.max(2, Math.floor(room / 56));
-    return dateTicks(this.begins(), this.ends(), most)
+    const ticks = dateTicks(this.begins(), this.ends(), most)
       .map((t) => ({ ...t, x: this.x(t.day) }))
       .map((t) => {
-        const half = (t.label.length * CHAR) / 2;
+        const long = t.label.length * CHAR;
+        const half = long / 2;
         const anchor =
           t.x + half > this.width() ? 'end' : t.x - half < this.left() - 8 ? 'start' : 'middle';
-        return { ...t, anchor };
+        const from = t.x - { start: 0, middle: half, end: long }[anchor];
+        return { ...t, anchor, from, to: from + long };
       });
+    return apart(ticks);
   });
 
   protected readonly dots = computed(() =>

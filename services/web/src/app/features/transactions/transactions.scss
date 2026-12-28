@@ -57,11 +57,6 @@
 .where {
   margin: 8px 0 16px;
 
-  summary {
-    padding: 8px 0;
-    cursor: pointer;
-  }
-
   h3 {
     display: inline;
     font: var(--mat-sys-title-medium);
@@ -101,9 +96,8 @@
 }
 
 // Closer than elsewhere: six columns, and the description is the one that needs the room.
-.ledger .mat-mdc-cell,
-.ledger .mat-mdc-header-cell {
-  padding-inline: 8px;
+.ledger {
+  --app-cell-gap: 8px;
 }
 
 .ledger .transfer-marker {

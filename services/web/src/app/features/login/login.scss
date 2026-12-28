@@ -10,6 +10,12 @@
   max-width: 420px;
 }
 
+// The only heading there is, so the size of a page's.
+h1 {
+  font-size: 1.625rem;
+  line-height: 1.25;
+}
+
 form {
   display: flex;
   flex-direction: column;

@@ -1,3 +1,11 @@
+// Two to a row where there is room, each pair one height: across the whole page a figure was a hand's
+// width from what it was the figure of.
+.parts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(440px, 100%), 1fr));
+  gap: 16px;
+}
+
 .back {
   margin: 0 0 8px;
 }
@@ -129,6 +137,11 @@
   li {
     padding: 8px 0;
     border-bottom: 1px solid var(--mat-sys-outline-variant);
+  }
+
+  // A rule under the last line of a card divides it from nothing.
+  &:last-child > li:last-child {
+    border-bottom: 0;
   }
 }
 

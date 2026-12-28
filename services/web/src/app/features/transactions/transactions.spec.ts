@@ -99,6 +99,7 @@ describe('TransactionsComponent', () => {
     // came FROM, and a transfer entered that way moved both balances the wrong way — net worth
     // unchanged, nothing visibly broken. The label is read from the DOM, not the signal: a
     // label nobody renders is not a label.
+    component['adding'].set(true);
     component['form'].patchValue({ transfer: true });
     fixture.detectChanges();
     const screen = fixture.nativeElement as HTMLElement;
@@ -119,7 +120,11 @@ describe('TransactionsComponent', () => {
     // of 0, reported as "Could not save the transaction".
     fixture.detectChanges();
     const screen = fixture.nativeElement as HTMLElement;
+    // Said before the form is asked for: with no account there is no use in opening it.
+    expect(screen.textContent).toContain('No accounts yet');
 
+    component['adding'].set(true);
+    fixture.detectChanges();
     expect(component['form'].invalid).toBe(true);
     const add = screen.querySelector<HTMLButtonElement>('button[type="submit"]');
     expect(add?.disabled).toBe(true);
@@ -573,7 +578,28 @@ describe('TransactionsComponent', () => {
       .flush({ content: [], totalElements: 0, totalPages: 0, number: 0, size: 200 });
   });
 
+  it('opens on the ledger, and the entry form comes and goes from its own button', () => {
+    fixture.detectChanges();
+    const screen = fixture.nativeElement as HTMLElement;
+    const button = screen.querySelector<HTMLButtonElement>('.page-head button')!;
+    expect(screen.querySelector('form.entry-form')).toBeNull();
+    expect(button.textContent).toContain('Add a transaction');
+    expect(button.getAttribute('aria-expanded')).toBe('false');
+
+    button.click();
+    fixture.detectChanges();
+    expect(screen.querySelector('form.entry-form')).not.toBeNull();
+    expect(button.textContent).toContain('Close the form');
+    expect(button.getAttribute('aria-expanded')).toBe('true');
+
+    button.click();
+    fixture.detectChanges();
+    expect(screen.querySelector('form.entry-form')).toBeNull();
+  });
+
   it('a row added leaves the form emptied, and nothing in it red for being empty', () => {
+    component['adding'].set(true);
+    fixture.detectChanges();
     const entry = (fixture.nativeElement as HTMLElement).querySelector<HTMLFormElement>(
       'form.entry-form',
     )!;
