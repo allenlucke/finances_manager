@@ -37,6 +37,7 @@
           [from]="a.from"
           [to]="a.to"
           [solidFrom]="completeFrom()"
+          [lighterFrom]="missingFrom()"
           [markers]="markers()"
           [details]="included()"
           [height]="260"
@@ -59,6 +60,13 @@
             Each account is counted from the first day of the oldest statement, file or stated
             balance it has here, which is not when it was opened. Importing an older file can move
             that day back.
+            @if (anyOpened()) {
+              One that says when it opened is counted from that day, as nothing until its first
+              money.
+            } @else {
+              If you know when one opened, say so on the
+              <a routerLink="/accounts">Accounts</a> screen.
+            }
           </p>
           <ul>
             <li>
@@ -89,6 +97,20 @@
         <p class="says muted">{{ note }}</p>
       }
     </section>
+    @if (properties().length) {
+      <section class="panel main" data-line="property">
+        <h2 class="name">Property and what is owed on it</h2>
+        @for (p of properties(); track p.name) {
+          <app-lines-chart
+            [label]="p.name + ' over time'"
+            [series]="p.series"
+            [from]="a.from"
+            [to]="a.to"
+          />
+          <p class="says muted">{{ p.says }}</p>
+        }
+      </section>
+    }
     @for (p of panels(); track p.key) {
       <section class="panel" [attr.data-line]="p.key">
         <h2 class="name">{{ p.name }}</h2>
@@ -107,6 +129,9 @@
         <p class="says muted">{{ p.line.startReason }}</p>
         @for (note of p.notes; track note) {
           <p class="says muted">{{ note }}</p>
+          @if (gapFor(note); as gap) {
+            <app-quiet-gap [gap]="gap" (changed)="changed.emit()" />
+          }
         }
       </section>
     }

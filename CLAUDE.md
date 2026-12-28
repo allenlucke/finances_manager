@@ -186,19 +186,26 @@ either: it runs on the Mac with `make assistant`, and only `services/api` calls 
   back before their first file, and names the ones it leaves out. An account taken as zero until its
   file begins is a jump that nobody earned. `v_account_known_since` says from when,
   `HoldingsWalkService` takes an investment account further back, and `NetWorthHistoryService` is
-  the only place the figures are put together; today's equals the headline. `NetWorthHistoryTest`,
-  `HoldingsHistoryTest`. A fourth line, what is known, adds up the accounts known each day, starts with
+  the only place the figures are put together; today's equals the headline. Before the day somebody
+  said it opened (`account.opened_on`) an account is not unknown, it is not there: no line waits for it
+  and none says it leaves it out. From that day to its first record it is nothing only when the records,
+  walked back to their start, come to nothing. A first statement that opens with $300 says otherwise;
+  then those days stay unknown and a note says why. Its first money is said to be that, never a gain.
+  `NetWorthHistoryTest`, `HoldingsHistoryTest`. A fourth line, what is known, adds up the accounts known each day, starts with
   the first, and names and marks each one from the day it is counted; its arrival is never called a
-  gain. That day is where its records begin, not when it was opened, and the screen says so and never
+  gain. That day is where its records begin, not when it was opened, unless somebody has said when that
+  was, and the screen says so and never
   says "join". A debt somebody has tied to what it is secured by (V37) comes in with it, once, with
   their net, on the first day all of them are known; if one of them never is, the others stay out and
   a note says why and by how much. Nothing guesses the tie.
-- **Property is beside the line of what is known, never in it.** A house has a stated figure and no
-  past, so in a line over time it can only be a wall on the day it was stated. Every `property`
+- **Property is beside the line of what is known, never in it.** A house has a value on the
+  few days somebody stated one, so in a line over time it can only be a wall. Every `property`
   account and every debt tied to one is in `known.apart` with today's balance and the day it was
-  stated, and one sentence under the graph says so. The line's last point plus what is apart is the
+  stated, and one sentence under the graph says so. Each is drawn beneath it from the day it is known,
+  the value in steps and the debt as a line, with their net from when both are. "No past to draw" is
+  said only of an account with one stated figure and no rows. The line's last point plus what is apart is the
   headline. A debt tied to nothing stays in the line. The net worth line and the headline have
-  everything, as before. `NetWorthHistoryTest.propertyIsApart`.
+  everything, as before. `NetWorthHistoryTest.propertyIsApart`, `apartHasAPast`.
 - **A history's shares are kept beside the ledger, never in it.** (V26) `security_movement` has what
   each row of a brokerage history did to shares and to cash. A split is a movement and never a
   transaction. Shares and cash move opposite ways in a trade; when both move the same way no cash
@@ -419,7 +426,10 @@ either: it runs on the Mac with `make assistant`, and only `services/api` calls 
 - **A stretch no history file covers is said, never assumed quiet.** (V30) `history_coverage` keeps
   what each brokerage history covered, and a gap of more than 7 days between an account's files is
   named with its dates in the import result and in the investments notes. It is a caution and does
-  not stop the walk. A quiet stretch inside one file is not a gap.
+  not stop the walk. A quiet stretch inside one file is not a gap. Somebody who has seen the broker show
+  nothing can say so (`quiet_stretch`, V40, with who and when): it is asked once, taken only for days
+  inside a named gap with nothing on record, and undone from the account's page, which names the gap
+  again. It is kept beside what the files say, never in it.
 - **Crypto moves "since" a time, never "today".** (V31) A pair is written with a slash (`BTC/USD`),
   can be watched and alerted on, and its change is measured from when its last daily bar ended,
   which is read from the bar and said on the screen. Orders, strategies and studies take share

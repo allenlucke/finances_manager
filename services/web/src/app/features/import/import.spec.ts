@@ -61,6 +61,7 @@ describe('ImportComponent', () => {
     completedAt: '2026-09-12T00:00:01Z',
     unlinkedAccounts: [],
     warnings: [],
+    gaps: [],
   };
 
   beforeEach(() => {
@@ -114,6 +115,30 @@ describe('ImportComponent', () => {
     expect(text).toContain('2 notes from reading the file');
     expect(text).toContain("line 3: Unrecognized date 'nope'");
     expect(text).toContain('Windows-1252');
+  });
+
+  it('offers to say nothing happened beside a note that names a gap, and beside no other', () => {
+    const note = 'No history file for Old plan covers Mar 15, 2023 to Apr 3, 2023.';
+    const gap = {
+      accountId: 7,
+      accountName: 'Old plan',
+      from: '2023-03-15',
+      to: '2023-04-03',
+      note,
+    };
+    component['lastResult'].set({ ...applied, warnings: [note, 'line 9: Empty'], gaps: [gap] });
+    fixture.detectChanges();
+    const items = [...(fixture.nativeElement as HTMLElement).querySelectorAll('.warnings li')];
+    const buttons = items.map((li) => li.querySelector('button')?.textContent?.trim());
+    expect(buttons).toEqual(['Nothing happened then', undefined]);
+
+    items[0].querySelector('button')!.click();
+    fixture.detectChanges();
+    items[0].querySelector('form')!.dispatchEvent(new Event('submit', { cancelable: true }));
+    backend.expectOne('/api/v1/quiet-stretches').flush({ id: 1 });
+    fixture.detectChanges();
+    expect(items[0].textContent).toContain('You said nothing happened then.');
+    expect(items[0].querySelector('button')).toBeNull();
   });
 
   it('says nothing about notes when there were none', () => {

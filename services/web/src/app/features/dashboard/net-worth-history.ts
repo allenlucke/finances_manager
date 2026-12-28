@@ -1,9 +1,12 @@
-import { Component, computed, input, signal } from '@angular/core';
+import { Component, computed, input, output, signal } from '@angular/core';
 import { MatButtonToggleModule } from '@angular/material/button-toggle';
+import { RouterLink } from '@angular/router';
 import { money, shortDate, sumMoney } from '../../core/money';
-import { JoinedAccount, WorkedHistory, WorkedLine } from '../../core/models';
+import { HistoryGap, JoinedAccount, WorkedHistory, WorkedLine } from '../../core/models';
 import { counted } from '../../core/words';
 import { addDays, daysBetween, roughMoney } from '../../shared/chart-scale';
+import { DaySeries, LinesChartComponent } from '../../shared/lines-chart';
+import { QuietGapComponent } from '../findings/quiet-gap';
 import { TimeChartComponent, TimeMarker } from '../../shared/time-chart';
 
 /** One of the two smaller lines: a chart of its own, on the time axis they all share. */
@@ -29,9 +32,54 @@ function namesIn(j: JoinedAccount): string[] {
 const brought = (j: JoinedAccount, figure: (amount: number) => string) =>
   `${figure(j.amount)}${j.together.length ? ' net' : ''}`;
 
+/** "Example brokerage opened, first money in May 11, 2023", or on that day, "opened with +$5.00". */
+function openedWith(j: JoinedAccount, figure: (amount: number) => string): string {
+  if (!j.firstMoney) return `${j.name} opened, with no money in yet`;
+  return j.firstMoney.asOf === j.openedOn
+    ? `${j.name} opened with ${figure(j.firstMoney.amount)}`
+    : `${j.name} opened, first money in ${shortDate(j.firstMoney.asOf)}`;
+}
+
 /** "Checking is counted from this day, +$5.00". Never a gain: its records begin there. */
 const countedFrom = (j: JoinedAccount) =>
-  `${j.name} ${j.together.length ? 'are' : 'is'} counted from this day, ${brought(j, signed)}`;
+  j.opened
+    ? openedWith(j, signed)
+    : `${j.name} ${j.together.length ? 'are' : 'is'} counted from this day, ${brought(j, signed)}`;
+
+function byDay(
+  joined: JoinedAccount[],
+  day: (j: JoinedAccount) => string,
+): Map<string, JoinedAccount[]> {
+  const days = new Map<string, JoinedAccount[]>();
+  for (const j of joined) days.set(day(j), [...(days.get(day(j)) ?? []), j]);
+  return days;
+}
+
+/** The name of a mark on a day accounts are first counted, in full and in fewer words. */
+function arrival(joined: JoinedAccount[]): { label: string; short: string; weight: number } {
+  const amount = sumMoney(joined.map((j) => j.amount));
+  const accounts = joined.flatMap(namesIn).length;
+  const who =
+    joined.length === 1
+      ? joined[0].name
+      : accounts === 2
+        ? `${joined[0].name} and ${joined[1].name}`
+        : `${accounts} accounts`;
+  if (joined.every((j) => j.opened)) {
+    return {
+      label: joined.length === 1 ? openedWith(joined[0], roughMoney) : `${who} opened`,
+      short: `${who} opened`,
+      weight: Math.abs(sumMoney(joined.map((j) => j.firstMoney?.amount ?? 0))),
+    };
+  }
+  const figure = joined.length === 1 ? brought(joined[0], roughMoney) : roughMoney(amount);
+  const how = joined.some((j) => j.opened) ? 'opened or counted' : 'counted';
+  return {
+    label: `${who} ${how} from here, ${figure}`,
+    short: `${who} from here, ${figure}`,
+    weight: Math.abs(amount),
+  };
+}
 
 /** What each of them brought, for more than one: " (Brokerage +$9.00, Margin loan -$4.00)". */
 function parts(j: JoinedAccount): string {
@@ -50,7 +98,8 @@ function parts(j: JoinedAccount): string {
  * not money made. A debt tied to what it is secured by arrives with it, as one mark with their net.
  *
  * <p>Property and the debts tied to it are not in the line. The server's sentence under it says how
- * much they come to, so the line's last figure is never taken for net worth.
+ * much they come to, so the line's last figure is never taken for net worth, and
+ * they have a chart of their own beneath it.
  *
  * <p>The bank accounts and the investments have a chart each and are not lines in the first:
  * investments can be many times what is in the bank, and on one scale the bank line would lie flat
@@ -58,12 +107,20 @@ function parts(j: JoinedAccount): string {
  */
 @Component({
   selector: 'app-net-worth-history',
-  imports: [MatButtonToggleModule, TimeChartComponent],
+  imports: [
+    MatButtonToggleModule,
+    RouterLink,
+    LinesChartComponent,
+    QuietGapComponent,
+    TimeChartComponent,
+  ],
   templateUrl: './net-worth-history.html',
   styleUrl: './net-worth-history.scss',
 })
 export class NetWorthHistoryComponent {
   readonly history = input.required<WorkedHistory>();
+  /** Something was said here that changes the history, so it has to be asked for again. */
+  readonly changed = output<void>();
 
   protected readonly money = money;
   protected readonly shortDate = shortDate;
@@ -73,7 +130,8 @@ export class NetWorthHistoryComponent {
   /** First and last day over every line; null when none has a point. */
   private readonly whole = computed(() => {
     const { banks, netWorth, known, investments } = this.history();
-    const days = [banks, netWorth, known, investments]
+    const apart = known.apart?.groups.flatMap((g) => g.accounts) ?? [];
+    const days = [banks, netWorth, known, investments, ...apart]
       .flatMap((line) => line?.points ?? [])
       .map((p) => p.asOf)
       .sort();
@@ -103,7 +161,15 @@ export class NetWorthHistoryComponent {
     const { points, joined, leavesOut, neverIn } = this.history().known;
     // An account that is never in it leaves the whole line something less, up to today.
     if (neverIn.length && points.length) return addDays(points[points.length - 1].asOf, 1);
-    return leavesOut === null ? null : (joined.at(-1)?.asOf ?? null);
+    return leavesOut === null ? null : (joined.filter((j) => !j.opened).at(-1)?.asOf ?? null);
+  });
+  /** The first day one is missing, when that is after the line begins: all of them opened later. */
+  protected readonly missingFrom = computed(() => {
+    const { joined, startsOn, neverIn } = this.history().known;
+    if (neverIn.length || startsOn === null) return null;
+    const missing = joined.filter((j) => !j.opened && j.asOf > startsOn);
+    const days = missing.map((j) => j.openedOn ?? startsOn).sort();
+    return days.length && days[0] > startsOn ? days[0] : null;
   });
   /** What the line's figure is called, which is not net worth when something is kept apart. */
   protected readonly knownName = computed(() =>
@@ -124,50 +190,111 @@ export class NetWorthHistoryComponent {
   );
   protected readonly joinedLine = (j: JoinedAccount) => countedFrom(j) + parts(j);
   protected readonly startedLine = (j: JoinedAccount) =>
-    `${j.name} at ${brought(j, money)}${parts(j)}`;
+    `${j.name} at ${brought(j, money)}${parts(j)}` +
+    (j.opened && j.openedOn && j.openedOn < j.asOf ? ` (opened ${shortDate(j.openedOn)})` : '');
+  protected readonly anyOpened = computed(() => this.history().known.joined.some((j) => j.opened));
   protected readonly fewJoiners = computed(() => this.joiners().length <= NAMED);
+
+  /** Everything that puts its first money in after the line begins, and is counted from its opening. */
+  private readonly funded = computed(() => {
+    const { joined, startsOn } = this.history().known;
+    return joined.filter((j) => j.firstMoney && startsOn !== null && j.firstMoney.asOf > startsOn);
+  });
 
   /** One mark a day, however many are counted from it. */
   protected readonly markers = computed<TimeMarker[]>(() => {
-    const days = new Map<string, JoinedAccount[]>();
-    for (const j of this.joiners()) days.set(j.asOf, [...(days.get(j.asOf) ?? []), j]);
-    return [...days].map(([asOf, joined]) => {
-      const amount = sumMoney(joined.map((j) => j.amount));
-      const accounts = joined.flatMap(namesIn).length;
-      const [who, figure] =
-        joined.length === 1
-          ? [joined[0].name, brought(joined[0], roughMoney)]
-          : [
-              accounts === 2 ? `${joined[0].name} and ${joined[1].name}` : `${accounts} accounts`,
-              roughMoney(amount),
-            ];
-      return {
+    const days = byDay(this.joiners(), (j) => j.asOf);
+    const marks = [...days].map(([asOf, joined]) => ({ asOf, ...arrival(joined) }));
+    // The line moves when the money comes in, which can be long after the account opened.
+    const began = new Set(this.joiners());
+    for (const [asOf, funded] of byDay(this.funded(), (j) => j.firstMoney!.asOf)) {
+      if (days.has(asOf)) continue;
+      const amount = sumMoney(funded.map((j) => j.firstMoney!.amount));
+      const into = funded.length === 1 ? funded[0].name : `${funded.length} accounts`;
+      marks.push({
         asOf,
-        label: `${who} counted from here, ${figure}`,
-        short: `${who} from here, ${figure}`,
-        weight: Math.abs(amount),
-      };
-    });
+        label: `First money into ${into}, ${roughMoney(amount)}`,
+        short: `First money into ${into}`,
+        // Its opening says when this was; one the line began with has no mark but this.
+        weight: funded.some((j) => began.has(j)) ? 0 : Math.abs(amount),
+      });
+    }
+    return marks.sort((a, b) => a.asOf.localeCompare(b.asOf));
   });
 
   /** What is in the figure of a day, and who is first counted on it. */
   protected readonly included = computed(() => {
     const { joined, neverIn, apart } = this.history().known;
     const inLine = apart ? ' in this line' : '';
-    const total = joined.flatMap(namesIn).length + neverIn.length;
     const joiners = this.joiners();
+    const funded = this.funded();
     return (asOf: string): string[] => {
-      const known = joined.filter((j) => j.asOf <= asOf).flatMap(namesIn);
+      // One that had not opened yet is not missing from the figure.
+      const there = joined.filter((j) => j.asOf <= asOf || !j.openedOn || j.openedOn <= asOf);
+      const then = there.length < joined.length ? ' open then' : '';
+      const total = there.flatMap(namesIn).length + neverIn.length;
+      const known = there.filter((j) => j.asOf <= asOf).flatMap(namesIn);
       const names = new Intl.ListFormat('en-US').format(known);
       const included =
         known.length === total
-          ? `Includes ${total === 1 ? 'the one account' : `all ${total} accounts`}${inLine}`
+          ? `Includes ${total === 1 ? 'the one account' : `all ${total} accounts`}${inLine}${then}`
           : known.length <= NAMED
             ? `Includes only ${names}`
-            : `Includes ${known.length} of ${counted(total, 'account')}${inLine}`;
-      return [included, ...joiners.filter((j) => j.asOf === asOf).map(countedFrom)];
+            : `Includes ${known.length} of ${counted(total, 'account')}${inLine}${then}`;
+      return [
+        included,
+        ...joiners.filter((j) => j.asOf === asOf).map(countedFrom),
+        ...funded
+          .filter((j) => j.firstMoney!.asOf === asOf)
+          .map(
+            (j) =>
+              `First money into ${j.name}, ${signed(j.firstMoney!.amount)}. That is not money made.`,
+          ),
+      ];
     };
   });
+
+  /** Property and the debts on it, a chart for each property. */
+  protected readonly properties = computed(() =>
+    (this.history().known.apart?.groups ?? []).map((group) => {
+      const stepped = group.accounts.filter((a) => a.property);
+      const series: DaySeries[] = [
+        ...group.accounts.map((a, i) => ({
+          name: a.name,
+          note: `from ${shortDate(a.startsOn)}`,
+          tone: a.property ? ('in' as const) : i > 1 ? ('due' as const) : ('out' as const),
+          points: this.within(a),
+          stepped: a.property,
+          marks: a.property ? a.statedOn : [],
+        })),
+        ...(group.netFrom
+          ? [
+              {
+                name: 'Net of them',
+                note: `from ${shortDate(group.netFrom)}`,
+                tone: 'kept' as const,
+                points: this.within(group),
+                stepped: false,
+                marks: [],
+              },
+            ]
+          : []),
+      ];
+      const owed = group.accounts.some((a) => !a.property);
+      const says = [
+        ...(owed ? ['What is owed is below zero.'] : []),
+        ...stepped.map(
+          (a) =>
+            `A ring marks each day a value was stated for ${a.name}. It holds until the next one.`,
+        ),
+      ].join(' ');
+      return { name: group.name, series, says };
+    }),
+  );
+
+  protected gapFor(note: string): HistoryGap | null {
+    return this.history().gaps.find((gap) => gap.note === note) ?? null;
+  }
 
   protected readonly panels = computed<Panel[]>(() => {
     const { banks, investments, investmentNotes, fillingIn } = this.history();
@@ -203,7 +330,7 @@ export class NetWorthHistoryComponent {
       }));
   });
 
-  protected within(line: WorkedLine): WorkedLine['points'] {
+  protected within(line: Pick<WorkedLine, 'points'>): WorkedLine['points'] {
     const axis = this.axis();
     return axis ? line.points.filter((p) => p.asOf >= axis.from) : [];
   }

@@ -199,7 +199,8 @@ request (`GET /api/v1/reports/net-worth/worked-history`), so it is not limited t
 was running. Its `netWorth` line starts only when every account is known; its `known` line goes back
 to the first one, and names each account, the day its records begin and its amount then, so the jump is
 not read as a gain. Property and the debts tied to it (`account.secured_by_account_id`) are not in that
-line but beside it, in `known.apart`, with a sentence; its last point plus their net is net worth. A debt
+line but beside it, in `known.apart`, with a sentence and the past of each and of their net, which the
+dashboard draws in a chart of its own; its last point plus their net is net worth. A debt
 tied to anything else is counted there together with it.
 `GET /api/v1/accounts/{id}/worked-history` is the same for one account. `HoldingsWalkService` takes an investment account back past its first positions file,
 from `security_movement` (what a brokerage history says moved, written by the import) and
@@ -221,6 +222,19 @@ that, or naming a category they lack, the suggestion waits on the review row wit
 `TransactionController.categorize` resolves the suggestion with the person's decision, and
 `categorization-stats` reports precision from those decisions. The categorizer being down is a
 note on the import, never a failed import.
+
+## When an account opened, and quiet stretches
+
+`account.opened_on` (there since V2, first used 2026-12-28) is set with `PUT /api/v1/accounts/{id}`
+(`openedOn`, or `openedNotKnown` to take it off) and refused when anything is on record before it.
+`v_account_known_since` carries it with the first record, the first day there was money and what the
+oldest checkpoint leaves when it is walked back. `NetWorthHistoryService` decides from those whether the
+account was nothing until its first record or is still not known.
+
+`quiet_stretch` (V40) holds days no history file covers in which somebody said nothing happened.
+`HistoryCoverageService` takes them off the gaps in `history_coverage`. `GET`, `POST` and `DELETE
+/api/v1/quiet-stretches`; an undo sets `undone_at` and keeps the row. The gaps still open are in `gaps`
+on the worked history and on an import's result.
 
 ## Benefits and insurance (D-28)
 

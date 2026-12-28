@@ -38,6 +38,9 @@
         @if (line(); as line) {
           <polyline class="line" [attr.points]="line" />
         }
+        @if (early(); as early) {
+          <polyline class="line early" [attr.points]="early" />
+        }
       }
       @for (mark of placed(); track $index) {
         <g class="mark">

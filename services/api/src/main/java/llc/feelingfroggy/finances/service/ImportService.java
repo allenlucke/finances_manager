@@ -1,5 +1,6 @@
 package llc.feelingfroggy.finances.service;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import llc.feelingfroggy.finances.ai.AiServiceClient;
@@ -23,6 +24,7 @@ import llc.feelingfroggy.finances.repo.ImportBatchRepository;
 import llc.feelingfroggy.finances.repo.SecurityRepository;
 import llc.feelingfroggy.finances.repo.StatementRepository;
 import llc.feelingfroggy.finances.repo.TransactionRepository;
+import llc.feelingfroggy.finances.service.HistoryCoverageService.NamedGap;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -261,6 +263,8 @@ public class ImportService {
         // here because they are written onto the batch after the attempt below.
         var notes = new java.util.ArrayList<String>(
             parsed.warnings() == null ? List.of() : parsed.warnings());
+        // Those of them that name days no history file covers.
+        var named = new ArrayList<NamedGap>();
 
         // Everything from here to the flush is one attempt. If any of it fails the batch is marked
         // failed with a reason — in its own transaction, so the record survives the rollback —
@@ -419,10 +423,11 @@ public class ImportService {
         if (parsed.covers() != null) {
             coverage.record(userId, batchId, spokenFor.keySet(), parsed.covers());
             var gaps = coverage.gaps(userId);
+            spokenFor.values().forEach(owner -> gaps.getOrDefault(owner.getId(), List.of()).forEach(gap ->
+                named.add(NamedGap.of(owner.getId(), owner.getName(), gap, "No history file for " + owner.getName()
+                    + " covers " + gap.days() + ". " + gap.advice()))));
             // First, so a file with many notes of its own cannot push it past the limit.
-            notes.addAll(0, spokenFor.values().stream().flatMap(owner -> gaps.getOrDefault(owner.getId(), List.of())
-                .stream().map(gap -> "No history file for " + owner.getName() + " covers " + gap.days() + ". "
-                    + gap.advice())).toList());
+            notes.addAll(0, named.stream().map(NamedGap::note).toList());
         }
 
         if (alike > 0) {
@@ -497,7 +502,7 @@ public class ImportService {
             batch.getId(), parsed.transactions().size(), applied, duplicates,
             parsed.warnings() == null ? 0 : parsed.warnings().size());
 
-        return new ImportOutcome(completed, List.copyOf(unlinked.values()));
+        return new ImportOutcome(completed, List.copyOf(unlinked.values()), named);
     }
 
     /**
@@ -591,7 +596,7 @@ public class ImportService {
         log.info("positions batch={} rows={} new={} updated={} asOf={}",
             batch.getId(), parsed.positions().size(), applied, updated, parsed.asOf());
 
-        return new ImportOutcome(completed, List.copyOf(unlinked.values()));
+        return new ImportOutcome(completed, List.copyOf(unlinked.values()), List.of());
     }
 
     /** The parser's notes, cut to what a person can read and a row can hold. */
@@ -768,8 +773,9 @@ public class ImportService {
      *
      * @param batch the completed batch row
      * @param unlinked accounts the file names that do not exist here; empty when everything landed
+     * @param gaps days no history file covers for an account in this file, each with the warning that names it
      */
-    public record ImportOutcome(ImportBatch batch, List<UnlinkedAccount> unlinked) {
+    public record ImportOutcome(ImportBatch batch, List<UnlinkedAccount> unlinked, List<NamedGap> gaps) {
     }
 
     /**

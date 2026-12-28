@@ -27,6 +27,9 @@
       @if (booksName(); as books) {
         <span>Books: {{ books }}</span>
       }
+      @if (a.openedOn) {
+        <span>opened {{ shortDate(a.openedOn) }}</span>
+      }
       @if (!a.active) {
         <span>closed</span>
       }
@@ -77,6 +80,11 @@
             <p class="muted small">{{ line.span }}</p>
           }
           <p class="muted small">{{ line.startReason }}</p>
+        }
+        @if (quiet.error()) {
+          <p class="state-error-inline" role="alert">{{ quiet.error() }}</p>
+        } @else if (quiet.value(); as stretches) {
+          <app-quiet-stretches [stretches]="stretches" (changed)="reloadQuiet(a.id)" />
         }
       </mat-card-content>
     </mat-card>

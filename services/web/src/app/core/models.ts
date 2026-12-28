@@ -55,6 +55,29 @@ export interface Account {
   owner: string | null;
   /** What a debt is secured by, when somebody has said so. */
   securedByAccountId: number | null;
+  /** The day it opened, when somebody has said so. Before it the account is nothing, not unknown. */
+  openedOn: string | null;
+}
+
+/** Days no history file covers for an account, and the sentence that names them. */
+export interface HistoryGap {
+  accountId: number;
+  accountName: string;
+  from: string;
+  to: string;
+  note: string;
+}
+
+/** A gap in which somebody said nothing happened. */
+export interface QuietStretch {
+  id: number;
+  accountId: number;
+  accountName: string;
+  from: string;
+  to: string;
+  note: string | null;
+  saidBy: 'person' | 'assistant';
+  saidAt: string;
 }
 
 /** A balance on record for an account. `manual` is one a person stated. */
@@ -536,6 +559,8 @@ export interface ImportResult {
    * uploaded the file. Empty is the normal case.
    */
   warnings: string[];
+  /** Those of `warnings` that name days no history file covers. Empty for a past import. */
+  gaps: HistoryGap[];
 }
 
 export interface UnlinkedAccount {
@@ -950,11 +975,40 @@ export interface JoinedAccount {
   amount: number;
   /** Each of them by itself. Empty for an account by itself. */
   together: { accountId: number; name: string; amount: number }[];
+  /** The day it opened, when that is known. Before it the account is not missing from anything. */
+  openedOn: string | null;
+  /** Counted from the day it opened, as nothing until its first money, and not from a record. */
+  opened: boolean;
+  /** Only when `opened`: the day of the first money and what it was worth then. */
+  firstMoney: { asOf: string; amount: number } | null;
+}
+
+/** A property or a debt tied to one, with what is known of its past. */
+export interface ApartAccount {
+  accountId: number;
+  name: string;
+  amount: number;
+  /** The day of the stated figure; null when nobody stated one. */
+  asOf: string | null;
+  /** A value stated now and then, which holds until the next. A debt moves between. */
+  property: boolean;
+  startsOn: string;
+  statedOn: string[];
+  points: { asOf: string; amount: number }[];
+}
+
+export interface ApartGroup {
+  name: string;
+  net: number;
+  accounts: ApartAccount[];
+  /** The first day all of them are known. Null for one by itself. */
+  netFrom: string | null;
+  points: { asOf: string; amount: number }[];
 }
 
 /**
- * What the known line leaves out on purpose: property and the debts tied to it, as of today. A house
- * has a stated figure and no past, so in a line over time it could only be a wall.
+ * What the known line leaves out on purpose: property and the debts tied to it. A house has a value
+ * on the few days somebody stated one, so in a line over time it could only be a wall.
  */
 export interface KeptApart {
   /** All of it together. With the line's last point it is net worth, unless `neverIn` has a name. */
@@ -962,12 +1016,7 @@ export interface KeptApart {
   /** What is apart, how much, from when and why, as a person reads it. */
   sentence: string;
   /** A property and every debt tied to it. */
-  groups: {
-    name: string;
-    net: number;
-    /** `asOf` is the day of the stated figure; null when nobody stated one. */
-    accounts: { accountId: number; name: string; amount: number; asOf: string | null }[];
-  }[];
+  groups: ApartGroup[];
 }
 
 /**
@@ -996,6 +1045,8 @@ export interface WorkedHistory {
   fillingIn: string | null;
   /** The accounts the investments line leaves out, or cannot take further back, and why. */
   investmentNotes: string[];
+  /** Those of `investmentNotes` that can be answered by saying nothing happened then. */
+  gaps: HistoryGap[];
   notes: string[];
 }
 

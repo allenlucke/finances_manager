@@ -45,7 +45,7 @@
         @if (history.error()) {
           <p class="as-of state-error-inline" role="alert">{{ history.error() }}</p>
         } @else if (history.value(); as worked) {
-          <app-net-worth-history [history]="worked" />
+          <app-net-worth-history [history]="worked" (changed)="loadHistory()" />
         }
         <div class="entity-split">
           @for (entity of perEntity(); track entity.name) {

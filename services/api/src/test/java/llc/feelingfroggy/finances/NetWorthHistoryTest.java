@@ -530,9 +530,9 @@ class NetWorthHistoryTest extends PostgresIntegrationTest {
         assertThat(net(apart)).isEqualByComparingTo("50500.00");
         assertThat(headline()).isEqualByComparingTo("48500.00");
         assertThat(on(known, today).add(net(apart))).isEqualByComparingTo(headline());
-        assertThat(apart.get("sentence").asText()).isEqualTo("House and Mortgage are not in this line: $50,500.00"
-            + " between them, from figures stated " + Dates.date(ago(9)) + " and " + Dates.date(ago(30))
-            + ", with the transactions on record. A figure stated for one day has no past to draw."
+        assertThat(apart.get("sentence").asText()).isEqualTo("House and Mortgage are kept beside this line:"
+            + " $50,500.00 between them today. House has one stated value, from " + Dates.date(ago(9)) + ", so it has no"
+            + " past to draw. Mortgage is known from " + Dates.date(ago(30)) + "."
             + " With them, net worth today is $48,500.00.");
 
         // The line of every account is as it was: it has them all, from the day the last is known.
@@ -545,8 +545,8 @@ class NetWorthHistoryTest extends PostgresIntegrationTest {
         var untied = history();
         assertThat(on(untied.get("known"), today)).isEqualByComparingTo("-151500.00");
         assertThat(apart(untied)).containsExactly("House 200000.00 " + ago(9));
-        assertThat(untied.get("known").get("apart").get("sentence").asText()).isEqualTo("House is not in this line:"
-            + " $200,000.00, from the figure stated " + Dates.date(ago(9)) + ". A figure stated for one day has no"
+        assertThat(untied.get("known").get("apart").get("sentence").asText()).isEqualTo("House is kept beside this line:"
+            + " $200,000.00 today. House has one stated value, from " + Dates.date(ago(9)) + ", so it has no"
             + " past to draw. With it, net worth today is $48,500.00.");
     }
 
@@ -563,7 +563,7 @@ class NetWorthHistoryTest extends PostgresIntegrationTest {
         assertThat(alone.get("points")).isEmpty();
         assertThat(alone.get("startReason").asText()).isEqualTo("No account can be counted here yet.");
         assertThat(alone.get("neverIn")).isEmpty();
-        assertThat(alone.get("apart").get("sentence").asText()).startsWith("Mortgage is not in this line: -$150,000.00, from");
+        assertThat(alone.get("apart").get("sentence").asText()).startsWith("Mortgage is kept beside this line: -$150,000.00 today. Mortgage has one stated balance, from ");
 
         steadyChecking();
         state(account(personal, "Car", "property"), "9000.00", ago(50));
@@ -578,10 +578,10 @@ class NetWorthHistoryTest extends PostgresIntegrationTest {
         assertThat(net(known.get("apart"))).isEqualByComparingTo("-141000.00");
         assertThat(headline()).isEqualByComparingTo("-140000.00");
         assertThat(on(known, today).add(net(known.get("apart")))).isEqualByComparingTo(headline());
-        // Both on one day, which is said once.
-        assertThat(known.get("apart").get("sentence").asText()).isEqualTo("Car and Mortgage are not in this line:"
-            + " -$141,000.00 between them, from figures stated " + Dates.date(ago(50)) + ". A figure stated for one day"
-            + " has no past to draw. With them, net worth today is -$140,000.00.");
+        assertThat(known.get("apart").get("sentence").asText()).isEqualTo("Car and Mortgage are kept beside this line:"
+            + " -$141,000.00 between them today. Car has one stated value, from " + Dates.date(ago(50)) + ", so it has no"
+            + " past to draw. Mortgage has one stated balance, from " + Dates.date(ago(50)) + ", so it has no past to"
+            + " draw. With them, net worth today is -$140,000.00.");
         assertThat(history.get("notes")).extracting(JsonNode::asText)
             .containsExactly("House has nothing on record yet and is in neither line.");
     }
@@ -767,5 +767,249 @@ class NetWorthHistoryTest extends PostgresIntegrationTest {
         var both = api.putJson("/api/v1/accounts/" + mortgage, Map.of("accountType", "savings", "unsecured", true));
         assertThat(both.status()).as(both.body()).isEqualTo(200);
         assertThat(both.json().get("securedByAccountId").isNull()).isTrue();
+    }
+
+    // ---------- the day an account opened ----------
+
+    private void opened(long account, LocalDate day) {
+        var r = api.putJson("/api/v1/accounts/" + account, Map.of("openedOn", day.toString()));
+        assertThat(r.status()).as(r.body()).isEqualTo(200);
+        assertThat(r.json().get("openedOn").asText()).isEqualTo(day.toString());
+    }
+
+    @Test
+    @DisplayName("from the day it opened to its first record an account is nothing, and before it no line waits for it")
+    void openedAndEmpty() {
+        steadyChecking();
+        // Opened on day 30, 300.00 on day 20 and 25.00 more on day 10. Its records start from nothing.
+        long savings = account(personal, "Rainy day", "savings");
+        row(savings, ago(20), "300.00", "credit", "First deposit", null);
+        row(savings, ago(10), "25.00", "credit", "Second deposit", null);
+        assertThat(history().get("banks").get("startsOn").asText()).isEqualTo(ago(20).toString());
+
+        opened(savings, ago(30));
+        var history = history();
+        for (String line : List.of("banks", "netWorth", "known")) {
+            var l = history.get(line);
+            assertThat(l.get("startsOn").asText()).as(line).isEqualTo(ago(40).toString());
+            assertThat(on(l, ago(31))).as(line).isEqualByComparingTo("1000.00");
+            assertThat(on(l, ago(30))).as(line).isEqualByComparingTo("1000.00");
+            assertThat(on(l, ago(21))).as(line).isEqualByComparingTo("1000.00");
+            assertThat(on(l, ago(20))).as(line).isEqualByComparingTo("1300.00");
+            assertThat(on(l, today)).as(line).isEqualByComparingTo("1325.00").isEqualByComparingTo(headline());
+        }
+        assertThat(history.get("netWorth").get("startReason").asText()).isEqualTo("Starts on " + Dates.date(ago(40))
+            + ", the first day every account open by then is known. Everyday checking starts last."
+            + " Rainy day opened later, and is not missing before then.");
+
+        var known = history.get("known");
+        assertThat(known.get("leavesOut").isNull()).isTrue();
+        assertThat(known.get("startReason").asText()).endsWith("the first day any account is known, and every account is"
+            + " known from then on, or from the day it opened.");
+        assertThat(known.get("span").asText()).endsWith("Up $325.00 from first to last. That has in it the first money put"
+            + " into Rainy day, which is not money made.");
+        assertThat(joined(known)).containsExactly("Everyday checking " + ago(40) + " 1000.00", "Rainy day " + ago(30) + " 0.00");
+        var rainy = known.get("joined").get(1);
+        assertThat(rainy.get("opened").asBoolean()).isTrue();
+        assertThat(rainy.get("openedOn").asText()).isEqualTo(ago(30).toString());
+        assertThat(rainy.get("firstMoney").get("asOf").asText()).isEqualTo(ago(20).toString());
+        assertThat(new BigDecimal(rainy.get("firstMoney").get("amount").asText())).isEqualByComparingTo("300.00");
+        assertThat(known.get("joined").get(0).get("opened").asBoolean()).isFalse();
+        assertThat(history.get("notes")).isEmpty();
+
+        var alone = accountLine(savings);
+        assertThat(alone.get("startReason").asText()).isEqualTo("Starts on " + Dates.date(ago(30))
+            + ", the day it opened. The first money came in on " + Dates.date(ago(20)) + ".");
+        assertThat(on(alone, ago(30))).isEqualByComparingTo("0.00");
+        assertThat(on(alone, ago(20))).isEqualByComparingTo("300.00");
+
+        // A statement of nothing is a record and not money, and changes none of it.
+        state(savings, "0.00", ago(25));
+        assertThat(history()).isEqualTo(history);
+        // And it can be taken back.
+        var off = api.putJson("/api/v1/accounts/" + savings, Map.of("openedNotKnown", true));
+        assertThat(off.json().get("openedOn").isNull()).isTrue();
+        assertThat(history().get("banks").get("startsOn").asText()).isEqualTo(ago(25).toString());
+    }
+
+    @Test
+    @DisplayName("a line does not begin with years of nothing: an account that opened first is in it from the first record")
+    void openedLongBefore() {
+        steadyChecking();
+        long savings = account(personal, "Rainy day", "savings");
+        row(savings, ago(20), "300.00", "credit", "First deposit", null);
+        opened(savings, ago(2000));
+
+        var known = history().get("known");
+        assertThat(known.get("startsOn").asText()).isEqualTo(ago(40).toString());
+        assertThat(joined(known)).containsExactly("Everyday checking " + ago(40) + " 1000.00", "Rainy day " + ago(40) + " 0.00");
+        assertThat(known.get("joined").get(1).get("openedOn").asText()).isEqualTo(ago(2000).toString());
+        assertThat(on(known, ago(21))).isEqualByComparingTo("1000.00");
+        assertThat(accountLine(savings).get("startsOn").asText()).isEqualTo(ago(2000).toString());
+    }
+
+    @Test
+    @DisplayName("a first statement that opens with money says it held some before then, so those days stay unknown")
+    void openedWithMoneyNobodyRecorded() {
+        steadyChecking();
+        long savings = account(personal, "Rainy day", "savings");
+        // 250.00 at the start of the statement, 50.00 in on day 15, 300.00 at the end of it on day 10.
+        row(savings, ago(15), "50.00", "credit", "Deposit", null);
+        jdbc.update("""
+            INSERT INTO statement (user_id, account_id, period_start, period_end, opening_balance, closing_balance)
+            VALUES (?, ?, ?, ?, 250.00, 300.00)
+            """, user, savings, ago(20), ago(10));
+        opened(savings, ago(30));
+
+        var history = history();
+        assertThat(history.get("banks").get("startsOn").asText()).isEqualTo(ago(15).toString());
+        assertThat(on(history.get("banks"), ago(15))).isEqualByComparingTo("1300.00");
+        var known = history.get("known");
+        assertThat(on(known, ago(16))).isEqualByComparingTo("1000.00");
+        assertThat(known.get("leavesOut").asText()).startsWith("Before " + Dates.date(ago(15)) + " this leaves out: Rainy day"
+            + " (from " + Dates.date(ago(30)) + ", when it opened, until " + Dates.date(ago(15)) + ").");
+        assertThat(known.get("joined").get(1).get("opened").asBoolean()).isFalse();
+        assertThat(known.get("joined").get(1).get("openedOn").asText()).isEqualTo(ago(30).toString());
+        String why = "Rainy day was said to have opened on " + Dates.date(ago(30)) + ", and the opening balance of $250.00 on"
+            + " its first statement says it held money before then. So what it came to is not known before "
+            + Dates.date(ago(15)) + ".";
+        assertThat(history.get("notes")).extracting(JsonNode::asText).containsExactly(why);
+        assertThat(accountLine(savings).get("startReason").asText()).endsWith(why);
+
+        // The same without the opening balance on it: 300.00 less the 50.00 is still 250.00 from nowhere.
+        jdbc.update("UPDATE statement SET opening_balance = NULL WHERE account_id = ?", savings);
+        assertThat(history().get("notes").get(0).asText()).contains("its records, walked back to the first of them, leave $250.00.");
+        assertThat(history().get("banks")).isEqualTo(history.get("banks"));
+        // With the 250.00 on record it adds up, and nothing is left to say.
+        row(savings, ago(18), "250.00", "credit", "First deposit", null);
+        assertThat(history().get("notes")).isEmpty();
+        assertThat(history().get("banks").get("startsOn").asText()).isEqualTo(ago(40).toString());
+    }
+
+    @Test
+    @DisplayName("a first balance that is not zero is nothing before its day only when that is the day it opened")
+    void openedAndFirstBalance() {
+        steadyChecking();
+        long loan = account(personal, "Car loan", "loan");
+        state(loan, "-3000.00", ago(15));
+        opened(loan, ago(15));
+        assertThat(history().get("netWorth").get("startsOn").asText()).isEqualTo(ago(40).toString());
+        assertThat(on(history().get("known"), ago(16))).isEqualByComparingTo("1000.00");
+        assertThat(on(history().get("known"), ago(15))).isEqualByComparingTo("-2000.00");
+        assertThat(history().get("notes")).isEmpty();
+
+        // Opened earlier, it was owed on days nobody has a figure for.
+        opened(loan, ago(25));
+        assertThat(history().get("netWorth").get("startsOn").asText()).isEqualTo(ago(15).toString());
+        assertThat(history().get("notes").get(0).asText()).isEqualTo("Car loan was said to have opened on "
+            + Dates.date(ago(25)) + ", and its first record is already a balance of -$3,000.00. So what it came to is not known"
+            + " before " + Dates.date(ago(15)) + ".");
+        opened(loan, ago(15));
+
+        // A plan with money going in and a value stated later: what it was worth between the two is not on record.
+        long pension = account(personal, "Old pension", "retirement");
+        row(pension, ago(12), "50.00", "credit", "Contribution", null);
+        state(pension, "60.00", ago(7));
+        opened(pension, ago(20));
+        assertThat(history().get("netWorth").get("startsOn").asText()).isEqualTo(ago(7).toString());
+        assertThat(history().get("known").get("leavesOut").asText()).contains("Old pension (from " + Dates.date(ago(20))
+            + ", when it opened, until " + Dates.date(ago(7)) + ")");
+        // Without the contribution on an earlier day, and with a value of nothing, it was nothing.
+        long other = account(personal, "New plan", "retirement");
+        state(other, "0.00", ago(5));
+        opened(other, ago(20));
+        assertThat(history().get("known").get("leavesOut").asText()).doesNotContain("New plan");
+    }
+
+    @Test
+    @DisplayName("an account cannot have opened after something in it is on record, nor after today")
+    void openedTooLate() {
+        long savings = account(personal, "Rainy day", "savings");
+        assertThat(refused(savings, Map.of("openedOn", today.plusDays(1).toString())))
+            .isEqualTo("The day an account opened cannot be in the future.");
+        assertThat(refused(savings, Map.of("openedOn", ago(5).toString(), "openedNotKnown", true))).contains("not both");
+        // Nothing on record: any day will do, and there is still nothing to draw.
+        opened(savings, ago(5));
+        assertThat(accountLine(savings).get("startReason").asText()).isEqualTo("Nothing is on record for this account yet.");
+
+        state(savings, "10.00", ago(9));
+        String sentence = "Rainy day has something on record on " + Dates.date(ago(9))
+            + ", so it cannot have opened after that. Give that day or an earlier one.";
+        assertThat(refused(savings, Map.of("openedOn", ago(8).toString()))).isEqualTo(sentence);
+        // Brought in after the day was said, an older record overrules it and says so.
+        assertThat(history().get("notes").get(0).asText()).isEqualTo("Rainy day was said to have opened on "
+            + Dates.date(ago(5)) + ", and it has a record from " + Dates.date(ago(9)) + ". So that day is not used.");
+        opened(savings, ago(9));
+        assertThat(history().get("notes")).isEmpty();
+        // Something else changed leaves it alone, and the list has it.
+        api.putJson("/api/v1/accounts/" + savings, Map.of("name", "Rainy days"));
+        assertThat(api.get("/api/v1/accounts").json().get(0).get("openedOn").asText()).isEqualTo(ago(9).toString());
+
+        // Each other kind of record stops it as well.
+        long brokerage = account(personal, "Example brokerage", "brokerage");
+        holding(brokerage, "FUNDA", ago(4), "5000.00");
+        assertThat(refused(brokerage, Map.of("openedOn", ago(3).toString()))).contains("on record on " + Dates.date(ago(4)));
+        jdbc.update("""
+            INSERT INTO security_movement (user_id, account_id, trade_date, kind, quantity, cash, readable, description, dedupe_key)
+            VALUES (?, ?, ?, 'cash', 0, 5, TRUE, 'made up', 'one')
+            """, user, brokerage, ago(6));
+        assertThat(refused(brokerage, Map.of("openedOn", ago(5).toString()))).contains("on record on " + Dates.date(ago(6)));
+        row(brokerage, ago(7), "5.00", "credit", "Deposit", null);
+        assertThat(refused(brokerage, Map.of("openedOn", ago(6).toString()))).contains("on record on " + Dates.date(ago(7)));
+    }
+
+    // ---------- property and what is owed on it, drawn ----------
+
+    @Test
+    @DisplayName("a loan stated month by month has a past, a house stated once has not, and their net starts when both are known")
+    void apartHasAPast() {
+        steadyChecking();
+        long house = account(personal, "House", "property");
+        state(house, "200000.00", ago(9));
+        long mortgage = account(personal, "Mortgage", "loan");
+        state(mortgage, "-151000.00", ago(200));
+        state(mortgage, "-150500.00", ago(170));
+        state(mortgage, "-150000.00", ago(30));
+        secure(mortgage, house);
+
+        var known = history().get("known");
+        // The line itself is as it was.
+        assertThat(known.get("startsOn").asText()).isEqualTo(ago(40).toString());
+        assertThat(on(known, today)).isEqualByComparingTo("1000.00");
+        assertThat(known.get("apart").get("sentence").asText()).isEqualTo("House and Mortgage are kept beside this line:"
+            + " $50,000.00 between them today. House has one stated value, from " + Dates.date(ago(9)) + ", so it has no past"
+            + " to draw. Mortgage is known from " + Dates.date(ago(200)) + ". With them, net worth today is $51,000.00.");
+        var group = known.get("apart").get("groups").get(0);
+        var houseLine = group.get("accounts").get(0);
+        var loan = group.get("accounts").get(1);
+        assertThat(houseLine.get("property").asBoolean()).isTrue();
+        assertThat(houseLine.get("startsOn").asText()).isEqualTo(ago(9).toString());
+        assertThat(houseLine.get("statedOn")).extracting(JsonNode::asText).containsExactly(ago(9).toString());
+        assertThat(on(houseLine, ago(10))).isNull();
+        assertThat(on(houseLine, ago(9))).isEqualByComparingTo("200000.00");
+        assertThat(loan.get("property").asBoolean()).isFalse();
+        assertThat(loan.get("startsOn").asText()).isEqualTo(ago(200).toString());
+        assertThat(on(loan, ago(200))).isEqualByComparingTo("-151000.00");
+        assertThat(on(loan, ago(170))).isEqualByComparingTo("-150500.00");
+        assertThat(on(loan, ago(31))).isEqualByComparingTo("-150500.00");
+        assertThat(on(loan, ago(30))).isEqualByComparingTo("-150000.00");
+        // 200,000.00 - 150,000.00, from the day the later of the two is known.
+        assertThat(group.get("netFrom").asText()).isEqualTo(ago(9).toString());
+        assertThat(days(group).getFirst()).isEqualTo(ago(9));
+        assertThat(on(group, ago(9))).isEqualByComparingTo("50000.00");
+        assertThat(on(group, today)).isEqualByComparingTo("50000.00").isEqualByComparingTo(net(group));
+
+        // A second value gives the house a past, in steps: each holds until the next.
+        state(house, "180000.00", ago(100));
+        var again = history().get("known").get("apart");
+        assertThat(again.get("sentence").asText()).contains("House is known from " + Dates.date(ago(100)) + ".")
+            .doesNotContain("no past");
+        assertThat(on(again.get("groups").get(0), ago(10))).isEqualByComparingTo("30000.00");
+
+        // Alone, there is nothing to take off it.
+        api.putJson("/api/v1/accounts/" + mortgage, Map.of("unsecured", true));
+        var alone = history().get("known").get("apart").get("groups").get(0);
+        assertThat(alone.get("netFrom").isNull()).isTrue();
+        assertThat(alone.get("points")).isEmpty();
     }
 }

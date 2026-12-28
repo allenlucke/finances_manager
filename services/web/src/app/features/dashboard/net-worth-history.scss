@@ -49,6 +49,11 @@
   font: var(--mat-sys-body-small);
 }
 
+// A caption belongs to the chart above it, so the next chart stands clear of it.
+.says + app-lines-chart {
+  margin-top: 24px;
+}
+
 .leaves-out,
 .apart {
   font: var(--mat-sys-body-medium);

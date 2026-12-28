@@ -112,6 +112,41 @@ def test_a_debt_is_tied_to_what_secures_it_and_untied_in_as_many_words(api):
     assert json.loads(api.last.read()) == {"unsecured": True}
 
 
+def test_the_day_an_account_opened_is_said_and_taken_off_in_as_many_words(api):
+    server.update_account(5, opened_on="2023-05-01")
+    assert (api.last.method, api.last.url.path) == ("PUT", "/api/v1/accounts/5")
+    assert json.loads(api.last.read())["openedOn"] == "2023-05-01"
+    server.update_account(5, opened_not_known=True)
+    assert json.loads(api.last.read())["openedNotKnown"] is True
+
+
+def test_a_quiet_stretch_is_said_listed_and_taken_back(api):
+    server.confirm_quiet(7, "2023-03-15", "2023-04-03", note="the search shows nothing")
+    assert (api.last.method, api.last.url.path) == ("POST", "/api/v1/quiet-stretches")
+    assert json.loads(api.last.read()) == {
+        "accountId": 7,
+        "from": "2023-03-15",
+        "to": "2023-04-03",
+        "note": "the search shows nothing",
+        "saidBy": "assistant",
+    }
+    server.quiet_stretches()
+    assert api.last.method == "GET" and "accountId" not in api.last.url.params
+    server.quiet_stretches(account_id=7)
+    assert api.last.url.params["accountId"] == "7"
+
+    api.reply("DELETE", "/api/v1/quiet-stretches/4", 204)
+    assert server.undo_quiet(4) == {"undone_quiet": 4}
+    api.reply("DELETE", "/api/v1/quiet-stretches/5", 404, {"detail": "There is no such stretch."})
+    assert server.undo_quiet(5)["error"] == "There is no such stretch."
+
+    tools = {t.name: t for t in server.mcp._tool_manager.list_tools()}
+    assert tools["quiet_stretches"].annotations.read_only_hint is True
+    assert tools["confirm_quiet"].annotations.destructive_hint is False
+    assert tools["undo_quiet"].annotations.destructive_hint is True
+    assert "Only on the user's word" in tools["confirm_quiet"].description
+
+
 def test_delete_reports_how_to_undo_itself(api):
     api.reply("DELETE", "/api/v1/transactions/9", 204)
 

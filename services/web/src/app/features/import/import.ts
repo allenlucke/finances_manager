@@ -19,6 +19,7 @@ import {
   Account,
   CategorizationStats,
   Category,
+  HistoryGap,
   ImportResult,
   LedgerEntity,
   Page,
@@ -26,6 +27,7 @@ import {
   Transaction,
 } from '../../core/models';
 import { amountClass, money, shortDate, shortMoment } from '../../core/money';
+import { QuietGapComponent } from '../findings/quiet-gap';
 import { AskAboutComponent } from '../../shared/ask-about';
 
 const REVIEW_FIRST = 10;
@@ -52,6 +54,7 @@ const BATCHES_FIRST = 5;
     MatProgressBarModule,
     MatTooltipModule,
     AskAboutComponent,
+    QuietGapComponent,
   ],
   templateUrl: './import.html',
   styleUrl: './import.scss',
@@ -172,6 +175,11 @@ export class ImportComponent {
     this.categories.run(this.api.categories());
     this.entities.run(this.api.entities());
     this.reload();
+  }
+
+  /** The gap a note names, which can be answered beside it. */
+  protected gapFor(result: ImportResult, warning: string): HistoryGap | null {
+    return result.gaps.find((gap) => gap.note === warning) ?? null;
   }
 
   protected accountName(id: number | null): string {

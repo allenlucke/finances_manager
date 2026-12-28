@@ -180,7 +180,8 @@ SELECT a.user_id,
        cp.source                                                          AS checkpoint_source,
        COALESCE(after.moved, 0)::NUMERIC(19,4)                            AS moved_since,
        COALESCE(after.n, 0)                                               AS moved_count,
-       a.secured_by_account_id
+       a.secured_by_account_id,
+       a.opened_on
 FROM account a
 LEFT JOIN (
     SELECT r.account_id,
@@ -657,6 +658,14 @@ GROUP BY b.user_id, x.account_id, b.id, b.original_filename, b.completed_at;
 -- `is_bank` leaves out investments, and property and loans. A house or a mortgage has one stated
 -- figure and no rows; in the bank line, a balance stated this month cut two years of checking
 -- history down to this month.
+--
+-- `known_from` never reads `opened_on`. The columns after it are what NetWorthHistoryService needs to
+-- decide whether an account was worth nothing from the day it opened until its first record:
+--   * first_record: the first day anything at all is on record. It cannot have opened after that.
+--   * first_money: the first day any of it is not zero. A statement of $0 is a record and not money.
+--   * carried: what the rows leave before the first of them, from the oldest checkpoint walked back.
+--     Not zero means money the records do not show coming in. Zero with no checkpoint.
+--   * first_opening: the opening balance the oldest statement gives, when it gives one.
 CREATE OR REPLACE VIEW v_account_known_since AS
 SELECT a.user_id,
        a.id                                                          AS account_id,
@@ -667,16 +676,39 @@ SELECT a.user_id,
        held.first_day IS NOT NULL                                    AS from_holdings,
        CASE WHEN held.first_day IS NOT NULL THEN held.first_day
             WHEN x.investment AND cp.first_day IS NOT NULL THEN cp.first_day
-            ELSE LEAST(cp.first_day, moved.first_day) END            AS known_from
+            ELSE LEAST(cp.first_day, moved.first_day) END            AS known_from,
+       a.opened_on,
+       LEAST(held.first_day, cp.first_day, moved.first_seen, traded.first_day)          AS first_record,
+       LEAST(held.first_money, cp.first_money, moved.first_money, traded.first_money)   AS first_money,
+       cp.first_day                                                  AS first_checkpoint,
+       (COALESCE(cp.closing_balance, 0) - COALESCE((
+           SELECT SUM(r.signed_amount) FROM v_transaction_resolved r
+           WHERE r.account_id = a.id AND COALESCE(r.posted_date, r.transaction_date) <= cp.first_day
+       ), 0))::NUMERIC(19,4)                                         AS carried,
+       cp.closing_balance                                            AS first_balance,
+       cp.opening_balance                                            AS first_opening
 FROM account a
 JOIN ledger_entity e ON e.id = a.ledger_entity_id
-LEFT JOIN (SELECT account_id, MIN(as_of) AS first_day FROM holding GROUP BY account_id) held
+LEFT JOIN (SELECT account_id, MIN(as_of) AS first_day,
+                  MIN(as_of) FILTER (WHERE market_value <> 0) AS first_money
+           FROM holding GROUP BY account_id) held
        ON held.account_id = a.id
-LEFT JOIN (SELECT account_id, MIN(period_end) AS first_day FROM statement GROUP BY account_id) cp
-       ON cp.account_id = a.id
-LEFT JOIN (SELECT account_id, MIN(COALESCE(posted_date, transaction_date)) AS first_day
+LEFT JOIN LATERAL (
+    SELECT st.period_end AS first_day, st.closing_balance, st.opening_balance,
+           (SELECT MIN(m.period_end) FROM statement m
+            WHERE m.account_id = a.id AND m.closing_balance <> 0) AS first_money
+    FROM statement st WHERE st.account_id = a.id
+    ORDER BY st.period_end LIMIT 1
+) cp ON TRUE
+LEFT JOIN (SELECT account_id, MIN(COALESCE(posted_date, transaction_date)) AS first_day,
+                  MIN(LEAST(posted_date, transaction_date)) AS first_seen,
+                  MIN(COALESCE(posted_date, transaction_date)) FILTER (WHERE amount <> 0) AS first_money
            FROM v_transaction_resolved GROUP BY account_id) moved
        ON moved.account_id = a.id
+LEFT JOIN (SELECT account_id, MIN(trade_date) AS first_day,
+                  MIN(trade_date) FILTER (WHERE quantity <> 0 OR cash <> 0 OR NOT readable) AS first_money
+           FROM security_movement GROUP BY account_id) traded
+       ON traded.account_id = a.id
 CROSS JOIN LATERAL (
     SELECT a.account_type IN ('brokerage', 'retirement') OR held.first_day IS NOT NULL AS investment
 ) x;

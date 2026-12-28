@@ -58,6 +58,7 @@ describe('DashboardComponent', () => {
     investments: null,
     fillingIn: null,
     investmentNotes: [],
+    gaps: [],
     notes: [],
   };
 
@@ -380,6 +381,7 @@ describe('DashboardComponent', () => {
     investments: null as unknown,
     fillingIn: null as string | null,
     investmentNotes: [] as string[],
+    gaps: [] as unknown[],
     notes: ['Unused savings has nothing on record yet and is in neither line.'],
   };
   const host = () => fixture.nativeElement as HTMLElement;
@@ -544,10 +546,36 @@ describe('DashboardComponent', () => {
 
   it('says under the line what property is kept out of it, and does not call the line net worth', () => {
     const sentence =
-      'House and Mortgage are not in this line: $50,500.00 between them, from figures stated ' +
-      'Dec 9, 2026 and Dec 2, 2026. A figure stated for one day has no past to draw. ' +
+      'House and Mortgage are kept beside this line: $50,500.00 between them today. House has one ' +
+      'stated value, from Dec 9, 2026, so it has no past to draw. Mortgage is known from Dec 1, 2026. ' +
       'With them, net worth today is $59,500.00.';
-    const part = { accountId: 3, name: 'House', amount: 200000, asOf: '2026-12-09' };
+    const house = {
+      accountId: 3,
+      name: 'House',
+      amount: 200000,
+      asOf: '2026-12-09',
+      property: true,
+      startsOn: '2026-12-09',
+      statedOn: ['2026-12-09'],
+      points: [
+        { asOf: '2026-12-09', amount: 200000 },
+        { asOf: '2026-12-11', amount: 200000 },
+      ],
+    };
+    const mortgage = {
+      accountId: 4,
+      name: 'Mortgage',
+      amount: -149500,
+      asOf: '2026-12-06',
+      property: false,
+      startsOn: '2026-12-01',
+      statedOn: ['2026-12-01', '2026-12-06'],
+      points: [
+        { asOf: '2026-12-01', amount: -150000 },
+        { asOf: '2026-12-06', amount: -149500 },
+        { asOf: '2026-12-11', amount: -149500 },
+      ],
+    };
     const apart = {
       net: 50500,
       sentence,
@@ -555,7 +583,12 @@ describe('DashboardComponent', () => {
         {
           name: 'House and Mortgage',
           net: 50500,
-          accounts: [part, { accountId: 4, name: 'Mortgage', amount: -149500, asOf: '2026-12-02' }],
+          accounts: [house, mortgage],
+          netFrom: '2026-12-09',
+          points: [
+            { asOf: '2026-12-09', amount: 50500 },
+            { asOf: '2026-12-11', amount: 50500 },
+          ],
         },
       ],
     };
@@ -585,6 +618,160 @@ describe('DashboardComponent', () => {
     expect(tip()).toContain('Includes all 2 accounts in this line');
     const heads = [...host().querySelectorAll('.figures th')].map((h) => h.textContent?.trim());
     expect(heads).toContain('Without property');
+
+    // Beneath it, each of the two from the day it is known, and their net from when both are.
+    const beside = panel('property')!;
+    const words = (el: Element | null) => (el?.textContent ?? '').replace(/\s+/g, ' ').trim();
+    expect(words(beside.querySelector('h2'))).toBe('Property and what is owed on it');
+    expect([...beside.querySelectorAll('.legend > span')].map(words)).toEqual([
+      'House, from Dec 9, 2026',
+      'Mortgage, from Dec 1, 2026',
+      'Net of them, from Dec 9, 2026',
+    ]);
+    const drawn = (name: string) => readLine(beside, `[data-series="${name}"] .line`);
+    expect(drawn('Mortgage').map((p) => p.across)).toEqual([0, 50, 100]);
+    expect(drawn('Mortgage')[0].dollars).toBe(-150000);
+    // In steps, so a point more for each figure after the first.
+    expect(drawn('House')).toEqual([
+      { across: 80, dollars: 200000 },
+      { across: 100, dollars: 200000 },
+      { across: 100, dollars: 200000 },
+    ]);
+    // Read off a drawing 170 tall that spans 350,000, so to the nearest thousand.
+    expect(drawn('Net of them')[0].across).toBe(80);
+    expect(drawn('Net of them')[0].dollars / 1000).toBeCloseTo(50.5, 0);
+    expect(beside.querySelectorAll('.ring')).toHaveLength(1);
+    expect(words(beside)).toContain(
+      'What is owed is below zero. A ring marks each day a value was stated for House. It holds until the next one.',
+    );
+    press('property', 'Home');
+    expect(words(beside.querySelector('.tip'))).toBe(
+      'Dec 1, 2026House: not knownMortgage: -$150,000.00Net of them: not known',
+    );
+  });
+
+  it('says an account opened, marks its first money, and never calls it missing or a gain', () => {
+    const base = worked.known.joined[0];
+    const known = {
+      ...worked.known,
+      leavesOut: null,
+      span: 'Up. That has in it the first money put into Rainy day, which is not money made.',
+      points: [
+        { asOf: '2026-12-01', amount: 1000 },
+        { asOf: '2026-12-04', amount: 1000 },
+        { asOf: '2026-12-08', amount: 1300 },
+        { asOf: '2026-12-11', amount: 1300 },
+      ],
+      joined: [
+        { ...base, openedOn: null, opened: false, firstMoney: null },
+        {
+          accountId: 9,
+          name: 'Rainy day',
+          asOf: '2026-12-04',
+          amount: 0,
+          together: [],
+          openedOn: '2026-12-04',
+          opened: true,
+          firstMoney: { asOf: '2026-12-08', amount: 300 },
+        },
+      ],
+    };
+    answerAll({ '/api/v1/reports/net-worth/worked-history': ok({ ...worked, known }) });
+    fixture.detectChanges();
+
+    const names = [...panel('net-worth')!.querySelectorAll('.mark-name')].map((t) =>
+      t.textContent?.trim(),
+    );
+    expect(names).toContain('Rainy day opened, first money in Dec 8, 2026');
+    expect(panel('net-worth')!.querySelectorAll('.ring')).toHaveLength(2);
+    expect(trendText()).toContain('Dec 4, 2026: Rainy day opened, first money in Dec 8, 2026');
+    expect(trendText()).toContain('One that says when it opened is counted from that day');
+    expect(trendText()).not.toContain('Rainy day is counted from this day');
+    expect(trendText()).not.toContain('leaves out');
+    expect(trendText()).not.toContain('not known yet');
+    // The day before it opened, nothing is missing.
+    press('net-worth', 'Home');
+    expect(tip()).toContain('Includes the one account open then');
+    press('net-worth', 'ArrowRight');
+    expect(tip()).toContain('Includes all 2 accounts');
+    expect(tip()).toContain('Rainy day opened, first money in Dec 8, 2026');
+    press('net-worth', 'ArrowRight');
+    expect(tip()).toContain('First money into Rainy day, +$300.00. That is not money made.');
+  });
+
+  it('is lighter only from the day an account opened whose first days nobody knows', () => {
+    const joined = [
+      worked.known.joined[0],
+      {
+        ...worked.known.joined[1],
+        openedOn: '2026-12-05',
+        opened: false,
+        firstMoney: null,
+      },
+    ];
+    answerAll({
+      '/api/v1/reports/net-worth/worked-history': ok({
+        ...worked,
+        known: { ...worked.known, joined },
+      }),
+    });
+    fixture.detectChanges();
+    const across = (part: string) => readLine(panel('net-worth'), part).map((p) => p.across);
+    expect(across('polyline.early')).toEqual([0, 10]);
+    expect(across('polyline.lighter')).toEqual([10, 40, 50]);
+    expect(across('polyline.line')).toEqual([50, 100]);
+    expect(trendText()).toContain('If you know when one opened, say so on the Accounts screen.');
+    press('net-worth', 'Home');
+    expect(tip()).toContain('Includes the one account open then');
+  });
+
+  it('a gap in the history files can be said to be quiet, and is asked about once first', () => {
+    const note = 'No history file for Old plan covers Mar 15, 2023 to Apr 3, 2023. Import it.';
+    const other = 'Example fund is not in this line.';
+    const gap = {
+      accountId: 7,
+      accountName: 'Old plan',
+      from: '2023-03-15',
+      to: '2023-04-03',
+      note,
+    };
+    const url = '/api/v1/reports/net-worth/worked-history';
+    const investments = { ...worked.banks };
+    answerAll({
+      [url]: ok({ ...worked, investments, investmentNotes: [other, note], gaps: [gap] }),
+    });
+    fixture.detectChanges();
+    const button = (name: string) =>
+      [...host().querySelectorAll('button')].filter((b) => b.textContent?.trim() === name);
+    expect(button('Nothing happened then')).toHaveLength(1);
+    button('Nothing happened then')[0].click();
+    fixture.detectChanges();
+    expect(trendText()).toContain(
+      'Say that nothing happened in Old plan from Mar 15, 2023 to Apr 3, 2023? Only say this if the broker shows it.',
+    );
+    backend.expectNone('/api/v1/quiet-stretches');
+
+    button('Yes, it was quiet')[0].click();
+    const refused = backend.expectOne('/api/v1/quiet-stretches');
+    expect(refused.request.body).toEqual({
+      accountId: 7,
+      from: '2023-03-15',
+      to: '2023-04-03',
+      note: null,
+    });
+    refused.flush({ detail: 'Those days were not quiet.' }, { status: 422, statusText: 'No' });
+    fixture.detectChanges();
+    expect(host().querySelector('app-quiet-gap [role="alert"]')?.textContent).toContain(
+      'Those days were not quiet.',
+    );
+
+    button('Yes, it was quiet')[0].click();
+    backend.expectOne('/api/v1/quiet-stretches').flush({ id: 1 });
+    backend.expectOne(url).flush({ ...worked, investments, investmentNotes: [other], gaps: [] });
+    fixture.detectChanges();
+    expect(trendText()).toContain(other);
+    expect(trendText()).not.toContain('No history file');
+    expect(button('Nothing happened then')).toHaveLength(0);
   });
 
   it('with nothing kept apart says nothing of it', () => {

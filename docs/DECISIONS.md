@@ -708,6 +708,19 @@ them has nothing on record the other is apart by itself.
 account's oldest record begins, so the graph now says "counted from here", and says over the list that it is
 not when the account was opened and that an older file can move it back.
 
+**Addendum: the day an account opened, quiet stretches, and a debt's own past (2026-12-28).** The line said
+it left out brokerage accounts until their first deposit, when the broker showed they did not exist before
+it. A person can now say when an account opened (`account.opened_on`). Before that day nothing is missing.
+From it to the first record the account is nothing, but only when its records walked back come to nothing.
+Money that was there before the first record contradicts it, and then those days stay unknown, with a note.
+
+*A gap can be answered as well as filled.* The broker's own search showed that three weeks with no history
+file had been quiet, and the note could not be told so. `quiet_stretch` (V40) keeps that, with who and when.
+
+*Property is still beside the line.* A mortgage with years of stated balances has a past even when its house
+has one value, so each of them is drawn from the day it is known, in a chart under the line, with their net
+from the day both are. "No past to draw" is said only of an account with one stated figure and no rows.
+
 ### D-22 — Categorization, wired: history first, rules second, every decision kept
 *Decided 2026-09-26 with Allen. D-15 named the tiers; this is how the first two run.*
 

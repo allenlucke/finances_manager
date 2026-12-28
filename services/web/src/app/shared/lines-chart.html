@@ -1,0 +1,103 @@
+@if (series().length > 1) {
+  <div class="legend">
+    @for (s of series(); track s.name) {
+      <span [class]="'tone-' + s.tone"
+        ><i class="key" aria-hidden="true"></i>{{ s.name }}, {{ s.note }}</span
+      >
+    }
+  </div>
+}
+<div class="plot" (pointerleave)="active.set(null)">
+  <svg
+    role="img"
+    tabindex="0"
+    [attr.aria-label]="label() + '. Use the arrow keys to read each day.'"
+    [attr.width]="width()"
+    [attr.height]="tall()"
+    [attr.viewBox]="'0 0 ' + width() + ' ' + tall()"
+    (pointermove)="point($event)"
+    (pointerdown)="point($event)"
+    (keydown)="key($event)"
+    (focus)="active() === null && active.set(days().at(-1) ?? null)"
+    (blur)="active.set(null)"
+  >
+    @for (row of rows(); track row.y) {
+      <line
+        [attr.class]="row.zero ? 'baseline' : 'grid'"
+        [attr.x1]="left()"
+        [attr.x2]="width() - right"
+        [attr.y1]="row.y"
+        [attr.y2]="row.y"
+      />
+      <text class="dollars" [attr.x]="left() - 8" [attr.y]="row.y + 4">{{ row.label }}</text>
+    }
+    @for (day of dates(); track day.day) {
+      <text class="day" [attr.x]="day.x" [attr.y]="tall() - 4" [attr.text-anchor]="day.anchor">
+        {{ day.label }}
+      </text>
+    }
+    @for (line of lines(); track line.name) {
+      <g [attr.class]="'tone-' + line.tone" [attr.data-series]="line.name">
+        <polyline class="line" [attr.points]="line.path" />
+        @for (ring of line.rings; track ring.asOf) {
+          <circle class="ring" r="4" [attr.cx]="ring.x" [attr.cy]="ring.y" />
+        }
+        <circle class="dot" r="4" [attr.cx]="line.end.x" [attr.cy]="line.end.y" />
+        @if (line.named) {
+          <text class="end-name" [attr.x]="line.end.x" [attr.y]="line.end.y - 8">
+            {{ line.name }}
+          </text>
+        }
+      </g>
+    }
+    @if (pointed(); as p) {
+      <line class="cross" [attr.x1]="p.x" [attr.x2]="p.x" [attr.y1]="top" [attr.y2]="bottom()" />
+      @for (f of p.figures; track f.name) {
+        @if (f.y !== null) {
+          <circle [attr.class]="'dot tone-' + f.tone" r="5" [attr.cx]="p.x" [attr.cy]="f.y" />
+        }
+      }
+    }
+  </svg>
+  @if (pointed(); as p) {
+    <div class="tip" aria-hidden="true" [style.--x]="p.x + 'px'" [style.top.px]="tall() + 4">
+      <strong>{{ shortDate(p.day) }}</strong>
+      @for (f of p.figures; track f.name) {
+        <span>{{ said(f) }}</span>
+      }
+    </div>
+  }
+  <span class="visually-hidden" aria-live="polite">
+    @if (pointed(); as p) {
+      {{ shortDate(p.day) }}.
+      @for (f of p.figures; track f.name) {
+        {{ said(f) }}.
+      }
+    }
+  </span>
+</div>
+<details class="figures">
+  <summary>Show the figures</summary>
+  <div class="rows" tabindex="0" role="group" [attr.aria-label]="label() + ', the figures'">
+    <table>
+      <thead>
+        <tr>
+          <th scope="col">Day</th>
+          @for (s of series(); track s.name) {
+            <th scope="col" class="amount">{{ s.name }}</th>
+          }
+        </tr>
+      </thead>
+      <tbody>
+        @for (row of newestFirst(); track row.day) {
+          <tr>
+            <th scope="row">{{ shortDate(row.day) }}</th>
+            @for (f of row.figures; track f.name) {
+              <td class="amount">{{ money(f.amount) }}</td>
+            }
+          </tr>
+        }
+      </tbody>
+    </table>
+  </div>
+</details>
