@@ -488,6 +488,10 @@ public class ImportService {
                     new UnlinkedAccount(row.accountKey(), row.accountMask(), row.accountName(), 1));
             }
         }
+        if (account != null) {
+            // Only a history that names no account has these, so they are the chosen account's.
+            parsed.safeRoundedToZero().forEach(row -> keeper.leaveOut(account.getId(), row));
+        }
         int moved = keeper.finish();
         if (moved > 0) {
             notes.add("Kept " + moved + (moved == 1 ? " movement" : " movements")
@@ -496,6 +500,12 @@ public class ImportService {
         if (keeper.valued() > 0) {
             notes.add("Filled in what the shares were worth on " + keeper.valued()
                 + (keeper.valued() == 1 ? " movement" : " movements") + " already here.");
+        }
+
+        if (keeper.healed() > 0) {
+            notes.add("Removed " + keeper.healed() + (keeper.healed() == 1 ? " movement" : " movements")
+                + " an earlier import could not read. The file shows " + (keeper.healed() == 1 ? "its" : "their")
+                + " shares as 0 because they were rounded.");
         }
 
         if (parsed.covers() != null) {

@@ -14,6 +14,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.NavigableMap;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
@@ -44,6 +45,10 @@ import org.springframework.transaction.annotation.Transactional;
  * a share changed hands at. Then, and only then, it is priced by that history: each day at the last of
  * those prices, for as long as there is no newer one. It is the one price that is carried past a day the
  * market was open, so {@link Walk#byItsOwn} names it for the screen to say.
+ *
+ * <p>A source that does carry a security can still skip a day. That day is priced by the account's own
+ * history when it traded then, and otherwise held at the close before, when the source has the market
+ * days on both sides of it. {@link Walk#skipped} names each one. Two days running are not bridged.
  *
  * <p>A row that names its security in words, or by a CUSIP, is one the walk can use only once
  * somebody has said which symbol that is and the prices bore it out ({@link SecurityNameService}).
@@ -102,10 +107,11 @@ public class HoldingsWalkService {
      * @param emptyBefore the history was walked to its first row and leaves nothing before it
      * @param unmatched what its history calls securities that nobody has matched to a symbol
      * @param byItsOwn securities priced by the account's own history, because no source carries them
+     * @param skipped securities with days in the walk that their price source skipped
      */
     public record Walk(long accountId, LocalDate fileDay, LocalDate from, Stop stop, String because,
                        List<Need> needs, Set<Long> unpriced, List<String> unmatched, boolean emptyBefore,
-                       List<OwnPrices> byItsOwn, Valuer valuer) {
+                       List<OwnPrices> byItsOwn, List<Skipped> skipped, Valuer valuer) {
 
         public boolean goesBack() {
             return from.isBefore(fileDay);
@@ -119,6 +125,15 @@ public class HoldingsWalkService {
 
     /** @param days on how many days before the first positions file the history has a price */
     public record OwnPrices(String symbol, int days) {
+    }
+
+    /**
+     * Days the market was open and a source that carries the security had no price.
+     *
+     * @param own days priced by what the account's own history paid or was paid
+     * @param held days held at the close before
+     */
+    public record Skipped(String symbol, List<LocalDate> own, List<LocalDate> held) {
     }
 
     interface Valuer {
@@ -171,7 +186,7 @@ public class HoldingsWalkService {
         }
     }
 
-    record Close(BigDecimal price, BigDecimal splitFactor) {
+    record Close(BigDecimal price, BigDecimal splitFactor, String source) {
     }
 
     /**
@@ -190,7 +205,7 @@ public class HoldingsWalkService {
                 return this;
             }
             var priced = new TreeMap<LocalDate, Close>();
-            rows.stream().filter(m -> m.price() != null).forEach(m -> priced.put(m.day(), new Close(m.price(), null)));
+            rows.stream().filter(m -> m.price() != null).forEach(m -> priced.put(m.day(), new Close(m.price(), null, null)));
             return priced.isEmpty() ? this : new Prices(outcome, from, to, missing, priced, true);
         }
 
@@ -214,6 +229,54 @@ public class HoldingsWalkService {
                 return null;
             }
             return last.getValue().price();
+        }
+    }
+
+    /** A security's prices with something standing in on days its source skipped, and which days those are. */
+    private record Bridged(Prices prices, Set<LocalDate> own, Set<LocalDate> held) {
+
+        /** @param rows what the account's history says of this security */
+        static Bridged of(Prices its, List<Move> rows) {
+            var own = new TreeSet<LocalDate>();
+            var held = new TreeSet<LocalDate>();
+            if (its.own() || its.settled()) {
+                return new Bridged(its, own, held);
+            }
+            var closes = new TreeMap<>(its.closes());
+            for (Move m : rows) {
+                if (m.price() != null && its.missing().contains(m.day())) {
+                    closes.put(m.day(), new Close(m.price(), null, null));
+                    own.add(m.day());
+                }
+            }
+            var unknown = new TreeSet<>(its.missing());
+            unknown.removeAll(own);
+            for (LocalDate day : unknown) {
+                if (alone(day, its, unknown, rows)) {
+                    closes.put(day, its.closes().lowerEntry(day).getValue());
+                    held.add(day);
+                }
+            }
+            unknown.removeAll(held);
+            return new Bridged(new Prices(its.outcome(), its.from(), its.to(), unknown, closes, false), own, held);
+        }
+
+        /**
+         * Whether the source has the market day before and, once whatever the history priced is past, the
+         * one after. Not near a split: the source may have said its factor on the very day it skipped, and
+         * the shares and the price would then change on different days.
+         */
+        private static boolean alone(LocalDate day, Prices its, Set<LocalDate> unknown, List<Move> rows) {
+            var before = its.closes().lowerEntry(day);
+            var after = its.closes().higherEntry(day);
+            return before != null && after != null && its.covers(before.getKey()) && its.covers(after.getKey())
+                && !before.getKey().isBefore(day.minusDays(LONGEST_CLOSURE))
+                && !after.getKey().isAfter(day.plusDays(LONGEST_CLOSURE))
+                && Objects.equals(before.getValue().source(), after.getValue().source())
+                && its.missing().stream().noneMatch(d -> d.isAfter(before.getKey()) && d.isBefore(day))
+                && unknown.stream().noneMatch(d -> d.isAfter(day) && d.isBefore(after.getKey()))
+                && rows.stream().noneMatch(m -> "split".equals(m.kind())
+                    && Math.abs(ChronoUnit.DAYS.between(m.day(), day)) <= SPLIT_DAYS);
         }
     }
 
@@ -296,7 +359,7 @@ public class HoldingsWalkService {
             return new Walk(account.id(), fileDay, fileDay, account.moneyOnly() ? Stop.NO_SHARES : Stop.NO_HISTORY,
                 account.moneyOnly() ? "its history file lists contributions and no shares"
                     : "it has no trade history on record before its first positions file",
-                List.of(), Set.of(), List.of(), false, List.of(), day -> null);
+                List.of(), Set.of(), List.of(), false, List.of(), List.of(), day -> null);
         }
         // Shares of a money fund that somebody named are cash from here on.
         List<Move> moves = account.moves().stream().map(m -> {
@@ -395,6 +458,14 @@ public class HoldingsWalkService {
             Prices p = prices.getOrDefault(n.securityId(), Prices.NOTHING);
             return !p.settled() && !(p.covers(n.from()) && p.covers(n.to()));
         }).map(Need::securityId).collect(Collectors.toSet());
+        // Only once a source has answered for every day needed: until then a day may simply not be in yet.
+        Map<Long, Bridged> bridged = new HashMap<>();
+        bySecurity.forEach((id, own) -> {
+            if (!unpriced.contains(id)) {
+                bridged.put(id, Bridged.of(prices.getOrDefault(id, Prices.NOTHING), own));
+            }
+        });
+        bridged.forEach((id, b) -> prices.put(id, b.prices()));
         firstDayWithoutAPrice(shares, symbols, prices, unpriced, reach, fileDay).ifPresent(faults::add);
 
         Fault stopped = last(faults);
@@ -407,7 +478,35 @@ public class HoldingsWalkService {
             .map(n -> new OwnPrices(n.symbol(), prices.get(n.securityId()).closes().headMap(fileDay, false).size()))
             .filter(o -> o.days() > 0).sorted(Comparator.comparing(OwnPrices::symbol)).toList();
         return new Walk(account.id(), fileDay, stopped.day(), stopped.stop(), stopped.because(), needs, unpriced, names,
-            emptyBefore, byItsOwn, day -> worth(day, shares, cashFrom, prices));
+            emptyBefore, byItsOwn, skipped(bridged, shares, symbols, stopped.day(), fileDay), day -> worth(day, shares, cashFrom, prices));
+    }
+
+    /** The days something stood in for a price that a figure in {@code [from, fileDay)} is worked out with. */
+    private static List<Skipped> skipped(Map<Long, Bridged> bridged,
+            Map<Long, NavigableMap<LocalDate, BigDecimal>> shares, Map<Long, String> symbols,
+            LocalDate from, LocalDate fileDay) {
+        var skipped = new ArrayList<Skipped>();
+        bridged.forEach((id, b) -> {
+            var own = new TreeSet<LocalDate>();
+            var held = new TreeSet<LocalDate>();
+            if (b.own().isEmpty() && b.held().isEmpty()) {
+                return;
+            }
+            for (LocalDate day = from; day.isBefore(fileDay); day = day.plusDays(1)) {
+                if (shares.get(id).floorEntry(day).getValue().signum() != 0) {
+                    LocalDate used = b.prices().closes().floorKey(day);
+                    if (b.own().contains(used)) {
+                        own.add(used);
+                    } else if (b.held().contains(used)) {
+                        held.add(used);
+                    }
+                }
+            }
+            if (!own.isEmpty() || !held.isEmpty()) {
+                skipped.add(new Skipped(symbols.get(id), List.copyOf(own), List.copyOf(held)));
+            }
+        });
+        return skipped.stream().sorted(Comparator.comparing(Skipped::symbol)).toList();
     }
 
     /** The latest one is where the walk stopped. On one day a fault says more than a history's start. */
@@ -731,10 +830,10 @@ public class HoldingsWalkService {
 
     Map<Long, Prices> prices(Long userId) {
         Map<Long, NavigableMap<LocalDate, Close>> closes = new HashMap<>();
-        jdbc.query("SELECT security_id, close_date, close, split_factor FROM daily_close WHERE user_id = ?", rs -> {
+        jdbc.query("SELECT security_id, close_date, close, split_factor, source FROM daily_close WHERE user_id = ?", rs -> {
             closes.computeIfAbsent(rs.getLong("security_id"), k -> new TreeMap<>()).put(
                 rs.getObject("close_date", LocalDate.class),
-                new Close(rs.getBigDecimal("close"), rs.getBigDecimal("split_factor")));
+                new Close(rs.getBigDecimal("close"), rs.getBigDecimal("split_factor"), rs.getString("source")));
         }, userId);
         Map<Long, Prices> prices = new HashMap<>();
         jdbc.query("""

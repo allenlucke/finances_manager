@@ -203,3 +203,80 @@ def test_an_account_named_above_the_table_is_told_by_its_last_four():
     row = "2025-06-03,Contribution,,,Plan Fund,PLAN01,1.000,10.00,10.00\n"
     assert parse_csv(above + ONE_ORDER + row).account_mask == "5678"
     assert parse_csv(ONE_ORDER + row).account_mask is None
+
+
+def test_shares_rounded_to_zero_are_left_out_and_said_once():
+    result = parse_csv(
+        ONE_ORDER + "2025-06-03,Contribution,,,Plan Fund,PLAN01,10.000,10.00,100.00\n"
+        "2025-06-10,Dividend Reinvestment,,,Plan Fund Two,PLAN02,0,72.40,0.02\n"
+        # Half a thousandth of a share at 72.40 is 0.0362, so up to 0.04.
+        "2025-06-11,Rebalance,,,Plan Fund Two,PLAN02,-0,72.40,-0.04\n"
+        # Less than a cent at this price, and a cent is still let pass.
+        "2025-06-11,Rebalance,,,Plan Fund,PLAN01,0.000,10.00,0.01\n"
+    )
+
+    assert result.warnings == [
+        "3 rows moved less than a thousandth of a share each, which the file shows as 0: $0.07 in "
+        "all. They are left out."
+    ]
+    assert moves(result) == [(3, "in_kind", "PLAN01", D("10.000"), D("0"), D("100.00"), "put_in")]
+    assert len(result.transactions) == 1
+    # As an earlier import kept them, so that it can be found and dropped.
+    assert [
+        (m.trade_date.day, m.description, m.symbol, m.security_name, m.quantity, m.cash, m.readable)
+        for m in result.rounded_to_zero
+    ] == [
+        (10, "Dividend Reinvestment PLAN02", "PLAN02", "Plan Fund Two", D("0"), D("0"), False),
+        (11, "Rebalance PLAN02", "PLAN02", "Plan Fund Two", D("0"), D("0"), False),
+        (11, "Rebalance PLAN01", "PLAN01", "Plan Fund", D("0"), D("0"), False),
+    ]
+    assert result.covers.last_day == date(2025, 6, 11)
+
+
+def test_one_row_rounded_to_zero_is_said_as_one():
+    result = parse_csv(ONE_ORDER + "2025-06-10,Purchase,,,Plan Fund,PLAN01,0,10.00,0.01\n")
+    assert result.warnings == [
+        "1 row moved less than a thousandth of a share, which the file shows as 0: $0.01. "
+        "It is left out."
+    ]
+
+
+@pytest.mark.parametrize(
+    "figures",
+    [
+        ",72.40,0.02",  # no count at all
+        "-,72.40,0.02",
+        "0,72.40,0.05",  # a cent more than rounding can hide
+        "0,72.40,25.00",
+        "0,,0.02",  # no price to hold it against
+        "0,0.00,0.02",
+        "0,72.40,",
+    ],
+)
+def test_no_share_count_that_rounding_does_not_explain_is_still_a_hole(figures):
+    result = parse_csv(ONE_ORDER + f"2025-06-10,Rebalance,,,Plan Fund Two,PLAN02,{figures}\n")
+    assert result.warnings == ["line 2: not kept: it should move shares and has no share count"]
+    assert [m.readable for m in result.movements] == [False]
+    assert result.rounded_to_zero == []
+
+
+@pytest.mark.parametrize(
+    ("other", "left_out"), [("1.000", True), ("1.00", True), ("1.00000", False)]
+)
+def test_a_file_that_shows_more_decimals_hides_less(other, left_out):
+    result = parse_csv(
+        ONE_ORDER + f"2025-06-03,Contribution,,,Plan Fund,PLAN01,{other},10.00,10.00\n"
+        "2025-06-10,Rebalance,,,Plan Fund Two,PLAN02,0,72.40,0.04\n"
+    )
+    assert bool(result.rounded_to_zero) is left_out
+    assert all(m.readable for m in result.movements) is left_out
+
+
+def test_a_dividend_or_a_fee_of_a_cent_is_still_cash():
+    result = parse_csv(
+        ONE_ORDER + "2025-06-10,Dividend Payment,,,Plan Fund,PLAN01,,,0.01\n"
+        "2025-06-10,Dividend Payment,,,Plan Fund,PLAN01,0,10.00,0.01\n"
+        "2025-06-12,Advisory Fee,,,,,,,-0.01\n"
+    )
+    assert [m.cash for m in result.movements] == [D("0.01"), D("0.01"), D("-0.01")]
+    assert result.warnings == [] and result.rounded_to_zero == []

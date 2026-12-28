@@ -38,8 +38,10 @@ public class MovementService {
         /** Every key this file has, so a hole can be told from one that was only read better now. */
         private final Set<String> keys = new HashSet<>();
         private final List<Object[]> readNow = new ArrayList<>();
+        private final List<Rounded> rounded = new ArrayList<>();
         private int added;
         private int valued;
+        private int healed;
 
         private Keeper(Long userId, Long batchId) {
             this.userId = userId;
@@ -48,9 +50,7 @@ public class MovementService {
 
         public void keep(Long accountId, ParsedMovement row) {
             // The one identity there is (TransactionService), with the shares told to it as well.
-            String told = String.join("|", row.description(), String.valueOf(row.symbol()),
-                String.valueOf(row.securityName()), plain(row.quantity()), plain(row.cash()),
-                row.readable() ? "" : "unreadable");
+            String told = told(row);
             String key = TransactionService.dedupeKey(accountId, row.tradeDate(), row.cash(), told);
             int occurrence = seen.merge(key, 1, Integer::sum);
             if (occurrence > 1) {
@@ -81,6 +81,14 @@ public class MovementService {
         }
 
         /**
+         * A row that moved fewer shares than its file can show. Nothing is kept for it. An import from
+         * before that was understood kept it as one nobody could read, and {@link #finish} drops that.
+         */
+        public void leaveOut(Long accountId, ParsedMovement row) {
+            rounded.add(new Rounded(accountId, row));
+        }
+
+        /**
          * Call once, after the last row. A row an earlier import could not read and this one can has
          * two lines by now; the unreadable one goes, unless this file still has it.
          *
@@ -95,7 +103,23 @@ public class MovementService {
                 holes.stream().filter(hole -> !keys.contains(hole.getValue()))
                     .forEach(hole -> jdbc.update("DELETE FROM security_movement WHERE id = ?", hole.getKey()));
             }
+            // Rows alike in every way were told apart by counting. The ones this file still cannot read
+            // have the first of those counts, so the ones after them are the rounded ones.
+            for (Rounded r : rounded) {
+                String told = told(r.row());
+                int occurrence = seen.merge(TransactionService.dedupeKey(r.accountId(), r.row().tradeDate(),
+                    r.row().cash(), told), 1, Integer::sum);
+                healed += jdbc.update("""
+                    DELETE FROM security_movement WHERE account_id = ? AND dedupe_key = ? AND NOT readable
+                    """, r.accountId(), TransactionService.dedupeKey(r.accountId(), r.row().tradeDate(),
+                    r.row().cash(), told, null, occurrence));
+            }
             return added;
+        }
+
+        /** How many rows an earlier import could not read turned out to be rounded to nothing. */
+        public int healed() {
+            return healed;
         }
 
         /** How many rows already here were given the dollar figure beside their shares. */
@@ -115,6 +139,16 @@ public class MovementService {
             return jdbc.queryForObject("SELECT id FROM security WHERE user_id = ? AND symbol = ?",
                 Long.class, userId, symbol);
         }
+    }
+
+    private record Rounded(Long accountId, ParsedMovement row) {
+    }
+
+    /** What tells a row from the others of its day: its words, its shares, and whether it was read. */
+    private static String told(ParsedMovement row) {
+        return String.join("|", row.description(), String.valueOf(row.symbol()),
+            String.valueOf(row.securityName()), plain(row.quantity()), plain(row.cash()),
+            row.readable() ? "" : "unreadable");
     }
 
     private static String cut(String name) {

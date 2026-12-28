@@ -32,7 +32,19 @@ public record ParseResult(
      */
     @JsonProperty("account_mask") String accountMask,
     /** The days a brokerage history speaks for. Null for every other file. */
-    Coverage covers) {
+    Coverage covers,
+    /**
+     * Rows whose shares were too few for the file to show, as they would have been kept if nobody
+     * could read them. They are never kept; one that an earlier import kept is dropped.
+     */
+    @JsonProperty("rounded_to_zero") List<ParsedMovement> roundedToZero) {
+
+    /** A file with no share count rounded to nothing. */
+    public ParseResult(String sourceFormat, List<ParsedTransaction> transactions, List<String> warnings,
+                       StatementSummary statement, List<StatementSummary> statements,
+                       List<ParsedMovement> movements, String accountMask, Coverage covers) {
+        this(sourceFormat, transactions, warnings, statement, statements, movements, accountMask, covers, List.of());
+    }
 
     /** A file that says neither whose it is nor which days it covers. */
     public ParseResult(String sourceFormat, List<ParsedTransaction> transactions, List<String> warnings,
@@ -61,6 +73,11 @@ public record ParseResult(
     /** Never null, whatever the parser sent. */
     public List<ParsedMovement> safeMovements() {
         return movements == null ? List.of() : movements;
+    }
+
+    /** Never null, whatever the parser sent. */
+    public List<ParsedMovement> safeRoundedToZero() {
+        return roundedToZero == null ? List.of() : roundedToZero;
     }
 
     /** @param stated the file gives the range itself; otherwise these are its first and last rows */

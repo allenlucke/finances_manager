@@ -407,18 +407,120 @@ class HoldingsHistoryTest extends PostgresIntegrationTest {
     }
 
     @Test
-    @DisplayName("a day the market was open and nobody had a price is not carried across")
+    @DisplayName("two days running that the market was open and nobody had a price are not carried across")
     void aGap() {
         split(brokerage());
-        answers("ZZTEST", found("ZZTEST", ZZTEST, null, 12));
+        answers("ZZTEST", found("ZZTEST", ZZTEST, null, 11, 12));
         answers("ZZSPL", found("ZZSPL", ZZSPL, 10));
         refresh();
 
+        assertThat(walk().skipped()).isEmpty();
         assertThat(walk().from()).isEqualTo(june(13));
         assertThat(walk().because()).isEqualTo("there is no closing price for ZZTEST on Jun 12, 2025");
         assertThat(walk().worthOn(june(13))).isEqualByComparingTo("1141.00");
         assertThat(texts(history().get("investmentNotes"))).containsExactly(
             "Example brokerage is not known before Jun 13, 2025: there is no closing price for ZZTEST on Jun 12, 2025.");
+    }
+
+    /** Which days the source had no price for, once its closes are in. */
+    private void skips(String symbol, int... days) {
+        jdbc.update("UPDATE close_backfill SET missing = ?::date[] WHERE security_id = ?",
+            java.util.Arrays.stream(days).mapToObj(d -> june(d).toString())
+                .collect(java.util.stream.Collectors.joining(",", "{", "}")), security(symbol, false));
+        for (int day : days) {
+            jdbc.update("DELETE FROM daily_close WHERE security_id = ? AND close_date = ?", security(symbol, false), june(day));
+        }
+    }
+
+    private String stops() {
+        return walk().from() + " " + walk().because();
+    }
+
+    @Test
+    @DisplayName("one day a source skipped, with the market days on both sides, is held at the close before and said")
+    void oneDaySkipped() {
+        split(brokerage());
+        bothPriced();
+        refresh();
+        // A Friday, so the weekend is held at Thursday's as well, and a Thursday.
+        skips("ZZTEST", 6, 12);
+
+        assertThat(walk().from()).isEqualTo(june(2));
+        assertThat(walk().worthOn(june(5))).isEqualByComparingTo("1067.00");   // 365 + 50 x 10.20 + 2 x 96.00
+        assertThat(walk().worthOn(june(6))).isEqualByComparingTo("1069.00");   // 365 + 50 x 10.20 + 2 x 97.00
+        assertThat(walk().worthOn(june(8))).isEqualByComparingTo("1069.00");
+        assertThat(walk().worthOn(june(9))).isEqualByComparingTo("1081.00");
+        assertThat(walk().worthOn(june(12))).isEqualByComparingTo("1095.00");  // 365 + 50 x 10.60 + 20 x 10.00
+        assertThat(walk().worthOn(june(13))).isEqualByComparingTo("1141.00");
+        var history = history();
+        assertThat(texts(history.get("investmentNotes"))).containsExactly("In Example brokerage, a price source skipped days"
+            + " the market was open. ZZTEST is held at the close before on 2 days (Jun 6, 2025 and Jun 12, 2025).");
+        assertThat(history.get("investments").get("startsOn").asText()).isEqualTo("2025-06-02");
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM daily_close WHERE security_id = ?", Integer.class,
+            security("ZZTEST", false))).as("nothing is written where only a source's prices go").isEqualTo(12);
+
+        // The day before the file is a holiday, and the day before that is held once the file's own day is in.
+        skips("ZZTEST", 18);
+        assertThat(walk().from()).isEqualTo(june(2));
+        assertThat(walk().worthOn(june(19))).isEqualByComparingTo("1157.00");  // 600 + 30 x 11.70 + 206
+    }
+
+    @Test
+    @DisplayName("a skipped day stops the walk with nothing priced after it, with another source after it, or beside a split")
+    void oneDaySkippedThatIsNotHeld() {
+        long id = brokerage();
+        split(id);
+        bothPriced();
+        refresh();
+        skips("ZZTEST", 18, 20);
+        assertThat(stops()).isEqualTo("2025-06-20 there is no closing price for ZZTEST on Jun 18, 2025");
+
+        bothPriced();
+        jdbc.update("DELETE FROM close_backfill");
+        refresh();
+        skips("ZZTEST", 12);
+        jdbc.update("UPDATE daily_close SET source = 'other' WHERE close_date >= ?", june(13));
+        assertThat(stops()).isEqualTo("2025-06-13 there is no closing price for ZZTEST on Jun 12, 2025");
+        jdbc.update("UPDATE daily_close SET source = 'other'");
+        assertThat(walk().from()).isEqualTo(june(2));
+
+        // Ten for one on the 10th. The day after it is not held.
+        skips("ZZTEST");
+        jdbc.update("DELETE FROM close_backfill");
+        refresh();
+        skips("ZZSPL", 11);
+        assertThat(stops()).isEqualTo("2025-06-12 there is no closing price for ZZSPL on Jun 11, 2025");
+        // The factor was on the skipped day and the history's row is from the day before: 20 shares at 98.00
+        // would be ten times what it was.
+        jdbc.update("DELETE FROM close_backfill");
+        refresh();
+        skips("ZZSPL", 10);
+        jdbc.update("UPDATE security_movement SET trade_date = ? WHERE kind = 'split'", june(9));
+        assertThat(stops()).isEqualTo("2025-06-11 there is no closing price for ZZSPL on Jun 10, 2025");
+        assertThat(walk().skipped()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("nothing stands in for a day while prices are still being filled in, or for what no source has")
+    void nothingStandsInYet() {
+        split(brokerage());
+        bothPriced();
+        refresh();
+        skips("ZZTEST", 12);
+        jdbc.update("UPDATE close_backfill SET covered_from = ? WHERE security_id = ?", june(5), security("ZZTEST", false));
+        assertThat(walk().stop()).isEqualTo(HoldingsWalkService.Stop.PRICES_TO_COME);
+        assertThat(stops()).isEqualTo("2025-06-13 closing prices for ZZTEST are still to be filled in");
+        assertThat(walk().skipped()).isEmpty();
+
+        // Asked again and not answered: what was covered stays covered.
+        jdbc.update("UPDATE close_backfill SET covered_from = ?, outcome = 'failed'", june(1).minusDays(10));
+        assertThat(walk().from()).isEqualTo(june(2));
+        jdbc.update("UPDATE close_backfill SET covered_from = NULL, covered_to = NULL WHERE security_id = ?",
+            security("ZZTEST", false));
+        assertThat(walk().stop()).isEqualTo(HoldingsWalkService.Stop.PRICES_TO_COME);
+        assertThat(walk().goesBack()).isFalse();
+        jdbc.update("UPDATE close_backfill SET outcome = 'none' WHERE security_id = ?", security("ZZTEST", false));
+        assertThat(stops()).isEqualTo("2025-06-20 no price source carries ZZTEST");
     }
 
     // ---------- a history that does not add up ----------
@@ -601,7 +703,7 @@ class HoldingsHistoryTest extends PostgresIntegrationTest {
     }
 
     @Test
-    @DisplayName("a history's own price never stands in for a source that carries the security, or that could not be asked")
+    @DisplayName("a history's own price is for what no source carries, never for one that could not be asked or had nothing")
     void itsOwnPricesAreForWhatNobodyCarries() {
         plan();
         // The history traded ZZTEST on the 11th, and the source has no price for that day.
@@ -612,13 +714,41 @@ class HoldingsHistoryTest extends PostgresIntegrationTest {
         assertThat(walk().because()).isEqualTo("closing prices for PLAN01 are still to be filled in");
 
         jdbc.update("UPDATE close_backfill SET outcome = 'none' WHERE outcome = 'failed'");
-        assertThat(walk().from() + " " + walk().because()).isEqualTo(
-            "2025-06-12 there is no closing price for ZZTEST on Jun 11, 2025");
+        assertThat(walk().from()).isEqualTo(june(3));
 
         // Known to a source, with nothing in those dates: not the same as nobody carrying it.
         jdbc.update("UPDATE close_backfill SET outcome = 'empty' WHERE outcome = 'none'");
         assertThat(walk().goesBack()).isFalse();
         assertThat(walk().because()).isEqualTo("no price source has closing prices for PLAN01 that far back");
+    }
+
+    @Test
+    @DisplayName("on a day its source skipped, a security is priced by the account's own history when it traded then")
+    void aSkippedDayItTradedOn() {
+        plan();
+        planPriced();
+        // Not the source's 10.60, so it can be told whose price was used.
+        jdbc.update("UPDATE security_movement SET price = 10.64 WHERE price = 10.60");
+        assertThat(walk().worthOn(june(11))).as("the source has that day").isEqualByComparingTo("657.30");
+
+        skips("ZZTEST", 10, 11);
+
+        assertThat(walk().from()).isEqualTo(june(3));
+        assertThat(walk().worthOn(june(10))).isEqualByComparingTo("648.00");   // 20 x 10.40, the 9th's, + 440
+        assertThat(walk().worthOn(june(11))).isEqualByComparingTo("658.12");   // 20.5 x 10.64 + 440
+        assertThat(walk().worthOn(june(12))).isEqualByComparingTo("659.35");   // 20.5 x 10.70 + 440
+        assertThat(texts(history().get("investmentNotes"))).containsExactly("In Example plan, PLAN01 is priced only on days"
+            + " its own history traded: 2 days. Between them it is drawn at the last of those prices.",
+            "In Example plan, a price source skipped days the market was open. ZZTEST is priced by the account's own"
+                + " history on 1 day (Jun 11, 2025) and held at the close before on 1 day (Jun 10, 2025).");
+
+        // Its own price is good for its own day: the next one has no close from the source just before it.
+        skips("ZZTEST", 11, 12);
+        jdbc.update("""
+            INSERT INTO daily_close (user_id, security_id, close_date, close, source) VALUES (?, ?, ?, 10.50, 'fake')
+            """, user, security("ZZTEST", false), june(10));
+        assertThat(stops()).isEqualTo("2025-06-13 there is no closing price for ZZTEST on Jun 12, 2025");
+        assertThat(walk().skipped()).isEmpty();
     }
 
     @Test

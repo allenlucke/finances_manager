@@ -14,6 +14,7 @@ import llc.feelingfroggy.finances.ai.CategorizerClient;
 import llc.feelingfroggy.finances.ai.ParseResult;
 import llc.feelingfroggy.finances.ai.ParsedMovement;
 import llc.feelingfroggy.finances.ai.ParsedTransaction;
+import llc.feelingfroggy.finances.service.HoldingsWalkService;
 import llc.feelingfroggy.finances.support.ApiClient;
 import llc.feelingfroggy.finances.support.PostgresIntegrationTest;
 import org.junit.jupiter.api.BeforeEach;
@@ -35,6 +36,7 @@ import tools.jackson.databind.JsonNode;
 class MovementImportTest extends PostgresIntegrationTest {
 
     @Autowired private JdbcTemplate jdbc;
+    @Autowired private HoldingsWalkService walks;
     @MockitoBean private AiServiceClient aiService;
     @MockitoBean private CategorizerClient categorizer;
     @LocalServerPort private int port;
@@ -364,6 +366,91 @@ class MovementImportTest extends PostgresIntegrationTest {
             "Its dollars are the ledger's in the 1 month it has money for.");
         assertThat(count("transaction")).isEqualTo(5);
         assertThat(count("security_movement")).isEqualTo(6);
+    }
+
+    // ---------- shares rounded to nothing ----------
+
+    /** A row with no share count: kept as a hole, or sent apart when the file rounded it to 0. */
+    private static ParsedMovement noShares(String day, String what) {
+        return new ParsedMovement(LocalDate.parse(day), what, "PLAN01", "Plan Fund", BigDecimal.ZERO, BigDecimal.ZERO,
+            "cash", false, null, null, null, null);
+    }
+
+    private List<String> sendRounded(long account, List<ParsedMovement> moved, List<ParsedMovement> rounded) {
+        when(aiService.parseCsv(any(), any(), any())).thenReturn(new ParseResult("share_history", List.of(), List.of(),
+            null, List.of(), moved, null, null, rounded));
+        return said(api.postFile("/api/v1/imports?accountId=" + account + "&sharesOnly=true", "file", "plan.csv",
+            "x".getBytes(StandardCharsets.UTF_8), Map.of()));
+    }
+
+    private HoldingsWalkService.Walk walk(long account) {
+        Long user = jdbc.queryForObject("SELECT user_id FROM account WHERE id = ?", Long.class, account);
+        return walks.walks(user).stream().filter(w -> w.accountId() == account).findFirst().orElseThrow();
+    }
+
+    private int holes(long account) {
+        return jdbc.queryForObject("SELECT count(*) FROM security_movement WHERE account_id = ? AND NOT readable",
+            Integer.class, account);
+    }
+
+    @Test
+    @DisplayName("a row kept as unreadable goes when the same file is read again as rounded to 0, and the walk goes past it")
+    void roundedToZero() {
+        long plan = plan();
+        long other = api.postJson("/api/v1/accounts", Map.of("name", "Another plan", "accountType", "RETIREMENT",
+            "ledgerEntityId", books)).id();
+        var shares = List.of(
+            share("2025-06-03", null, "in_kind", "PLAN01", "10", "0", "100.00", "10.00", "put_in", "Contribution PLAN01"),
+            share("2025-07-02", null, "in_kind", "PLAN01", "5", "0", "55.00", "11.00", "put_in", "Contribution PLAN01"));
+        // Two alike on one day, and one on another.
+        var nothing = List.of(noShares("2025-06-10", "Rebalance PLAN01"), noShares("2025-06-10", "Rebalance PLAN01"),
+            noShares("2025-06-17", "Dividend Reinvestment PLAN01"));
+        var asBefore = java.util.stream.Stream.concat(shares.stream(), nothing.stream()).toList();
+        sendRounded(plan, asBefore, List.of());
+        sendRounded(other, asBefore, List.of());
+        // 15 shares at 11.00, in a fund no source carries.
+        jdbc.update("""
+            INSERT INTO holding (user_id, account_id, security_id, as_of, quantity, last_price, market_value)
+            SELECT user_id, ?, id, DATE '2025-07-10', 15, 11, 165 FROM security WHERE symbol = 'PLAN01'
+            """, plan);
+        jdbc.update("""
+            INSERT INTO close_backfill (user_id, security_id, outcome, misses, ask_again_at)
+            SELECT user_id, id, 'none', 1, now() FROM security WHERE symbol = 'PLAN01'
+            """);
+        assertThat(walk(plan).from() + " " + walk(plan).because()).isEqualTo(
+            "2025-06-17 a row in its trade history on Jun 17, 2025 could not be read");
+
+        var healed = sendRounded(plan, shares, nothing);
+
+        assertThat(healed).contains("Removed 3 movements an earlier import could not read. The file shows their shares as"
+            + " 0 because they were rounded.").noneMatch(n -> n.startsWith("Kept"));
+        assertThat(holes(plan)).isZero();
+        assertThat(holes(other)).as("another account's rows are its own").isEqualTo(3);
+        assertThat(walk(plan).from() + " " + walk(plan).because()).isEqualTo(
+            "2025-06-03 its trade history on record starts that day");
+        assertThat(walk(plan).emptyBefore()).isTrue();
+        assertThat(walk(plan).worthOn(LocalDate.parse("2025-06-16"))).isEqualByComparingTo("100.00");
+        assertThat(walk(plan).worthOn(LocalDate.parse("2025-07-03"))).isEqualByComparingTo("165.00");
+        var moved = everything("security_movement");
+
+        assertThat(sendRounded(plan, shares, nothing)).noneMatch(n -> n.startsWith("Removed") || n.startsWith("Kept"));
+        assertThat(everything("security_movement")).isEqualTo(moved);
+        assertThat(count("transaction")).isZero();
+    }
+
+    @Test
+    @DisplayName("a row that is still unreadable stays beside one worded the same that was only rounded")
+    void roundedBesideUnreadable() {
+        long plan = plan();
+        var hole = noShares("2025-06-10", "Rebalance PLAN01");
+        sendRounded(plan, List.of(hole, hole, SHARES.getFirst()), List.of());
+        assertThat(holes(plan)).isEqualTo(2);
+
+        assertThat(sendRounded(plan, List.of(hole, SHARES.getFirst()), List.of(hole))).contains("Removed 1 movement an"
+            + " earlier import could not read. The file shows its shares as 0 because they were rounded.");
+        assertThat(holes(plan)).isEqualTo(1);
+        assertThat(sendRounded(plan, List.of(hole, SHARES.getFirst()), List.of(hole))).noneMatch(n -> n.startsWith("Removed"));
+        assertThat(holes(plan)).isEqualTo(1);
     }
 
     // ---------- days no file covers (V30) ----------

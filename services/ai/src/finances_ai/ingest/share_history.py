@@ -14,7 +14,8 @@ What a row did is decided by its type, because the signs in such a file are whoe
 * a type this reader does not know is read by its signs, and the file says so.
 
 A row that moved something nobody can read is kept as a hole, because what was held before it is
-then unknown.
+then unknown. A row whose shares were rounded to 0 was read: it moved less than the file can show.
+It is left out and counted, as long as its dollars are no more than rounding can hide.
 """
 
 from __future__ import annotations
@@ -23,7 +24,7 @@ import re
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date
-from decimal import Decimal
+from decimal import ROUND_UP, Decimal
 
 from finances_ai.ingest.common import (
     CASH_SYMBOLS,
@@ -50,6 +51,10 @@ _DATE_FORMATS = ("%Y-%m-%d", "%m/%d/%Y", "%m/%d/%y")
 
 # A fee and the sale that paid for it can be dated some days apart.
 _FEE_DAYS = 7
+# Decimals of a share that such files show. A file that shows more is held to what it shows.
+_SHARE_PLACES = 3
+_CENT = Decimal("0.01")
+_NO_SHARE_COUNT = "not kept: it should move shares and has no share count"
 _ACCOUNT_NUMBER = re.compile(r"^\s*\"?Account (?:Number|No\.?)\s*:\s*(\S+?)\"?\s*$", re.IGNORECASE)
 
 
@@ -88,6 +93,8 @@ class _Row:
     shares: Decimal
     price: Decimal | None
     amount: Decimal | None
+    # The share count as the file has it: None when the cell is empty, which is not a zero.
+    stated_shares: Decimal | None
     # Why the row cannot be used, or None.
     wrong: str | None
 
@@ -171,6 +178,8 @@ def read(
     paid_in_cash = any(r.kind == "income" and r.amount and not r.shares for r in read_rows)
     fees_alone = [r.day for r in read_rows if r.is_fee_alone]
 
+    places = max([_SHARE_PLACES, *(_places(r.stated_shares) for r in read_rows)])
+    rounded: list[_Row] = []
     movements: list[ParsedMovement] = []
     transactions: list[ParsedTransaction] = []
     unknown: dict[str, int] = {}
@@ -179,6 +188,9 @@ def read(
         if row.wrong is None:
             fee_apart = any(abs((row.day - day).days) <= _FEE_DAYS for day in fees_alone)
             moved, row.wrong = _what_it_did(row, fee_apart, paid_in_cash)
+        if row.wrong == _NO_SHARE_COUNT and _rounded_to_zero(row, places):
+            rounded.append(row)
+            continue
         if row.wrong is not None:
             warnings.append(f"line {row.line}: {row.wrong}")
             movements.append(_movement(row, _Moved("cash"), readable=False))
@@ -197,6 +209,14 @@ def read(
         if signed:
             transactions.append(_transaction(row, signed, moved.flow, account_ref))
 
+    if rounded:
+        one = len(rounded) == 1
+        total = sum((abs(r.amount) for r in rounded if r.amount), Decimal(0))
+        warnings.append(
+            f"{len(rounded)} {'row' if one else 'rows'} moved less than a thousandth of a share"
+            f"{'' if one else ' each'}, which the file shows as 0: ${total:,.2f}"
+            f"{'. It is' if one else ' in all. They are'} left out."
+        )
     if shares_beside_cash:
         one = shares_beside_cash == 1
         warnings.append(
@@ -216,6 +236,7 @@ def read(
         transactions=transactions,
         warnings=warnings,
         movements=movements,
+        rounded_to_zero=[_movement(r, _Moved("cash"), readable=False) for r in rounded],
         account_mask=_stated_account(rows[:header_index]),
         covers=Coverage(first_day=min(days), last_day=max(days), stated=False) if days else None,
     )
@@ -246,6 +267,7 @@ def _read_row(line: int, day: date, cell: Callable[[str], str], formats: tuple[s
         shares=Decimal(0),
         price=None,
         amount=None,
+        stated_shares=None,
         wrong=None,
     )
     figures: dict[str, Decimal | None] = {}
@@ -259,7 +281,8 @@ def _read_row(line: int, day: date, cell: Callable[[str], str], formats: tuple[s
         if value is not None and value != round(value, places):
             row.wrong = f"not kept: unreadable {name} {cell(name)!r}"
         figures[name] = value
-    row.shares = figures["shares"] or Decimal(0)
+    row.stated_shares = figures["shares"]
+    row.shares = row.stated_shares or Decimal(0)
     row.price = abs(figures["price"]) if figures["price"] else None
     row.amount = figures["amount"]
     return row
@@ -305,7 +328,7 @@ def _money_alone(row: _Row) -> tuple[_Moved | None, str | None]:
     if row.kind in ("split", "reinvestment", "sale", "purchase", "exchange") or (
         row.price and row.kind not in ("income", "fee")
     ):
-        return None, "not kept: it should move shares and has no share count"
+        return None, _NO_SHARE_COUNT
     amount = row.amount or Decimal(0)
     if row.kind == "fee":
         given_back = bool(_GIVEN_BACK.search(row.type))
@@ -313,6 +336,23 @@ def _money_alone(row: _Row) -> tuple[_Moved | None, str | None]:
     if row.kind == "withdrawal":
         return _Moved("cash", cash=-abs(amount), flow="put_in"), None
     return _Moved("cash", cash=amount, flow="income" if row.kind == "income" else "put_in"), None
+
+
+def _places(shares: Decimal | None) -> int:
+    """How many decimals a share count is written with."""
+    return max(0, -int(shares.as_tuple().exponent)) if shares is not None else 0
+
+
+def _rounded_to_zero(row: _Row, places: int) -> bool:
+    """Whether the 0 is a real count, of fewer shares than the file's decimals can show.
+
+    Its dollars say so: they are worth no more than half of the last decimal at the row's own price,
+    to the cent. An empty count says nothing, and $25.00 of no shares is a misread row.
+    """
+    if row.stated_shares is None or row.shares or row.price is None or row.amount is None:
+        return False
+    hidden = (row.price * Decimal(5).scaleb(-places - 1)).quantize(_CENT, ROUND_UP)
+    return abs(row.amount) <= max(hidden, _CENT)
 
 
 def _does_not_multiply(row: _Row) -> str | None:
