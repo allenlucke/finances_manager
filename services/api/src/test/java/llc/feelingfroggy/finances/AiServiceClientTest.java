@@ -55,6 +55,24 @@ class AiServiceClientTest {
     }
 
     @Test
+    @DisplayName("rows the parser sends apart because their shares were rounded to 0 arrive, and are none when it sends none")
+    void roundedRowsArrive() throws IOException {
+        var parsed = parserAnswering(200, """
+            {"source_format": "share_history", "transactions": [], "warnings": [], "movements": [],
+             "rounded_to_zero": [{"trade_date": "2025-06-10", "description": "Rebalance PLAN01", "symbol": "PLAN01",
+              "security_name": "Plan Fund", "quantity": "0", "cash": "0", "kind": "cash", "readable": false}]}
+            """).parseCsv("x".getBytes(StandardCharsets.UTF_8), "plan.csv", "ref");
+        assertThat(parsed.safeRoundedToZero()).singleElement().satisfies(row -> {
+            assertThat(row.description()).isEqualTo("Rebalance PLAN01");
+            assertThat(row.readable()).isFalse();
+        });
+        var without = parserAnswering(200, """
+            {"source_format": "share_history", "transactions": [], "warnings": []}
+            """).parseCsv("x".getBytes(StandardCharsets.UTF_8), "plan.csv", "ref");
+        assertThat(without.safeRoundedToZero()).isEmpty();
+    }
+
+    @Test
     @DisplayName("a positions refusal is passed through the same way")
     void aPositionsRefusalCarriesTheParsersOwnSentence() throws IOException {
         var client = parserAnswering(422,

@@ -31,6 +31,7 @@ import llc.feelingfroggy.finances.domain.Dates;
 import llc.feelingfroggy.finances.service.HistoryCoverageService.NamedGap;
 import llc.feelingfroggy.finances.service.HoldingsWalkService.Need;
 import llc.feelingfroggy.finances.service.HoldingsWalkService.OwnPrices;
+import llc.feelingfroggy.finances.service.HoldingsWalkService.Skipped;
 import llc.feelingfroggy.finances.service.HoldingsWalkService.Stop;
 import llc.feelingfroggy.finances.service.HoldingsWalkService.Walk;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -958,6 +959,7 @@ public class NetWorthHistoryService {
         var notes = leftOut(all);
         gaps.forEach(gap -> notes.add(gap.note()));
         all.stream().filter(k -> k.goesBack() && !k.walk().byItsOwn().isEmpty()).forEach(k -> notes.add(ownPrices(k)));
+        all.stream().filter(k -> k.goesBack() && !k.walk().skipped().isEmpty()).forEach(k -> notes.add(skipped(k)));
         notes.addAll(statedOtherwise(userId, all));
         // What trades around the clock has no closing bell, so its day ends when its source says.
         Set<Long> inLine = all.stream().filter(Known::goesBack).flatMap(k -> k.walk().needs().stream())
@@ -991,7 +993,37 @@ public class NetWorthHistoryService {
     }
 
     private static String days(OwnPrices own) {
-        return own.days() + (own.days() == 1 ? " day" : " days");
+        return days(own.days());
+    }
+
+    private static String days(int days) {
+        return days + (days == 1 ? " day" : " days");
+    }
+
+    /** A source that carries a security had no price on a day the market was open, and what was used. */
+    private static String skipped(Known account) {
+        return "In " + account.name() + ", a price source skipped days the market was open. "
+            + account.walk().skipped().stream().map(NetWorthHistoryService::stoodIn).collect(Collectors.joining(" "));
+    }
+
+    private static String stoodIn(Skipped s) {
+        var used = new ArrayList<String>();
+        if (!s.own().isEmpty()) {
+            used.add("priced by the account's own history on " + days(s.own()));
+        }
+        if (!s.held().isEmpty()) {
+            used.add("held at the close before on " + days(s.held()));
+        }
+        return s.symbol() + " is " + String.join(" and ", used) + ".";
+    }
+
+    /** "2 days (Jun 5, 2025 and Aug 14, 2025)". */
+    private static String days(List<LocalDate> days) {
+        var named = new ArrayList<>(days.stream().limit(NAMED).map(Dates::date).toList());
+        if (days.size() > NAMED) {
+            named.add((days.size() - NAMED) + " more");
+        }
+        return days(days.size()) + " (" + listed(named) + ")";
     }
 
     /**

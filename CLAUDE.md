@@ -181,10 +181,13 @@ either: it runs on the Mac with `make assistant`, and only `services/api` calls 
   far back as that adds up. A closed market uses the last close before it. One exception: a security
   that every price source says it does not carry is priced by what its own history paid for a share,
   held at the last of those prices until the next one, and a note names it and says how many days it was
-  priced on. A security any source carries never is, and "could not ask" is not "does not carry". A
+  priced on. A security any source carries never is, and "could not ask" is not "does not carry". But a
+  market day such a source skipped is priced by the account's own history if it traded that day, or else
+  held at the close before when the same source has the market days on both sides and no split is near; a
+  note names the days (`HoldingsHistoryTest.oneDaySkipped`, `aSkippedDayItTradedOn`). A
   stated balance is compared with what the account held that day; more than a dollar apart is said with
   both figures and moves nothing. Otherwise a day the market was open
-  and nobody had a price, a split only one side knows of, a row nobody could read, or more shares
+  and nobody had a price, two such days running, a split only one side knows of, a row nobody could read, or more shares
   than it held stops the walk there, and the account says why. The daily snapshots knew only the
   days the app was running, and drew two points. The net worth line starts on the first day every
   account is known and says which starts last; the investments line has only the accounts that go
@@ -222,8 +225,10 @@ either: it runs on the Mac with `make assistant`, and only `services/api` calls 
   transaction. Shares and cash move opposite ways in a trade; when both move the same way no cash
   moved, and the dollar figure is only what the file thinks the shares are worth. The same file
   again adds each movement once and changes nothing in the ledger. The price a history states is kept on
-  its movement (V42), never in `daily_close`, which is only for what a price source said.
-  `MovementImportTest`.
+  its movement (V42), never in `daily_close`, which is only for what a price source said. A share count of
+  0 whose dollars are no more than rounding hides moved nothing the file can show: it is left out, counted
+  in one sentence, and drops the unreadable row an earlier import kept for it. An empty count is still a
+  hole. `MovementImportTest.roundedToZero`, `test_share_history.py`.
 - **One account's money comes from one file, and its shares may come from another.** A history of shares
   imported as shares only adds movements and never a transaction. Its dollars are compared with the
   ledger month by month, and a month that differs is named with both figures as a warning. The same kind

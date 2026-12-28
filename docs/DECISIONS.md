@@ -750,12 +750,21 @@ warning with both figures. Refusing the file would lose good shares over a few d
 prices are used only when every source has said it does not carry the fund. Between two of them the last one
 holds, with no limit, and a note names the fund and says so. That is an exception to "a missing day is never
 filled from its neighbour". It is made because the choice there is this or nothing, and it is never made for
-a security a source does carry. The prices stay on the movement (`security_movement.price`, V42) and out of
+a security a source does carry. (One day a source skipped is another matter, below.) The prices stay on the movement (`security_movement.price`, V42) and out of
 `daily_close`, so nobody can take one for a market close.
 
 *A fee paid by a sale* is often two rows: the fee, and the sale that raised the money. The fee is cash out
 and the sale is shares out and cash in, so together they cost the account once. A fee row that lists shares
 with no other fee row near it is shares leaving and no cash.
+
+*A source can skip a day.* One fund had eight months of closes and three market days with none, and each
+stopped the walk. When the account traded the fund that day, its own price is used. Otherwise a single day
+with the same source's close on the market days either side is held at the close before, as a closed market
+is. Two days running still stop it, and so does a day near a split. A note names the days.
+
+*A row can move less than its file can show.* Shares given to three decimals turn a cent reinvested into 0
+shares. Such a row was read, so it is no hole: when its dollars are no more than that rounding hides, it is
+left out, and the import counts them in one sentence. Kept rows from before go when the file is imported again.
 
 *A stated balance checks the walk.* A quarter's statement can be stated as a balance. When what the account
 held that day is more than a dollar away, a note says both figures. The line stays what was held.

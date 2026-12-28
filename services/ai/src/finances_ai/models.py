@@ -198,6 +198,9 @@ class ParseResult(BaseModel):
     statements: list[StatementSummary] = Field(default_factory=list)
     # Shares and cash moved, from a file that has a share count on its rows. Empty otherwise.
     movements: list[ParsedMovement] = Field(default_factory=list)
+    # Rows whose shares were too few for the file to show, as they would have been kept if nobody
+    # could read them. They are left out, and sent so that one an earlier import kept can go.
+    rounded_to_zero: list[ParsedMovement] = Field(default_factory=list)
     # The last four of the one account the file says it is for, so the API can refuse a file sent to
     # another. None when the file does not say, or says more than one. Never more than four digits.
     account_mask: str | None = Field(default=None, pattern=r"^\d{4}$")
