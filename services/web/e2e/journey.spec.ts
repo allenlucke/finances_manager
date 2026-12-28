@@ -87,6 +87,7 @@ test.describe('Journey', () => {
     await addAccount(page, account, 'Credit card');
 
     await goTo(page, 'Budget', 'Add a category');
+    await page.getByRole('heading', { name: 'Add a category' }).click();
     await page.getByLabel('Name').fill('Groceries');
     await page.getByRole('button', { name: 'Add category' }).click();
     // The categories list — added because a created category previously vanished into a dropdown

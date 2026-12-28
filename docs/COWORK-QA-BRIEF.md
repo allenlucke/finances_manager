@@ -204,7 +204,7 @@ looks actionable but does nothing.
   transfer — it must be refused with an explanation, not silently accepted. Delete a row, watch for
   Undo, let it expire, then restore the row from the deleted list. Set the date range backwards (end
   before start): the ledger should say so rather than show nothing.
-- **Budget.** Create a category and type a target on its own row; every table should show it at once.
+- **Budget.** Open "Add a category" near the bottom, create one, and type a target on its own row; every table should show it at once.
   Switch one to "a year": its row under Spending by month should say how the year stands, and one large
   purchase should not read as over budget. Open "A weekly or quarterly target, or a later start" and set
   one with a start date and a cadence. Set one below what

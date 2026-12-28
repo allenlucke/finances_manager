@@ -331,11 +331,11 @@ describe('StartBudgetComponent', () => {
         ],
       });
       expect(text()).toContain('from Jan 1, 2027. To change it here, start on that day.');
-      expect(text()).toContain('from Mar 1, 2027. To change it, use its row below.');
+      expect(text()).toContain('from Mar 1, 2027. To change it, use its row in Categories.');
       expect(text()).not.toContain('An amount here replaces it');
       startOn('next');
       expect(text()).toContain('from Jan 1, 2027. An amount here replaces it.');
-      expect(text()).toContain('from Mar 1, 2027. To change it, use its row below.');
+      expect(text()).toContain('from Mar 1, 2027. To change it, use its row in Categories.');
     });
   });
 

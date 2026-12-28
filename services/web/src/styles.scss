@@ -316,6 +316,29 @@ summary {
   cursor: pointer;
 }
 
+// A whole card folded away is its title and nothing else. (Two classes, as above.)
+.mat-mdc-card.fold-card {
+  .mat-mdc-card-content {
+    padding-block: 4px;
+  }
+
+  // The space under an open one, which its padding would have been.
+  details[open] {
+    padding-bottom: 12px;
+  }
+
+  summary + p {
+    margin-top: 0;
+  }
+
+  summary .card-title {
+    display: inline;
+    font:
+      500 1.125rem / 1.5rem Roboto,
+      sans-serif;
+  }
+}
+
 // A heading inside a card title inherits the card's typography rather than imposing its own.
 .card-title {
   font: inherit;
@@ -583,6 +606,18 @@ summary {
       content: attr(data-label) ' ';
       color: var(--mat-sys-on-surface-variant);
       font-weight: 400;
+    }
+  }
+}
+
+// A category's whole name, on a second line where it needs one. Material cuts it to one line.
+@media (max-width: 700px) {
+  .ledger .inline-select {
+    .mat-mdc-select-value,
+    .mat-mdc-select-min-line {
+      overflow: visible;
+      white-space: normal;
+      overflow-wrap: anywhere;
     }
   }
 }

@@ -26,6 +26,11 @@
   }
 }
 
+h3 {
+  margin: 20px 0 12px;
+  font: var(--mat-sys-title-small);
+}
+
 .toolbar {
   display: flex;
   justify-content: flex-end;

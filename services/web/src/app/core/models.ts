@@ -1218,6 +1218,8 @@ export interface SystemStatus {
   digestScheduled: boolean;
   lastDigest: DigestRun | null;
   lastSnapshot: string | null;
+  /** Some account has a balance, so the daily job has something to take. */
+  anyBalance: boolean;
   activeStrategies: number;
   strategyEvaluateEvery: string;
   notifierConfigured: boolean;

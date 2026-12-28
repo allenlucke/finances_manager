@@ -1,5 +1,7 @@
+import { BreakpointObserver } from '@angular/cdk/layout';
 import { NgTemplateOutlet } from '@angular/common';
 import { Component, computed, inject, signal } from '@angular/core';
+import { toSignal } from '@angular/core/rxjs-interop';
 import {
   FormBuilder,
   FormGroupDirective,
@@ -7,6 +9,7 @@ import {
   ValidatorFn,
   Validators,
 } from '@angular/forms';
+import { map } from 'rxjs';
 import { clearAfterSave } from '../../core/forms';
 import { MatButtonModule } from '@angular/material/button';
 import { MatCardModule } from '@angular/material/card';
@@ -112,7 +115,6 @@ export class BudgetComponent {
   protected readonly counted = counted;
   protected readonly shortDate = shortDate;
   protected readonly booksLabel = booksLabel;
-  protected readonly amountClass = amountClass;
   protected readonly monthLabel = monthLabel;
 
   protected readonly cadences = CADENCES;
@@ -127,9 +129,21 @@ export class BudgetComponent {
   protected readonly upcomingColumns = ['category', 'entity', 'amount', 'to'];
   protected readonly historyColumns = ['category', 'spent', 'target', 'remaining'];
   protected readonly incomeColumns = ['category', 'received', 'expected'];
-  protected readonly categoryColumns = ['name', 'kind', 'target', 'actions'];
-  /** The form for a target the rows cannot say: by the week or quarter, or from another day. */
-  protected readonly unusual = signal(false);
+  protected readonly categoryColumns = ['name', 'target', 'actions'];
+  /**
+   * Whether starting from what was spent comes first, which is when nobody has set a target yet.
+   * Settled when the targets first arrive, and again when a budget is saved from it. If it followed
+   * every reload, one target typed on a row would move it and lose the amounts typed into it.
+   */
+  protected readonly startFirst = signal(false);
+  private startPlaced = false;
+  /** On a phone the bars are folded: the rows under them say the same figures. */
+  protected readonly narrow = toSignal(
+    inject(BreakpointObserver)
+      .observe('(max-width: 700px)')
+      .pipe(map((state) => state.matches)),
+    { initialValue: false },
+  );
   /** The category being edited, and what has been typed or chosen so far. */
   protected readonly editing = signal<number | null>(null);
   protected readonly categoryDraft = signal<{ name: string; parentId: number | null }>({
@@ -154,6 +168,27 @@ export class BudgetComponent {
     return all
       .filter((category) => category.parentId === null || !ids.has(category.parentId))
       .flatMap(withChildren);
+  });
+
+  /**
+   * Spending, then income, each in two halves to stand side by side on a desk. A category and
+   * those under it are never parted.
+   */
+  protected readonly categoryGroups = computed(() => {
+    const listed = this.sortedCategories();
+    const ids = new Set(listed.map((category) => category.id));
+    return (['expense', 'income'] as const)
+      .map((kind) => {
+        const rows = listed.filter((category) => category.kind === kind);
+        const tops = rows.flatMap((category, i) =>
+          i > 0 && (category.parentId === null || !ids.has(category.parentId)) ? [i] : [],
+        );
+        const middle = (i: number) => Math.abs(i - rows.length / 2);
+        // The nearest place to the middle where a new top-level category starts, the later of two.
+        const half = tops.reduce((best, i) => (middle(i) <= middle(best) ? i : best), 0);
+        return { kind, halves: half === 0 ? [rows] : [rows.slice(0, half), rows.slice(half)] };
+      })
+      .filter(({ halves }) => halves[0].length > 0);
   });
 
   protected readonly categoryForm = this.forms.nonNullable.group({
@@ -254,21 +289,22 @@ export class BudgetComponent {
 
   protected readonly shownMonth = computed(() => this.historyMonth() ?? this.months()[0] ?? null);
 
+  /** Most first, in the order of the bars beside it. */
   protected readonly monthSpend = computed(() =>
-    this.recentSpend().filter((row) => row.month === this.shownMonth()),
+    this.recentSpend()
+      .filter((row) => row.month === this.shownMonth())
+      .sort((a, b) => b.netAmount - a.netAmount),
   );
 
   /** The month's spending, most first, each against its target where it has a monthly one. */
   protected readonly monthBars = computed<CategoryBar[]>(() =>
-    [...this.monthSpend()]
-      .sort((a, b) => b.netAmount - a.netAmount)
-      .map((row) => ({
-        key: `${row.categoryId}-${row.ledgerEntityId}`,
-        name: row.categoryName,
-        note: this.otherBooks(row.ledgerEntityId),
-        amount: row.netAmount,
-        target: row.targetAmount,
-      })),
+    this.monthSpend().map((row) => ({
+      key: `${row.categoryId}-${row.ledgerEntityId}`,
+      name: row.categoryName,
+      note: this.otherBooks(row.ledgerEntityId),
+      amount: row.netAmount,
+      target: row.targetAmount,
+    })),
   );
 
   protected readonly monthIncome = computed(() =>
@@ -293,6 +329,11 @@ export class BudgetComponent {
       }
     });
     this.reload();
+  }
+
+  /** Over a target is a caution, by the month as by the year, and never the red of a failure. */
+  protected leftClass(remaining: number | null): string {
+    return remaining !== null && remaining < 0 ? 'amount' : amountClass(remaining);
   }
 
   protected categoryName(id: number): string {
@@ -559,6 +600,7 @@ export class BudgetComponent {
   }
 
   protected started({ count, from }: StartedBudget): void {
+    this.startFirst.set(false);
     this.reload();
     this.snackBar.open(`${counted(count, 'target')} set from ${shortDate(from)}.`, undefined, {
       duration: 3500,
@@ -583,7 +625,12 @@ export class BudgetComponent {
         this.targetForm.patchValue({ categoryId: expense.id });
       }
     });
-    this.targets.run(this.api.targets());
+    this.targets.run(this.api.targets(), (targets) => {
+      if (!this.startPlaced) {
+        this.startPlaced = true;
+        this.startFirst.set(targets.length === 0);
+      }
+    });
     this.spend.run(this.api.spendVsTarget());
     this.loadPlan();
   }

@@ -74,6 +74,7 @@ public class SystemController {
             marketProperties.scheduled(), marketProperties.refreshEvery().toString(), market.lastRefreshAt(),
             market.lastRefreshOutcome(), broker.status(), trading.enabled(), trading.dailyNotionalCap(),
             digestProperties.scheduled(), runs.isEmpty() ? null : runs.get(0), snapshots.latestAsOf(userId),
+            snapshots.hasSomethingToTake(userId),
             strategies.findActiveForUser(userId).size(), strategyProperties.evaluateEvery().toString(),
             notifier.configured());
     }
@@ -82,7 +83,8 @@ public class SystemController {
                                boolean marketScheduled, String marketRefreshEvery, Instant lastMarketRefresh,
                                String lastMarketRefreshOutcome, BrokerClient.WireBrokerStatus broker,
                                boolean tradingEnabled, BigDecimal tradingDailyCap, boolean digestScheduled,
-                               DigestService.Run lastDigest, LocalDate lastSnapshot, int activeStrategies,
+                               DigestService.Run lastDigest, LocalDate lastSnapshot, boolean anyBalance,
+                               int activeStrategies,
                                String strategyEvaluateEvery, boolean notifierConfigured) {
     }
 }

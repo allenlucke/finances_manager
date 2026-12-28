@@ -25,9 +25,18 @@
 
 .grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(420px, 100%), 1fr));
+  grid-template-columns: minmax(0, 1fr);
   gap: 16px;
-  align-items: start;
+}
+
+// Side by side, the short list of income left most of a column empty beside the long one of
+// spending. Down the page, each has its bars beside its figures.
+@media (min-width: 961px) {
+  .beside {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 32px;
+  }
 }
 
 .small {

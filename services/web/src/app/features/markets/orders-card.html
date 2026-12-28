@@ -57,54 +57,6 @@
       }
     }
 
-    <form
-      #orderForm="ngForm"
-      [formGroup]="proposeForm"
-      (ngSubmit)="propose(orderForm)"
-      class="inline-form propose"
-    >
-      <mat-form-field appearance="outline" class="side">
-        <mat-label>Side</mat-label>
-        <mat-select formControlName="side">
-          <mat-option value="buy">Buy</mat-option>
-          <mat-option value="sell">Sell</mat-option>
-        </mat-select>
-      </mat-form-field>
-      <mat-form-field appearance="outline" class="quantity">
-        <mat-label>Shares</mat-label>
-        <input matInput formControlName="quantity" inputmode="decimal" placeholder="1" />
-      </mat-form-field>
-      <mat-form-field appearance="outline" class="symbol">
-        <mat-label>Symbol</mat-label>
-        <input matInput formControlName="symbol" placeholder="AAPL" autocapitalize="characters" />
-      </mat-form-field>
-      <mat-form-field appearance="outline" class="type">
-        <mat-label>At</mat-label>
-        <mat-select formControlName="orderType">
-          <mat-option value="market">market</mat-option>
-          <mat-option value="limit">a limit of</mat-option>
-        </mat-select>
-      </mat-form-field>
-      @if (proposeForm.controls.orderType.value === 'limit') {
-        <mat-form-field appearance="outline" class="limit">
-          <mat-label>Limit price</mat-label>
-          <input matInput formControlName="limitPrice" inputmode="decimal" placeholder="0.00" />
-        </mat-form-field>
-      }
-      <mat-form-field appearance="outline" class="venue">
-        <mat-label>Where</mat-label>
-        <mat-select formControlName="venue">
-          <mat-option value="paper">paper broker</mat-option>
-          <mat-option value="manual">Fidelity, by hand</mat-option>
-        </mat-select>
-      </mat-form-field>
-      <mat-form-field appearance="outline" class="note">
-        <mat-label>Why</mat-label>
-        <input matInput formControlName="rationale" placeholder="the reason, for the record" />
-      </mat-form-field>
-      <button mat-stroked-button type="submit" [disabled]="proposeDisabled()">Save draft</button>
-    </form>
-
     @if (notice(); as notice) {
       <p class="state-error-inline" role="alert">{{ notice }}</p>
     }
@@ -171,7 +123,9 @@
     @if (orders.error()) {
       <p class="state-error-inline" role="alert">{{ orders.error() }}</p>
     } @else if (orders.isEmpty()) {
-      <p class="muted">No orders yet. A draft is the first step, and it commits to nothing.</p>
+      <p class="muted">
+        No orders yet. A draft is the first step, and it commits to nothing. Write one below.
+      </p>
     } @else if (orders.value()) {
       <div class="table-scroll">
         <table mat-table class="phone-list" [dataSource]="orders.value()!">
@@ -302,5 +256,57 @@
         }
       </div>
     }
+
+    <h3>Write one down</h3>
+    @if (draftNotice(); as notice) {
+      <p class="state-error-inline" role="alert">{{ notice }}</p>
+    }
+    <form
+      #orderForm="ngForm"
+      [formGroup]="proposeForm"
+      (ngSubmit)="propose(orderForm)"
+      class="inline-form propose"
+    >
+      <mat-form-field appearance="outline" class="side">
+        <mat-label>Side</mat-label>
+        <mat-select formControlName="side">
+          <mat-option value="buy">Buy</mat-option>
+          <mat-option value="sell">Sell</mat-option>
+        </mat-select>
+      </mat-form-field>
+      <mat-form-field appearance="outline" class="quantity">
+        <mat-label>Shares</mat-label>
+        <input matInput formControlName="quantity" inputmode="decimal" placeholder="1" />
+      </mat-form-field>
+      <mat-form-field appearance="outline" class="symbol">
+        <mat-label>Symbol</mat-label>
+        <input matInput formControlName="symbol" placeholder="AAPL" autocapitalize="characters" />
+      </mat-form-field>
+      <mat-form-field appearance="outline" class="type">
+        <mat-label>At</mat-label>
+        <mat-select formControlName="orderType">
+          <mat-option value="market">market</mat-option>
+          <mat-option value="limit">a limit of</mat-option>
+        </mat-select>
+      </mat-form-field>
+      @if (proposeForm.controls.orderType.value === 'limit') {
+        <mat-form-field appearance="outline" class="limit">
+          <mat-label>Limit price</mat-label>
+          <input matInput formControlName="limitPrice" inputmode="decimal" placeholder="0.00" />
+        </mat-form-field>
+      }
+      <mat-form-field appearance="outline" class="venue">
+        <mat-label>Where</mat-label>
+        <mat-select formControlName="venue">
+          <mat-option value="paper">paper broker</mat-option>
+          <mat-option value="manual">Fidelity, by hand</mat-option>
+        </mat-select>
+      </mat-form-field>
+      <mat-form-field appearance="outline" class="note">
+        <mat-label>Why</mat-label>
+        <input matInput formControlName="rationale" placeholder="the reason, for the record" />
+      </mat-form-field>
+      <button mat-stroked-button type="submit" [disabled]="proposeDisabled()">Save draft</button>
+    </form>
   </mat-card-content>
 </mat-card>

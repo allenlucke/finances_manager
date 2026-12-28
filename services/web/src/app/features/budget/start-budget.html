@@ -1,135 +1,140 @@
-<mat-card class="start">
-  <mat-card-header>
-    <mat-card-title><h2 class="card-title">Start from what you actually spent</h2></mat-card-title>
-    <mat-card-subtitle>
-      A first budget without guessing: what you spent in an average month, one amount per category.
-      You can change any of them, and nothing is saved until you say so.
-    </mat-card-subtitle>
-  </mat-card-header>
+<mat-card class="start fold-card">
   <mat-card-content>
-    @if (!open()) {
-      <button mat-flat-button type="button" (click)="begin()">Show my average month</button>
-    } @else {
-      <div class="choices">
-        <mat-form-field appearance="outline">
-          <mat-label>Average of the last</mat-label>
-          <mat-select [value]="months()" (valueChange)="setMonths($event)">
-            @for (span of spans; track span) {
-              <mat-option [value]="span">{{ span }} full months</mat-option>
-            }
-          </mat-select>
-        </mat-form-field>
-        @if ((entities().value() ?? []).length > 1) {
-          <mat-form-field appearance="outline" floatLabel="always">
-            <mat-label>Budget for</mat-label>
-            <mat-select [value]="entityId()" (valueChange)="setEntity($event)">
-              @for (entity of entities().value() ?? []; track entity.id) {
-                <mat-option [value]="entity.id">{{ booksLabel(entity) }}</mat-option>
+    <details [open]="!folded()">
+      <summary><h2 class="card-title">Start from what you actually spent</h2></summary>
+      <p class="muted">
+        A first budget without guessing: what you spent in an average month, one amount per
+        category. You can change any of them, and nothing is saved until you say so.
+      </p>
+      @if (!open()) {
+        <button mat-flat-button type="button" (click)="begin()">Show my average month</button>
+      } @else {
+        <div class="choices">
+          <mat-form-field appearance="outline">
+            <mat-label>Average of the last</mat-label>
+            <mat-select [value]="months()" (valueChange)="setMonths($event)">
+              @for (span of spans; track span) {
+                <mat-option [value]="span">{{ span }} full months</mat-option>
               }
             </mat-select>
           </mat-form-field>
-        }
-        <mat-form-field appearance="outline">
-          <mat-label>Starting</mat-label>
-          <mat-select [value]="from()" (valueChange)="from.set($event)" [disabled]="saving()">
-            <mat-option [value]="starts().now"
-              >This month, {{ monthLabel(starts().now) }}</mat-option
-            >
-            <mat-option [value]="starts().next">{{ shortDate(starts().next) }}</mat-option>
-          </mat-select>
-        </mat-form-field>
-      </div>
+          @if ((entities().value() ?? []).length > 1) {
+            <mat-form-field appearance="outline" floatLabel="always">
+              <mat-label>Budget for</mat-label>
+              <mat-select [value]="entityId()" (valueChange)="setEntity($event)">
+                @for (entity of entities().value() ?? []; track entity.id) {
+                  <mat-option [value]="entity.id">{{ booksLabel(entity) }}</mat-option>
+                }
+              </mat-select>
+            </mat-form-field>
+          }
+          <mat-form-field appearance="outline">
+            <mat-label>Starting</mat-label>
+            <mat-select [value]="from()" (valueChange)="from.set($event)" [disabled]="saving()">
+              <mat-option [value]="starts().now"
+                >This month, {{ monthLabel(starts().now) }}</mat-option
+              >
+              <mat-option [value]="starts().next">{{ shortDate(starts().next) }}</mat-option>
+            </mat-select>
+          </mat-form-field>
+        </div>
 
-      @if (proposal.loading()) {
-        <mat-progress-bar mode="indeterminate" aria-label="Working out averages"></mat-progress-bar>
-      }
-      @if (proposal.error()) {
-        <p class="state-error-inline" role="alert">{{ proposal.error() }}</p>
-        <button mat-button type="button" (click)="close()">Close</button>
-      } @else if (proposal.value(); as p) {
-        <p class="summary">{{ p.summary }}</p>
-        @if (p.uncategorizedCount > 0) {
-          <p class="warn">
-            {{ counted(p.uncategorizedCount, 'transaction') }} worth
-            {{ money(p.uncategorizedOut) }} in those months
-            {{ p.uncategorizedCount === 1 ? 'has' : 'have' }} no category yet, so
-            {{ p.uncategorizedCount === 1 ? 'it is' : 'they are' }} in none of these amounts.
-          </p>
+        @if (proposal.loading()) {
+          <mat-progress-bar
+            mode="indeterminate"
+            aria-label="Working out averages"
+          ></mat-progress-bar>
         }
-        @if (p.categories.length === 0) {
-          <p class="muted">There are no expense categories yet. Add one below first.</p>
-        }
-        @if (anyYearly()) {
-          <p class="muted small means"><strong>Per year.</strong> {{ yearlyMeans }}</p>
-        }
-        @if (listed().length) {
-          <ul class="rows">
-            @for (c of listed(); track c.categoryId) {
-              <ng-container
-                [ngTemplateOutlet]="line"
-                [ngTemplateOutletContext]="{ $implicit: c }"
-              />
-            }
-          </ul>
-        }
-        @if (rest().length) {
-          <button
-            mat-button
-            class="fold"
-            type="button"
-            (click)="showRest.set(!showRest())"
-            [attr.aria-expanded]="showRest()"
-            aria-controls="nothing-spent"
-          >
-            <mat-icon aria-hidden="true" fontSet="material-symbols-outlined">{{
-              showRest() ? 'expand_less' : 'expand_more'
-            }}</mat-icon>
-            {{ counted(rest().length, 'category', 'categories') }} with
-            {{ p.countedMonths === 0 ? 'no full month to go on' : 'nothing spent in these months' }}
-          </button>
-          <div id="nothing-spent" [hidden]="!showRest()">
-            <p class="muted small">Left blank. Fill one in only if you want a target for it.</p>
+        @if (proposal.error()) {
+          <p class="state-error-inline" role="alert">{{ proposal.error() }}</p>
+          <button mat-button type="button" (click)="close()">Close</button>
+        } @else if (proposal.value(); as p) {
+          <p class="summary">{{ p.summary }}</p>
+          @if (p.uncategorizedCount > 0) {
+            <p class="warn">
+              {{ counted(p.uncategorizedCount, 'transaction') }} worth
+              {{ money(p.uncategorizedOut) }} in those months
+              {{ p.uncategorizedCount === 1 ? 'has' : 'have' }} no category yet, so
+              {{ p.uncategorizedCount === 1 ? 'it is' : 'they are' }} in none of these amounts.
+            </p>
+          }
+          @if (p.categories.length === 0) {
+            <p class="muted">There are no expense categories yet. Add one below first.</p>
+          }
+          @if (anyYearly()) {
+            <p class="muted small means"><strong>Per year.</strong> {{ yearlyMeans }}</p>
+          }
+          @if (listed().length) {
             <ul class="rows">
-              @for (c of rest(); track c.categoryId) {
+              @for (c of listed(); track c.categoryId) {
                 <ng-container
                   [ngTemplateOutlet]="line"
                   [ngTemplateOutletContext]="{ $implicit: c }"
                 />
               }
             </ul>
+          }
+          @if (rest().length) {
+            <button
+              mat-button
+              class="fold"
+              type="button"
+              (click)="showRest.set(!showRest())"
+              [attr.aria-expanded]="showRest()"
+              aria-controls="nothing-spent"
+            >
+              <mat-icon aria-hidden="true" fontSet="material-symbols-outlined">{{
+                showRest() ? 'expand_less' : 'expand_more'
+              }}</mat-icon>
+              {{ counted(rest().length, 'category', 'categories') }} with
+              {{
+                p.countedMonths === 0 ? 'no full month to go on' : 'nothing spent in these months'
+              }}
+            </button>
+            <div id="nothing-spent" [hidden]="!showRest()">
+              <p class="muted small">Left blank. Fill one in only if you want a target for it.</p>
+              <ul class="rows">
+                @for (c of rest(); track c.categoryId) {
+                  <ng-container
+                    [ngTemplateOutlet]="line"
+                    [ngTemplateOutletContext]="{ $implicit: c }"
+                  />
+                }
+              </ul>
+            </div>
+          }
+
+          @if (problem(); as wrong) {
+            <p class="state-error-inline" role="alert">{{ wrong }}</p>
+          } @else if (count() > 0) {
+            <p class="confirm">
+              This sets {{ totals() }}, starting
+              {{
+                from() === starts().now
+                  ? 'today, ' + shortDate(from()) + ', and used for all of ' + monthLabel(from())
+                  : shortDate(from())
+              }}. A blank box sets nothing.
+            </p>
+          } @else {
+            <p class="muted">Every box is blank, so there is nothing to save.</p>
+          }
+          @if (saveError()) {
+            <p class="state-error-inline" role="alert">{{ saveError() }}</p>
+          }
+          <div class="actions">
+            <button
+              mat-flat-button
+              type="button"
+              [disabled]="!!problem() || count() === 0 || saving()"
+              (click)="save()"
+            >
+              Save this budget
+            </button>
+            <button mat-button type="button" (click)="close()">Close without saving</button>
           </div>
         }
-
-        @if (problem(); as wrong) {
-          <p class="state-error-inline" role="alert">{{ wrong }}</p>
-        } @else if (count() > 0) {
-          <p class="confirm">
-            This sets {{ totals() }}, starting
-            {{
-              from() === starts().now
-                ? 'today, ' + shortDate(from()) + ', and used for all of ' + monthLabel(from())
-                : shortDate(from())
-            }}. A blank box sets nothing.
-          </p>
-        } @else {
-          <p class="muted">Every box is blank, so there is nothing to save.</p>
-        }
-        @if (saveError()) {
-          <p class="state-error-inline" role="alert">{{ saveError() }}</p>
-        }
-        <div class="actions">
-          <button
-            mat-flat-button
-            type="button"
-            [disabled]="!!problem() || count() === 0 || saving()"
-            (click)="save()"
-          >
-            Save this budget
-          </button>
-          <button mat-button type="button" (click)="close()">Close without saving</button>
-        </div>
       }
-    }
+    </details>
   </mat-card-content>
 </mat-card>
 

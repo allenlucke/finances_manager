@@ -82,7 +82,11 @@ export class SystemStatusComponent {
       label: 'Net worth snapshot',
       text: s.lastSnapshot
         ? `last taken ${shortDate(s.lastSnapshot)}`
-        : 'none yet: the first is taken once an account has a balance',
+        : !s.digestScheduled
+          ? 'none yet: the daily job that takes them is not scheduled here'
+          : s.anyBalance
+            ? 'none yet: the daily job that takes them has not run'
+            : 'none yet: the first is taken once an account has a balance',
       state: s.lastSnapshot ? 'ok' : 'warn',
     });
     rows.push({

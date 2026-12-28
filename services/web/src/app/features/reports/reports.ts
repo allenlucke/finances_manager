@@ -1,4 +1,7 @@
+import { BreakpointObserver } from '@angular/cdk/layout';
+import { NgTemplateOutlet } from '@angular/common';
 import { Component, computed, inject, signal } from '@angular/core';
+import { toSignal } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
 import { MatCardModule } from '@angular/material/card';
@@ -8,6 +11,7 @@ import { MatSelectModule } from '@angular/material/select';
 import { MatTableModule } from '@angular/material/table';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { RouterLink } from '@angular/router';
+import { map } from 'rxjs';
 import { ApiClient } from '../../core/api';
 import { allBooksLabel, booksLabel } from '../../core/books';
 import { counted } from '../../core/words';
@@ -25,6 +29,7 @@ import { ScreenContext } from '../../core/screen-context';
 @Component({
   selector: 'app-reports',
   imports: [
+    NgTemplateOutlet,
     FormsModule,
     RouterLink,
     CategoryBarsComponent,
@@ -55,6 +60,13 @@ export class ReportsComponent {
   protected readonly booksLabel = booksLabel;
   protected readonly allBooksLabel = allBooksLabel;
   protected readonly columns = ['name', 'count', 'amount'];
+
+  protected readonly wide = toSignal(
+    inject(BreakpointObserver)
+      .observe('(min-width: 961px)')
+      .pipe(map((state) => state.matches)),
+    { initialValue: false },
+  );
 
   protected readonly years = computed(() => {
     const now = new Date().getFullYear();

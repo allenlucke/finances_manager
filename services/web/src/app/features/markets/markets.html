@@ -89,7 +89,7 @@
           <p class="muted">Nothing watched yet. Add a symbol, or import a positions file.</p>
         } @else if (quotes.value()) {
           <div class="table-scroll">
-            <table mat-table class="phone-list" [dataSource]="quoteRows()">
+            <table mat-table class="watched phone-list" [dataSource]="quoteRows()">
               <tr mat-header-row *matHeaderRowDef="quoteColumns"></tr>
               <tr mat-row *matRowDef="let row; columns: quoteColumns"></tr>
 
@@ -148,12 +148,16 @@
                   @if (row.watched) {
                     <button
                       mat-button
+                      class="unwatch"
                       type="button"
                       (click)="unwatch(row)"
                       [disabled]="watchlist.error() !== null"
                       [attr.aria-label]="'Stop watching ' + row.symbol"
                     >
-                      Stop watching
+                      <mat-icon aria-hidden="true" fontSet="material-symbols-outlined"
+                        >visibility_off</mat-icon
+                      >
+                      <span class="words">Stop watching</span>
                     </button>
                   }
                 </td>
