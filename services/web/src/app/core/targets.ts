@@ -1,8 +1,15 @@
-import { SpendRow } from './models';
+import { SpendRow, Target } from './models';
 import { money } from './money';
 
 /** The two a person chooses between on a row. The form knows the other two. */
 export type ChosenCadence = 'monthly' | 'yearly';
+
+/** A target that has not begun, by the cadence it was entered in. */
+export interface UpcomingTarget {
+  amount: number;
+  cadence: string;
+  from: string;
+}
 
 const CADENCE: Record<string, string> = {
   weekly: 'a week',
@@ -51,4 +58,21 @@ export function shownTarget(row: SpendRow | undefined): {
   return row && row.yearTarget !== null
     ? { amount: row.yearTarget, cadence: 'yearly' }
     : { amount: row?.targetAmount ?? null, cadence: 'monthly' };
+}
+
+/**
+ * The next target for a category in one set of books that starts in a month after `day`'s, or null.
+ * One that starts later in the same month already governs it, and the server's row for the month has it.
+ */
+export function upcomingTarget(
+  targets: Target[],
+  categoryId: number,
+  ledgerEntityId: number,
+  day: string,
+): UpcomingTarget | null {
+  const next = targets
+    .filter((t) => t.categoryId === categoryId && t.ledgerEntityId === ledgerEntityId)
+    .filter((t) => t.effectiveFrom.slice(0, 7) > day.slice(0, 7))
+    .sort((a, b) => a.effectiveFrom.localeCompare(b.effectiveFrom))[0];
+  return next ? { amount: next.amount, cadence: next.cadence, from: next.effectiveFrom } : null;
 }

@@ -48,6 +48,9 @@
     @if (amount() !== null) {
       <p class="muted hint">Empty it and save to have no {{ noun() }}.</p>
     }
+    @if (laterNote()) {
+      <p class="muted hint">{{ laterNote() }}</p>
+    }
     @if (note()) {
       <p class="muted hint">{{ note() }}</p>
     }
@@ -57,13 +60,20 @@
     #figure
     type="button"
     class="figure"
-    [class.none]="amount() === null"
+    [class.none]="amount() === null && upcoming() === null"
     [attr.aria-label]="label()"
     [matTooltip]="note() ?? ''"
     (click)="open()"
   >
     @if (amount() === null) {
-      Set
+      @if (upcoming(); as later) {
+        <span>
+          {{ money(later.amount) }} <span class="muted">{{ cadenceLabel(later.cadence) }}</span>
+          <span class="muted from">from {{ shortDate(later.from) }}</span>
+        </span>
+      } @else {
+        Set
+      }
     } @else {
       {{ money(amount()) }} <span class="muted">{{ cadenceLabel(cadence()) }}</span>
     }

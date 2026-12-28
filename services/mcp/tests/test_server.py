@@ -939,3 +939,15 @@ def test_a_budget_is_proposed_and_never_saved_by_asking(api):
     tools = {t.name: t for t in server.mcp._tool_manager.list_tools()}
     assert tools["propose_budget"].annotations.read_only_hint is True
     assert "only after they agree" in tools["propose_budget"].description
+
+
+def test_the_plan_is_read_for_the_household_unless_told_otherwise(api):
+    server.budget_plan()
+    assert api.last.method == "GET" and api.last.url.path == "/api/v1/targets/plan"
+    assert dict(api.last.url.params) == {}
+    server.budget_plan(ledger_entity_id=2, on="2027-01-01")
+    assert dict(api.last.url.params) == {"ledgerEntityId": "2", "on": "2027-01-01"}
+
+    tools = {t.name: t for t in server.mcp._tool_manager.list_tools()}
+    assert tools["budget_plan"].annotations.read_only_hint is True
+    assert "always say which it is" in tools["budget_plan"].description

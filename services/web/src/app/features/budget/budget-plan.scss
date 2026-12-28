@@ -1,0 +1,73 @@
+p {
+  max-width: 760px;
+  margin: 0 0 8px;
+}
+
+.verdict {
+  font: var(--mat-sys-title-medium);
+}
+
+// More than comes in is a caution, never a failure.
+.warn {
+  color: var(--app-warn);
+}
+
+dl {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  max-width: 960px;
+  margin: 16px 0;
+}
+
+dt {
+  font: var(--mat-sys-body-small);
+  color: var(--mat-sys-on-surface-variant);
+}
+
+dd {
+  margin: 0;
+}
+
+.total {
+  font: var(--mat-sys-title-large);
+  font-variant-numeric: tabular-nums;
+}
+
+.how {
+  font: var(--mat-sys-body-small);
+}
+
+h3 {
+  margin: 16px 0 4px;
+  font: var(--mat-sys-title-small);
+}
+
+.fold {
+  // The count and the amount can take two lines on a phone.
+  height: auto;
+  min-height: 40px;
+  text-align: left;
+}
+
+ul {
+  max-width: 480px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+li {
+  display: flex;
+  gap: 12px;
+  justify-content: space-between;
+  padding: 8px 0;
+  overflow-wrap: anywhere;
+  border-bottom: 1px solid var(--mat-sys-outline-variant);
+}
+
+@media (max-width: 700px) {
+  dl {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

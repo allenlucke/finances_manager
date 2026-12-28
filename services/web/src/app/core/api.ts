@@ -2,6 +2,7 @@ import { HttpClient, HttpParams } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import { Observable } from 'rxjs';
 import {
+  BudgetPlan,
   Account,
   AccountHistory,
   Category,
@@ -273,6 +274,12 @@ export class ApiClient {
     let params = new HttpParams().set('months', months);
     if (ledgerEntityId !== null) params = params.set('ledgerEntityId', ledgerEntityId);
     return this.http.get<TargetProposal>(`${this.base}/targets/proposal`, { params });
+  }
+
+  /** Whether the household's targets add up. Without a day, the server chooses it and says which. */
+  budgetPlan(on: string | null): Observable<BudgetPlan> {
+    const params = on === null ? undefined : new HttpParams().set('on', on);
+    return this.http.get<BudgetPlan>(`${this.base}/targets/plan`, { params });
   }
 
   // --- transactions ---

@@ -1,0 +1,83 @@
+<mat-card>
+  <mat-card-header>
+    <mat-card-title><h2 class="card-title">Does the plan add up?</h2></mat-card-title>
+    <mat-card-subtitle>
+      A year of your household targets, beside a year of what comes in
+    </mat-card-subtitle>
+  </mat-card-header>
+  <mat-card-content>
+    @if (plan().error()) {
+      <p class="state-error-inline" role="alert">{{ plan().error() }}</p>
+    } @else if (plan().value(); as p) {
+      @if (p.targetCount === 0) {
+        <p class="muted">
+          There are no targets yet, so there is nothing to add up. Set one beside a category below,
+          or use "Start from what you actually spent" above.
+        </p>
+      } @else {
+        <p class="when">{{ p.when }}</p>
+        <p class="verdict" [class.warn]="p.difference !== null && p.difference < 0">
+          {{ p.verdict }}
+        </p>
+        <dl>
+          <div>
+            <dt>Planned spending</dt>
+            <dd class="total">{{ money(p.spending.perYear) }} a year</dd>
+            <dd class="muted how">{{ p.spending.sentence }}</dd>
+          </div>
+          <div>
+            <dt>{{ incomeLabel() }}</dt>
+            <dd class="total">
+              {{ p.income.perYear === null ? 'Not known' : money(p.income.perYear) + ' a year' }}
+            </dd>
+            <dd class="muted how">{{ p.income.sentence }}</dd>
+          </div>
+        </dl>
+      }
+      @if (p.later; as later) {
+        <p class="later">
+          {{ later.sentence }}
+          <button mat-button type="button" (click)="dayChange.emit(later.first)">
+            Show the plan from {{ shortDate(later.first) }}
+          </button>
+        </p>
+      }
+      @if (day() !== null) {
+        <button mat-button type="button" (click)="dayChange.emit(null)">
+          Show the earlier plan
+        </button>
+      }
+      @if (p.targetCount > 0) {
+        <h3>Not in the plan</h3>
+        <p class="rest">{{ p.notPlanned.sentence }}</p>
+        @if (p.notPlanned.categories.length) {
+          <button
+            mat-button
+            class="fold"
+            type="button"
+            (click)="showRest.set(!showRest())"
+            [attr.aria-expanded]="showRest()"
+            aria-controls="not-planned"
+          >
+            <mat-icon aria-hidden="true" fontSet="material-symbols-outlined">{{
+              showRest() ? 'expand_less' : 'expand_more'
+            }}</mat-icon>
+            {{ counted(p.notPlanned.categories.length, 'category', 'categories') }} with no target,
+            {{ money(p.notPlanned.total) }}
+          </button>
+          <ul id="not-planned" [hidden]="!showRest()">
+            @for (c of p.notPlanned.categories; track c.categoryId) {
+              <li>
+                <span>{{ c.name }}</span>
+                <span class="amount">{{ money(c.spent) }}</span>
+              </li>
+            }
+          </ul>
+        }
+      }
+    } @else {
+      <p class="muted">Adding up the plan.</p>
+      <mat-progress-bar mode="indeterminate" aria-label="Adding up the plan"></mat-progress-bar>
+    }
+  </mat-card-content>
+</mat-card>

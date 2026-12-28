@@ -13,6 +13,7 @@ import llc.feelingfroggy.finances.domain.Target;
 import llc.feelingfroggy.finances.repo.CategoryRepository;
 import llc.feelingfroggy.finances.repo.LedgerEntityRepository;
 import llc.feelingfroggy.finances.repo.TargetRepository;
+import llc.feelingfroggy.finances.service.BudgetPlanService;
 import llc.feelingfroggy.finances.service.BudgetProposalService;
 import llc.feelingfroggy.finances.service.TargetService;
 import org.springframework.http.HttpStatus;
@@ -46,11 +47,12 @@ public class TargetController {
     private final java.time.Clock clock;
     private final BudgetProposalService proposals;
     private final TargetService service;
+    private final BudgetPlanService plans;
 
     public TargetController(TargetRepository targets, CategoryRepository categories,
                             LedgerEntityRepository entities, CurrentUser currentUser,
                             java.time.Clock clock, BudgetProposalService proposals,
-                            TargetService service) {
+                            TargetService service, BudgetPlanService plans) {
         this.targets = targets;
         this.categories = categories;
         this.entities = entities;
@@ -58,6 +60,7 @@ public class TargetController {
         this.clock = clock;
         this.proposals = proposals;
         this.service = service;
+        this.plans = plans;
     }
 
     @GetMapping
@@ -134,6 +137,17 @@ public class TargetController {
     public BudgetProposalService.Proposal proposal(@RequestParam(defaultValue = "3") int months,
                                                    @RequestParam(required = false) Long ledgerEntityId) {
         return proposals.propose(currentUser.id(), months, ledgerEntityId);
+    }
+
+    /**
+     * Whether the targets add up: a year of them against a year's income. Reads only.
+     *
+     * @param on the day whose targets are meant; today when left out, or the first day any starts
+     */
+    @GetMapping("/plan")
+    public BudgetPlanService.Plan plan(@RequestParam(required = false) Long ledgerEntityId,
+                                       @RequestParam(required = false) LocalDate on) {
+        return plans.plan(currentUser.id(), ledgerEntityId, on);
     }
 
     /**

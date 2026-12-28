@@ -1483,6 +1483,32 @@ def propose_budget(months: int = 3, ledger_entity_id: int | None = None) -> Any:
     return _guard(lambda: client().get("/api/v1/targets/proposal", **params))
 
 
+@mcp.tool(annotations=READS)
+def budget_plan(ledger_entity_id: int | None = None, on: str | None = None) -> Any:
+    """Whether the budget targets add up: a year of them against a year's income. Reads only.
+
+    Args:
+        ledger_entity_id: which set of books; defaults to the household's own.
+        on: ISO date whose targets are meant. Defaults to today, or to the first day any target
+            starts when none is in effect today; ``when`` says which.
+
+    ``spending`` and ``income`` each have ``perYear`` and a ``sentence``. A monthly target counts 12
+    times a year, a weekly one 52, a quarterly one 4, a yearly one once. ``income.basis`` is
+    ``targets`` (what the person expects), ``received`` (what came in over the last 12 full months,
+    or that rate when ``monthsOnRecord`` is fewer) or ``none``: always say which it is.
+    ``difference`` is income less planned spending, and ``verdict`` says it in words. ``notPlanned``
+    lists the categories with spending in those months and no target, largest first; mention its
+    total whenever you say what the plan leaves. ``later`` is targets that start after that day and
+    are not counted. A ``targetCount`` of 0 means there is no plan, not that all of it is left.
+    """
+    params: dict[str, Any] = {}
+    if ledger_entity_id is not None:
+        params["ledgerEntityId"] = ledger_entity_id
+    if on is not None:
+        params["on"] = on
+    return _guard(lambda: client().get("/api/v1/targets/plan", **params))
+
+
 @mcp.tool(annotations=WRITES)
 def record_transaction(
     account_id: int,

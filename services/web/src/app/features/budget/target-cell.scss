@@ -39,6 +39,13 @@
   }
 }
 
+// The date is what keeps this from reading as a target that applies now.
+.from {
+  display: block;
+  font: var(--mat-sys-body-small);
+  text-align: right;
+}
+
 .editor {
   padding: 4px 0;
   text-align: left;
@@ -95,6 +102,10 @@ p {
   .figure {
     min-height: 44px;
     margin: 0;
+  }
+
+  .from {
+    text-align: left;
   }
 
   input,

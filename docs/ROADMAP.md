@@ -622,6 +622,10 @@ Real statements are in; these are the things using them showed were missing.
   calendar year, so one large purchase is not over budget and eleven quiet months are not under. The
   first budget suggests one where it fits and says why, and folds away the categories with nothing
   spent in the chosen books.
+* **Whether the plan adds up, built 2026-12-28.** The Budget screen opens with a year of targets
+  against a year's income, what that leaves, and what was spent under categories with no target.
+  `BudgetPlanService`, `GET /api/v1/targets/plan`, one MCP tool. A target that has not begun is
+  listed under the day it starts.
 * **A note on a row, and "come back to this", built 2026-12-23.** `transaction.note` and
   `transaction.set_aside` (V19). A set-aside row is still uncategorized in every total; it goes to
   the end of the review queue and is counted apart ("13 transactions need a category, 5 of them
