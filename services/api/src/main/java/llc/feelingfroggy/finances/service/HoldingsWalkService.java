@@ -5,6 +5,7 @@ import java.math.RoundingMode;
 import java.sql.Date;
 import java.time.Clock;
 import java.time.LocalDate;
+import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
@@ -51,7 +52,9 @@ import org.springframework.transaction.annotation.Transactional;
  * days on both sides of it. {@link Walk#skipped} names each one. Two days running are not bridged.
  *
  * <p>A row that names its security in words, or by a CUSIP, is one the walk can use only once
- * somebody has said which symbol that is and the prices bore it out ({@link SecurityNameService}).
+ * somebody has said which symbol that is and the prices bore it out ({@link SecurityNameService}). The
+ * same goes for a ticker that a security had before its present one: once that is confirmed, the rows
+ * under both are one holding, and {@link Walk#earlierTickers} says so.
  *
  * <p>Nothing here is stored and nothing here asks for a price. {@link CloseHistoryService} does that.
  */
@@ -108,10 +111,12 @@ public class HoldingsWalkService {
      * @param unmatched what its history calls securities that nobody has matched to a symbol
      * @param byItsOwn securities priced by the account's own history, because no source carries them
      * @param skipped securities with days in the walk that their price source skipped
+     * @param earlierTickers tickers its history uses, in the days walked, for a security since renamed
      */
     public record Walk(long accountId, LocalDate fileDay, LocalDate from, Stop stop, String because,
                        List<Need> needs, Set<Long> unpriced, List<String> unmatched, boolean emptyBefore,
-                       List<OwnPrices> byItsOwn, List<Skipped> skipped, Valuer valuer) {
+                       List<OwnPrices> byItsOwn, List<Skipped> skipped,
+                       List<EarlierTicker> earlierTickers, Valuer valuer) {
 
         public boolean goesBack() {
             return from.isBefore(fileDay);
@@ -134,6 +139,10 @@ public class HoldingsWalkService {
      * @param held days held at the close before
      */
     public record Skipped(String symbol, List<LocalDate> own, List<LocalDate> held) {
+    }
+
+    /** @param saidOn the day somebody said so */
+    public record EarlierTicker(String ticker, String symbol, LocalDate saidOn) {
     }
 
     interface Valuer {
@@ -161,9 +170,14 @@ public class HoldingsWalkService {
             return readable && quantity.signum() != 0;
         }
 
-        /** What the row says its shares were worth, or null when it says nothing. */
-        BigDecimal dollars() {
-            return cash.signum() != 0 ? cash.abs() : "split".equals(kind) ? null : stated;
+        /** What a share changed hands at: the row's own price, or its dollars over its shares. Null for neither. */
+        BigDecimal paid() {
+            if ("split".equals(kind) && cash.signum() == 0) {
+                return null;
+            }
+            BigDecimal dollars = cash.signum() != 0 ? cash.abs() : stated;
+            return price != null ? price
+                : dollars == null ? null : dollars.divide(quantity.abs(), 4, RoundingMode.HALF_UP);
         }
 
         /** The CUSIP the row goes by, or null. A symbol that is not one is the row's own answer. */
@@ -281,10 +295,24 @@ public class HoldingsWalkService {
     }
 
     /** Something said about a name ({@code security_name_match}). */
-    record Match(long id, long accountId, boolean byCusip, String called, long securityId, String symbol,
-                 boolean cash, String status, String evidence) {
+    record Match(long id, long accountId, String kind, String called, long securityId, String symbol,
+                 boolean cash, String status, String evidence, LocalDate saidOn) {
         boolean is(Move m) {
-            return called.equals(byCusip ? m.cusip() : Symbols.name(m.name()));
+            return called.equals(calledBy(kind, m));
+        }
+
+        /** What a row goes by, as a match of this kind compares it. */
+        static String calledBy(String kind, Move m) {
+            return switch (kind) {
+                case "cusip" -> m.cusip();
+                case "ticker" -> Symbols.name(m.symbol());
+                default -> Symbols.name(m.name());
+            };
+        }
+
+        /** Said of a ticker the rows do state, and not of a name or a CUSIP that states none. */
+        boolean ofTicker() {
+            return "ticker".equals(kind);
         }
 
         boolean confirmed() {
@@ -312,9 +340,26 @@ public class HoldingsWalkService {
             return same.size() == 1 ? same.getFirst().securityId() : null;
         }
 
-        /** What somebody said about a row that does not say it itself; null when nobody has. */
+        /**
+         * What somebody said about a row: which symbol it is, when it does not say so itself, or that its
+         * ticker is an earlier one. Null when nobody has.
+         */
         Match said(Move m) {
-            return matches.stream().filter(x -> !x.dropped() && x.is(m)).findFirst().orElse(null);
+            boolean stated = own(m) != null;
+            return matches.stream().filter(x -> !x.dropped() && x.ofTicker() == stated && x.is(m)).findFirst()
+                .orElse(null);
+        }
+
+        /** The rows that move shares and go by this, among those a match of the kind can be about. */
+        List<Move> called(String kind, String called) {
+            return moves.stream().filter(m -> m.movesShares() && "ticker".equals(kind) == (own(m) != null)
+                && called.equals(Match.calledBy(kind, m))).toList();
+        }
+
+        /** The security a row counts as: its own, or what a confirmed match says. Null while nothing settles it. */
+        Long counted(Move m) {
+            Match said = said(m);
+            return said != null && said.confirmed() ? Long.valueOf(said.securityId()) : own(m);
         }
     }
 
@@ -359,11 +404,11 @@ public class HoldingsWalkService {
             return new Walk(account.id(), fileDay, fileDay, account.moneyOnly() ? Stop.NO_SHARES : Stop.NO_HISTORY,
                 account.moneyOnly() ? "its history file lists contributions and no shares"
                     : "it has no trade history on record before its first positions file",
-                List.of(), Set.of(), List.of(), false, List.of(), List.of(), day -> null);
+                List.of(), Set.of(), List.of(), false, List.of(), List.of(), List.of(), day -> null);
         }
         // Shares of a money fund that somebody named are cash from here on.
         List<Move> moves = account.moves().stream().map(m -> {
-            Match said = m.movesShares() && account.own(m) == null ? account.said(m) : null;
+            Match said = m.movesShares() ? account.said(m) : null;
             return said != null && said.confirmed() && said.cash() ? m.asCash() : m;
         }).toList();
         var faults = new ArrayList<Fault>();
@@ -389,12 +434,13 @@ public class HoldingsWalkService {
             if (!m.readable()) {
                 faults.add(fault(m.day(), "a row in its trade history on " + Dates.date(m.day()) + " could not be read"));
             } else if (m.quantity().signum() != 0) {
-                Long own = account.own(m);
-                Match said = own == null ? account.said(m) : null;
-                if (own != null || (said != null && said.confirmed())) {
-                    Long id = own != null ? own : Long.valueOf(said.securityId());
-                    if (said != null || m.symbol() != null) {
-                        symbols.put(id, said != null ? said.symbol() : m.symbol());
+                Long id = account.counted(m);
+                Match said = account.said(m);
+                if (id != null) {
+                    // An earlier ticker still being checked changes nothing: the row is what it says it is.
+                    boolean used = said != null && said.confirmed();
+                    if (used || m.symbol() != null) {
+                        symbols.put(id, used ? said.symbol() : m.symbol());
                     }
                     bySecurity.computeIfAbsent(id, k -> new ArrayList<>()).add(m);
                 } else if (said != null) {
@@ -416,18 +462,11 @@ public class HoldingsWalkService {
         }
         // What has to be priced to check a match that nothing can be built on yet.
         var toCheck = new ArrayList<Need>();
-        checking.forEach((said, day) -> {
-            Need need = said.cash() ? null : toCheck(account, said);
-            Prices its = known.getOrDefault(said.securityId(), Prices.NOTHING);
-            boolean coming = need != null && !its.settled() && !(its.covers(need.from()) && its.covers(need.to()));
-            if (need != null) {
-                toCheck.add(need);
-            }
-            faults.add(coming ? new Fault(day, Stop.PRICES_TO_COME, "closing prices for " + said.symbol()
-                    + " are still to be filled in")
-                : fault(day, "\"" + said.called() + "\" in its trade history was said to be " + said.symbol()
-                    + ", and that could not be checked"));
-        });
+        checking.forEach((said, day) -> faults.add(unchecked(account, said, day, known, toCheck)));
+        Map<Long, Match> renaming = new HashMap<>();
+        account.matches().stream().filter(x -> x.ofTicker() && "waiting".equals(x.status()))
+            .forEach(x -> account.called(x.kind(), x.called()).stream().findFirst()
+                .ifPresent(m -> renaming.put(account.own(m), x)));
         holdings.values().forEach(h -> {
             symbols.put(h.securityId(), h.symbol());
             bySecurity.computeIfAbsent(h.securityId(), k -> new ArrayList<>());
@@ -443,7 +482,13 @@ public class HoldingsWalkService {
             BigDecimal atFile = h == null ? BigDecimal.ZERO : h.quantity();
             Prices its = prices.getOrDefault(id, Prices.NOTHING);
             var lined = withSplits(own, atFile, fileDay, its, symbols.get(id), faults);
-            shares.put(id, sharesBack(lined, atFile, symbols.get(id), faults));
+            var gone = new ArrayList<Fault>();
+            shares.put(id, sharesBack(lined, atFile, symbols.get(id), gone));
+            // The shares left under a ticker somebody has said is an earlier one, so that is what it waits for.
+            Match said = renaming.get(id);
+            Fault why = said == null ? null
+                : unchecked(account, said, gone.isEmpty() ? fileDay : gone.getFirst().day(), known, toCheck);
+            gone.forEach(f -> faults.add(why == null ? f : why));
             if (h != null && !agrees(h, its, fileDay)) {
                 faults.add(fault(fileDay, (its.own() ? "the last price its own history has for " : "the closing price of ")
                     + h.symbol() + " is nowhere near the price in its first positions file"));
@@ -452,21 +497,21 @@ public class HoldingsWalkService {
         NavigableMap<LocalDate, BigDecimal> cashFrom = cashBack(moves, cash, faults);
 
         LocalDate reach = last(faults).day();
-        List<Need> needs = List.copyOf(Stream.concat(needs(shares, symbols, reach, fileDay).stream(), toCheck.stream())
+        List<Need> walked = needs(shares, symbols, reach, fileDay);
+        // Before anything is bridged: what a check still needs must not move a figure that is known without it.
+        Set<Long> toCome = notIn(walked, prices);
+        List<Need> needs = List.copyOf(Stream.concat(walked.stream(), toCheck.stream())
             .collect(Collectors.toMap(Need::securityId, n -> n, Need::with, TreeMap::new)).values());
-        Set<Long> unpriced = needs.stream().filter(n -> {
-            Prices p = prices.getOrDefault(n.securityId(), Prices.NOTHING);
-            return !p.settled() && !(p.covers(n.from()) && p.covers(n.to()));
-        }).map(Need::securityId).collect(Collectors.toSet());
+        Set<Long> unpriced = notIn(needs, prices);
         // Only once a source has answered for every day needed: until then a day may simply not be in yet.
         Map<Long, Bridged> bridged = new HashMap<>();
         bySecurity.forEach((id, own) -> {
-            if (!unpriced.contains(id)) {
+            if (!toCome.contains(id)) {
                 bridged.put(id, Bridged.of(prices.getOrDefault(id, Prices.NOTHING), own));
             }
         });
         bridged.forEach((id, b) -> prices.put(id, b.prices()));
-        firstDayWithoutAPrice(shares, symbols, prices, unpriced, reach, fileDay).ifPresent(faults::add);
+        firstDayWithoutAPrice(shares, symbols, prices, toCome, reach, fileDay).ifPresent(faults::add);
 
         Fault stopped = last(faults);
         // A dollar either way, as for cash on the way back.
@@ -478,7 +523,40 @@ public class HoldingsWalkService {
             .map(n -> new OwnPrices(n.symbol(), prices.get(n.securityId()).closes().headMap(fileDay, false).size()))
             .filter(o -> o.days() > 0).sorted(Comparator.comparing(OwnPrices::symbol)).toList();
         return new Walk(account.id(), fileDay, stopped.day(), stopped.stop(), stopped.because(), needs, unpriced, names,
-            emptyBefore, byItsOwn, skipped(bridged, shares, symbols, stopped.day(), fileDay), day -> worth(day, shares, cashFrom, prices));
+            emptyBefore, byItsOwn, skipped(bridged, shares, symbols, stopped.day(), fileDay),
+            earlierTickers(account, stopped.day()), day -> worth(day, shares, cashFrom, prices));
+    }
+
+    /** Needed securities with days no source has answered for yet. */
+    private static Set<Long> notIn(List<Need> needs, Map<Long, Prices> prices) {
+        return needs.stream().filter(n -> {
+            Prices p = prices.getOrDefault(n.securityId(), Prices.NOTHING);
+            return !p.settled() && !(p.covers(n.from()) && p.covers(n.to()));
+        }).map(Need::securityId).collect(Collectors.toSet());
+    }
+
+    /** Why the walk stops at something said that is not confirmed. Adds the closes that would settle it. */
+    private Fault unchecked(Account account, Match said, LocalDate day, Map<Long, Prices> known, List<Need> toCheck) {
+        Need need = said.cash() ? null : toCheck(account, said);
+        Prices its = known.getOrDefault(said.securityId(), Prices.NOTHING);
+        if (need != null) {
+            toCheck.add(need);
+            if (!its.settled() && !(its.covers(need.from()) && its.covers(need.to()))) {
+                return new Fault(day, Stop.PRICES_TO_COME, "closing prices for " + said.symbol()
+                    + " are still to be filled in");
+            }
+        }
+        return fault(day, "\"" + said.called() + "\" in its trade history was said to be "
+            + (said.ofTicker() ? "an earlier ticker of " : "") + said.symbol() + ", and that could not be checked");
+    }
+
+    /** Those the days from {@code from} on rest on. */
+    private static List<EarlierTicker> earlierTickers(Account account, LocalDate from) {
+        return account.matches().stream()
+            .filter(x -> x.ofTicker() && x.confirmed()
+                && account.called(x.kind(), x.called()).stream().anyMatch(m -> !m.day().isBefore(from)))
+            .map(x -> new EarlierTicker(x.called(), x.symbol(), x.saidOn()))
+            .sorted(Comparator.comparing(EarlierTicker::ticker)).toList();
     }
 
     /** The days something stood in for a price that a figure in {@code [from, fileDay)} is worked out with. */
@@ -533,9 +611,8 @@ public class HoldingsWalkService {
 
     /** The closes that would settle what was said; null when no row it is about has a price. */
     private Need toCheck(Account account, Match said) {
-        List<LocalDate> days = account.moves().stream()
-            .filter(m -> m.movesShares() && m.dollars() != null && account.own(m) == null && said.is(m))
-            .map(Move::day).sorted().toList();
+        List<LocalDate> days = account.called(said.kind(), said.called()).stream()
+            .filter(m -> m.paid() != null).map(Move::day).sorted().toList();
         return days.isEmpty() ? null
             : new Need(said.securityId(), said.symbol(), days.getFirst().minusDays(LOOK_BACK), upTo(days.getLast()));
     }
@@ -803,14 +880,16 @@ public class HoldingsWalkService {
 
     private Map<Long, List<Match>> matches(Long userId) {
         return jdbc.query("""
-            SELECT n.id, n.account_id, n.kind, n.called, n.security_id, s.symbol, s.is_cash, n.status, n.evidence
+            SELECT n.id, n.account_id, n.kind, n.called, n.security_id, s.symbol, s.is_cash, n.status, n.evidence,
+                   n.created_at
             FROM security_name_match n JOIN security s ON s.id = n.security_id
             WHERE n.user_id = ? ORDER BY n.id
             """,
-            (rs, i) -> new Match(rs.getLong("id"), rs.getLong("account_id"), "cusip".equals(rs.getString("kind")),
+            (rs, i) -> new Match(rs.getLong("id"), rs.getLong("account_id"), rs.getString("kind"),
                 rs.getString("called"), rs.getLong("security_id"), rs.getString("symbol"),
                 rs.getBoolean("is_cash") || Symbols.moneyFund(rs.getString("symbol")), rs.getString("status"),
-                rs.getString("evidence")),
+                rs.getString("evidence"),
+                rs.getObject("created_at", OffsetDateTime.class).atZoneSameInstant(clock.getZone()).toLocalDate()),
             userId).stream().collect(Collectors.groupingBy(Match::accountId));
     }
 

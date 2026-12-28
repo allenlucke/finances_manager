@@ -11,6 +11,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.stream.IntStream;
 import llc.feelingfroggy.finances.domain.Dates;
 import llc.feelingfroggy.finances.domain.DomainRuleViolation;
@@ -33,6 +34,11 @@ import org.springframework.web.server.ResponseStatusException;
  * what the history itself says before anything is built on it: what each row paid for a share, next
  * to the symbol's closes, or, when no row has a price, whether its shares are exactly the shares the
  * account held. One the prices contradict is refused. One nothing can settle yet waits, unused.
+ *
+ * <p>A fund can also change its ticker, and a history then has the old one up to a day and the new one
+ * after it, with no row that says so. That is said the same way, as a match of kind {@code ticker} (V43),
+ * and held against the new ticker's closes the same way. It is one step: a ticker is an earlier one of a
+ * symbol, never of another earlier one.
  */
 @Service
 public class SecurityNameService {
@@ -44,6 +50,9 @@ public class SecurityNameService {
     /** More prices than this are a sample, first and last included. */
     private static final int SHOWN = 20;
     private static final BigDecimal DOLLAR = new BigDecimal("0.01");
+    /** A history can label a row or two with the new ticker, such as a dividend, some days before the last
+     * one with the old. Two funds bought side by side overlap for longer than this. */
+    private static final int RELABEL_DAYS = 7;
 
     private final HoldingsWalkService walks;
     private final JdbcTemplate jdbc;
@@ -69,7 +78,10 @@ public class SecurityNameService {
                             int pricedRows, List<ImpliedPrice> prices, String sampleRow, String lastDropped) {
     }
 
-    /** @param evidence what it was checked against, or why it could not be, in sentences */
+    /**
+     * @param kind {@code name}, {@code cusip}, or {@code ticker} when {@code called} is an earlier ticker of {@code symbol}
+     * @param evidence what it was checked against, or why it could not be, in sentences
+     */
     public record Said(long id, long accountId, String accountName, String kind, String called, String symbol,
                        String status, String evidence, String saidBy, Instant saidAt) {
     }
@@ -106,48 +118,62 @@ public class SecurityNameService {
             .filter(x -> x.dropped() && x.is(rows.getLast())).map(Match::evidence).findFirst().orElse(null);
         return new Unmatched(account.id(), accountName, rows.getLast().name(), rows.getLast().cusip(), rows.size(),
             rows.getFirst().day(), rows.getLast().day(), sum(rows, 1), sum(rows, -1), priced.size(),
-            shown.stream().map(m -> new ImpliedPrice(m.day(), m.quantity(), paid(m))).toList(),
+            shown.stream().map(m -> new ImpliedPrice(m.day(), m.quantity(), m.paid())).toList(),
             rows.getLast().description(), dropped);
     }
 
     /**
-     * "In this account's history, this name (or this CUSIP) is this symbol."
+     * "In this account's history, this name (or this CUSIP) is this symbol", or "this ticker is an earlier
+     * ticker of this symbol". One of the three.
      *
      * @return the match, with what it was checked against. Refused, and nothing kept, when the
      *     history's own prices say otherwise.
      */
     @Transactional
-    public Said say(Long userId, Long accountId, String name, String cusip, String symbol, String saidBy) {
-        boolean byCusip = Symbols.name(cusip) != null;
-        String called = Symbols.name(byCusip ? cusip : name);
-        if (called == null || (byCusip && Symbols.name(name) != null)) {
-            throw new DomainRuleViolation("Say either the name or the CUSIP, exactly as the history has it.");
+    public Said say(Long userId, Long accountId, String name, String cusip, String earlierTicker, String symbol,
+                    String saidBy) {
+        var given = new LinkedHashMap<String, String>();
+        given.put("name", Symbols.name(name));
+        given.put("cusip", Symbols.name(cusip));
+        given.put("ticker", Symbols.name(earlierTicker));
+        given.values().removeIf(Objects::isNull);
+        if (given.size() != 1) {
+            throw new DomainRuleViolation("Say one of the name, the CUSIP and the earlier ticker, exactly as the"
+                + " history has it.");
         }
+        String kind = given.keySet().iterator().next();
+        String called = given.get(kind);
+        boolean ofTicker = "ticker".equals(kind);
         String ticker = Symbols.name(symbol);
         if (ticker == null || !Symbols.askable(ticker) || Symbols.cusip(ticker)) {
             throw new DomainRuleViolation("The symbol has to be a ticker, such as ZZTEST, or a crypto pair.");
         }
+        if (ofTicker && called.equals(ticker)) {
+            throw new DomainRuleViolation("The two tickers are the same, " + ticker + ".");
+        }
         Account account = account(userId, accountId);
-        List<Move> rows = account.moves().stream().filter(m -> m.movesShares() && account.own(m) == null
-            && called.equals(byCusip ? m.cusip() : Symbols.name(m.name()))).toList();
+        List<Move> rows = account.called(kind, called);
         if (rows.isEmpty()) {
-            throw new DomainRuleViolation("No row of this account's history that needs a match is called \"" + called
+            throw new DomainRuleViolation(ofTicker
+                ? "No row of this account's history before its first positions file moves shares of " + called + "."
+                : "No row of this account's history that needs a match is called \"" + called
                 + "\". The list of unmatched names has them as the history writes them.");
         }
-        rows.stream().map(account::said).filter(java.util.Objects::nonNull).findFirst().ifPresent(already -> {
+        rows.stream().map(account::said).filter(Objects::nonNull).findFirst().ifPresent(already -> {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "\"" + already.called() + "\" is already said to be "
-                + already.symbol() + ". Remove that match first.");
+                + (already.ofTicker() ? "an earlier ticker of " : "") + already.symbol() + ". Remove that match first.");
         });
+        oneStep(account, ofTicker ? called : null, ticker);
 
         jdbc.update("""
             INSERT INTO security (user_id, symbol, name) VALUES (?, ?, ?) ON CONFLICT (user_id, symbol) DO NOTHING
-            """, userId, ticker, byCusip ? null : rows.getFirst().name());
+            """, userId, ticker, "name".equals(kind) ? rows.getFirst().name() : null);
         jdbc.update("DELETE FROM security_name_match WHERE account_id = ? AND kind = ? AND called = ? AND status = 'dropped'",
-            accountId, byCusip ? "cusip" : "name", called);
+            accountId, kind, called);
         Long id = jdbc.queryForObject("""
             INSERT INTO security_name_match (user_id, account_id, kind, called, security_id, status, evidence, said_by)
             SELECT user_id, ?, ?, ?, id, 'waiting', '', ? FROM security WHERE user_id = ? AND symbol = ? RETURNING id
-            """, Long.class, accountId, byCusip ? "cusip" : "name", called, saidBy, userId, ticker);
+            """, Long.class, accountId, kind, called, saidBy, userId, ticker);
 
         // Read again, so it is checked beside every other match of the account, as it will be from now on.
         Account now = account(userId, accountId);
@@ -159,6 +185,25 @@ public class SecurityNameService {
         }
         check(userId);
         return said(userId, id).getFirst();
+    }
+
+    /** Refuses what would lead from one match to another. {@code earlier} is null for a name or a CUSIP. */
+    private static void oneStep(Account account, String earlier, String symbol) {
+        for (Match other : account.matches()) {
+            if (other.dropped()) {
+                continue;
+            }
+            if (other.ofTicker() && other.called().equals(symbol)) {
+                throw new DomainRuleViolation(symbol + " is itself said to be an earlier ticker of " + other.symbol()
+                    + " in this account, and a match goes one step only. Say " + other.symbol()
+                    + " here, or remove that match first.");
+            }
+            if (other.symbol().equals(earlier)) {
+                throw new DomainRuleViolation("\"" + other.called() + "\" is said to be "
+                    + (other.ofTicker() ? "an earlier ticker of " : "") + earlier
+                    + " in this account, and a match goes one step only. Remove that match first.");
+            }
+        }
     }
 
     /**
@@ -192,8 +237,9 @@ public class SecurityNameService {
                         verdict.status(), verdict.evidence(), match.id());
                 }
                 if ("dropped".equals(verdict.status())) {
-                    dropped.add("\"" + match.called() + "\" in " + names.get(account.id()) + " is unmatched again. "
-                        + verdict.evidence());
+                    dropped.add("\"" + match.called() + "\" in " + names.get(account.id())
+                        + (match.ofTicker() ? " is no longer taken as an earlier ticker of " + match.symbol() + ". "
+                            : " is unmatched again. ") + verdict.evidence());
                 }
             }
         }
@@ -210,25 +256,52 @@ public class SecurityNameService {
     // ---------- the check ----------
 
     private static Verdict verdict(Account account, Match match, Map<Long, Prices> known) {
-        List<Move> rows = account.moves().stream()
-            .filter(m -> m.movesShares() && account.own(m) == null && match.is(m)).toList();
+        List<Move> rows = account.called(match.kind(), match.called());
         if (rows.isEmpty()) {
             return new Verdict("waiting", "No row of the history is called this now.");
+        }
+        String apart = match.ofTicker() ? twoHoldings(account, match, rows) : null;
+        if (apart != null) {
+            return new Verdict("dropped", apart);
         }
         List<Move> priced = priced(rows);
         if (match.cash()) {
             return dollars(match, priced);
         }
+        if (priced.isEmpty() && match.ofTicker()) {
+            return new Verdict("waiting", "No row has a price to check, so it is not used.");
+        }
         return priced.isEmpty() ? byShares(account, match, rows)
             : byPrice(match, priced, known.getOrDefault(match.securityId(), Prices.NOTHING));
     }
 
+    /**
+     * Why the old ticker and the new one were two holdings at once, or null when nothing shows it. A
+     * security has one ticker at a time, so its rows change over once; only rows that move shares count,
+     * by the ticker the file itself gives them.
+     */
+    private static String twoHoldings(Account account, Match match, List<Move> rows) {
+        String both = match.called() + " and " + match.symbol() + " look like two holdings, not one with a new ticker. ";
+        if (account.held().stream().anyMatch(h -> match.called().equals(Symbols.name(h.symbol()))
+                && (h.quantity() == null || h.quantity().signum() != 0))) {
+            return both + "The first positions file, of " + Dates.date(account.fileDay()) + ", still lists "
+                + match.called() + ".";
+        }
+        LocalDate last = rows.getLast().day();
+        LocalDate first = account.moves().stream()
+            .filter(m -> m.movesShares() && match.symbol().equals(Symbols.name(m.symbol())))
+            .map(Move::day).findFirst().orElse(last);
+        return !last.isAfter(first.plusDays(RELABEL_DAYS)) ? null
+            : both + "The history moves shares of " + match.symbol() + " on " + Dates.date(first) + " and still moves "
+                + match.called() + " on " + Dates.date(last) + ", more than " + RELABEL_DAYS + " days later.";
+    }
+
     /** A money fund is always a dollar, so there is no close to wait for. */
     private static Verdict dollars(Match match, List<Move> priced) {
-        var off = priced.stream().filter(m -> paid(m).subtract(BigDecimal.ONE).abs().compareTo(DOLLAR) > 0).toList();
+        var off = priced.stream().filter(m -> m.paid().subtract(BigDecimal.ONE).abs().compareTo(DOLLAR) > 0).toList();
         if (!off.isEmpty()) {
             return new Verdict("dropped", "This is not " + match.symbol() + ", which is always a dollar a share. On "
-                + Dates.date(off.getFirst().day()) + " the history has " + money(paid(off.getFirst())) + ".");
+                + Dates.date(off.getFirst().day()) + " the history has " + money(off.getFirst().paid()) + ".");
         }
         return priced.isEmpty() ? new Verdict("waiting", "No row has a price to check, so it is not used.")
             : new Verdict("confirmed", ofPrices(priced.size(), priced.size()) + " a dollar a share, as "
@@ -266,8 +339,8 @@ public class SecurityNameService {
                 ? price : before.getValue().price();
             BigDecimal low = price.min(previous).multiply(BigDecimal.ONE.subtract(NEAR));
             BigDecimal high = price.max(previous).multiply(BigDecimal.ONE.add(NEAR));
-            BigDecimal off = paid(m).subtract(price).abs().divide(price, 6, RoundingMode.HALF_UP);
-            if (paid(m).compareTo(low) >= 0 && paid(m).compareTo(high) <= 0) {
+            BigDecimal off = m.paid().subtract(price).abs().divide(price, 6, RoundingMode.HALF_UP);
+            if (m.paid().compareTo(low) >= 0 && m.paid().compareTo(high) <= 0) {
                 agree++;
             } else if (off.compareTo(worstOff) > 0) {
                 worst = m;
@@ -284,7 +357,7 @@ public class SecurityNameService {
         if ((checked - agree) * 10 > checked) {
             return new Verdict("dropped", "This does not look like " + symbol + ". " + ofPrices(checked - agree, checked)
                 + " nowhere near its closing price. On " + Dates.date(worst.day()) + " the history has "
-                + money(paid(worst)) + " a share and " + symbol + " closed at " + money(worstClose) + ".");
+                + money(worst.paid()) + " a share and " + symbol + " closed at " + money(worstClose) + ".");
         }
         apart.sort(Comparator.naturalOrder());
         return new Verdict("confirmed", ofPrices(agree, checked) + " close to the closing price of " + symbol
@@ -306,11 +379,15 @@ public class SecurityNameService {
         var every = new ArrayList<Move>();
         boolean otherwiseKnown = atFile.signum() != 0;
         for (Move m : account.moves()) {
-            Long own = m.movesShares() ? account.own(m) : null;
-            Match said = m.movesShares() && own == null ? account.said(m) : null;
-            if (own != null && own == match.securityId() || said != null && said.securityId() == match.securityId()) {
+            if (!m.movesShares()) {
+                continue;
+            }
+            boolean known = account.own(m) != null;
+            Long counted = account.counted(m);
+            Match said = known ? null : account.said(m);
+            if (counted != null && counted == match.securityId() || said != null && said.securityId() == match.securityId()) {
                 every.add(m);
-                otherwiseKnown |= own != null;
+                otherwiseKnown |= known;
             }
         }
         LocalDate start = every.getFirst().day().minusDays(1);
@@ -333,11 +410,7 @@ public class SecurityNameService {
     }
 
     private static List<Move> priced(List<Move> rows) {
-        return rows.stream().filter(m -> m.dollars() != null).toList();
-    }
-
-    private static BigDecimal paid(Move m) {
-        return m.dollars().divide(m.quantity().abs(), 4, RoundingMode.HALF_UP);
+        return rows.stream().filter(m -> m.paid() != null).toList();
     }
 
     private static BigDecimal sum(List<Move> rows, int sign) {

@@ -392,6 +392,7 @@ describe('SymbolComponent', () => {
             cash: -130,
             price: 130,
             heldForOthers: true,
+            listedAs: null,
           },
         ],
       });
@@ -403,6 +404,31 @@ describe('SymbolComponent', () => {
         'Bought 1 at $130.00 Jun 23, 2026, Kept for another, held for others',
       );
       expect(element().querySelector('app-symbol-chart .mark')).toBeNull();
+    });
+
+    it('says which rows its file lists under an earlier ticker, and only those', () => {
+      open();
+      const trade = {
+        date: '2026-06-23',
+        accountId: 4,
+        accountName: 'Example plan',
+        kind: 'buy',
+        quantity: 2,
+        cash: -260,
+        price: 130,
+        heldForOthers: false,
+        listedAs: null as string | null,
+      };
+      part('owned', {
+        ...owned,
+        trades: [trade, { ...trade, date: '2026-06-09', quantity: 1, listedAs: 'OLDX' }],
+      });
+      answer();
+      expect(card('owned')).toContain(
+        'Bought 1 at $130.00 Jun 9, 2026, Example plan, listed as OLDX',
+      );
+      expect(card('owned')).toContain('Bought 2 at $130.00 Jun 23, 2026, Example plan');
+      expect(card('owned').split('listed as').length).toBe(2);
     });
 
     it('is none, and is said to be none', () => {
