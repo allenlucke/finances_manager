@@ -1,0 +1,82 @@
+:host {
+  display: block;
+}
+
+.head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.who {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.buttons {
+  display: flex;
+  flex: 0 0 auto;
+  margin: -8px -8px 0 0;
+}
+
+.name {
+  margin: 0 0 4px;
+  font: var(--mat-sys-title-medium);
+}
+
+.cost {
+  margin: 12px 0;
+  font: var(--mat-sys-body-large);
+  font-variant-numeric: tabular-nums;
+}
+
+.figures {
+  margin: 0 0 12px;
+
+  > div {
+    display: flex;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 6px 0;
+    border-top: 1px solid var(--mat-sys-outline-variant);
+  }
+
+  dt,
+  dd {
+    min-width: 0;
+    margin: 0;
+    overflow-wrap: anywhere;
+  }
+
+  dd {
+    max-width: 60%;
+    text-align: right;
+  }
+
+  dd span + span {
+    display: block;
+  }
+}
+
+.notes {
+  margin: 0 0 12px;
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}
+
+.when {
+  margin: 0;
+  font: var(--mat-sys-body-small);
+}
+
+.panel {
+  margin: 12px 0;
+  padding: 8px 12px;
+  border-left: 3px solid var(--mat-sys-primary);
+  background: var(--mat-sys-surface-container-low);
+
+  p {
+    margin: 0 0 8px;
+  }
+}

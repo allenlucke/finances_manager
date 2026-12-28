@@ -42,7 +42,8 @@ describe('App', () => {
     expect(strip).toContain('New files');
     expect(strip).toContain('Tithing');
     expect(strip).not.toContain('Giving');
-    expect(strip.length).toBe(12);
+    expect(strip).toContain('Benefits');
+    expect(strip.length).toBe(13);
 
     (root.querySelector('button.nav-menu') as HTMLButtonElement).click();
     fixture.detectChanges();

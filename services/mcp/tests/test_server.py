@@ -967,3 +967,58 @@ def test_a_target_not_begun_is_listed_replaced_and_removed(api):
     assert tools["remove_target"].annotations.destructive_hint is True
     assert "replaces a target" in tools["set_target"].description
     assert "has not begun" in tools["set_target"].description
+
+
+def test_benefits_asks_for_a_day_and_for_everything_only_when_told(api):
+    server.benefits()
+    assert api.last.method == "GET" and api.last.url.path == "/api/v1/benefits"
+    assert dict(api.last.url.params) == {}
+
+    server.benefits(on="2027-01-01", include_ended=True)
+    assert dict(api.last.url.params) == {"on": "2027-01-01", "all": "true"}
+
+
+def test_saving_a_benefit_adds_or_replaces_and_its_amounts_are_strings(api):
+    figures = [
+        {"label": "Family deductible", "amount": "3000.00"},
+        {"label": "After the deductible", "text": "the plan pays 80%"},
+    ]
+    server.save_benefit(
+        "medical", "Sample High Plan", "2027-01-01", figures, cost_amount="84.31", cost_per="month"
+    )
+    assert api.last.method == "POST" and api.last.url.path == "/api/v1/benefits"
+    assert json.loads(api.last.content) == {
+        "kind": "medical",
+        "name": "Sample High Plan",
+        "startsOn": "2027-01-01",
+        "figures": figures,
+        "costAmount": "84.31",
+        "costPer": "month",
+    }
+
+    # An empty list is sent, because it is what says there are no figures.
+    server.save_benefit("medical", "Plan", "2027-01-01", [], benefit_id=7, ends_on="2027-12-31")
+    assert api.last.method == "PUT" and api.last.url.path == "/api/v1/benefits/7"
+    assert json.loads(api.last.content) == {
+        "kind": "medical",
+        "name": "Plan",
+        "startsOn": "2027-01-01",
+        "figures": [],
+        "endsOn": "2027-12-31",
+    }
+
+
+def test_a_refused_benefit_comes_back_as_its_sentence(api):
+    api.reply("POST", "/api/v1/benefits", 422, {"detail": "A benefit needs a name."})
+    answer = server.save_benefit("medical", "", "2027-01-01", [])
+    assert answer == {"error": "A benefit needs a name.", "status": 422}
+
+
+def test_removing_a_benefit_is_destructive_and_reading_is_not(api):
+    server.remove_benefit(7)
+    assert api.last.method == "DELETE" and api.last.url.path == "/api/v1/benefits/7"
+
+    tools = {t.name: t for t in server.mcp._tool_manager.list_tools()}
+    assert tools["benefits"].annotations.read_only_hint is True
+    assert tools["save_benefit"].annotations.destructive_hint is False
+    assert tools["remove_benefit"].annotations.destructive_hint is True

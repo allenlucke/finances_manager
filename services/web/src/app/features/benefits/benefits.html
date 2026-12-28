@@ -1,0 +1,117 @@
+<div class="page">
+  <h1 class="page-title">Benefits</h1>
+
+  <p class="notice" role="status">{{ notice() }}</p>
+
+  @if (report.error()) {
+    <p class="state-error-inline" role="alert">{{ report.error() }}</p>
+  } @else if (report.value(); as r) {
+    @if (groups().length) {
+      <mat-card>
+        <mat-card-content>
+          <p class="lead">{{ total() }}</p>
+          @if (leftOut(); as sentence) {
+            <p class="muted">{{ sentence }}</p>
+          }
+          @if (changingPaychecks()) {
+            <form class="paychecks" [formGroup]="paychecks" (ngSubmit)="savePaychecks()">
+              <mat-form-field appearance="outline" subscriptSizing="dynamic">
+                <mat-label>Paychecks a year</mat-label>
+                <input matInput formControlName="count" inputmode="numeric" />
+              </mat-form-field>
+              <button mat-flat-button type="submit" [disabled]="savingPaychecks()">Save</button>
+              <button mat-button type="button" (click)="changingPaychecks.set(false)">
+                Cancel
+              </button>
+            </form>
+            @if (paychecksProblem(); as why) {
+              <p class="state-error-inline" role="alert">{{ why }}</p>
+            }
+          } @else {
+            <p class="muted counted">
+              A cost per paycheck is counted {{ r.paychecksPerYear }} times a year.
+              <button
+                mat-button
+                type="button"
+                aria-label="Change how many paychecks a year"
+                (click)="changePaychecks(r.paychecksPerYear)"
+              >
+                Change
+              </button>
+            </p>
+          }
+        </mat-card-content>
+      </mat-card>
+
+      <div class="groups">
+        @for (group of groups(); track group.kind) {
+          <section [attr.data-kind]="group.kind">
+            <h2>{{ group.label }}</h2>
+            @for (b of group.benefits; track b.id) {
+              <mat-card>
+                <mat-card-content>
+                  <app-benefit-card [benefit]="b" (changed)="changed($event)" />
+                </mat-card-content>
+              </mat-card>
+            }
+          </section>
+        }
+      </div>
+    } @else if (r.benefits.length) {
+      <p>Nothing on record is in effect today.</p>
+    } @else {
+      <p>
+        No benefits are written down yet. This is a place to keep what your benefits and insurance
+        are and what they cost, so you can look them up and ask about them.
+      </p>
+    }
+
+    @if (upcoming().length) {
+      <section class="upcoming">
+        <h2>Starting later</h2>
+        <div class="groups">
+          @for (b of upcoming(); track b.id) {
+            <mat-card>
+              <mat-card-content>
+                <app-benefit-card [benefit]="b" [showKind]="true" (changed)="changed($event)" />
+              </mat-card-content>
+            </mat-card>
+          }
+        </div>
+      </section>
+    }
+
+    <mat-card class="fold-card">
+      <mat-card-content>
+        <details #add [open]="adding()" (toggle)="adding.set(add.open)">
+          <summary><h2 class="card-title">Add a benefit</h2></summary>
+          <app-benefit-form (saved)="added($event)" />
+        </details>
+      </mat-card-content>
+    </mat-card>
+
+    @if (ended().length) {
+      <mat-card class="fold-card ended">
+        <mat-card-content>
+          <details>
+            <summary>
+              <h2 class="card-title">Ended</h2>
+              <span class="muted"> {{ ended().length }}</span>
+            </summary>
+            @for (b of ended(); track b.id) {
+              <app-benefit-card
+                class="past"
+                [benefit]="b"
+                [showKind]="true"
+                (changed)="changed($event)"
+              />
+            }
+          </details>
+        </mat-card-content>
+      </mat-card>
+    }
+  } @else {
+    <p class="muted">Loading your benefits.</p>
+    <mat-progress-bar mode="indeterminate" aria-label="Loading your benefits"></mat-progress-bar>
+  }
+</div>

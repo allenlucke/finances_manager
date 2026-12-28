@@ -2,6 +2,8 @@ import { HttpClient, HttpParams } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import { Observable } from 'rxjs';
 import {
+  Benefit,
+  BenefitReport,
   BudgetPlan,
   Account,
   AccountHistory,
@@ -27,6 +29,7 @@ import {
   NewReminder,
   Reminder,
   RunBacktest,
+  SaveBenefit,
   SaveGivingPlan,
   SavedStrategy,
   SaveStrategy,
@@ -831,5 +834,29 @@ export class ApiClient {
 
   removeGivingPlan(): Observable<void> {
     return this.http.delete<void>(`${this.base}/giving`);
+  }
+
+  // --- benefits and insurance (D-28) ---
+
+  /** Everything on record: what is in effect today, what starts later and what has ended. */
+  benefits(): Observable<BenefitReport> {
+    return this.http.get<BenefitReport>(`${this.base}/benefits`, { params: { all: true } });
+  }
+
+  addBenefit(body: SaveBenefit): Observable<Benefit> {
+    return this.http.post<Benefit>(`${this.base}/benefits`, body);
+  }
+
+  /** Replaces the whole record, its figures included. */
+  saveBenefit(id: number, body: SaveBenefit): Observable<Benefit> {
+    return this.http.put<Benefit>(`${this.base}/benefits/${id}`, body);
+  }
+
+  removeBenefit(id: number): Observable<void> {
+    return this.http.delete<void>(`${this.base}/benefits/${id}`);
+  }
+
+  setPaychecksPerYear(paychecksPerYear: number): Observable<void> {
+    return this.http.put<void>(`${this.base}/benefits/paychecks-per-year`, { paychecksPerYear });
   }
 }

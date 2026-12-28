@@ -1,0 +1,80 @@
+@let b = benefit();
+@if (editing()) {
+  <h3 class="name">Change {{ b.name }}</h3>
+  <app-benefit-form [benefit]="b" (saved)="saved($event)" (cancelled)="editing.set(false)" />
+} @else {
+  <div class="head">
+    <div class="who">
+      <h3 class="name">{{ b.name }}</h3>
+      @if (showKind()) {
+        <div class="muted">{{ kindLabel(b.kind) }}</div>
+      }
+      @if (b.provider) {
+        <div class="muted">{{ b.provider }}</div>
+      }
+      @if (b.covers) {
+        <div class="muted">Covers {{ b.covers }}</div>
+      }
+    </div>
+    <div class="buttons">
+      <app-ask-about kind="benefit" [id]="b.id" [what]="b.name + ' (' + kindLabel(b.kind) + ')'" />
+      <button
+        mat-icon-button
+        type="button"
+        (click)="editing.set(true)"
+        [attr.aria-label]="'Change ' + b.name"
+        matTooltip="Change"
+      >
+        <mat-icon aria-hidden="true" fontSet="material-symbols-outlined">edit</mat-icon>
+      </button>
+      <button
+        mat-icon-button
+        type="button"
+        (click)="askToRemove()"
+        [attr.aria-label]="'Remove ' + b.name"
+        matTooltip="Remove"
+      >
+        <mat-icon aria-hidden="true" fontSet="material-symbols-outlined">delete</mat-icon>
+      </button>
+    </div>
+  </div>
+
+  @if (removing()) {
+    <div #removePanel class="panel" role="region" aria-label="Confirm removing" tabindex="-1">
+      <p>
+        <strong>Remove {{ b.name }}?</strong> This cannot be undone. If it has only ended, change it
+        and give it a last day instead, and it stays on record.
+      </p>
+      @if (problem(); as why) {
+        <p class="state-error-inline" role="alert">{{ why }}</p>
+      }
+      <button mat-flat-button type="button" [disabled]="busy()" (click)="remove()">
+        Remove it
+      </button>
+      <button mat-button type="button" (click)="removing.set(false)">Keep it</button>
+    </div>
+  }
+
+  <p class="cost">{{ costWords(b) }}</p>
+  @if (b.figures.length) {
+    <dl class="figures">
+      @for (f of b.figures; track $index) {
+        <div>
+          <dt>{{ f.label }}</dt>
+          <dd>
+            @if (f.amount !== null) {
+              <span class="amount">{{ money(f.amount) }}</span>
+            }
+            @if (f.text) {
+              <span>{{ f.text }}</span>
+            }
+          </dd>
+        </div>
+      }
+    </dl>
+  }
+  @if (b.notes) {
+    <p class="notes">{{ b.notes }}</p>
+  }
+  <p class="muted when">{{ whenWords(b) }}</p>
+}

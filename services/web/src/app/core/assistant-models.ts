@@ -35,7 +35,8 @@ export interface AskedAbout {
   what: string;
 }
 
-export type AskKind = 'finding' | 'transaction' | 'backtest' | 'recurring' | 'category' | 'import';
+export type AskKind =
+  'finding' | 'transaction' | 'backtest' | 'recurring' | 'category' | 'import' | 'benefit';
 
 /** What was on the screen, sent with the question and told apart from it. */
 export interface AskContext {

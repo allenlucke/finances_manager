@@ -2020,3 +2020,88 @@ def set_giving_plan(
 def remove_giving_plan() -> Any:
     """Remove the tithing plan. What was tithed stays in the ledger; only the plan goes."""
     return _guard(lambda: client().delete("/api/v1/giving"))
+
+
+# ---------------------------------------------------------------------------------------------
+# Benefits and insurance (D-28): facts somebody typed, with no effect on the ledger.
+# ---------------------------------------------------------------------------------------------
+
+
+@mcp.tool(annotations=READS)
+def benefits(on: str | None = None, include_ended: bool = False) -> Any:
+    """The person's benefits and insurance as written down: medical, dental, vision, HSA, FSA,
+    life, disability, retirement, equity, pay. Each has its cost and its labelled ``figures``, such
+    as "Family deductible". This is where "what is our deductible?" is answered.
+
+    ``on`` is a day, YYYY-MM-DD, and today when left out. Only what is in effect on that day is
+    listed. ``upcoming`` and ``ended`` count what is not: when ``upcoming`` is above zero, next
+    year's plans may be on record already, so ask for a later day or everything before saying
+    there is none. ``include_ended`` lists everything, what ended and what starts later, each with
+    its ``status``.
+
+    ``yearlyCost`` is the cost times ``paychecksPerYear`` (or 12, or 1). ``yearlyTotal`` adds up
+    what is in effect on the day and leaves out ``withoutCost`` benefits with no cost on record: a
+    null cost is unknown, never zero. These are facts somebody typed, not figures from the
+    ledger."""
+    return _guard(
+        lambda: client().get("/api/v1/benefits", on=on, all="true" if include_ended else None)
+    )
+
+
+@mcp.tool(annotations=WRITES)
+def save_benefit(
+    kind: str,
+    name: str,
+    starts_on: str,
+    figures: list[dict[str, str]],
+    benefit_id: int | None = None,
+    provider: str | None = None,
+    covers: str | None = None,
+    ends_on: str | None = None,
+    cost_amount: str | None = None,
+    cost_per: str | None = None,
+    notes: str | None = None,
+) -> Any:
+    """Write down a benefit, or replace one when ``benefit_id`` is given.
+
+    Replacing replaces the whole record: anything left out is cleared, and ``figures`` is the whole
+    list. Read ``benefits`` first and pass on what should stay. To end one, save it with
+    ``ends_on``, its last day; it is then kept as history.
+
+    Never write a member ID, policy number or account number anywhere in it. The API refuses nine
+    or more digits in a row.
+
+    Args:
+        kind: medical, dental, vision, hsa, fsa, life, disability, retirement, equity, pay or other.
+        name: the plan or thing, such as "High-deductible plan".
+        starts_on: the first day it is in effect, YYYY-MM-DD.
+        figures: in order, each ``{"label": "Family deductible", "amount": "3000.00"}`` or
+            ``{"label": "After the deductible", "text": "the plan pays 80%"}``, or both. An empty
+            list for none. Amounts are decimal strings, never floats.
+        provider: the insurer or employer.
+        covers: who is covered, in words.
+        cost_amount: a decimal string such as "84.31". Leave it out when it is not known.
+        cost_per: paycheck, month or year. Needed with ``cost_amount``.
+    """
+    body = {
+        "kind": kind,
+        "name": name,
+        "startsOn": starts_on,
+        "figures": figures,
+        "provider": provider,
+        "covers": covers,
+        "endsOn": ends_on,
+        "costAmount": cost_amount,
+        "costPer": cost_per,
+        "notes": notes,
+    }
+    if benefit_id is None:
+        return _guard(lambda: client().post("/api/v1/benefits", body))
+    return _guard(lambda: client().put(f"/api/v1/benefits/{benefit_id}", body))
+
+
+@mcp.tool(annotations=REMOVES)
+def remove_benefit(benefit_id: int) -> Any:
+    """Delete a benefit and its figures for good. For one that has only ended, use ``save_benefit``
+    with ``ends_on`` instead, so that it stays as history."""
+    return _guard(lambda: client().delete(f"/api/v1/benefits/{benefit_id}"))

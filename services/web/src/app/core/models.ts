@@ -1163,6 +1163,76 @@ export interface SaveGivingPlan {
   countWithdrawals: boolean;
 }
 
+// --- benefits and insurance (D-28) ---
+
+export type BenefitKind =
+  | 'medical'
+  | 'dental'
+  | 'vision'
+  | 'hsa'
+  | 'fsa'
+  | 'life'
+  | 'disability'
+  | 'retirement'
+  | 'equity'
+  | 'pay'
+  | 'other';
+
+export type CostPer = 'paycheck' | 'month' | 'year';
+
+/** One labelled figure: an amount, words, or both. */
+export interface BenefitFigure {
+  label: string;
+  amount: number | null;
+  text: string | null;
+}
+
+export interface Benefit {
+  id: number;
+  kind: BenefitKind;
+  name: string;
+  provider: string | null;
+  covers: string | null;
+  startsOn: string;
+  /** The last day it is in effect. */
+  endsOn: string | null;
+  status: 'current' | 'upcoming' | 'ended';
+  costAmount: number | null;
+  costPer: CostPer | null;
+  /** Null when no cost is on record, which is not the same as costing nothing. */
+  yearlyCost: number | null;
+  figures: BenefitFigure[];
+  notes: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface BenefitReport {
+  on: string;
+  paychecksPerYear: number;
+  benefits: Benefit[];
+  /** Of what is in effect only; null when none of it has a cost on record. */
+  yearlyTotal: number | null;
+  /** How many in effect are not in the total, having no cost on record. */
+  withoutCost: number;
+  upcoming: number;
+  ended: number;
+}
+
+/** Saving replaces the whole record, its figures included. Amounts are text. */
+export interface SaveBenefit {
+  kind: BenefitKind;
+  name: string;
+  provider: string | null;
+  covers: string | null;
+  startsOn: string;
+  endsOn: string | null;
+  costAmount: string | null;
+  costPer: CostPer | null;
+  notes: string | null;
+  figures: { label: string; amount: string | null; text: string | null }[];
+}
+
 // --- money over time ---
 
 export interface MonthOverTime {

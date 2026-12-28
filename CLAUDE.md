@@ -238,6 +238,11 @@ either: it runs on the Mac with `make assistant`, and only `services/api` calls 
   month's share is rounded to the cent and the total is the months added up. Short is measured to
   the end of last month. `GivingService` is the only place this is computed; `GivingTest` pins the
   table against figures worked out by hand.
+- **A benefit is a fact somebody typed, and nothing is worked out from it but its cost in a year.** (V38,
+  D-28) It is in no total of the ledger. Never add a field for a member, policy or account number;
+  `BenefitService` refuses nine digits in a row in any text. A benefit with no cost on record is left out
+  of the yearly total and counted, never taken as zero. One that has not started is "starting later" and
+  is always mentioned: next year's plans are written down before next year. `BenefitTest`.
 - **Books held for someone else are in no total that speaks for the household.** (V22) Money given
   to the children is tracked in books of kind `held`. Those books keep their own row everywhere,
   and the net worth total, the combined month, "all books" in the year and over time, targets,
@@ -476,6 +481,7 @@ make fmt         # format everything
 | Statement parsers | `services/ai/src/finances_ai/ingest/` |
 | MCP tools for Claude Code | `services/mcp/src/finances_mcp/server.py` |
 | Categorization | `services/ai/src/finances_ai/categorize/` |
+| Benefits and insurance | `BenefitService` in the API; `services/web/src/app/features/benefits/` |
 | The in-app assistant | `services/assistant/src/finances_assistant/`; the panel is `services/web/src/app/features/assistant/` |
 
 ---

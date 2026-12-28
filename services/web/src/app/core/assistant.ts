@@ -28,6 +28,7 @@ const QUESTIONS: Record<AskKind, (what: string) => string> = {
   recurring: (what) => `What do you know about this recurring charge? "${what}"`,
   category: (what) => `How is ${what} going, compared with its budget and with other months?`,
   import: (what) => `What do these notes from the import mean, and is anything missing? "${what}"`,
+  benefit: (what) => `What does the record say about this benefit? "${what}"`,
 };
 
 /** The answer being written now. */
