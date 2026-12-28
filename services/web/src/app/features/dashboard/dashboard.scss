@@ -26,14 +26,22 @@
   }
 }
 
-.grid {
+// Two columns that each run on by themselves. As rows of two, the shorter card of each pair left a
+// hole as tall as the difference.
+.columns {
   display: grid;
   // Single column until there is genuinely room for two; a squeezed table is worse than a tall one.
-  // min(340px, 100%): a bare 340px minimum forced a track wider than a 320px phone's content box
+  // min(…, 100%): a bare minimum forced a track wider than a 320px phone's content box
   // and the whole page scrolled sideways, which only a table is ever allowed to do.
-  grid-template-columns: repeat(auto-fit, minmax(min(340px, 100%), 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(420px, 100%), 1fr));
   gap: 16px;
   align-items: start;
+}
+
+.stack {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
 }
 
 .alert {

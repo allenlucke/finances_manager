@@ -83,6 +83,19 @@ describe('ReportsComponent', () => {
     expect(body).toContain('Transfers are not spending');
   });
 
+  it('lists income largest first, as the spending beside it is', () => {
+    flushEntities();
+    flushYear({
+      ...review,
+      categories: [
+        { categoryId: 4, name: 'Interest', kind: 'income', amount: 12.4, count: 1 },
+        { categoryId: 3, name: 'Salary', kind: 'income', amount: 3000, count: 1 },
+      ],
+    });
+    fixture.detectChanges();
+    expect(text().indexOf('Salary')).toBeLessThan(text().indexOf('Interest'));
+  });
+
   it('asks for the chosen year and set of books', () => {
     flushEntities();
     flushYear({ ...review, uncategorizedCount: 0 });

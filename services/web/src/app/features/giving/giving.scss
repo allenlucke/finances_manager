@@ -2,11 +2,6 @@
   margin-bottom: 16px;
 }
 
-.summary {
-  font: var(--mat-sys-title-large);
-  margin: 0 0 8px;
-}
-
 .small {
   font: var(--mat-sys-body-small);
 }
@@ -46,10 +41,13 @@
     max-width: 70ch;
     margin: 4px 0 12px;
   }
+}
 
-  summary {
-    padding: 8px 0;
-    cursor: pointer;
+// Came in, tithe and tithed fit a phone; with the gain between them the tithe was cut in half and
+// what was tithed was off the edge. Each gain is in the card under this one.
+@media (max-width: 700px) {
+  .mat-column-gain {
+    display: none;
   }
 }
 

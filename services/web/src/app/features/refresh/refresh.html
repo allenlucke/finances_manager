@@ -10,7 +10,7 @@
   } @else if (plan.value(); as p) {
     <mat-card>
       <mat-card-content>
-        <p class="summary" [class.due]="p.due">{{ p.summary }}</p>
+        <p class="lead">{{ p.summary }}</p>
         @if (p.prompt) {
           <p class="muted">
             Nothing here signs in to a bank. Paste the request into Cowork, let it download the

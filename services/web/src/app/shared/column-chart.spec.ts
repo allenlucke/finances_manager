@@ -43,6 +43,18 @@ describe('ColumnChartComponent', () => {
     expect(root.querySelectorAll('text.dollars').length).toBeGreaterThan(2);
   });
 
+  it('fills the screen with whole months when there are more than fit', () => {
+    const months = Array.from({ length: 40 }, (_, i) => ({
+      month: `${2023 + Math.floor(i / 12)}-${String((i % 12) + 1).padStart(2, '0')}-01`,
+      values: [100, 50],
+    }));
+    const { fixture } = draw({ months });
+    const chart = fixture.componentInstance as unknown as Record<string, () => number>;
+    const shown = (chart['host']() - chart['left']()) / chart['slot']();
+    expect(shown).toBeLessThan(40);
+    expect(shown).toBeCloseTo(Math.round(shown), 6);
+  });
+
   it('says every figure of the month pointed at, and has them in a table', () => {
     const { fixture, root, text } = draw();
     expect(root.querySelector('.tip')).toBeNull();

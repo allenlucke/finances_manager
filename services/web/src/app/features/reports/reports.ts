@@ -61,7 +61,10 @@ export class ReportsComponent {
     return [now, now - 1, now - 2, now - 3];
   });
   protected readonly income = computed(() =>
-    (this.review.value()?.categories ?? []).filter((c) => c.kind === 'income'),
+    (this.review.value()?.categories ?? [])
+      .filter((c) => c.kind === 'income')
+      // The server's order puts the least first; the spending beside it has the most first.
+      .sort((a, b) => b.amount - a.amount),
   );
   protected readonly expenses = computed(() =>
     (this.review.value()?.categories ?? []).filter((c) => c.kind === 'expense'),

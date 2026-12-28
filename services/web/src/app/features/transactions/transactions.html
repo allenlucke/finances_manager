@@ -1,117 +1,131 @@
 <div class="page">
-  <h1 class="page-title">Transactions</h1>
+  <div class="page-head">
+    <h1 class="page-title">Transactions</h1>
+    <button
+      mat-stroked-button
+      type="button"
+      (click)="adding.set(!adding())"
+      [attr.aria-expanded]="adding()"
+    >
+      <mat-icon aria-hidden="true" fontSet="material-symbols-outlined">{{
+        adding() ? 'close' : 'add'
+      }}</mat-icon>
+      {{ adding() ? 'Close the form' : 'Add a transaction' }}
+    </button>
+  </div>
 
-  <mat-card class="entry">
-    <mat-card-header>
-      <mat-card-title><h2 class="card-title">Add a transaction</h2></mat-card-title>
-      @if (isTransfer()) {
-        <mat-card-subtitle>Recorded on both accounts</mat-card-subtitle>
-      }
-    </mat-card-header>
-    <mat-card-content>
-      @if (accounts.error() || categories.error()) {
-        <p class="state-error-inline" role="alert">
-          {{ accounts.error() ?? categories.error() }}
-        </p>
-      } @else if (accounts.isEmpty()) {
-        <p class="muted">
-          No accounts yet. <a routerLink="/accounts">Add one</a> to record anything.
-        </p>
-      }
-      <form
-        #entryForm="ngForm"
-        [formGroup]="form"
-        (ngSubmit)="submit(entryForm)"
-        class="entry-form"
-      >
-        <mat-form-field appearance="outline" class="col-account">
-          <mat-label>Account</mat-label>
-          <mat-select formControlName="accountId">
-            @for (account of accountList(); track account.id) {
-              <mat-option [value]="account.id">{{ account.name }}</mat-option>
-            }
-          </mat-select>
-          @if (accounts.loading()) {
-            <mat-hint>Loading accounts…</mat-hint>
-          }
-        </mat-form-field>
+  @if (accounts.error() || categories.error()) {
+    <p class="state-error-inline" role="alert">
+      {{ accounts.error() ?? categories.error() }}
+    </p>
+  } @else if (accounts.isEmpty()) {
+    <p class="muted">No accounts yet. <a routerLink="/accounts">Add one</a> to record anything.</p>
+  }
 
-        <mat-form-field appearance="outline" class="col-date">
-          <mat-label>Date</mat-label>
-          <input matInput [matDatepicker]="picker" formControlName="transactionDate" />
-          <mat-datepicker-toggle matIconSuffix [for]="picker"></mat-datepicker-toggle>
-          <mat-datepicker #picker></mat-datepicker>
-        </mat-form-field>
-
-        <mat-form-field appearance="outline" class="col-direction">
-          <mat-label>Direction</mat-label>
-          <mat-select formControlName="direction">
-            <mat-option value="debit">Money out</mat-option>
-            <mat-option value="credit">Money in</mat-option>
-          </mat-select>
-        </mat-form-field>
-
-        <mat-form-field appearance="outline" class="col-amount">
-          <mat-label>Amount</mat-label>
-          <input matInput formControlName="amount" inputmode="decimal" placeholder="0.00" />
-          <span matTextPrefix>$&nbsp;</span>
-        </mat-form-field>
-
-        <mat-form-field appearance="outline" class="col-description">
-          <mat-label>Description</mat-label>
-          <input matInput formControlName="description" placeholder="KROGER #4521" />
-        </mat-form-field>
-
-        @if (!isTransfer()) {
-          <mat-form-field appearance="outline" class="col-category">
-            <mat-label>Category</mat-label>
-            <mat-select formControlName="categoryId">
-              <mat-option [value]="null">Uncategorized</mat-option>
-              @if (expenseCategories().length) {
-                <mat-optgroup label="Expense">
-                  @for (category of expenseCategories(); track category.id) {
-                    <mat-option [value]="category.id">{{ category.name }}</mat-option>
-                  }
-                </mat-optgroup>
-              }
-              @if (incomeCategories().length) {
-                <mat-optgroup label="Income">
-                  @for (category of incomeCategories(); track category.id) {
-                    <mat-option [value]="category.id">{{ category.name }}</mat-option>
-                  }
-                </mat-optgroup>
-              }
-            </mat-select>
-          </mat-form-field>
-        } @else {
-          <mat-form-field appearance="outline" class="col-category">
-            <mat-label>{{ transferLabel() }}</mat-label>
-            <mat-select formControlName="transferAccountId">
-              @for (account of otherAccounts(); track account.id) {
+  @if (adding()) {
+    <mat-card class="entry">
+      <mat-card-header>
+        <mat-card-title><h2 class="card-title">Add a transaction</h2></mat-card-title>
+        @if (isTransfer()) {
+          <mat-card-subtitle>Recorded on both accounts</mat-card-subtitle>
+        }
+      </mat-card-header>
+      <mat-card-content>
+        <form
+          #entryForm="ngForm"
+          [formGroup]="form"
+          (ngSubmit)="submit(entryForm)"
+          class="entry-form"
+        >
+          <mat-form-field appearance="outline" class="col-account">
+            <mat-label>Account</mat-label>
+            <mat-select formControlName="accountId">
+              @for (account of accountList(); track account.id) {
                 <mat-option [value]="account.id">{{ account.name }}</mat-option>
               }
             </mat-select>
+            @if (accounts.loading()) {
+              <mat-hint>Loading accounts…</mat-hint>
+            }
           </mat-form-field>
-        }
 
-        <div class="col-transfer">
-          <mat-checkbox
-            formControlName="transfer"
-            matTooltip="A payment or move between your own accounts. Never counts as spending."
-          >
-            Transfer
-          </mat-checkbox>
-        </div>
+          <mat-form-field appearance="outline" class="col-date">
+            <mat-label>Date</mat-label>
+            <input matInput [matDatepicker]="picker" formControlName="transactionDate" />
+            <mat-datepicker-toggle matIconSuffix [for]="picker"></mat-datepicker-toggle>
+            <mat-datepicker #picker></mat-datepicker>
+          </mat-form-field>
 
-        <div class="col-submit">
-          <button mat-flat-button type="submit" [disabled]="form.invalid || saving()">
-            <mat-icon aria-hidden="true" fontSet="material-symbols-outlined">add</mat-icon>
-            Add
-          </button>
-        </div>
-      </form>
-    </mat-card-content>
-  </mat-card>
+          <mat-form-field appearance="outline" class="col-direction">
+            <mat-label>Direction</mat-label>
+            <mat-select formControlName="direction">
+              <mat-option value="debit">Money out</mat-option>
+              <mat-option value="credit">Money in</mat-option>
+            </mat-select>
+          </mat-form-field>
+
+          <mat-form-field appearance="outline" class="col-amount">
+            <mat-label>Amount</mat-label>
+            <input matInput formControlName="amount" inputmode="decimal" placeholder="0.00" />
+            <span matTextPrefix>$&nbsp;</span>
+          </mat-form-field>
+
+          <mat-form-field appearance="outline" class="col-description">
+            <mat-label>Description</mat-label>
+            <input matInput formControlName="description" placeholder="KROGER #4521" />
+          </mat-form-field>
+
+          @if (!isTransfer()) {
+            <mat-form-field appearance="outline" class="col-category">
+              <mat-label>Category</mat-label>
+              <mat-select formControlName="categoryId">
+                <mat-option [value]="null">Uncategorized</mat-option>
+                @if (expenseCategories().length) {
+                  <mat-optgroup label="Expense">
+                    @for (category of expenseCategories(); track category.id) {
+                      <mat-option [value]="category.id">{{ category.name }}</mat-option>
+                    }
+                  </mat-optgroup>
+                }
+                @if (incomeCategories().length) {
+                  <mat-optgroup label="Income">
+                    @for (category of incomeCategories(); track category.id) {
+                      <mat-option [value]="category.id">{{ category.name }}</mat-option>
+                    }
+                  </mat-optgroup>
+                }
+              </mat-select>
+            </mat-form-field>
+          } @else {
+            <mat-form-field appearance="outline" class="col-category">
+              <mat-label>{{ transferLabel() }}</mat-label>
+              <mat-select formControlName="transferAccountId">
+                @for (account of otherAccounts(); track account.id) {
+                  <mat-option [value]="account.id">{{ account.name }}</mat-option>
+                }
+              </mat-select>
+            </mat-form-field>
+          }
+
+          <div class="col-transfer">
+            <mat-checkbox
+              formControlName="transfer"
+              matTooltip="A payment or move between your own accounts. Never counts as spending."
+            >
+              Transfer
+            </mat-checkbox>
+          </div>
+
+          <div class="col-submit">
+            <button mat-flat-button type="submit" [disabled]="form.invalid || saving()">
+              <mat-icon aria-hidden="true" fontSet="material-symbols-outlined">add</mat-icon>
+              Add
+            </button>
+          </div>
+        </form>
+      </mat-card-content>
+    </mat-card>
+  }
 
   <mat-card>
     <mat-card-header>
@@ -192,13 +206,16 @@
             [label]="spendingLabel(spending.value())"
             [pickable]="true"
             (picked)="pickCategory($event.category)"
-          />
+            >{{
+              filter.getRawValue().category === null
+                ? 'Pick a category to list only its transactions.'
+                : ''
+            }}</app-spending-donut
+          >
           @if (filter.getRawValue().category !== null) {
             <button mat-button type="button" (click)="pickCategory(null)">
               Show every category
             </button>
-          } @else if (spending.value()?.categories?.length) {
-            <p class="muted">Pick a category to list only its transactions.</p>
           }
         </details>
       }
@@ -523,34 +540,22 @@
               >
                 <!-- Here, not beside the description: a button inside that cell becomes part of
                      the cell's name, and "KROGER" stops being findable as "KROGER". -->
-                <app-ask-about
-                  class="in-ledger"
-                  kind="transaction"
-                  [id]="row.id"
-                  [what]="askedAbout(row)"
-                />
-                <button
-                  mat-icon-button
-                  type="button"
-                  (click)="editNote(row)"
-                  [attr.aria-label]="
-                    (row.note ? 'Edit the note on ' : 'Add a note to ') + row.description
-                  "
-                  [matTooltip]="row.note ? 'Edit the note' : 'Add a note, or set aside for later'"
-                >
-                  <mat-icon aria-hidden="true" fontSet="material-symbols-outlined"
-                    >edit_note</mat-icon
-                  >
-                </button>
-                @if (canCorrect(row)) {
+                <!-- The ones a row may lack come first, so the rest stand in columns. -->
+                @if (!row.transfer && row.categoryId !== null) {
                   <button
                     mat-icon-button
                     type="button"
-                    (click)="editCorrection(row)"
-                    [attr.aria-label]="'Correct ' + row.description"
-                    matTooltip="Correct the date, amount or description"
+                    (click)="editSplit(row)"
+                    [attr.aria-label]="
+                      (row.splits?.length ? 'Change the split of ' : 'Split ') +
+                      row.description +
+                      (row.splits?.length ? '' : ' across categories')
+                    "
+                    matTooltip="Split across categories"
                   >
-                    <mat-icon aria-hidden="true" fontSet="material-symbols-outlined">edit</mat-icon>
+                    <mat-icon aria-hidden="true" fontSet="material-symbols-outlined"
+                      >call_split</mat-icon
+                    >
                   </button>
                 }
                 @if (!row.transfer) {
@@ -579,21 +584,34 @@
                     </button>
                   }
                 }
-                @if (!row.transfer && row.categoryId !== null) {
+                <app-ask-about
+                  class="in-ledger"
+                  kind="transaction"
+                  [id]="row.id"
+                  [what]="askedAbout(row)"
+                />
+                <button
+                  mat-icon-button
+                  type="button"
+                  (click)="editNote(row)"
+                  [attr.aria-label]="
+                    (row.note ? 'Edit the note on ' : 'Add a note to ') + row.description
+                  "
+                  [matTooltip]="row.note ? 'Edit the note' : 'Add a note, or set aside for later'"
+                >
+                  <mat-icon aria-hidden="true" fontSet="material-symbols-outlined"
+                    >edit_note</mat-icon
+                  >
+                </button>
+                @if (canCorrect(row)) {
                   <button
                     mat-icon-button
                     type="button"
-                    (click)="editSplit(row)"
-                    [attr.aria-label]="
-                      (row.splits?.length ? 'Change the split of ' : 'Split ') +
-                      row.description +
-                      (row.splits?.length ? '' : ' across categories')
-                    "
-                    matTooltip="Split across categories"
+                    (click)="editCorrection(row)"
+                    [attr.aria-label]="'Correct ' + row.description"
+                    matTooltip="Correct the date, amount or description"
                   >
-                    <mat-icon aria-hidden="true" fontSet="material-symbols-outlined"
-                      >call_split</mat-icon
-                    >
+                    <mat-icon aria-hidden="true" fontSet="material-symbols-outlined">edit</mat-icon>
                   </button>
                 }
                 <button

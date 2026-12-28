@@ -1,9 +1,7 @@
-.grid {
+.stack {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(420px, 100%), 1fr));
+  grid-template-columns: minmax(0, 1fr);
   gap: 16px;
-  align-items: start;
-  margin-bottom: 16px;
 }
 
 .items,
@@ -56,10 +54,16 @@
   }
 }
 
-// On a phone the sentence has the line to itself and its two buttons sit under it.
+// On a phone the sentence has the whole line, and how much it matters shares the next with the
+// buttons: beside the word, a sentence broke early and still left the buttons a line of their own.
 @media (max-width: 700px) {
+  .items li {
+    row-gap: 0;
+    padding: 10px 0 2px;
+  }
   .items .text {
-    flex-basis: calc(100% - 7em);
+    order: -1;
+    flex-basis: 100%;
   }
   .items li > a {
     margin-left: auto;
@@ -89,7 +93,7 @@
   flex-wrap: wrap;
   gap: 12px;
   align-items: center;
-  margin-bottom: 12px;
+  margin-top: 16px;
 
   .title {
     flex: 1 1 200px;

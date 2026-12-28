@@ -78,33 +78,6 @@
         >
       </mat-card-header>
       <mat-card-content>
-        <form
-          #watchF="ngForm"
-          [formGroup]="watchForm"
-          (ngSubmit)="watch(watchF)"
-          class="inline-form"
-        >
-          <mat-form-field appearance="outline" class="symbol">
-            <mat-label>Symbol</mat-label>
-            <input
-              matInput
-              formControlName="symbol"
-              placeholder="AAPL or BTC/USD"
-              autocapitalize="characters"
-            />
-            @if (watchForm.controls.symbol.hasError('pattern')) {
-              <mat-error>A ticker (AAPL) or a crypto pair (BTC/USD)</mat-error>
-            }
-          </mat-form-field>
-          <mat-form-field appearance="outline" class="note">
-            <mat-label>Note</mat-label>
-            <input matInput formControlName="note" placeholder="why it is here" />
-          </mat-form-field>
-          <button mat-stroked-button type="submit" [disabled]="watchForm.invalid || saving()">
-            Watch
-          </button>
-        </form>
-
         @if (watchlist.error()) {
           <p class="state-error-inline" role="alert">
             {{ watchlist.error() }}
@@ -188,6 +161,33 @@
             </table>
           </div>
         }
+
+        <form
+          #watchF="ngForm"
+          [formGroup]="watchForm"
+          (ngSubmit)="watch(watchF)"
+          class="inline-form"
+        >
+          <mat-form-field appearance="outline" class="symbol">
+            <mat-label>Symbol</mat-label>
+            <input
+              matInput
+              formControlName="symbol"
+              placeholder="AAPL or BTC/USD"
+              autocapitalize="characters"
+            />
+            @if (watchForm.controls.symbol.hasError('pattern')) {
+              <mat-error>A ticker (AAPL) or a crypto pair (BTC/USD)</mat-error>
+            }
+          </mat-form-field>
+          <mat-form-field appearance="outline" class="note">
+            <mat-label>Note</mat-label>
+            <input matInput formControlName="note" placeholder="why it is here" />
+          </mat-form-field>
+          <button mat-stroked-button type="submit" [disabled]="watchForm.invalid || saving()">
+            Watch
+          </button>
+        </form>
       </mat-card-content>
     </mat-card>
 
@@ -200,51 +200,10 @@
         </mat-card-subtitle>
       </mat-card-header>
       <mat-card-content>
-        <form
-          #alertF="ngForm"
-          [formGroup]="alertForm"
-          (ngSubmit)="addAlert(alertF)"
-          class="inline-form"
-        >
-          <mat-form-field appearance="outline" class="symbol">
-            <mat-label>Symbol</mat-label>
-            <input
-              matInput
-              formControlName="symbol"
-              placeholder="AAPL or BTC/USD"
-              autocapitalize="characters"
-            />
-            @if (alertForm.controls.symbol.hasError('pattern')) {
-              <mat-error>A ticker (AAPL) or a crypto pair (BTC/USD)</mat-error>
-            }
-          </mat-form-field>
-          <mat-form-field appearance="outline" class="rule">
-            <mat-label>When it</mat-label>
-            <mat-select formControlName="rule">
-              @for (rule of rules; track rule.value) {
-                <mat-option [value]="rule.value">{{ rule.label }}</mat-option>
-              }
-            </mat-select>
-          </mat-form-field>
-          <mat-form-field appearance="outline" class="threshold">
-            <mat-label>{{
-              alertForm.controls.rule.value === 'pct_move' ? 'Percent' : 'Price'
-            }}</mat-label>
-            <input matInput formControlName="threshold" inputmode="decimal" placeholder="0.00" />
-          </mat-form-field>
-          <mat-form-field appearance="outline" class="note">
-            <mat-label>Note</mat-label>
-            <input matInput formControlName="note" placeholder="take profit" />
-          </mat-form-field>
-          <button mat-stroked-button type="submit" [disabled]="alertForm.invalid || saving()">
-            Set alert
-          </button>
-        </form>
-
         @if (alerts.error()) {
           <p class="state-error-inline" role="alert">{{ alerts.error() }}</p>
         } @else if (alerts.isEmpty()) {
-          <p class="muted">No alerts yet. Set one above to be told when a price crosses a line.</p>
+          <p class="muted">No alerts yet. Set one below to be told when a price crosses a line.</p>
         } @else if (alerts.value()) {
           <div class="table-scroll">
             <table mat-table class="phone-list" [dataSource]="alerts.value()!">
@@ -330,6 +289,47 @@
             </table>
           </div>
         }
+
+        <form
+          #alertF="ngForm"
+          [formGroup]="alertForm"
+          (ngSubmit)="addAlert(alertF)"
+          class="inline-form"
+        >
+          <mat-form-field appearance="outline" class="symbol">
+            <mat-label>Symbol</mat-label>
+            <input
+              matInput
+              formControlName="symbol"
+              placeholder="AAPL or BTC/USD"
+              autocapitalize="characters"
+            />
+            @if (alertForm.controls.symbol.hasError('pattern')) {
+              <mat-error>A ticker (AAPL) or a crypto pair (BTC/USD)</mat-error>
+            }
+          </mat-form-field>
+          <mat-form-field appearance="outline" class="rule">
+            <mat-label>When it</mat-label>
+            <mat-select formControlName="rule">
+              @for (rule of rules; track rule.value) {
+                <mat-option [value]="rule.value">{{ rule.label }}</mat-option>
+              }
+            </mat-select>
+          </mat-form-field>
+          <mat-form-field appearance="outline" class="threshold">
+            <mat-label>{{
+              alertForm.controls.rule.value === 'pct_move' ? 'Percent' : 'Price'
+            }}</mat-label>
+            <input matInput formControlName="threshold" inputmode="decimal" placeholder="0.00" />
+          </mat-form-field>
+          <mat-form-field appearance="outline" class="note">
+            <mat-label>Note</mat-label>
+            <input matInput formControlName="note" placeholder="take profit" />
+          </mat-form-field>
+          <button mat-stroked-button type="submit" [disabled]="alertForm.invalid || saving()">
+            Set alert
+          </button>
+        </form>
       </mat-card-content>
     </mat-card>
   </div>

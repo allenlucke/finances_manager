@@ -22,6 +22,19 @@ html {
       density: 0,
     )
   );
+
+  // Material spaces out the letters of its own fields and tables, and the `font` shorthand every
+  // other sentence here is set with does not carry that. The same size of text came in two widths.
+  --mat-sys-body-large-tracking: 0;
+  --mat-sys-body-medium-tracking: 0;
+  --mat-sys-body-small-tracking: 0;
+
+  // In the dark, the theme's quieter text is within a shade of its ordinary text, so nothing on a
+  // screen was quiet. 7.6 to 1 on a card.
+  --mat-sys-on-surface-variant: light-dark(#44474e, #a9acb6);
+
+  // A dialog was the colour of the page behind it, so in the dark it had no edge.
+  --mat-dialog-container-color: var(--mat-sys-surface-container-high);
 }
 
 // Attention that is not an error. The theme's tertiary is green, and green on "overdue" or on
@@ -44,6 +57,13 @@ html {
 
 * {
   box-sizing: border-box;
+}
+
+// Roboto is bundled at 400 and 500. The browser makes any heavier weight up, by smearing the 500.
+b,
+strong,
+th {
+  font-weight: 500;
 }
 
 html,
@@ -165,6 +185,33 @@ body {
   margin-bottom: 16px;
 }
 
+// A table starts and ends where the words above it do: indented by its own cell padding, it stood
+// inside every heading, form and list in the same card.
+.mat-mdc-table .mat-mdc-header-cell,
+.mat-mdc-table .mat-mdc-cell,
+.mat-mdc-table .mat-mdc-footer-cell {
+  padding-inline: var(--app-cell-gap, 12px);
+
+  &:first-child {
+    padding-left: 0;
+  }
+
+  &:last-child {
+    padding-right: 0;
+  }
+}
+
+// Two lines in a row touched the rules above and below it. Material also clips a cell, and with
+// nothing to the left of the first word that cut the focus ring off it. Only the first: a button's
+// touch area past the last one would make the table scroll.
+.mat-mdc-table .mat-mdc-cell {
+  padding-block: 4px;
+
+  &:first-child {
+    overflow: visible;
+  }
+}
+
 // Dense tables: Material's 52px rows made a month of transactions several screens long.
 .mat-mdc-table {
   width: 100%;
@@ -228,7 +275,7 @@ body {
 // the app had no heading elements at all and screen-reader heading navigation was impossible.
 .page-title {
   font:
-    500 1.35rem / 1.2 Roboto,
+    500 1.625rem / 1.25 Roboto,
     sans-serif;
   margin: 0 0 1rem;
 }
@@ -245,6 +292,28 @@ body {
   .page-title {
     margin: 0;
   }
+}
+
+// A card's title was larger than the title of the page it was on.
+.mat-mdc-card .mat-mdc-card-title {
+  font:
+    500 1.125rem / 1.5rem Roboto,
+    sans-serif;
+}
+
+// The one sentence a screen is opened for, where it has one.
+p.lead {
+  margin: 0 0 8px;
+  font:
+    400 1.25rem / 1.75rem Roboto,
+    sans-serif;
+  text-wrap: pretty;
+}
+
+// Something folded away: a full finger's height, on every screen the same.
+summary {
+  padding: 12px 0;
+  cursor: pointer;
 }
 
 // A heading inside a card title inherits the card's typography rather than imposing its own.
@@ -336,6 +405,33 @@ body {
     padding: 16px 8px 48px;
   }
 
+  // At its desk size the sentence filled the first screen of a phone.
+  p.lead {
+    font-size: 1.0625rem;
+    line-height: 1.5rem;
+  }
+
+  // Some of these are in small type, a line shorter.
+  summary {
+    padding: 14px 0;
+  }
+
+  // A name in a row or a link in a sentence is one line tall. A finger gets the space around it;
+  // nothing moves.
+  .page a:not(.mat-mdc-button-base) {
+    position: relative;
+
+    &::after {
+      content: '';
+      position: absolute;
+      inset: -14px 0;
+    }
+  }
+
+  .mat-button-toggle-group {
+    --mat-button-toggle-height: 44px;
+  }
+
   // Pickers that wrapped under the title: a field's label rides on its top edge and touched it.
   .page-head {
     row-gap: 1rem;
@@ -356,6 +452,14 @@ body {
   .mat-mdc-table .mat-mdc-footer-cell {
     padding: 4px 6px;
     font-size: 0.8125rem;
+
+    &:first-child {
+      padding-left: 0;
+    }
+
+    &:last-child {
+      padding-right: 0;
+    }
   }
 }
 

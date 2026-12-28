@@ -1,4 +1,4 @@
-<div class="grid">
+<div class="stack">
   <mat-card class="look">
     <mat-card-header>
       <mat-card-title><h2 class="card-title">Needs a look</h2></mat-card-title>
@@ -73,44 +73,11 @@
       </mat-card-subtitle>
     </mat-card-header>
     <mat-card-content>
-      <form
-        #reminderForm="ngForm"
-        [formGroup]="form"
-        (ngSubmit)="add(reminderForm)"
-        class="inline-form"
-      >
-        <mat-form-field appearance="outline" class="title">
-          <mat-label>What</mat-label>
-          <input matInput formControlName="title" placeholder="Estimated taxes" />
-        </mat-form-field>
-        <mat-form-field appearance="outline" class="date">
-          <mat-label>Due</mat-label>
-          <input matInput type="date" formControlName="dueOn" />
-        </mat-form-field>
-        <mat-form-field appearance="outline" class="cadence">
-          <mat-label>Repeats</mat-label>
-          <mat-select formControlName="cadence">
-            @for (c of cadences; track c.value) {
-              <mat-option [value]="c.value">{{ c.label }}</mat-option>
-            }
-          </mat-select>
-        </mat-form-field>
-        <mat-form-field appearance="outline" class="lead">
-          <mat-label>Warn days before</mat-label>
-          <input matInput formControlName="leadDays" inputmode="numeric" />
-        </mat-form-field>
-        <mat-form-field appearance="outline" class="amount">
-          <mat-label>Amount</mat-label>
-          <input matInput formControlName="amount" inputmode="decimal" placeholder="optional" />
-        </mat-form-field>
-        <button mat-stroked-button type="submit" [disabled]="form.invalid || busy()">Add</button>
-      </form>
-
       @if (reminders.error()) {
         <p class="state-error-inline" role="alert">{{ reminders.error() }}</p>
       } @else if (reminders.isEmpty()) {
         <p class="muted">
-          No reminders yet. Add a bill or a renewal above to be told before it is due.
+          No reminders yet. Add a bill or a renewal below to be told before it is due.
         </p>
       } @else if (reminders.value()) {
         <ul class="list">
@@ -168,6 +135,39 @@
           }
         </ul>
       }
+
+      <form
+        #reminderForm="ngForm"
+        [formGroup]="form"
+        (ngSubmit)="add(reminderForm)"
+        class="inline-form"
+      >
+        <mat-form-field appearance="outline" class="title">
+          <mat-label>What</mat-label>
+          <input matInput formControlName="title" placeholder="Estimated taxes" />
+        </mat-form-field>
+        <mat-form-field appearance="outline" class="date">
+          <mat-label>Due</mat-label>
+          <input matInput type="date" formControlName="dueOn" />
+        </mat-form-field>
+        <mat-form-field appearance="outline" class="cadence">
+          <mat-label>Repeats</mat-label>
+          <mat-select formControlName="cadence">
+            @for (c of cadences; track c.value) {
+              <mat-option [value]="c.value">{{ c.label }}</mat-option>
+            }
+          </mat-select>
+        </mat-form-field>
+        <mat-form-field appearance="outline" class="lead">
+          <mat-label>Warn days before</mat-label>
+          <input matInput formControlName="leadDays" inputmode="numeric" />
+        </mat-form-field>
+        <mat-form-field appearance="outline" class="amount">
+          <mat-label>Amount</mat-label>
+          <input matInput formControlName="amount" inputmode="decimal" placeholder="optional" />
+        </mat-form-field>
+        <button mat-stroked-button type="submit" [disabled]="form.invalid || busy()">Add</button>
+      </form>
     </mat-card-content>
   </mat-card>
 </div>

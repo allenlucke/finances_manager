@@ -1,4 +1,12 @@
-import { axisLabels, dateTicks, daysBetween, monthTicks, roughMoney, scale } from './chart-scale';
+import {
+  apart,
+  axisLabels,
+  dateTicks,
+  daysBetween,
+  monthTicks,
+  roughMoney,
+  scale,
+} from './chart-scale';
 
 describe('chart scales', () => {
   it('ends an axis at round figures, and stands bars on zero', () => {
@@ -60,5 +68,21 @@ describe('chart scales', () => {
     // Across both clock changes.
     expect(daysBetween('2026-03-01', '2026-12-01')).toBe(275);
     expect(monthTicks(['2026-11-01', '2026-12-01'])).toEqual(['Nov', 'Dec']);
+  });
+
+  it('puts the year where January would be, so two Decembers are not one name', () => {
+    expect(monthTicks(['2025-12-01', '2026-01-01', '2026-02-01'])).toEqual(['Dec', '2026', 'Feb']);
+    expect(monthTicks(['2026-01-01', '2026-02-01'])).toEqual(['Jan', 'Feb']);
+  });
+
+  it('leaves out a name that would run into the one beside it, and keeps the one with the year', () => {
+    const at = (label: string, from: number, to: number) => ({ label, from, to });
+    const names = (ticks: ReturnType<typeof at>[]) => apart(ticks).map((t) => t.label);
+    expect(names([at('Jul 2025', 0, 44), at('Aug', 40, 58), at('Sep', 90, 108)])).toEqual([
+      'Jul 2025',
+      'Sep',
+    ]);
+    expect(names([at('Dec', 0, 18), at('Jan 2026', 20, 64)])).toEqual(['Jan 2026']);
+    expect(names([at('Oct', 0, 18), at('Nov', 40, 58)])).toEqual(['Oct', 'Nov']);
   });
 });
