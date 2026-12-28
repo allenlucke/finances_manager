@@ -231,7 +231,10 @@ export class ApiClient {
     return this.http.get<Target[]>(`${this.base}/targets`);
   }
 
-  /** Setting a target closes the previous one; the server handles that. */
+  /**
+   * Setting a target closes the previous one, or replaces one that starts on the same day and has not
+   * begun; the server handles both.
+   */
   setTarget(body: {
     categoryId: number;
     ledgerEntityId: number;
@@ -262,9 +265,20 @@ export class ApiClient {
     return this.http.delete<void>(`${this.base}/targets/this-month`, { params });
   }
 
+  /** Takes away a target that has not begun. The server refuses one that has. */
+  removeTarget(id: number): Observable<void> {
+    return this.http.delete<void>(`${this.base}/targets/${id}`);
+  }
+
   /** Several targets, all of them or none. */
   setTargets(
-    targets: { categoryId: number; ledgerEntityId: number; amount: string; cadence?: string }[],
+    targets: {
+      categoryId: number;
+      ledgerEntityId: number;
+      amount: string;
+      cadence?: string;
+      effectiveFrom?: string;
+    }[],
   ): Observable<Target[]> {
     return this.http.post<Target[]>(`${this.base}/targets/all`, { targets });
   }

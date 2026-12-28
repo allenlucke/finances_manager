@@ -12,7 +12,13 @@
         [value]="draft()"
         [readOnly]="saving()"
         [attr.aria-label]="
-          (per() === 'yearly' ? 'Yearly ' : 'Monthly ') + noun() + ' for ' + name() + ', in dollars'
+          (per() | titlecase) +
+          ' ' +
+          noun() +
+          ' for ' +
+          name() +
+          (changing() ? ' from ' + shortDate(changing()!.from) : '') +
+          ', in dollars'
         "
         [attr.aria-invalid]="problem() !== null"
         (input)="type(box.value)"
@@ -24,8 +30,11 @@
         [attr.aria-label]="'Per month or per year, for ' + name()"
         (change)="choose(choice.value)"
       >
-        <option value="monthly" [selected]="per() === 'monthly'">a month</option>
-        <option value="yearly" [selected]="per() === 'yearly'">a year</option>
+        @for (cadence of choices(); track cadence) {
+          <option [value]="cadence" [selected]="per() === cadence">
+            {{ cadenceLabel(cadence) }}
+          </option>
+        }
       </select>
       <div class="buttons">
         <button mat-stroked-button type="button" [disabled]="saving()" (click)="save()">
@@ -39,20 +48,25 @@
     }
     @if (unread()) {
       <p class="hint warn">
-        That amount was for {{ cadenceLabel(cadence()) }}. Check it before you save.
+        That amount was for {{ cadenceLabel(standingCadence()) }}. Check it before you save.
       </p>
     }
     @if (per() === 'yearly' && !income()) {
       <p class="muted hint">{{ yearlyMeans }}</p>
     }
-    @if (amount() !== null) {
+    @if (amount() !== null && !changing()) {
       <p class="muted hint">Empty it and save to have no {{ noun() }}.</p>
     }
     @if (laterNote()) {
       <p class="muted hint">{{ laterNote() }}</p>
     }
-    @if (note()) {
+    @if (note() && (amount() === null || !changing())) {
       <p class="muted hint">{{ note() }}</p>
+    }
+    @if (changing() && amount() === null && !laterOnly()) {
+      <button mat-button type="button" class="now" [disabled]="saving()" (click)="open(null)">
+        Set one for this month instead
+      </button>
     }
   </div>
 } @else {
@@ -63,13 +77,15 @@
     [class.none]="amount() === null && upcoming() === null"
     [attr.aria-label]="label()"
     [matTooltip]="note() ?? ''"
-    (click)="open()"
+    (click)="open(amount() === null ? upcoming() : null)"
   >
     @if (amount() === null) {
       @if (upcoming(); as later) {
         <span>
           {{ money(later.amount) }} <span class="muted">{{ cadenceLabel(later.cadence) }}</span>
-          <span class="muted from">from {{ shortDate(later.from) }}</span>
+          @if (!laterOnly()) {
+            <span class="muted from">from {{ shortDate(later.from) }}</span>
+          }
         </span>
       } @else {
         Set
@@ -79,4 +95,17 @@
     }
     <mat-icon aria-hidden="true" fontSet="material-symbols-outlined">edit</mat-icon>
   </button>
+  @if (amount() !== null && upcoming(); as later) {
+    <button
+      #laterFigure
+      type="button"
+      class="figure then"
+      [attr.aria-label]="laterLabel(later)"
+      (click)="open(later)"
+    >
+      Then {{ money(later.amount) }} {{ cadenceLabel(later.cadence) }} from
+      {{ shortDate(later.from) }}
+      <mat-icon aria-hidden="true" fontSet="material-symbols-outlined">edit</mat-icon>
+    </button>
+  }
 }

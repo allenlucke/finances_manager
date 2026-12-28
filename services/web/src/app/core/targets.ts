@@ -6,6 +6,7 @@ export type ChosenCadence = 'monthly' | 'yearly';
 
 /** A target that has not begun, by the cadence it was entered in. */
 export interface UpcomingTarget {
+  id: number;
   amount: number;
   cadence: string;
   from: string;
@@ -74,5 +75,11 @@ export function upcomingTarget(
     .filter((t) => t.categoryId === categoryId && t.ledgerEntityId === ledgerEntityId)
     .filter((t) => t.effectiveFrom.slice(0, 7) > day.slice(0, 7))
     .sort((a, b) => a.effectiveFrom.localeCompare(b.effectiveFrom))[0];
-  return next ? { amount: next.amount, cadence: next.cadence, from: next.effectiveFrom } : null;
+  return next ? asUpcoming(next) : null;
+}
+
+/** A target known not to have begun, as its cell takes it. */
+export function asUpcoming(target: Target): UpcomingTarget {
+  const { id, amount, cadence, effectiveFrom } = target;
+  return { id, amount, cadence, from: effectiveFrom };
 }

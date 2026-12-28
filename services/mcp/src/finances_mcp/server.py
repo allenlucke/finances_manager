@@ -1431,7 +1431,12 @@ def set_target(
     effective_from: str | None = None,
     note: str | None = None,
 ) -> Any:
-    """Set a budget target for a category.
+    """Set a budget target for a category, from a day forward.
+
+    It replaces a target for the same category, books and start day that has not begun: the new
+    amount and cadence take over, so pass the cadence again if it is not monthly. One that has begun
+    is closed on the new start day and kept as history. A start day on or before one already set is
+    refused.
 
     Args:
         category_id: the category to budget.
@@ -1441,8 +1446,8 @@ def set_target(
         cadence: ``weekly``, ``monthly``, ``quarterly`` or ``yearly``. Defaults to monthly. A yearly
             one is held against the calendar year, which suits things bought now and then; the
             others are held against each month.
-        effective_from: ISO date this target starts applying.
-        note: free text.
+        effective_from: ISO date this target starts applying. Defaults to today.
+        note: free text. Left out, a replaced target keeps the note it had.
     """
     return _guard(
         lambda: client().post(
@@ -1460,6 +1465,28 @@ def set_target(
 
 
 @mcp.tool(annotations=READS)
+def list_targets() -> Any:
+    """Every budget target, the latest start first, ended ones included. Each has its ``id``,
+    ``categoryId``, ``ledgerEntityId``, ``amount``, ``cadence``, ``effectiveFrom`` and
+    ``effectiveTo``, the first day it no longer applies, or null while it has no end. One whose
+    ``effectiveFrom`` is after today has not begun."""
+    return _guard(lambda: client().get("/api/v1/targets"))
+
+
+@mcp.tool(annotations=REMOVES)
+def remove_target(target_id: int) -> Any:
+    """Remove a budget target that has not begun, by its ``id`` in ``list_targets``. One that has
+    begun is history and is refused.
+
+    A target that was cut short to make room for it runs on again. There is no undo: say the amount
+    and start day to the person, and remove it only when they ask."""
+    result = _guard(lambda: client().delete(f"/api/v1/targets/{target_id}"))
+    if isinstance(result, dict) and "error" in result:
+        return result
+    return {"removed_target": target_id}
+
+
+@mcp.tool(annotations=READS)
 def propose_budget(months: int = 3, ledger_entity_id: int | None = None) -> Any:
     """A first budget worked out from what was actually spent. Reads only: nothing is saved.
 
@@ -1472,10 +1499,11 @@ def propose_budget(months: int = 3, ledger_entity_id: int | None = None) -> Any:
     was spent, or refunds came to as much. ``proposedYearly`` is the same money for a year. Where
     ``proposedCadence`` is yearly, ``cadenceReason`` says why ("spent in 3 of 12 months"): suggest
     the yearly amount with cadence yearly, so one big month is not over budget. ``currentTarget`` is
-    a target already in effect. A window month with ``onRecord`` false is unknown, not zero, and is
-    in no average (``countedMonths`` says how many are). ``uncategorizedOut`` is money out in those
-    months that is in none of the amounts: say so. Show the person the amounts with the months they
-    came from, and call ``set_target`` for each only after they agree to it.
+    a target already set, and ``currentFrom`` the day it starts, which may be to come. A window
+    month with ``onRecord`` false is unknown, not zero, and is in no average (``countedMonths`` says
+    how many are). ``uncategorizedOut`` is money out in those months that is in none of the amounts:
+    say so. Show the person the amounts with the months they came from, and call ``set_target`` for
+    each only after they agree to it.
     """
     params: dict[str, Any] = {"months": months}
     if ledger_entity_id is not None:

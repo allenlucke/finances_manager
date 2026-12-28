@@ -62,7 +62,7 @@ the old workflow was a chore that bought nothing, so it goes.
 | Legacy | Rebuilt | Why |
 |---|---|---|
 | `period` (user-defined named date range) | **gone** | Planning windows are query parameters, not rows. Ask for August, get August. Creating "March 2021" by hand before you could budget in it was pure ceremony. |
-| `budget`, `budget_expenseCategory`, `budget_incomeCategory` | `target` | An effective-dated amount per category. Set it once; it applies until changed. No per-period rows, no "closing" a budget. A yearly one is held against the calendar year so far; any other is held against the month. A year of them against a year's income is `BudgetPlanService`. |
+| `budget`, `budget_expenseCategory`, `budget_incomeCategory` | `target` | An effective-dated amount per category. Set it once; it applies until changed. No per-period rows, no "closing" a budget. One that has not begun is replaced or removed; one that has is kept. A yearly one is held against the calendar year so far; any other is held against the month. A year of them against a year's income is `BudgetPlanService`. |
 | `expenseCategory` + `incomeCategory` | one `category` with `kind` | Same table twice with a different word in the name. |
 | `expenseItem` + `incomeItem` | one `transaction` with `direction` | Same shape with an opposite sign. Every legacy report had to union them. |
 | `incomeItem.amountExpected` | `target` on an income category | Expected-vs-actual is the same idea as budgeted-vs-spent. One mechanism. |

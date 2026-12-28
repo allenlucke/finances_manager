@@ -320,6 +320,8 @@ export interface ProposedTarget {
   cadenceReason: string | null;
   currentTarget: number | null;
   currentCadence: string | null;
+  /** The day the current target starts, which may still be to come. */
+  currentFrom: string | null;
 }
 
 /** Targets of one cadence: `amount` as entered, `perYear` the same money for a year. */

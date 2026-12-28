@@ -9,6 +9,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import llc.feelingfroggy.finances.domain.Dates;
 import llc.feelingfroggy.finances.support.ApiClient;
 import llc.feelingfroggy.finances.support.PostgresIntegrationTest;
 import org.junit.jupiter.api.BeforeEach;
@@ -477,6 +478,154 @@ class SpendingByCategoryTest extends PostgresIntegrationTest {
         assertThat(set.json().get("effectiveTo").asText()).isEqualTo(next.toString());
         assertThat(targetsOf(fuel)).containsExactly("80 monthly " + last + " " + thisMonth,
             "95 monthly " + thisMonth + " " + next, "120 monthly " + next + " on");
+    }
+
+    private long idOf(long category, LocalDate from) {
+        return jdbc.queryForObject("SELECT id FROM target WHERE category_id = ? AND effective_from = ?",
+            Long.class, category, from);
+    }
+
+    @Test
+    @DisplayName("one that has not begun is replaced on its own day, and its note stays unless a new one is given")
+    void replacingOneNotBegun() {
+        long insurance = category("Insurance", "expense");
+        LocalDate next = thisMonth.plusMonths(1);
+        LocalDate later = next.plusMonths(3);
+        target(insurance, "80.00", "monthly", last);
+        assertThat(api.postJson("/api/v1/targets", Map.of("categoryId", insurance, "ledgerEntityId", personal,
+            "amount", "100.00", "effectiveFrom", next.toString(), "note", "Renews in spring")).status()).isEqualTo(201);
+        target(insurance, "150.00", "monthly", later);
+        long id = idOf(insurance, next);
+
+        // 100 a month becomes 1,400 a year. The ones on each side of it do not move.
+        var set = api.postJson("/api/v1/targets", Map.of("categoryId", insurance, "ledgerEntityId", personal,
+            "amount", "1400.00", "cadence", "yearly", "effectiveFrom", next.toString()));
+        assertThat(set.status()).as(set.body()).isEqualTo(201);
+        assertThat(set.json().get("id").asLong()).isEqualTo(id);
+        assertThat(set.json().get("note").asText()).isEqualTo("Renews in spring");
+        assertThat(targetsOf(insurance)).containsExactly("80 monthly " + last + " " + next,
+            "1400 yearly " + next + " " + later, "150 monthly " + later + " on");
+        // The plan from that day: 1,400 and not 1,200.
+        var plan = api.get("/api/v1/targets/plan?on=" + next).json();
+        assertThat(money(plan.get("spending"), "perYear")).isEqualByComparingTo("1400.00");
+
+        // Not saying is monthly, as for any other. A new note takes the old one's place.
+        set = api.postJson("/api/v1/targets", Map.of("categoryId", insurance, "ledgerEntityId", personal,
+            "amount", "110.00", "effectiveFrom", next.toString(), "note", "New policy"));
+        assertThat(set.json().get("cadence").asText()).isEqualTo("monthly");
+        assertThat(set.json().get("note").asText()).isEqualTo("New policy");
+
+        // Another set of books on the same day is its own, and is added.
+        assertThat(api.postJson("/api/v1/targets", Map.of("categoryId", insurance, "ledgerEntityId", business,
+            "amount", "5.00", "effectiveFrom", next.toString())).status()).isEqualTo(201);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM target", Integer.class)).isEqualTo(4);
+    }
+
+    @Test
+    @DisplayName("one that has begun is still refused, today's included, and one in the way is named by its day")
+    void begunIsStillRefused() {
+        long groceries = category("Groceries", "expense");
+        LocalDate today = LocalDate.now(ZoneId.of("America/Chicago"));
+        LocalDate next = thisMonth.plusMonths(1);
+        target(groceries, "400.00", "monthly", today);
+        var again = Map.of("categoryId", groceries, "ledgerEntityId", personal, "amount", "500.00",
+            "effectiveFrom", today.toString());
+        var refused = api.postJson("/api/v1/targets", again);
+        assertThat(refused.status()).isEqualTo(409);
+        assertThat(refused.json().get("detail").asText()).isEqualTo("A target for Groceries already starts on or after "
+            + Dates.date(today) + ". Pick a later start date to replace it.");
+
+        refused = api.delete("/api/v1/targets/" + idOf(groceries, today));
+        assertThat(refused.status()).isEqualTo(409);
+        assertThat(refused.json().get("detail").asText()).isEqualTo("The target for Groceries began on "
+            + Dates.date(today) + ". Only a target that has not begun can be removed.");
+        assertThat(targetsOf(groceries)).containsExactly("400 monthly " + today + " on");
+
+        target(groceries, "450.00", "monthly", next);
+        refused = api.postJson("/api/v1/targets", again);
+        assertThat(refused.status()).isEqualTo(409);
+        assertThat(refused.json().get("detail").asText()).isEqualTo("A target for Groceries already starts on "
+            + Dates.date(next) + ". Start this one on that day to replace it, or remove that one first.");
+        assertThat(targetsOf(groceries)).containsExactly(
+            "400 monthly " + today + " " + next, "450 monthly " + next + " on");
+    }
+
+    @Test
+    @DisplayName("removing one that has not begun gives the one before it back the time it was cut short by")
+    void removingOneNotBegun() {
+        long fuel = category("Fuel", "expense");
+        LocalDate next = thisMonth.plusMonths(1);
+        LocalDate later = next.plusMonths(2);
+        target(fuel, "80.00", "monthly", last);
+        target(fuel, "120.00", "monthly", next);
+        target(fuel, "150.00", "monthly", later);
+
+        // The middle one: the first now runs to where the middle one would have ended.
+        long middle = idOf(fuel, next);
+        assertThat(api.delete("/api/v1/targets/" + middle).status()).isEqualTo(204);
+        assertThat(targetsOf(fuel)).containsExactly("80 monthly " + last + " " + later, "150 monthly " + later + " on");
+        // The last one: the first is whole again, with no end.
+        assertThat(api.delete("/api/v1/targets/" + idOf(fuel, later)).status()).isEqualTo(204);
+        assertThat(targetsOf(fuel)).containsExactly("80 monthly " + last + " on");
+        assertThat(reported(fuel, thisMonth)).isEqualByComparingTo("80.00");
+
+        var gone = api.delete("/api/v1/targets/" + middle);
+        assertThat(gone.status()).isEqualTo(404);
+        assertThat(gone.json().get("detail").asText())
+            .isEqualTo("There is no such target. It may have been removed already.");
+    }
+
+    @Test
+    @DisplayName("a target somebody ended stays ended when the later one is removed, and an only one leaves nothing")
+    void removingDoesNotUndoAnEnd() {
+        long travel = category("Travel", "expense");
+        LocalDate next = thisMonth.plusMonths(1);
+        target(travel, "200.00", "monthly", last);
+        target(travel, "300.00", "monthly", next);
+        assertThat(api.delete("/api/v1/targets/this-month?categoryId=" + travel + "&ledgerEntityId=" + personal)
+            .status()).isEqualTo(204);
+        assertThat(api.delete("/api/v1/targets/" + idOf(travel, next)).status()).isEqualTo(204);
+        assertThat(targetsOf(travel)).containsExactly("200 monthly " + last + " " + thisMonth);
+
+        long gifts = category("Gifts", "expense");
+        target(gifts, "600.00", "yearly", next);
+        assertThat(api.delete("/api/v1/targets/" + idOf(gifts, next)).status()).isEqualTo(204);
+        assertThat(targetsOf(gifts)).isEmpty();
+    }
+
+    @Test
+    @DisplayName("a whole budget saved again for a day to come replaces it, all or none")
+    void aBudgetNotBegunIsSavedAgain() {
+        long groceries = category("Groceries", "expense");
+        long fuel = category("Fuel", "expense");
+        LocalDate next = thisMonth.plusMonths(1);
+        LocalDate later = next.plusMonths(1);
+        target(groceries, "400.00", "monthly", next);
+        target(fuel, "90.00", "monthly", next);
+        var proposed = api.get("/api/v1/targets/proposal").json().get("categories");
+        assertThat(named(proposed, "Fuel").get("currentFrom").asText()).isEqualTo(next.toString());
+
+        var g = Map.of("categoryId", groceries, "ledgerEntityId", personal, "amount", "450.00",
+            "effectiveFrom", next.toString());
+        var f = Map.of("categoryId", fuel, "ledgerEntityId", personal, "amount", "1000.00", "cadence", "yearly",
+            "effectiveFrom", next.toString());
+        assertThat(api.postJson("/api/v1/targets/all", Map.of("targets", List.of(g, f))).status()).isEqualTo(201);
+        assertThat(targetsOf(groceries)).containsExactly("450 monthly " + next + " on");
+        assertThat(targetsOf(fuel)).containsExactly("1000 yearly " + next + " on");
+
+        // Fuel now starts a month later than what is asked for, so groceries is not touched either.
+        assertThat(api.delete("/api/v1/targets/" + idOf(fuel, next)).status()).isEqualTo(204);
+        target(fuel, "95.00", "monthly", later);
+        var changed = new HashMap<String, Object>(g);
+        changed.put("amount", "999.00");
+        assertThat(api.postJson("/api/v1/targets/all", Map.of("targets", List.of(changed, f))).status()).isEqualTo(409);
+        assertThat(targetsOf(groceries)).containsExactly("450 monthly " + next + " on");
+
+        var twice = api.postJson("/api/v1/targets/all", Map.of("targets", List.of(g, changed)));
+        assertThat(twice.status()).isEqualTo(409);
+        assertThat(twice.json().get("detail").asText())
+            .isEqualTo("One category is in this budget twice, starting on " + Dates.date(next) + ".");
+        assertThat(targetsOf(groceries)).containsExactly("450 monthly " + next + " on");
     }
 
     @Test

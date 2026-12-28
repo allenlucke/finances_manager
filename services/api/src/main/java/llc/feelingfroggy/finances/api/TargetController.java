@@ -6,6 +6,7 @@ import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.PositiveOrZero;
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.util.HashSet;
 import java.util.List;
 import llc.feelingfroggy.finances.domain.Cadence;
 import llc.feelingfroggy.finances.domain.Dates;
@@ -20,6 +21,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -33,8 +35,9 @@ import org.springframework.web.server.ResponseStatusException;
  * Budgets and income forecasts, as effective-dated rows.
  *
  * <p>Changing an amount closes the current row and opens a new one, which keeps the history of what
- * the budget used to be — free, and needed by any honest comparison across months. The one row that
- * is replaced is one that started this month, by {@link TargetService}.
+ * the budget used to be — free, and needed by any honest comparison across months. The rows that are
+ * replaced are one that has not begun, and one that started this month when a figure is typed on its
+ * row. {@link TargetService} has the rules.
  */
 @RestController
 @RequestMapping("/api/v1/targets")
@@ -72,9 +75,8 @@ public class TargetController {
     /**
      * Sets the target for a category and entity from a date forward.
      *
-     * <p>Closes whatever is currently open at the same date first. Without that the database's
-     * exclusion constraint would reject the insert — correctly, since two overlapping targets have
-     * no defined answer — so doing it here turns a 409 into the operation the caller meant.
+     * <p>What is open then is closed on that date and kept. A target that starts on that same date and
+     * has not begun is replaced. See {@link TargetService#setFrom}.
      */
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
@@ -89,24 +91,15 @@ public class TargetController {
         // The configured zone, not the container's UTC — see ClockConfig.
         LocalDate from = request.effectiveFrom() == null ? LocalDate.now(clock) : request.effectiveFrom();
 
-        targets.findOpen(userId, category.getId(), entity.getId()).ifPresent(open -> {
-            if (!open.getEffectiveFrom().isBefore(from)) {
-                throw new ResponseStatusException(HttpStatus.CONFLICT,
-                    "A target for " + category.getName() + " already starts on or after " + Dates.date(from)
-                        + ". Pick a later start date to replace it.");
-            }
-            open.closeOn(from);
-            targets.save(open);
-        });
-        // Flush the close before the insert, or the exclusion constraint sees both as open.
-        targets.flush();
+        return TargetView.of(service.setFrom(from, userId, category, entity, request.amount(),
+            request.cadence() == null ? Cadence.MONTHLY : request.cadence(), request.note()));
+    }
 
-        var target = new Target(userId, category, entity, request.amount(), from);
-        if (request.cadence() != null) {
-            target.setCadence(request.cadence());
-        }
-        target.setNote(request.note());
-        return TargetView.of(targets.save(target));
+    /** Takes away a target that has not begun. One that has is history, and is refused in words. */
+    @DeleteMapping("/{id}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void remove(@PathVariable Long id) {
+        service.removeNotBegun(currentUser.id(), id);
     }
 
     /**
@@ -152,12 +145,21 @@ public class TargetController {
 
     /**
      * Several targets at once, each by the rules of {@link #set}. All of them or none: a budget
-     * half saved is one nobody can tell from a finished one.
+     * half saved is one nobody can tell from a finished one. The same one twice is refused, since the
+     * second would quietly replace the first.
      */
     @PostMapping("/all")
     @ResponseStatus(HttpStatus.CREATED)
     @Transactional
     public List<TargetView> setAll(@Valid @RequestBody SetTargets request) {
+        var seen = new HashSet<List<Object>>();
+        for (SetTarget target : request.targets()) {
+            LocalDate from = target.effectiveFrom() == null ? LocalDate.now(clock) : target.effectiveFrom();
+            if (!seen.add(List.of(target.categoryId(), target.ledgerEntityId(), from))) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "One category is in this budget twice, starting on " + Dates.date(from) + ".");
+            }
+        }
         return request.targets().stream().map(this::set).toList();
     }
 

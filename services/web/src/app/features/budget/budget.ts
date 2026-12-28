@@ -42,6 +42,7 @@ import {
   Target,
 } from '../../core/models';
 import {
+  asUpcoming,
   CADENCES,
   cadenceLabel,
   shownTarget,
@@ -52,7 +53,7 @@ import {
 } from '../../core/targets';
 import { CategoryBar, CategoryBarsComponent } from '../../shared/category-bars';
 import { BudgetPlanComponent } from './budget-plan';
-import { StartBudgetComponent } from './start-budget';
+import { StartBudgetComponent, StartedBudget } from './start-budget';
 import { SavedTarget, TargetCellComponent } from './target-cell';
 import { AskAboutComponent } from '../../shared/ask-about';
 
@@ -119,6 +120,7 @@ export class BudgetComponent {
   protected readonly yearlyMeans = YEARLY_MEANS;
   protected readonly yearStanding = yearStanding;
   protected readonly shownTarget = shownTarget;
+  protected readonly asUpcoming = asUpcoming;
 
   protected readonly targetColumns = ['category', 'entity', 'amount', 'from', 'to'];
   /** One not begun: the day it starts is the heading over it. */
@@ -279,7 +281,7 @@ export class BudgetComponent {
   );
 
   // Rows are kept through a reload, so saving one figure does not close a box open on another.
-  protected readonly byId = (_: number, row: Category) => row.id;
+  protected readonly byId = (_: number, row: { id: number }) => row.id;
   protected readonly byMonthAndBooks = (_: number, row: SpendRow) =>
     `${row.month}/${row.categoryId}/${row.ledgerEntityId}`;
 
@@ -312,6 +314,10 @@ export class BudgetComponent {
 
   protected householdTarget(category: Category): ReturnType<typeof shownTarget> {
     return shownTarget(this.householdRows().get(category.id));
+  }
+
+  protected isIncome(categoryId: number): boolean {
+    return this.categories.value()?.find((c) => c.id === categoryId)?.kind === 'income';
   }
 
   /** The one set to start in a later month, which is not a target for this one. */
@@ -352,12 +358,16 @@ export class BudgetComponent {
   /** After a figure is typed on a row: every table asks again, and a later target is not forgotten. */
   protected targetSaved(
     row: { categoryId: number; ledgerEntityId: number; name: string; income: boolean },
-    set: SavedTarget | null,
+    set: SavedTarget,
   ): void {
+    if (set.from !== null) {
+      this.laterTargetSaved(row, set, set.from);
+      return;
+    }
     const later = this.upcoming(row.categoryId, row.ledgerEntityId)?.from;
     const what = row.income ? 'expected amount' : 'target';
     const said =
-      set === null
+      set.amount === null
         ? `${row.name} has no ${what} from this month on. ${row.income ? 'What comes in' : 'Spending'} is still tracked.`
         : `${row.name}: ${money(Number(set.amount))} ${cadenceLabel(set.cadence)}, from this month on.`;
     this.reload();
@@ -366,6 +376,30 @@ export class BudgetComponent {
       undefined,
       { duration: later ? 6000 : 3500 },
     );
+  }
+
+  /** The same for one that has not begun, which was replaced or removed on its own day. */
+  private laterTargetSaved(
+    row: { categoryId: number; ledgerEntityId: number; name: string; income: boolean },
+    set: SavedTarget,
+    from: string,
+  ): void {
+    // The server gives the one before it back the time it was cut short by.
+    const before = (this.targets.value() ?? []).find(
+      (t) =>
+        t.categoryId === row.categoryId &&
+        t.ledgerEntityId === row.ledgerEntityId &&
+        t.effectiveTo === from,
+    );
+    const carriesOn = before
+      ? ` The one before it, ${money(before.amount)} ${cadenceLabel(before.cadence)}, carries on.`
+      : '';
+    const said =
+      set.amount === null
+        ? `${row.name}: the ${row.income ? 'expected amount' : 'target'} from ${shortDate(from)} is removed.${carriesOn}`
+        : `${row.name}: ${money(Number(set.amount))} ${cadenceLabel(set.cadence)} from ${shortDate(from)}.`;
+    this.reload();
+    this.snackBar.open(said, undefined, { duration: carriesOn ? 6000 : 3500 });
   }
 
   private ended(target: Target): boolean {
@@ -477,6 +511,15 @@ export class BudgetComponent {
       return; // `required` already refuses this; the check narrows the type.
     }
     this.saving.set(true);
+    // One on that day that has not begun is replaced, and has no history to keep.
+    const replaces =
+      from > today() &&
+      (this.targets.value() ?? []).some(
+        (t) =>
+          t.categoryId === value.categoryId &&
+          t.ledgerEntityId === value.ledgerEntityId &&
+          t.effectiveFrom === from,
+      );
 
     this.api
       .setTarget({
@@ -497,27 +540,29 @@ export class BudgetComponent {
             effectiveFrom: new Date(),
           });
           this.reload();
-          // Says what actually happened: the old row was closed, not overwritten.
-          this.snackBar.open('Target set. The previous one was kept as history.', undefined, {
-            duration: 3500,
-          });
-        },
-        error: (error: { status?: number; error?: { detail?: string | null } | null }) => {
-          this.saving.set(false);
+          // Says what actually happened: the old row was closed, or was still to start.
           this.snackBar.open(
-            error?.status === 409
-              ? `A target for this category already starts on or after ${from}. Pick a later start date to replace it.`
-              : error?.error?.detail || 'Could not set the target.',
+            replaces
+              ? `Target set. It replaces the one that was to start ${shortDate(from)}.`
+              : 'Target set. The previous one was kept as history.',
             undefined,
-            { duration: 6000 },
+            { duration: 3500 },
           );
+        },
+        error: (error: { error?: { detail?: string | null } | null }) => {
+          this.saving.set(false);
+          this.snackBar.open(error?.error?.detail || 'Could not set the target.', undefined, {
+            duration: 6000,
+          });
         },
       });
   }
 
-  protected started(count: number): void {
+  protected started({ count, from }: StartedBudget): void {
     this.reload();
-    this.snackBar.open(`${counted(count, 'target')} set.`, undefined, { duration: 3500 });
+    this.snackBar.open(`${counted(count, 'target')} set from ${shortDate(from)}.`, undefined, {
+      duration: 3500,
+    });
   }
 
   protected showPlan(day: string | null): void {

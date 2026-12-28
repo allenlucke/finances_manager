@@ -5,13 +5,13 @@ import { TestBed } from '@angular/core/testing';
 import { of } from 'rxjs';
 import { LoadState } from '../../core/load-state';
 import { LedgerEntity } from '../../core/models';
-import { StartBudgetComponent } from './start-budget';
+import { StartBudgetComponent, StartedBudget } from './start-budget';
 
 /** A budget from what was spent: shown, changed, and saved only when asked. */
 describe('StartBudgetComponent', () => {
   let backend: HttpTestingController;
   let fixture: ReturnType<typeof TestBed.createComponent<StartBudgetComponent>>;
-  let saved: number[];
+  let saved: StartedBudget[];
 
   const root = () => fixture.nativeElement as HTMLElement;
   const text = () => (root().textContent ?? '').replace(/\s+/g, ' ');
@@ -46,6 +46,7 @@ describe('StartBudgetComponent', () => {
     cadenceReason: null as string | null,
     currentTarget: null as number | null,
     currentCadence: null as string | null,
+    currentFrom: null as string | null,
   });
   const proposal = {
     months: 3,
@@ -59,7 +60,12 @@ describe('StartBudgetComponent', () => {
     categories: [
       row(1, 'Groceries', [0, 400, 167.4], 283.7),
       { ...row(2, 'Electric', [0, 90, 110], 100), parentName: 'Utilities' },
-      { ...row(3, 'Rent', [0, 1500, 1500], 1500), currentTarget: 1450, currentCadence: 'monthly' },
+      {
+        ...row(3, 'Rent', [0, 1500, 1500], 1500),
+        currentTarget: 1450,
+        currentCadence: 'monthly',
+        currentFrom: '2026-10-01',
+      },
       { ...row(4, 'Travel', [0, 0, -80], null), average: -40 },
       row(5, 'Pets', [0, 0, 0], null),
     ],
@@ -69,6 +75,9 @@ describe('StartBudgetComponent', () => {
   };
 
   beforeEach(() => {
+    // The day of the month decides where it starts.
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date(2026, 11, 10, 12));
     TestBed.configureTestingModule({
       providers: [
         provideZonelessChangeDetection(),
@@ -86,7 +95,10 @@ describe('StartBudgetComponent', () => {
     fixture.detectChanges();
   });
 
-  afterEach(() => backend.verify());
+  afterEach(() => {
+    vi.useRealTimers();
+    backend.verify();
+  });
 
   const request = () => backend.expectOne((r) => r.url === '/api/v1/targets/proposal');
   const begin = (answer: unknown = proposal) => {
@@ -115,7 +127,9 @@ describe('StartBudgetComponent', () => {
 
     // One that has a target is not replaced unless something is typed.
     expect(box('Rent').value).toBe('');
-    expect(text()).toContain('Its target is $1,450.00 a month already.');
+    expect(text()).toContain(
+      'Its target is $1,450.00 a month already. An amount here replaces it from Dec 10, 2026.',
+    );
     expect(box('Travel').value).toBe('');
     expect(text()).toContain('Refunds came to as much as the spending');
     // 283.70 + 100.00.
@@ -134,18 +148,34 @@ describe('StartBudgetComponent', () => {
     const save = backend.expectOne('/api/v1/targets/all');
     expect(save.request.body).toEqual({
       targets: [
-        { categoryId: 1, ledgerEntityId: 1, amount: '250', cadence: 'monthly' },
-        { categoryId: 5, ledgerEntityId: 1, amount: '20.50', cadence: 'monthly' },
+        {
+          categoryId: 1,
+          ledgerEntityId: 1,
+          amount: '250',
+          cadence: 'monthly',
+          effectiveFrom: '2026-12-10',
+        },
+        {
+          categoryId: 5,
+          ledgerEntityId: 1,
+          amount: '20.50',
+          cadence: 'monthly',
+          effectiveFrom: '2026-12-10',
+        },
       ],
     });
     save.flush([{ id: 1 }, { id: 2 }]);
     fixture.detectChanges();
-    expect(saved).toEqual([2]);
+    expect(saved).toEqual([{ count: 2, from: '2026-12-10' }]);
     expect(text()).not.toContain('Groceries');
   });
 
   it('folds away what had nothing spent, with its count, and opens it with its empty boxes', () => {
-    const quiet = { ...row(6, 'Garden', [0, 0, 0], null), currentTarget: 30 };
+    const quiet = {
+      ...row(6, 'Garden', [0, 0, 0], null),
+      currentTarget: 30,
+      currentFrom: '2026-10-01',
+    };
     const others = [row(5, 'Pets', [0, 0, 0], null), row(7, 'Trade shows', [0, 0, 0], null)];
     begin({ ...proposal, categories: [...proposal.categories.slice(0, 4), quiet, ...others] });
     expect(fold()!.textContent).toContain('2 categories with nothing spent in these months');
@@ -191,7 +221,7 @@ describe('StartBudgetComponent', () => {
       expect(text()).toContain(means);
       expect(per('Groceries').value).toBe('monthly');
       expect(text()).toContain(
-        'This sets 1 monthly target, $283.70 a month in all, and 1 yearly target, $1,000.00 a year in all, starting this month.',
+        'This sets 1 monthly target, $283.70 a month in all, and 1 yearly target, $1,000.00 a year in all, starting today, Dec 10, 2026, and used for all of December 2026.',
       );
     });
 
@@ -218,13 +248,94 @@ describe('StartBudgetComponent', () => {
       button('Save this budget')!.click();
       const save = backend.expectOne('/api/v1/targets/all');
       expect(save.request.body.targets).toEqual([
-        { categoryId: 1, ledgerEntityId: 1, amount: '283.70', cadence: 'monthly' },
-        { categoryId: 2, ledgerEntityId: 1, amount: '1300', cadence: 'yearly' },
-        { categoryId: 8, ledgerEntityId: 1, amount: '1000.00', cadence: 'yearly' },
+        {
+          categoryId: 1,
+          ledgerEntityId: 1,
+          amount: '283.70',
+          cadence: 'monthly',
+          effectiveFrom: '2026-12-10',
+        },
+        {
+          categoryId: 2,
+          ledgerEntityId: 1,
+          amount: '1300',
+          cadence: 'yearly',
+          effectiveFrom: '2026-12-10',
+        },
+        {
+          categoryId: 8,
+          ledgerEntityId: 1,
+          amount: '1000.00',
+          cadence: 'yearly',
+          effectiveFrom: '2026-12-10',
+        },
       ]);
       save.flush([{ id: 1 }, { id: 2 }, { id: 3 }]);
       fixture.detectChanges();
-      expect(saved).toEqual([3]);
+      expect(saved).toEqual([{ count: 3, from: '2026-12-10' }]);
+    });
+  });
+
+  describe('the day it starts', () => {
+    const startOn = (day: 'now' | 'next') => {
+      const component = fixture.componentInstance as unknown as Record<string, any>;
+      component['from'].set(component['starts']()[day]);
+      fixture.detectChanges();
+    };
+
+    it('is today through the 20th, and the 1st of next month after it', () => {
+      vi.setSystemTime(new Date(2026, 11, 20, 12));
+      begin();
+      expect(text()).toContain('starting today, Dec 20, 2026, and used for all of December 2026.');
+      button('Close without saving')!.click();
+      fixture.detectChanges();
+      vi.setSystemTime(new Date(2026, 11, 21, 12));
+      begin();
+      expect(text()).toContain('a month in all, starting Jan 1, 2027. A blank box sets nothing.');
+      expect(text()).not.toContain('today');
+      startOn('now');
+      expect(text()).toContain('starting today, Dec 21, 2026');
+    });
+
+    it('is sent with every amount, and a target not begun on that day is replaced', () => {
+      vi.setSystemTime(new Date(2026, 11, 28, 12));
+      const later = { currentTarget: 250, currentCadence: 'monthly', currentFrom: '2027-01-01' };
+      begin({ ...proposal, categories: [{ ...proposal.categories[0], ...later }] });
+      expect(box('Groceries').value).toBe('');
+      expect(text()).toContain(
+        'Its target is $250.00 a month from Jan 1, 2027. An amount here replaces it.',
+      );
+      type('Groceries', '300');
+      button('Save this budget')!.click();
+      const save = backend.expectOne('/api/v1/targets/all');
+      expect(save.request.body.targets).toEqual([
+        {
+          categoryId: 1,
+          ledgerEntityId: 1,
+          amount: '300',
+          cadence: 'monthly',
+          effectiveFrom: '2027-01-01',
+        },
+      ]);
+      save.flush([{ id: 1 }]);
+      expect(saved).toEqual([{ count: 1, from: '2027-01-01' }]);
+    });
+
+    it('says when a later target is in the way, and what to do', () => {
+      const later = (currentFrom: string) => ({ currentTarget: 250, currentFrom });
+      begin({
+        ...proposal,
+        categories: [
+          { ...proposal.categories[0], ...later('2027-01-01') },
+          { ...proposal.categories[1], ...later('2027-03-01') },
+        ],
+      });
+      expect(text()).toContain('from Jan 1, 2027. To change it here, start on that day.');
+      expect(text()).toContain('from Mar 1, 2027. To change it, use its row below.');
+      expect(text()).not.toContain('An amount here replaces it');
+      startOn('next');
+      expect(text()).toContain('from Jan 1, 2027. An amount here replaces it.');
+      expect(text()).toContain('from Mar 1, 2027. To change it, use its row below.');
     });
   });
 

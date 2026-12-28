@@ -951,3 +951,19 @@ def test_the_plan_is_read_for_the_household_unless_told_otherwise(api):
     tools = {t.name: t for t in server.mcp._tool_manager.list_tools()}
     assert tools["budget_plan"].annotations.read_only_hint is True
     assert "always say which it is" in tools["budget_plan"].description
+
+
+def test_a_target_not_begun_is_listed_replaced_and_removed(api):
+    server.set_target(3, 1, "1400.00", cadence="yearly", effective_from="2027-01-01")
+    assert api.last.method == "POST" and api.last.url.path == "/api/v1/targets"
+    assert json.loads(api.last.content)["effectiveFrom"] == "2027-01-01"
+
+    server.list_targets()
+    assert api.last.method == "GET" and api.last.url.path == "/api/v1/targets"
+    assert server.remove_target(41) == {"removed_target": 41}
+    assert api.last.method == "DELETE" and api.last.url.path == "/api/v1/targets/41"
+
+    tools = {t.name: t for t in server.mcp._tool_manager.list_tools()}
+    assert tools["remove_target"].annotations.destructive_hint is True
+    assert "replaces a target" in tools["set_target"].description
+    assert "has not begun" in tools["set_target"].description

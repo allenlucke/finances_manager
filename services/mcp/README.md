@@ -27,13 +27,14 @@ tools say so in a sentence rather than failing obscurely.
 Everything the web app can, which was a deliberate choice — see D-17.
 
 **Reading** — `list_accounts`, `net_worth`, `net_worth_worked_history`, `list_entities`, `list_categories`,
-`list_transactions`, `review_queue`, `spending`, `reconciliation`, `import_history`,
+`list_targets`, `list_transactions`, `review_queue`, `spending`, `reconciliation`, `import_history`,
 `list_deleted_transactions`, `find_statement_files`.
 
 **Writing** — `create_entity`, `rename_entity`, `create_account`, `create_category`, `set_target`,
 `record_transaction`, `categorize_transaction`, `import_statement`.
 
-**Removing** — `delete_transaction`, and `restore_transaction` to undo it.
+**Removing** — `delete_transaction`, and `restore_transaction` to undo it. `remove_target`, only for a
+target that has not begun.
 
 Tools are annotated read-only / destructive, so the client can tell a balance lookup from a delete.
 

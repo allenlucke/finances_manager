@@ -9,10 +9,27 @@ import { MatSelectModule } from '@angular/material/select';
 import { ApiClient } from '../../core/api';
 import { booksLabel } from '../../core/books';
 import { LoadState } from '../../core/load-state';
-import { money, monthLabel, sumMoney, typedAmount } from '../../core/money';
+import {
+  firstOfNextMonth,
+  money,
+  monthLabel,
+  shortDate,
+  sumMoney,
+  today,
+  typedAmount,
+} from '../../core/money';
 import { LedgerEntity, ProposedTarget, TargetProposal } from '../../core/models';
 import { cadenceLabel, ChosenCadence, YEARLY_MEANS } from '../../core/targets';
 import { counted } from '../../core/words';
+
+/** What a save did. */
+export interface StartedBudget {
+  count: number;
+  from: string;
+}
+
+/** After this day of the month, the budget starts with the next one unless somebody says otherwise. */
+const LATE_IN_THE_MONTH = 20;
 
 /**
  * A first budget from what was actually spent. The server works out an average per category; here it
@@ -23,6 +40,9 @@ import { counted } from '../../core/words';
  * come from the server; switching a box nobody has typed in switches which of them it holds.
  *
  * <p>A category that already has a target starts blank, so saving never replaces one by accident.
+ *
+ * <p>It starts today or on the 1st of next month. A target that starts on that same day and has not
+ * begun is replaced; one that starts later is in the way, and its row says so.
  */
 @Component({
   selector: 'app-start-budget',
@@ -42,13 +62,15 @@ export class StartBudgetComponent {
   private readonly api = inject(ApiClient);
 
   readonly entities = input.required<LoadState<LedgerEntity[]>>();
-  /** How many targets were saved. */
-  readonly saved = output<number>();
+  readonly saved = output<StartedBudget>();
 
   protected readonly proposal = new LoadState<TargetProposal>('Could not work out your averages.');
   protected readonly open = signal(false);
   protected readonly months = signal(3);
   protected readonly entityId = signal<number | null>(null);
+  /** The two days it can start on, read when it is opened. */
+  protected readonly starts = signal({ now: today(), next: firstOfNextMonth() });
+  protected readonly from = signal(today());
   /** What is in each box, by category. Strings all the way: no amount is rounded here. */
   protected readonly amounts = signal<Record<number, string | undefined>>({});
   /** What each box is an amount for, by category. */
@@ -62,6 +84,8 @@ export class StartBudgetComponent {
   protected readonly money = money;
   protected readonly counted = counted;
   protected readonly booksLabel = booksLabel;
+  protected readonly shortDate = shortDate;
+  protected readonly monthLabel = monthLabel;
   protected readonly yearlyMeans = YEARLY_MEANS;
 
   /** Spent on in these books in those months, or with a target there already. */
@@ -107,6 +131,9 @@ export class StartBudgetComponent {
   );
 
   protected begin(): void {
+    const now = new Date();
+    this.starts.set({ now: today(now), next: firstOfNextMonth(now) });
+    this.from.set(now.getDate() > LATE_IN_THE_MONTH ? this.starts().next : this.starts().now);
     this.open.set(true);
     this.load();
   }
@@ -160,10 +187,24 @@ export class StartBudgetComponent {
     );
   }
 
+  /** The target it has, and what an amount here would do to it. */
   protected current(category: ProposedTarget): string | null {
-    return category.currentTarget === null
-      ? null
-      : `${money(category.currentTarget)} ${cadenceLabel(category.currentCadence ?? 'monthly')}`;
+    if (category.currentTarget === null || category.currentFrom === null) {
+      return null;
+    }
+    const begins = category.currentFrom;
+    const { now, next } = this.starts();
+    const target = `${money(category.currentTarget)} ${cadenceLabel(category.currentCadence ?? 'monthly')}`;
+    if (begins <= now) {
+      return `Its target is ${target} already. An amount here replaces it from ${shortDate(this.from())}.`;
+    }
+    const later = `Its target is ${target} from ${shortDate(begins)}.`;
+    if (begins <= this.from()) {
+      return `${later} An amount here replaces it.`;
+    }
+    return begins === next
+      ? `${later} To change it here, start on that day.`
+      : `${later} To change it, use its row below.`;
   }
 
   protected save(): void {
@@ -171,6 +212,7 @@ export class StartBudgetComponent {
     if (!proposal || this.problem() || this.count() === 0 || this.saving()) {
       return;
     }
+    const from = this.from();
     this.saving.set(true);
     this.saveError.set(null);
     this.api
@@ -180,13 +222,14 @@ export class StartBudgetComponent {
           ledgerEntityId: proposal.ledgerEntityId,
           amount: row.amount!, // `problem` has refused the ones that are not amounts.
           cadence: this.per(row.category),
+          effectiveFrom: from,
         })),
       )
       .subscribe({
         next: (targets) => {
           this.saving.set(false);
           this.close();
-          this.saved.emit(targets.length);
+          this.saved.emit({ count: targets.length, from });
         },
         error: (error: { error?: { detail?: string | null } | null }) => {
           this.saving.set(false);

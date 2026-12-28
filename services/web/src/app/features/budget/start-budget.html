@@ -29,6 +29,15 @@
             </mat-select>
           </mat-form-field>
         }
+        <mat-form-field appearance="outline">
+          <mat-label>Starting</mat-label>
+          <mat-select [value]="from()" (valueChange)="from.set($event)" [disabled]="saving()">
+            <mat-option [value]="starts().now"
+              >This month, {{ monthLabel(starts().now) }}</mat-option
+            >
+            <mat-option [value]="starts().next">{{ shortDate(starts().next) }}</mat-option>
+          </mat-select>
+        </mat-form-field>
       </div>
 
       @if (proposal.loading()) {
@@ -95,7 +104,12 @@
           <p class="state-error-inline" role="alert">{{ wrong }}</p>
         } @else if (count() > 0) {
           <p class="confirm">
-            This sets {{ totals() }}, starting this month. A blank box sets nothing.
+            This sets {{ totals() }}, starting
+            {{
+              from() === starts().now
+                ? 'today, ' + shortDate(from()) + ', and used for all of ' + monthLabel(from())
+                : shortDate(from())
+            }}. A blank box sets nothing.
           </p>
         } @else {
           <p class="muted">Every box is blank, so there is nothing to save.</p>
@@ -143,7 +157,7 @@
         }
       }
       @if (current(c); as now) {
-        <div class="small">Its target is {{ now }} already. An amount here replaces it.</div>
+        <div class="small">{{ now }}</div>
       }
     </div>
     <div class="entry">
