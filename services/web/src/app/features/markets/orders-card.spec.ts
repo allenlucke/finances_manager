@@ -347,6 +347,26 @@ describe('OrdersCardComponent', () => {
     expect(text()).toContain('the broker: accepted → filled');
   });
 
+  it('lists the orders before the form for another, and says at the form why a draft was refused', () => {
+    answerAll({ '/api/v1/orders/status': { body: on }, '/api/v1/orders': { body: [draft] } });
+    fixture.detectChanges();
+    const form = element().querySelector('form.propose')!;
+    const follows = (a: Element, b: Element) =>
+      !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(follows(element().querySelector('table')!, form)).toBe(true);
+
+    component['proposeForm'].patchValue({ symbol: 'AAPL', quantity: '1' });
+    fixture.detectChanges();
+    submit('Save draft');
+    backend
+      .expectOne('/api/v1/orders')
+      .flush({ detail: 'No price is known for AAPL.' }, { status: 422, statusText: 'No' });
+    fixture.detectChanges();
+    const alert = element().querySelector('[role="alert"]')!;
+    expect(alert.textContent).toContain('No price is known for AAPL.');
+    expect(alert.nextElementSibling).toBe(form);
+  });
+
   it('a failed orders request is a sentence, not "No orders yet"', () => {
     answerAll({ '/api/v1/orders': { body: null, status: 500 } });
     fixture.detectChanges();

@@ -1,3 +1,5 @@
+import { BreakpointObserver } from '@angular/cdk/layout';
+import { of } from 'rxjs';
 import { TestBed } from '@angular/core/testing';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
@@ -1079,15 +1081,117 @@ describe('BudgetComponent', () => {
     it('folds the form for unusual targets away until it is asked for', () => {
       start();
       expect(text()).not.toContain('Could not load the targets');
-      const form = element().querySelector<HTMLElement>('#unusual-target')!;
-      const toggle = element().querySelector<HTMLButtonElement>('[aria-controls=unusual-target]')!;
-      expect(form.hidden).toBe(true);
-      expect(toggle.getAttribute('aria-expanded')).toBe('false');
-      expect(text()).toContain('A weekly or quarterly target, or a later start');
-      toggle.click();
+      const fold = element().querySelector<HTMLDetailsElement>('#unusual-target')!;
+      expect(fold.open).toBe(false);
+      expect(words(fold.querySelector('summary'))).toBe(
+        'A weekly or quarterly target, or a later start',
+      );
+      expect(fold.querySelector('form')).not.toBeNull();
+      fold.querySelector('summary')!.click();
+      expect(fold.open).toBe(true);
+    });
+
+    const sections = () => [...element().querySelectorAll('h2')].map(words);
+    const fold = (title: string) =>
+      [...element().querySelectorAll('details')].find(
+        (d) => words(d.querySelector('summary')) === title,
+      )!;
+    const startTitle = 'Start from what you actually spent';
+
+    it('reads from whether it adds up, to the month, to the categories, and folds the rest', () => {
+      start();
+      expect(sections()).toEqual([
+        'Does the plan add up?',
+        'Spending by month',
+        'Income by month',
+        'Categories',
+        startTitle,
+        'Targets in effect',
+        'Add a category',
+        'A weekly or quarterly target, or a later start',
+      ]);
+      for (const title of sections().slice(4)) {
+        expect(fold(title!).open, title).toBe(false);
+      }
+    });
+
+    it('opens with starting from what was spent when there is no target, and stays put while used', () => {
+      start([]);
+      expect(sections().slice(0, 2)).toEqual([startTitle, 'Does the plan add up?']);
+      expect(fold(startTitle).open).toBe(true);
+      expect(sections().filter((title) => title === startTitle).length).toBe(1);
+
+      // One target typed on a row must not move it, and lose what has been typed into it.
+      const row = cell('Categories', 'target', 'Fuel');
+      type(row, '55');
+      press(row, 'Enter');
+      backend.expectOne('/api/v1/targets/this-month').flush(target(2, 55));
+      answer([target(2, 55)], []);
+      expect(sections()[0]).toBe(startTitle);
+
+      component['started']({ count: 1, from: month });
+      answer([target(2, 55)], []);
+      expect(sections()[0]).toBe('Does the plan add up?');
+      expect(fold(startTitle).open).toBe(false);
+    });
+
+    it('folds the bars on a phone, where the rows under them say the same, and not on a desk', () => {
+      start();
+      const bars = () => element().querySelector('app-category-bars')!;
+      expect(bars().closest('details')).toBeNull();
+
+      vi.spyOn(TestBed.inject(BreakpointObserver), 'observe').mockReturnValue(
+        of({ matches: true, breakpoints: {} }),
+      );
+      fixture = TestBed.createComponent(BudgetComponent);
+      start();
+      expect(bars().closest('details')!.open).toBe(false);
+      expect(words(bars().closest('details')!.querySelector('summary'))).toBe('Show it as bars');
+      expect(words(cell('Spending by month', 'spent', 'Clothing'))).toBe('$100.00');
+    });
+
+    it('says spending and income once each over their categories, not on every row', () => {
+      start();
+      const card = element().querySelector('mat-card.categories')!;
+      expect([...card.querySelectorAll('h3')].map(words)).toEqual(['Spending', 'Income']);
+      expect(words(card)).not.toMatch(/expense|\bincome\b/);
+      const heads = [...card.querySelectorAll('th.mat-column-target')].map(words);
+      expect(new Set(heads)).toEqual(new Set(['Target', 'Expected']));
+    });
+
+    it('never parts a category from the ones under it when the list is in two halves', () => {
+      backend.expectOne('/api/v1/entities').flush([]);
+      load(household);
+      const halves = [...element().querySelectorAll('.halves')[0].children].map((half) =>
+        [...half.querySelectorAll('td.mat-column-name')].map((c) => words(c)),
+      );
+      expect(halves).toEqual([
+        ['Clothing'],
+        ['Utilities', 'Electric under Utilities', 'Water under Utilities'],
+      ]);
+    });
+
+    it('is a caution, not a failure, over a monthly target too', () => {
+      start([target(1, 80)], [spent(1, 'Clothing', 80), spent(2, 'Fuel', 160)]);
+      const over = cell('Spending by month', 'remaining', 'Clothing');
+      expect(words(over)).toBe('-$20.00');
+      expect(over.classList).toContain('over');
+      expect(over.className).not.toContain('negative');
+      const under = cell('Spending by month', 'remaining', 'Fuel');
+      expect(words(under)).toBe('$60.00');
+      expect(under.classList).not.toContain('over');
+    });
+
+    it('unfolds what could not be loaded, so the failure is not behind a closed heading', () => {
+      backend.expectOne('/api/v1/entities').flush([]);
+      backend.expectOne('/api/v1/categories').flush([]);
+      backend.expectOne('/api/v1/targets').flush(null, { status: 500, statusText: 'Error' });
+      backend.expectOne((r) => r.url.startsWith('/api/v1/reports/spend-vs-target')).flush([]);
       fixture.detectChanges();
-      expect(form.hidden).toBe(false);
-      expect(toggle.getAttribute('aria-expanded')).toBe('true');
+      expect(fold('Targets in effect').open).toBe(true);
+      expect(words(fold('Targets in effect'))).toContain('Could not load targets.');
+      // Not knowing is not having none.
+      expect(sections()[0]).toBe('Does the plan add up?');
     });
   });
 });

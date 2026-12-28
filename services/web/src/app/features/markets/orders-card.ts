@@ -62,6 +62,8 @@ export class OrdersCardComponent {
   protected readonly syncing = signal(false);
   /** The last refusal, kept on screen until the next action succeeds. */
   protected readonly notice = signal<string | null>(null);
+  /** Why a draft was not saved, said at the form and not up beside the list. */
+  protected readonly draftNotice = signal<string | null>(null);
   protected readonly confirming = signal<TradeOrder | null>(null);
   protected readonly placing = signal<TradeOrder | null>(null);
   protected readonly historyFor = signal<TradeOrder | null>(null);
@@ -127,6 +129,7 @@ export class OrdersCardComponent {
         next: (order) => {
           this.busy.set(false);
           this.notice.set(null);
+          this.draftNotice.set(null);
           clearAfterSave(this.proposeForm, directive, {
             symbol: '',
             side: value.side,
@@ -147,7 +150,7 @@ export class OrdersCardComponent {
         },
         error: (error: Detail) => {
           this.busy.set(false);
-          this.notice.set(error?.error?.detail || 'Could not save the draft.');
+          this.draftNotice.set(error?.error?.detail || 'Could not save the draft.');
         },
       });
   }

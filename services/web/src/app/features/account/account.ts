@@ -43,6 +43,7 @@ import { ScreenContext } from '../../core/screen-context';
 const RECENT = 25;
 /** Rows of the two record lists shown before a person asks for the rest. */
 const FEW = 8;
+const FEW_ROWS = 12;
 /** Holdings with a bar of their own. The rest are one bar, named Other. */
 const NAMED = 8;
 
@@ -169,6 +170,11 @@ export class AccountComponent {
   });
 
   protected readonly rows = computed(() => this.recent.value()?.content ?? []);
+  protected readonly allRecent = signal(false);
+  /** A dozen: with all of them the column ran far past the one beside it. */
+  protected readonly shownRows = computed(() =>
+    this.allRecent() ? this.rows() : this.rows().slice(0, FEW_ROWS),
+  );
   protected readonly allCheckpoints = signal(false);
   protected readonly allFiles = signal(false);
   protected readonly checkpoints = computed(() => {
@@ -233,6 +239,7 @@ export class AccountComponent {
   }
 
   private loadRecent(id: number): void {
+    this.allRecent.set(false);
     const picked = this.picked();
     const { from, to } = picked ? this.spendingRange() : { from: '1900-01-01', to: today() };
     this.recent.run(

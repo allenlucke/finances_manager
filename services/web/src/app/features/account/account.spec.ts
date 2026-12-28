@@ -146,6 +146,8 @@ describe('AccountComponent', () => {
     expect(textOf('.recent')).toContain('Card payment · transfer');
     expect(textOf('.recent')).toContain('The newest 2 of 40.');
 
+    expect(root().querySelector('.recent .rest')).toBeNull();
+
     // To the ledger, for this account, back to the oldest thing shown here.
     const link = root().querySelector('.more a')?.getAttribute('href');
     expect(link).toBe(`/transactions?accountId=7&from=2025-10-02&to=${today()}`);
@@ -398,6 +400,28 @@ describe('AccountComponent', () => {
     expect(bars[0]).toBe('ZZTWICE · 30.5% $200.00');
     // 20 + 10 + 5.
     expect(bars[8]).toBe('Other, 3 holdings · 5.3% $35.00');
+  });
+
+  it('shows a dozen of the recent rows, and the rest when asked', () => {
+    open();
+    backend.expectOne('/api/v1/accounts/7').flush(checking);
+    backend.expectOne('/api/v1/accounts/7/history').flush(history);
+    const row = (n: number) => ({ ...transactions.content[0], id: n, description: `Row ${n}` });
+    recentRequest().flush({
+      ...transactions,
+      content: Array.from({ length: 25 }, (_, i) => row(i + 1)),
+    });
+    fixture.detectChanges();
+    const rows = () => root().querySelectorAll('.recent tr.mat-mdc-row').length;
+    expect(rows()).toBe(12);
+    expect(textOf('.recent')).toContain('The newest 12 of 40.');
+    const more = root().querySelector<HTMLButtonElement>('.recent .rest')!;
+    expect(more.textContent?.trim()).toBe('Show 13 more');
+    more.click();
+    fixture.detectChanges();
+    expect(rows()).toBe(25);
+    expect(textOf('.recent')).toContain('The newest 25 of 40.');
+    expect(root().querySelector('.recent .rest')).toBeNull();
   });
 
   it('a category picked in the picture lists only its rows, and there is a way back', () => {

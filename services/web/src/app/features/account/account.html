@@ -176,7 +176,7 @@
                 </p>
               } @else {
                 <div class="table-scroll">
-                  <table mat-table class="phone-list" [dataSource]="rows()">
+                  <table mat-table class="phone-list" [dataSource]="shownRows()">
                     <tr mat-header-row *matHeaderRowDef="recentColumns"></tr>
                     <tr mat-row *matRowDef="let row; columns: recentColumns"></tr>
                     <ng-container matColumnDef="date">
@@ -210,10 +210,15 @@
                     </ng-container>
                   </table>
                 </div>
+                @if (shownRows().length < rows().length) {
+                  <button mat-button type="button" class="rest" (click)="allRecent.set(true)">
+                    Show {{ rows().length - shownRows().length }} more
+                  </button>
+                }
                 <p class="more">
-                  @if (page.totalElements > rows().length) {
+                  @if (page.totalElements > shownRows().length) {
                     <span class="muted">
-                      The newest {{ rows().length }} of {{ page.totalElements }}.
+                      The newest {{ shownRows().length }} of {{ page.totalElements }}.
                     </span>
                   }
                   <a routerLink="/transactions" [queryParams]="ledgerQuery()">

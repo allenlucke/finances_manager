@@ -1,3 +1,5 @@
+import { BreakpointObserver } from '@angular/cdk/layout';
+import { of } from 'rxjs';
 import { TestBed } from '@angular/core/testing';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
@@ -174,6 +176,31 @@ describe('ReportsComponent', () => {
     expect(text()).toContain('Shop LLC: $164.00 across 2 transactions');
     expect(text()).toContain('2024: $120.00');
     expect(text()).toContain('not money owed to you');
+  });
+
+  it('has the figures beside the bars on a desk, and folded under them on a phone', () => {
+    const look = () => {
+      backend
+        .match(() => true)
+        .forEach((request) => request.flush(request.request.url.endsWith('/year') ? review : []));
+      fixture.detectChanges();
+      const cards = [...(fixture.nativeElement as HTMLElement).querySelectorAll('.beside')];
+      return cards.map((card) => ({
+        folded: card.querySelector('details') !== null,
+        rows: [...card.querySelectorAll('td')].map((c) => c.textContent?.trim()),
+      }));
+    };
+    const rows = [
+      ['Groceries', '3', '$180.50'],
+      ['Salary', '1', '$3,000.00'],
+    ];
+    expect(look()).toEqual(rows.map((r) => ({ folded: true, rows: r })));
+
+    vi.spyOn(TestBed.inject(BreakpointObserver), 'observe').mockReturnValue(
+      of({ matches: true, breakpoints: {} }),
+    );
+    fixture = TestBed.createComponent(ReportsComponent);
+    expect(look()).toEqual(rows.map((r) => ({ folded: false, rows: r })));
   });
 
   it('draws each side by category; a category leads to its transactions when every set is on show', () => {

@@ -251,6 +251,36 @@ class HoldingsTest extends PostgresIntegrationTest {
     }
 
     @Test
+    @DisplayName("a gain the file did not give is its value less its cost, and unknown without both")
+    void gainIsWorkedOutFromTheSnapshot() {
+        var day = LocalDate.of(2026, 8, 27);
+        // 40 shares at 189.30 are 7,572.00. They cost 7,400.00, so they are up 172.00.
+        var up = hold(brokerage, security("AAPL", false), "7572.00", day);
+        up.setCostBasis(new BigDecimal("7400.00"));
+        // 350 at 12.43 are 4,350.50. They cost 4,375.00, so they are down 24.50.
+        var down = hold(brokerage, security("VTI", false), "4350.50", day);
+        down.setCostBasis(new BigDecimal("4375.00"));
+        // The file's own figure stands, even where it is not value less cost.
+        var said = hold(brokerage, security("MSFT", false), "2060.25", day);
+        said.setCostBasis(new BigDecimal("2050.00"));
+        said.setTotalGainLoss(new BigDecimal("12.00"));
+        holdings.saveAll(java.util.List.of(up, down, said));
+        hold(brokerage, security("SPAXX", true), "900.00", day);
+
+        for (String path : java.util.List.of("/api/v1/holdings",
+            "/api/v1/holdings/account/" + brokerage.getId())) {
+            var gains = new java.util.HashMap<String, BigDecimal>();
+            api.get(path).json().forEach(row -> gains.put(row.get("symbol").asText(),
+                row.get("totalGainLoss").isNull() ? null : row.get("totalGainLoss").decimalValue()));
+
+            assertThat(gains.get("AAPL")).isEqualByComparingTo("172.00");
+            assertThat(gains.get("VTI")).isEqualByComparingTo("-24.50");
+            assertThat(gains.get("MSFT")).isEqualByComparingTo("12.00");
+            assertThat(gains).containsEntry("SPAXX", null);
+        }
+    }
+
+    @Test
     @DisplayName("a quantity keeps more precision than money does")
     void shareCountsAreNotRoundedToCents() {
         var fund = security("FXAIX", false);

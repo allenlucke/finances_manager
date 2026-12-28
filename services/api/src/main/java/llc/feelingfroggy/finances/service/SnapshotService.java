@@ -15,6 +15,9 @@ public class SnapshotService {
     public record Point(LocalDate asOf, Long ledgerEntityId, BigDecimal netWorth, int snapshotAccounts) {
     }
 
+    private static final String HAS_A_BALANCE =
+        "(b.balance_source <> 'transactions' OR b.transaction_count > 0)";
+
     private final JdbcTemplate jdbc;
     private final Clock clock;
 
@@ -38,11 +41,18 @@ public class SnapshotService {
             SELECT user_id, ?, ledger_entity_id, net_worth, snapshot_accounts
             FROM v_net_worth WHERE user_id = ?
               AND EXISTS (SELECT 1 FROM v_account_balance b WHERE b.user_id = v_net_worth.user_id
-                          AND (b.balance_source <> 'transactions' OR b.transaction_count > 0))
+                          AND %s)
             ON CONFLICT (user_id, as_of, ledger_entity_id) DO UPDATE
                 SET net_worth = EXCLUDED.net_worth, snapshot_accounts = EXCLUDED.snapshot_accounts,
                     created_at = now()
-            """, today, userId);
+            """.formatted(HAS_A_BALANCE), today, userId);
+    }
+
+    /** Whether some account has something behind its balance, so that a snapshot would be taken. */
+    public boolean hasSomethingToTake(Long userId) {
+        return Boolean.TRUE.equals(jdbc.queryForObject(
+            "SELECT EXISTS (SELECT 1 FROM v_account_balance b WHERE b.user_id = ? AND " + HAS_A_BALANCE + ")",
+            Boolean.class, userId));
     }
 
     @Transactional

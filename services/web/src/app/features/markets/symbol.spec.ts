@@ -420,6 +420,10 @@ describe('SymbolComponent', () => {
       answer();
       expect(card('alerts')).toContain('rises above $200.00');
       expect(card('alerts')).toContain('armed · never fired');
+      const [listed, form] = ['.alert', '.alert-form'].map((part) =>
+        element().querySelector(`mat-card.alerts ${part}`)!,
+      );
+      expect(listed.compareDocumentPosition(form)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
       expect(card('alerts')).not.toContain('$700.00');
       expect(card('alerts')).not.toContain('No alerts on it yet.');
 

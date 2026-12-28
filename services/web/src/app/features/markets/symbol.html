@@ -294,34 +294,6 @@
           >
         </mat-card-header>
         <mat-card-content>
-          <form
-            #alertF="ngForm"
-            [formGroup]="alertForm"
-            (ngSubmit)="addAlert(alertF)"
-            class="alert-form"
-          >
-            <mat-form-field appearance="outline" subscriptSizing="dynamic">
-              <mat-label>When it</mat-label>
-              <mat-select formControlName="rule">
-                @for (rule of rules; track rule.value) {
-                  <mat-option [value]="rule.value">{{ rule.label }}</mat-option>
-                }
-              </mat-select>
-            </mat-form-field>
-            <mat-form-field appearance="outline" subscriptSizing="dynamic">
-              <mat-label>{{
-                alertForm.controls.rule.value === 'pct_move' ? 'Percent' : 'Price'
-              }}</mat-label>
-              <input matInput formControlName="threshold" inputmode="decimal" placeholder="0.00" />
-            </mat-form-field>
-            <mat-form-field appearance="outline" subscriptSizing="dynamic" class="note">
-              <mat-label>Note</mat-label>
-              <input matInput formControlName="note" />
-            </mat-form-field>
-            <button mat-stroked-button type="submit" [disabled]="alertForm.invalid || saving()">
-              Set alert
-            </button>
-          </form>
           @if (alerts.error()) {
             <p class="state-error-inline" role="alert">{{ alerts.error() }}</p>
           } @else if (alerts.value()) {
@@ -364,6 +336,34 @@
           } @else {
             <p class="muted">Loading its alerts.</p>
           }
+          <form
+            #alertF="ngForm"
+            [formGroup]="alertForm"
+            (ngSubmit)="addAlert(alertF)"
+            class="alert-form"
+          >
+            <mat-form-field appearance="outline" subscriptSizing="dynamic">
+              <mat-label>When it</mat-label>
+              <mat-select formControlName="rule">
+                @for (rule of rules; track rule.value) {
+                  <mat-option [value]="rule.value">{{ rule.label }}</mat-option>
+                }
+              </mat-select>
+            </mat-form-field>
+            <mat-form-field appearance="outline" subscriptSizing="dynamic">
+              <mat-label>{{
+                alertForm.controls.rule.value === 'pct_move' ? 'Percent' : 'Price'
+              }}</mat-label>
+              <input matInput formControlName="threshold" inputmode="decimal" placeholder="0.00" />
+            </mat-form-field>
+            <mat-form-field appearance="outline" subscriptSizing="dynamic" class="note">
+              <mat-label>Note</mat-label>
+              <input matInput formControlName="note" />
+            </mat-form-field>
+            <button mat-stroked-button type="submit" [disabled]="alertForm.invalid || saving()">
+              Set alert
+            </button>
+          </form>
         </mat-card-content>
       </mat-card>
 

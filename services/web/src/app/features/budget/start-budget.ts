@@ -62,6 +62,8 @@ export class StartBudgetComponent {
   private readonly api = inject(ApiClient);
 
   readonly entities = input.required<LoadState<LedgerEntity[]>>();
+  /** Closed until asked for, where there is a budget already. */
+  readonly folded = input(false);
   readonly saved = output<StartedBudget>();
 
   protected readonly proposal = new LoadState<TargetProposal>('Could not work out your averages.');
@@ -204,7 +206,7 @@ export class StartBudgetComponent {
     }
     return begins === next
       ? `${later} To change it here, start on that day.`
-      : `${later} To change it, use its row below.`;
+      : `${later} To change it, use its row in Categories.`;
   }
 
   protected save(): void {

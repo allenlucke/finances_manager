@@ -62,6 +62,7 @@ class SystemStatusTest extends PostgresIntegrationTest {
         assertThat(before.get("digestScheduled").asBoolean()).isFalse();
         assertThat(before.get("lastDigest").isNull()).isTrue();
         assertThat(before.get("lastSnapshot").isNull()).isTrue();
+        assertThat(before.get("anyBalance").asBoolean()).isFalse();
         assertThat(before.get("activeStrategies").asInt()).isZero();
         assertThat(before.get("notifierConfigured").asBoolean()).isFalse();
         assertThat(before.get("zone").asText()).isEqualTo("America/Chicago");
@@ -70,9 +71,15 @@ class SystemStatusTest extends PostgresIntegrationTest {
         long entityId = api.get("/api/v1/entities").json().get(0).get("id").asLong();
         long checking = api.postJson("/api/v1/accounts", Map.of("ledgerEntityId", entityId, "name", "Checking",
             "accountType", "checking")).json().get("id").asLong();
+        // An account that knows nothing has no balance to keep.
+        assertThat(api.get("/api/v1/system/status").json().get("anyBalance").asBoolean()).isFalse();
         api.postJson("/api/v1/transactions", Map.of("accountId", checking, "transactionDate",
             LocalDate.now(ZoneId.of("America/Chicago")).toString(), "amount", "10.00", "direction", "credit",
             "description", "Opening"));
+        // A balance, and no snapshot yet: the daily job has not been round.
+        var waiting = api.get("/api/v1/system/status").json();
+        assertThat(waiting.get("anyBalance").asBoolean()).isTrue();
+        assertThat(waiting.get("lastSnapshot").isNull()).isTrue();
         api.postJson("/api/v1/digest/send", Map.of());
         api.postJson("/api/v1/reports/net-worth/snapshot", Map.of());
         var after = api.get("/api/v1/system/status").json();

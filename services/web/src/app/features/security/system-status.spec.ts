@@ -35,6 +35,7 @@ describe('SystemStatusComponent', () => {
     digestScheduled: true,
     lastDigest: null,
     lastSnapshot: null,
+    anyBalance: false,
     activeStrategies: 0,
     strategyEvaluateEvery: 'PT1M',
     notifierConfigured: false,
@@ -104,6 +105,24 @@ describe('SystemStatusComponent', () => {
     expect(text()).toContain('last run Sep 26, 2026, 2 items, not delivered: ntfy answered 502');
     expect(text()).toContain('last taken Sep 26, 2026');
     expect(text()).toContain('2 live, asked every 1 minute');
+  });
+
+  it('says why there is no net worth snapshot, and a balance is not the reason once there is one', () => {
+    const needsOne = 'none yet: the first is taken once an account has a balance';
+    const notRun = 'none yet: the daily job that takes them has not run';
+    const notHere = 'none yet: the daily job that takes them is not scheduled here';
+    const say = (more: object) => {
+      backend.expectOne('/api/v1/system/status').flush({ ...quiet, ...more });
+      fixture.detectChanges();
+      const said = [needsOne, notRun, notHere].filter((s) => text().includes(s));
+      (fixture.nativeElement as HTMLElement).querySelector<HTMLButtonElement>('.again')!.click();
+      return said;
+    };
+    expect(say({ anyBalance: false })).toEqual([needsOne]);
+    expect(say({ anyBalance: true })).toEqual([notRun]);
+    expect(say({ anyBalance: true, digestScheduled: false })).toEqual([notHere]);
+    expect(say({ anyBalance: true, lastSnapshot: '2026-09-26' })).toEqual([]);
+    backend.expectOne('/api/v1/system/status').flush(quiet);
   });
 
   it('a failed check is a sentence', () => {

@@ -45,6 +45,9 @@ public class HoldingController {
     /**
      * @param marketValue always positive — a holding is a magnitude, not a signed ledger amount
      * @param costBasis null where the export said not-applicable, which is not zero
+     * @param totalGainLoss the file's own figure where it gives one. Otherwise the snapshot's value
+     *     less its cost, when both are known. Never worked out from a quote, which is a moment and
+     *     not what the file said it was worth
      * @param asOf the snapshot's date. Exposed because a market value is only as current as the
      *     last file imported, and a stale figure you can see the date of beats a fresh-looking one
      */
@@ -58,7 +61,15 @@ public class HoldingController {
             return new HoldingView(h.getId(), h.getAccount().getId(), security.getSymbol(),
                 security.getName(), security.isCash(), security.getSecurityType(), h.getAsOf(),
                 h.getQuantity(), h.getLastPrice(), h.getMarketValue(), h.getCostBasis(),
-                h.getTotalGainLoss());
+                gain(h));
+        }
+
+        private static BigDecimal gain(Holding h) {
+            if (h.getTotalGainLoss() != null) {
+                return h.getTotalGainLoss();
+            }
+            return h.getMarketValue() == null || h.getCostBasis() == null
+                ? null : h.getMarketValue().subtract(h.getCostBasis());
         }
     }
 }

@@ -39,6 +39,61 @@
   }
 }
 
+// On a phone the button is its icon, at the end of the row's two lines and not on a third. A row with
+// none leaves its place empty, so the prices stay in one column.
+.unwatch .mat-icon {
+  display: none;
+}
+
+@media (max-width: 700px) {
+  .watched {
+    .mat-mdc-row {
+      grid-template-columns: minmax(0, 1fr) fit-content(55%) 40px;
+      column-gap: 8px;
+      padding: 6px 0;
+    }
+
+    .cell-actions {
+      order: 1;
+      grid-row: 1 / span 2;
+      grid-column: 3;
+      align-self: center;
+      justify-self: center;
+      overflow: visible;
+    }
+
+    .cell-side,
+    .cell-left {
+      grid-row: 2;
+    }
+
+    // Crypto says since when, which is a sentence.
+    .cell-side {
+      white-space: normal;
+    }
+  }
+
+  .unwatch {
+    min-width: 40px;
+    width: 40px;
+    height: 44px;
+    padding: 0;
+    color: var(--mat-sys-on-surface-variant);
+
+    .mat-icon {
+      display: block;
+      width: 20px;
+      height: 20px;
+      margin: 0;
+      font-size: 20px;
+    }
+
+    .words {
+      display: none;
+    }
+  }
+}
+
 .as-of {
   font: var(--mat-sys-body-small);
 }

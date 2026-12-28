@@ -1,76 +1,69 @@
-.start-budget {
+app-start-budget,
+app-budget-plan {
   display: block;
   margin-bottom: 16px;
 }
 
-.grid {
+// The chart and its rows are the same figures in the same order, so they stand side by side.
+.month,
+.halves {
   display: grid;
-  grid-template-columns: minmax(0, 2fr) minmax(300px, 1fr);
-  // The categories sit under the targets, beside the forms, which are the taller column.
-  grid-template-areas:
-    'targets forms'
-    'categories forms';
-  grid-template-rows: auto 1fr;
-  gap: 16px;
-  align-items: start;
+  grid-template-columns: minmax(0, 1fr);
 }
 
-.targets {
-  grid-area: targets;
-}
+@media (min-width: 961px) {
+  .month:has(.month-bars) {
+    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+    gap: 32px;
+  }
 
-.categories {
-  grid-area: categories;
-}
-
-@media (max-width: 960px) {
-  .grid {
-    // minmax(0, …): a bare 1fr grows to its widest table and pushed the page sideways on a phone.
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-areas: 'targets' 'forms' 'categories';
-    grid-template-rows: none;
+  // Down one side and then the other: across the whole page a figure was a hand's width from its name.
+  .halves:has(> :nth-child(2)) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 32px;
   }
 }
 
-.forms {
-  grid-area: forms;
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
+@media (min-width: 701px) and (max-width: 960px) {
+  // One list, so its column names are said once.
+  .halves > :nth-child(2) .mat-mdc-header-row {
+    display: none;
+  }
 }
 
-form {
+h3 {
+  margin: 20px 0 0;
+  font: var(--mat-sys-title-small);
+}
+
+.mat-mdc-card-content > h3:first-child {
+  margin-top: 0;
+}
+
+.inline-form {
   display: flex;
-  flex-direction: column;
-  gap: 16px;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: flex-start;
+
+  > button {
+    margin-top: 8px;
+  }
 }
 
 .starting {
   margin: 16px 0 4px;
-  font: var(--mat-sys-title-small);
 }
 
 .history {
   margin-top: 16px;
-}
-.history summary {
-  cursor: pointer;
-  padding: 8px 0;
-}
-
-.history-card {
-  margin-top: 16px;
-}
-
-.fold {
-  margin-bottom: 8px;
 }
 
 .past-month {
   margin: 0 0 8px;
 }
 
-// An open box, or a figure with a date, needs the whole line on a phone. Beside "Kind" or "Left" it
+// An open box, or a figure with a date, needs the whole line on a phone. Beside "Left" it
 // ran out of room, and a cell that runs out shows three dots and nothing to press.
 @media (max-width: 700px) {
   .cell-left:has(app-target-cell.dated),
@@ -82,20 +75,16 @@ form {
     overflow: visible;
     white-space: normal;
   }
-
-  // The row already says it there, as the cell's own label.
-  .desk-only {
-    display: none;
-  }
 }
 
-// How a year stands is a sentence, and may take two lines. Over it is a caution, never a failure.
+// Over a target is a caution, never a failure, by the month as by the year.
+.over {
+  color: var(--app-warn);
+}
+
+// How a year stands is a sentence, and may take two lines.
 .year {
   white-space: normal;
-
-  &.over {
-    color: var(--app-warn);
-  }
 }
 
 @media (max-width: 700px) {
@@ -109,7 +98,7 @@ form {
 }
 
 .mat-mdc-cell.child {
-  padding-left: 40px;
+  padding-left: 24px;
 }
 
 .category-editor {
@@ -138,6 +127,7 @@ form {
 // One thing to the line-breaker, so Cancel never lands on a line by itself.
 .category-actions {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
 }
 
@@ -146,25 +136,121 @@ form {
   margin-bottom: 8px;
 }
 
-// Held still: sized by their contents, the kinds slid across the card when a category was opened.
+// Held still: sized by their contents, the columns moved when a category was opened. Half a page each.
 @media (min-width: 701px) {
   .categories {
+    // Fixed, or an open editor is as wide as it likes and pushes the buttons out of sight.
+    table {
+      table-layout: fixed;
+    }
+
     .mat-column-name {
-      width: 32%;
+      width: 36%;
     }
 
-    .mat-column-kind {
-      width: 12%;
-    }
-
-    // Room for the box and its two buttons on one line.
+    // Room for the box and its two buttons.
     .mat-column-target {
-      width: 42%;
+      width: 48%;
+      // One in effect and one to come is a long line.
+      white-space: normal;
     }
   }
 }
 
-.month-bars {
-  max-width: 720px;
-  margin: 16px 0;
+// The size and the grey of "Ask" beside it, as in the ledger.
+.edit {
+  --mat-icon-button-state-layer-size: 32px;
+  width: 32px;
+  height: 32px;
+  padding: 6px;
+  color: var(--mat-sys-on-surface-variant);
+
+  mat-icon {
+    width: 20px;
+    height: 20px;
+    font-size: 20px;
+  }
+}
+
+// What was spent and its target, in two close lines. The figure keeps its finger's height by reaching
+// over the space above and below it, which nothing else can be pressed in.
+@media (max-width: 700px) {
+  .by-month .phone-list {
+    .mat-mdc-row {
+      padding: 8px 0 6px;
+    }
+
+    .cell-left {
+      overflow: visible;
+    }
+
+    app-target-cell:not(.dated):not(.open) {
+      margin: -9px 0;
+    }
+  }
+}
+
+@media (max-width: 960px) {
+  // The two halves read as one list.
+  .halves > :nth-child(2) {
+    border-top: 1px solid var(--mat-sys-outline-variant);
+  }
+}
+
+// A name, its figure and its buttons on one line of a phone. What opens or carries a date takes the
+// line under them.
+@media (max-width: 700px) {
+  // Nothing in them scrolls: a button's touch area past the edge is all there is out there.
+  .categories .table-scroll {
+    overflow-x: clip;
+    background: none;
+  }
+
+  .categories .phone-list {
+    .mat-mdc-cell {
+      overflow: visible;
+    }
+
+    .mat-mdc-row {
+      grid-template-columns: minmax(0, 1fr) auto auto;
+      gap: 0 8px;
+      align-items: center;
+      min-height: 52px;
+      padding: 2px 0;
+    }
+
+    .cell-left {
+      order: 1;
+      grid-column: 2;
+    }
+
+    .cell-figure {
+      order: 2;
+      grid-column: 3;
+      // The buttons' own padding, so the icon is at the edge the figures above stand at.
+      margin-right: -6px;
+    }
+
+    .cell-left:has(app-target-cell.dated),
+    .cell-left:has(app-target-cell.open) {
+      order: 5;
+      grid-column: 1 / -1;
+    }
+
+    .child {
+      padding-left: 16px;
+    }
+
+    // Being renamed or moved, it has the line, and the figure and buttons the one under it.
+    .cell-main:has(.category-editor) {
+      grid-column: 1 / -1;
+    }
+
+    .edit {
+      --mat-icon-button-state-layer-size: 36px;
+      width: 36px;
+      height: 40px;
+      padding: 10px 8px;
+    }
+  }
 }
