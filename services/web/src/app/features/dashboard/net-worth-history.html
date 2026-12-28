@@ -44,6 +44,29 @@
           [table]="false"
         />
       }
+      @if (history().known.debtOnly; as owed) {
+        <p class="says debt-only">{{ owed.sentence }}</p>
+        <details class="how owed" data-line="owed">
+          <summary>
+            {{ history().known.startsOn ? 'Show what was owed before then' : 'Show what was owed' }}
+          </summary>
+          <h3 class="name">What was owed</h3>
+          <app-time-chart
+            label="What was owed"
+            valueName="Owed"
+            tone="out"
+            [points]="owed.points"
+            [from]="owed.from"
+            [to]="owed.to"
+            [markers]="owedMarkers()"
+            [details]="owedDetails()"
+            [height]="170"
+          />
+          <p class="says muted">
+            {{ shortDate(owed.from) }} to {{ shortDate(owed.to) }}. What was owed is below zero.
+          </p>
+        </details>
+      }
       @if (history().known.apart; as apart) {
         <p class="says apart">{{ apart.sentence }}</p>
       }
@@ -136,39 +159,41 @@
       </section>
     }
   </div>
-  <details class="figures">
-    <summary>Show the figures</summary>
-    <div class="rows" tabindex="0" role="group" aria-label="Net worth over time, the figures">
-      <table>
-        <thead>
-          <tr>
-            <th scope="col">Day</th>
-            <th scope="col" class="amount">
-              {{ history().known.apart ? 'Without property' : 'What is known' }}
-            </th>
-            <th scope="col" class="amount">Net worth</th>
-            <th scope="col" class="amount">Bank accounts and cards</th>
-            @if (history().investments?.points?.length) {
-              <th scope="col" class="amount">Investments</th>
-            }
-          </tr>
-        </thead>
-        <tbody>
-          @for (row of rows(); track row.asOf) {
+  @if (rows().length) {
+    <details class="figures">
+      <summary>Show the figures</summary>
+      <div class="rows" tabindex="0" role="group" aria-label="Net worth over time, the figures">
+        <table>
+          <thead>
             <tr>
-              <td>{{ shortDate(row.asOf) }}</td>
-              <td class="amount">{{ money(row.known) }}</td>
-              <td class="amount">{{ money(row.netWorth) }}</td>
-              <td class="amount">{{ money(row.banks) }}</td>
+              <th scope="col">Day</th>
+              <th scope="col" class="amount">
+                {{ history().known.apart ? 'Without property' : 'What is known' }}
+              </th>
+              <th scope="col" class="amount">Net worth</th>
+              <th scope="col" class="amount">Bank accounts and cards</th>
               @if (history().investments?.points?.length) {
-                <td class="amount">{{ money(row.investments) }}</td>
+                <th scope="col" class="amount">Investments</th>
               }
             </tr>
-          }
-        </tbody>
-      </table>
-    </div>
-  </details>
+          </thead>
+          <tbody>
+            @for (row of rows(); track row.asOf) {
+              <tr>
+                <td>{{ shortDate(row.asOf) }}</td>
+                <td class="amount">{{ money(row.known) }}</td>
+                <td class="amount">{{ money(row.netWorth) }}</td>
+                <td class="amount">{{ money(row.banks) }}</td>
+                @if (history().investments?.points?.length) {
+                  <td class="amount">{{ money(row.investments) }}</td>
+                }
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    </details>
+  }
 } @else {
   <p class="says muted">{{ history().known.startReason }}</p>
 }

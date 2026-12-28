@@ -27,7 +27,7 @@ import { ACCOUNT_TYPES, accountTypeLabel, owedType } from '../../core/account-ty
 import { ApiClient } from '../../core/api';
 import { booksLabel } from '../../core/books';
 import { LoadState } from '../../core/load-state';
-import { amountClass, money, shortDate, today } from '../../core/money';
+import { amountClass, money, shortDate, shortMoment, today } from '../../core/money';
 import { Account, Holding, LedgerEntity, NetWorthRow } from '../../core/models';
 import { BooksCardComponent } from './books-card';
 import { HoldingsTableComponent } from './holdings-table';
@@ -68,6 +68,7 @@ export class AccountsComponent {
   protected readonly saving = signal(false);
   protected readonly money = money;
   protected readonly shortDate = shortDate;
+  protected readonly shortMoment = shortMoment;
   protected readonly booksLabel = booksLabel;
   protected readonly amountClass = amountClass;
 
@@ -101,7 +102,15 @@ export class AccountsComponent {
     openedOn: [''],
     /** What a debt is secured by. Asked only while the kind chosen above is one that is owed. */
     securedByAccountId: [null as number | null],
+    /** A last four it used to have, to add, and why it changed. */
+    formerMask: ['', Validators.pattern(/^\d{1,4}$/)],
+    formerNote: ['', Validators.maxLength(300)],
   });
+  /** Earlier numbers to take off when the form is saved. Until then nothing has changed. */
+  protected readonly takingOff = signal<string[]>([]);
+  protected readonly keptNumbers = computed(() =>
+    (this.editing()?.formerMasks ?? []).filter((f) => !this.takingOff().includes(f.mask)),
+  );
   protected readonly owedType = owedType;
   protected readonly balanceForm = this.forms.nonNullable.group({
     // A string to the server, like every amount. The sign is ours to add: people know what they
@@ -117,6 +126,7 @@ export class AccountsComponent {
   protected edit(account: Account): void {
     this.notice.set(null);
     this.editing.set(account);
+    this.takingOff.set([]);
     this.editForm.reset({
       name: account.name,
       accountType: account.accountType,
@@ -126,6 +136,8 @@ export class AccountsComponent {
       active: account.active,
       openedOn: account.openedOn ?? '',
       securedByAccountId: account.securedByAccountId,
+      formerMask: '',
+      formerNote: '',
     });
     this.balanceForm.reset({ amount: '', asOf: today() });
     // On a phone the editor opens below the whole list, so without this pressing Edit looked like
@@ -133,6 +145,10 @@ export class AccountsComponent {
     afterNextRender(() => this.editCard()?.nativeElement.scrollIntoView?.({ block: 'nearest' }), {
       injector: this.injector,
     });
+  }
+
+  protected takeOff(mask: string): void {
+    this.takingOff.update((masks) => [...masks, mask]);
   }
 
   /**
@@ -152,7 +168,8 @@ export class AccountsComponent {
   protected saveEdit(): void {
     const account = this.editing();
     if (!account || this.editForm.invalid || this.saving()) return;
-    const { securedByAccountId, openedOn, ...fields } = this.editForm.getRawValue();
+    const { securedByAccountId, openedOn, formerMask, formerNote, ...fields } =
+      this.editForm.getRawValue();
     const securedBy = owedType(fields.accountType) ? securedByAccountId : null;
     const change =
       securedBy === account.securedByAccountId
@@ -166,8 +183,14 @@ export class AccountsComponent {
         : openedOn
           ? { openedOn }
           : { openedNotKnown: true as const };
+    const earlier = {
+      ...(formerMask
+        ? { addFormerMask: { mask: formerMask, note: formerNote.trim() || null } }
+        : {}),
+      ...(this.takingOff().length ? { removeFormerMasks: this.takingOff() } : {}),
+    };
     this.finish(
-      this.api.updateAccount(account.id, { ...fields, ...change, ...opened }),
+      this.api.updateAccount(account.id, { ...fields, ...change, ...opened, ...earlier }),
       'Account saved',
     );
   }
@@ -272,16 +295,18 @@ export class AccountsComponent {
           this.reload();
           this.snackBar.open('Account added', undefined, { duration: 2500 });
         },
-        error: (error: { status?: number }) => {
+        error: (error: { status?: number; error?: { detail?: string | null } | null }) => {
           this.saving.set(false);
+          const refusal = error?.status === 422 ? error.error?.detail : null;
           // 409 is the entity-scoped unique name constraint, which is a real answer rather than
           // a bug: two accounts in the same entity may not share a name.
           this.snackBar.open(
             error?.status === 409
               ? 'An account with that name already exists for this entity.'
-              : 'Could not add the account.',
-            undefined,
-            { duration: 4000 },
+              : (refusal ?? 'Could not add the account.'),
+            refusal ? 'Close' : undefined,
+            // A refusal says what to do about it, which takes longer to read than four seconds.
+            { duration: refusal ? 0 : 4000 },
           );
         },
       });

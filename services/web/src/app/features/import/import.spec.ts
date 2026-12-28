@@ -585,6 +585,23 @@ describe('ImportComponent', () => {
     expect(toggleOf('import-history')).toBeNull();
   });
 
+  it('a number an account here used to have cannot be created again, and the reason is shown', async () => {
+    component['entities'].value.set([{ id: 1, name: 'Home', kind: 'personal', active: true }]);
+    component['lastResult'].set({
+      ...applied,
+      unlinkedAccounts: [{ key: 'k', mask: '5678', name: 'Old card', transactionCount: 2 }],
+    });
+    const created = component['createAndRetry']();
+    const detail = '5678 is an earlier number of Travel card, so Old card cannot end in it.';
+    backend
+      .expectOne((r) => r.method === 'POST' && r.url === '/api/v1/accounts')
+      .flush({ detail }, { status: 422, statusText: 'Unprocessable' });
+    await created;
+    fixture.detectChanges();
+    expect(document.body.textContent).toContain(detail);
+    expect(document.body.textContent).not.toContain('Could not create those accounts');
+  });
+
   it('shows the first ten rows waiting for a category, with the whole count in the heading', () => {
     component['reviewPage'].value.set({
       ...page(Array.from({ length: 12 }, (_, i) => ({ ...reviewRow(null), id: i + 1 }))),

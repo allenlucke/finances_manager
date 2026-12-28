@@ -202,6 +202,9 @@ export class ApiClient {
       openedOn?: string;
       /** Takes the day it opened off again. */
       openedNotKnown?: true;
+      /** A last four it used to have. */
+      addFormerMask?: { mask: string; note: string | null };
+      removeFormerMasks?: string[];
       /** That nothing secures it. */
       unsecured?: boolean;
     },

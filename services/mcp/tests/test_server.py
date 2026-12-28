@@ -120,6 +120,31 @@ def test_the_day_an_account_opened_is_said_and_taken_off_in_as_many_words(api):
     assert json.loads(api.last.read())["openedNotKnown"] is True
 
 
+def test_a_last_four_an_account_used_to_have_is_added_and_taken_off(api):
+    server.update_account(5, add_former_last_four="5678", former_note="replaced as lost")
+    assert (api.last.method, api.last.url.path) == ("PUT", "/api/v1/accounts/5")
+    assert json.loads(api.last.read()) == {
+        "addFormerMask": {"mask": "5678", "note": "replaced as lost"},
+        "saidBy": "assistant",
+    }
+    server.update_account(5, add_former_last_four="5678")
+    assert json.loads(api.last.read())["addFormerMask"] == {"mask": "5678"}
+    server.update_account(5, remove_former_last_four="5678")
+    assert json.loads(api.last.read()) == {"removeFormerMasks": ["5678"]}
+
+    # A note by itself would be dropped without a word.
+    assert "Give both" in server.update_account(5, former_note="replaced as lost")["error"]
+
+    why = "Store card ends in 5678, so that cannot be an earlier number of Travel card as well."
+    api.reply("PUT", "/api/v1/accounts/5", 422, {"detail": why})
+    assert server.update_account(5, add_former_last_four="5678") == {"error": why, "status": 422}
+
+    tools = {t.name: t for t in server.mcp._tool_manager.list_tools()}
+    assert "Never guess it from a refused import" in tools["update_account"].description
+    assert "add_former_last_four" in tools["import_statement"].description
+    assert "Only on their word" in tools["import_statement"].description
+
+
 def test_a_quiet_stretch_is_said_listed_and_taken_back(api):
     server.confirm_quiet(7, "2023-03-15", "2023-04-03", note="the search shows nothing")
     assert (api.last.method, api.last.url.path) == ("POST", "/api/v1/quiet-stretches")
@@ -664,6 +689,9 @@ def test_worked_history_is_a_read_that_says_unknown_is_not_zero(api):
     assert "``joined``" in tool.description
     assert "``known.apart``" in tool.description
     assert "not when it was opened" in tool.description
+    # Days with only a debt on record are not a negative net worth.
+    assert "``known.debtOnly``" in tool.description
+    assert "never say net worth was negative then" in tool.description
 
 
 def test_a_reminder_is_put_off_until_tomorrow(api):

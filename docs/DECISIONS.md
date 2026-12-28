@@ -721,6 +721,20 @@ file had been quiet, and the note could not be told so. `quiet_stretch` (V40) ke
 has one value, so each of them is drawn from the day it is known, in a chart under the line, with their net
 from the day both are. "No past to draw" is said only of an account with one stated figure and no rows.
 
+**Addendum: a debt alone is not net worth, and a replaced card is one account (2026-12-28).** Once a card's
+statements went back years before any other account, the line of what is known opened below zero and stayed
+there until something owned was on record. Every figure was right, and it read as years of negative net worth,
+which nobody can know. The line now begins on the first day something owned is in it. The days before are
+returned apart (`known.debtOnly`) and drawn as what was owed.
+
+*It goes with an opening day.* An account that says when it opened is there from that day with nothing in it,
+because somebody has said so. So it counts as something owned from then, and still never begins a line before
+anything is on record.
+
+*A card replaced as lost kept its history under its old number,* and the import refused those files, as it
+should have with nothing to say they were for the same account. `account_former_mask` (V41) is where a person
+says it. The refusal names that way out. Nothing suggests it, because other digits usually mean another account.
+
 ### D-22 — Categorization, wired: history first, rules second, every decision kept
 *Decided 2026-09-26 with Allen. D-15 named the tiers; this is how the first two run.*
 

@@ -1,6 +1,7 @@
 package llc.feelingfroggy.finances;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.when;
 
@@ -16,11 +17,13 @@ import llc.feelingfroggy.finances.ai.ParseResult;
 import llc.feelingfroggy.finances.domain.Account;
 import llc.feelingfroggy.finances.domain.AccountType;
 import llc.feelingfroggy.finances.domain.AppUser;
+import llc.feelingfroggy.finances.domain.DomainRuleViolation;
 import llc.feelingfroggy.finances.domain.EntityKind;
 import llc.feelingfroggy.finances.domain.LedgerEntity;
 import llc.feelingfroggy.finances.repo.AccountRepository;
 import llc.feelingfroggy.finances.repo.AppUserRepository;
 import llc.feelingfroggy.finances.repo.LedgerEntityRepository;
+import llc.feelingfroggy.finances.service.FormerMaskService;
 import llc.feelingfroggy.finances.service.ImportService;
 import llc.feelingfroggy.finances.support.PostgresIntegrationTest;
 import org.junit.jupiter.api.BeforeEach;
@@ -52,6 +55,9 @@ class MultiAccountImportTest extends PostgresIntegrationTest {
 
     @Autowired
     private AccountRepository accounts;
+
+    @Autowired
+    private FormerMaskService formerMasks;
 
     @Autowired
     private JdbcTemplate jdbc;
@@ -301,6 +307,86 @@ class MultiAccountImportTest extends PostgresIntegrationTest {
 
         Integer stored = jdbc.queryForObject("SELECT count(*) FROM transaction", Integer.class);
         assertThat(stored).isZero();
+    }
+
+    // ---------- a number the account used to have ----------
+
+    /** A file for one account that states its last four, with a closing balance. */
+    private void statementFor(String mask, ParsedTransaction... rows) {
+        when(aiService.parseCsv(any(), any(), any())).thenReturn(new ParseResult("made up", List.of(rows),
+            List.of("Checked: it adds up."), new ParseResult.StatementSummary(LocalDate.of(2026, 8, 1),
+                LocalDate.of(2026, 8, 31), null, new BigDecimal("-50.00"), null, null),
+            List.of(), List.of(), mask, null));
+    }
+
+    private static final String EARLIER = "This file names the earlier number 5678, which you said this account used to have.";
+
+    @Test
+    @DisplayName("a file that names an earlier number of the chosen account is imported, and says which number it named")
+    void anEarlierNumberIsTheSameAccount() {
+        var card = account("Travel card", "1234");
+        // Linked already, by the number it has now.
+        card.setExternalId("key-now");
+        accounts.save(card);
+        var plain = new ParsedTransaction(LocalDate.of(2026, 8, 24), null, "KROGER", "KROGER",
+            new BigDecimal("50.00"), "debit", null, "dk1", false, null, null, null);
+        statementFor("5678", plain);
+        assertThatThrownBy(() -> imports.importStatement(userId, card, anyFile(), "old.csv"))
+            .isInstanceOf(DomainRuleViolation.class).hasMessageContaining("5678").hasMessageContaining("1234");
+
+        formerMasks.add(userId, card.getId(), card.getName(), "1234", "5678", null, "person");
+        var batch = imports.importStatement(userId, card, anyFile(), "old.csv").batch();
+        // After the line that says whether it adds up.
+        assertThat(batch.getWarnings()).containsExactly("Checked: it adds up.", EARLIER);
+        assertThat(countFor(card)).isEqualTo(1);
+
+        // A file whose rows name the account by its old number, as an OFX does.
+        statementFor("5678", row("5678", "key-old", "Payment", "20"));
+        var named = imports.importStatement(userId, card, anyFile(), "older.csv");
+        assertThat(named.unlinked()).isEmpty();
+        assertThat(named.batch().getWarnings()).contains(EARLIER);
+        assertThat(countFor(card)).isEqualTo(2);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM statement WHERE account_id = ?", Integer.class, card.getId()))
+            .isEqualTo(1);
+        // The link and the last four are still those of the number it has now.
+        var after = accounts.findById(card.getId()).orElseThrow();
+        assertThat(after.getExternalId()).isEqualTo("key-now");
+        assertThat(after.getMask()).isEqualTo("1234");
+
+        // The number it has now is nothing to remark on.
+        statementFor("1234", plain);
+        assertThat(imports.importStatement(userId, card, anyFile(), "new.csv").batch().getWarnings()).doesNotContain(EARLIER);
+    }
+
+    @Test
+    @DisplayName("any other number is refused as before, and with no account chosen an earlier number decides nothing")
+    void anEarlierNumberIsOnlyThatNumber() {
+        var card = account("Travel card", "1234");
+        formerMasks.add(userId, card.getId(), card.getName(), "1234", "5678", null, "person");
+        statementFor("4444", row("4444", "key-other", "Payment", "20"));
+        assertThatThrownBy(() -> imports.importStatement(userId, card, anyFile(), "other.csv"))
+            .hasMessage("This file says it is for an account ending in 4444, and Travel card ends in 1234. Nothing was"
+                + " imported. Choose the account it belongs to, correct the last four on the Accounts screen, or, if this"
+                + " account used to end in 4444, add that as an earlier number on the Accounts screen.");
+
+        parserReturns(row("5678", "key-old", "Payment", "20"));
+        var unchosen = imports.importStatement(userId, null, anyFile(), "history.csv");
+        assertThat(unchosen.unlinked()).extracting(ImportService.UnlinkedAccount::mask).containsExactly("5678");
+        assertThat(countFor(card)).isZero();
+    }
+
+    @Test
+    @DisplayName("an earlier number cannot be one that another account has or had, and the refusal names it")
+    void anEarlierNumberIsNobodyElses() {
+        var card = account("Travel card", "1234");
+        var other = account("Store card", "4321");
+        formerMasks.add(userId, other.getId(), other.getName(), "4321", "8765", null, "person");
+
+        assertThatThrownBy(() -> formerMasks.add(userId, card.getId(), card.getName(), "1234", "4321", null, "person"))
+            .isInstanceOf(DomainRuleViolation.class).hasMessageStartingWith("Store card ends in 4321");
+        assertThatThrownBy(() -> formerMasks.add(userId, card.getId(), card.getName(), "1234", "8765", null, "person"))
+            .isInstanceOf(DomainRuleViolation.class).hasMessageContaining("already an earlier number of Store card");
+        assertThat(formerMasks.of(userId, card.getId())).isEmpty();
     }
 
     private Integer countFor(Account account) {

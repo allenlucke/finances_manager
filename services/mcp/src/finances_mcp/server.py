@@ -1226,6 +1226,12 @@ def net_worth_worked_history() -> Any:
     point of ``known`` plus ``apart.net`` is net worth, unless ``neverIn`` names an account.
     Never quote the end of ``known`` as net worth while ``apart`` is set.
 
+    ``known`` begins on the first day something OWNED is in it. ``known.debtOnly`` has the days
+    before that on which only debts are on record: ``from``, ``to``, the ``accounts``, their
+    ``points`` (below zero) and a ``sentence`` to pass on. It is null when there are none. That is
+    what was owed. Never call it net worth, and never say net worth was negative then: nobody knows
+    what was owned. With only debts ever on record ``known`` and ``netWorth`` have no points.
+
     KNOWN: a bank or card balance on any day since its first row or balance, from the nearest
     checkpoint and the transactions between. An investment account from its first positions file,
     at the value in the newest file on or before that day, so between files it is stale; and before
@@ -1364,6 +1370,9 @@ def update_account(
     active: bool | None = None,
     opened_on: str | None = None,
     opened_not_known: bool | None = None,
+    add_former_last_four: str | None = None,
+    former_note: str | None = None,
+    remove_former_last_four: str | None = None,
 ) -> Any:
     """Correct an account. Only the fields given change. ``active=false`` closes it and keeps its
     history.
@@ -1373,7 +1382,23 @@ def update_account(
     it or calls it left out. Only from something that shows it: the user's word, or a statement of
     $0 before the first deposit. Never work it out from the first record alone. A day after the
     first record is refused with a sentence; pass it on. ``opened_not_known=true`` takes the
-    day off."""
+    day off.
+
+    ``add_former_last_four`` says the account used to end in those digits: a card replaced as lost
+    is the same account under a new number, and ``import_statement`` then accepts a file that names
+    the old one. ``former_note`` is why it changed. ONLY when the user says it is the same account.
+    Never guess it from a refused import: a file naming other digits is far more often for another
+    account. ``mask`` stays the number it has now. A number another account has or had is refused
+    with a sentence; pass it on. ``remove_former_last_four`` takes one off, and changes nothing
+    already imported. ``formerMasks`` in ``list_accounts`` has them, with who said each and when.
+    """
+    former = None
+    if add_former_last_four is not None:
+        former = {"mask": add_former_last_four}
+        if former_note is not None:
+            former["note"] = former_note
+    elif former_note is not None:
+        return {"error": "A note goes with an earlier number. Give both.", "status": 400}
     return _guard(
         lambda: client().put(
             f"/api/v1/accounts/{account_id}",
@@ -1386,6 +1411,11 @@ def update_account(
                 "active": active,
                 "openedOn": opened_on,
                 "openedNotKnown": opened_not_known,
+                "addFormerMask": former,
+                "removeFormerMasks": None
+                if remove_former_last_four is None
+                else [remove_former_last_four],
+                "saidBy": None if former is None else "assistant",
             },
         )
     )
@@ -1849,7 +1879,10 @@ def import_statement(file_path: str, account_id: int | None = None) -> Any:
 
     A file that says it is for an account ending in other digits than the one chosen is refused, and
     the error names both. Ask which account it belongs to. Do not retry without ``account_id``, and
-    do not change the account's last four to make it fit.
+    do not change the account's last four to make it fit. A card that was replaced keeps its history
+    under its old number: if the user says this account used to end in those digits, add them with
+    ``update_account``'s ``add_former_last_four`` and import again. Only on their word, never
+    guessed from the refusal. ``warnings`` then says the file named an earlier number.
 
     A brokerage history that leaves more than a week between itself and the other histories of the
     same account says so in ``warnings``, with the dates in ``gaps``. Pass that on: a file is
