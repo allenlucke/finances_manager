@@ -234,7 +234,8 @@ either: it runs on the Mac with `make assistant`, and only `services/api` calls 
   from an ordinary account, by the account's own proportion in the nearest positions, and all of
   it from a retirement account, wherever the money went. Where the gain cannot be worked out, or a
   wire's other side is unknown, the withdrawal is listed and counted apart, never taken as zero.
-  Each
+  Money left out on purpose is an exception (V39) with the reason a person typed: what came in under
+  it is read by the same query as the base, is shown, and is in none of the figures. Each
   month's share is rounded to the cent and the total is the months added up. Short is measured to
   the end of last month. `GivingService` is the only place this is computed; `GivingTest` pins the
   table against figures worked out by hand.

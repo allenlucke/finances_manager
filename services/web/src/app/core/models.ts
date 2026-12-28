@@ -1105,6 +1105,12 @@ export interface NamedCategory {
   name: string;
 }
 
+/** Money the plan leaves out on purpose, and why. */
+export interface GivingPlanException {
+  category: NamedCategory;
+  reason: string;
+}
+
 export interface GivingPlan {
   percent: number;
   startsOn: string;
@@ -1114,6 +1120,15 @@ export interface GivingPlan {
   incomeCategories: NamedCategory[];
   /** Whether money taken out of investments joins the base. */
   countWithdrawals: boolean;
+  exceptions: GivingPlanException[];
+}
+
+/** What came in under one exception since the plan started. In none of the plan's figures. */
+export interface GivingLeftOut extends GivingPlanException {
+  months: { month: string; cameIn: number }[];
+  total: number;
+  /** All of it as a person reads it, with the reason. */
+  sentence: string;
 }
 
 export interface GivingMonth {
@@ -1152,6 +1167,7 @@ export interface GivingReport {
   withdrawals: GivingWithdrawal[];
   /** How many withdrawals are in none of the figures. */
   unresolved: number;
+  exceptions: GivingLeftOut[];
   summary: string;
 }
 
@@ -1161,6 +1177,7 @@ export interface SaveGivingPlan {
   givingCategoryId: number;
   incomeCategoryIds: number[];
   countWithdrawals: boolean;
+  exceptions: { categoryId: number; reason: string }[];
 }
 
 // --- money over time ---

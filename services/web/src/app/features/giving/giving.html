@@ -88,6 +88,21 @@
       </mat-card>
     }
 
+    @if (r.exceptions.length > 0) {
+      <mat-card class="left-out">
+        <mat-card-header>
+          <mat-card-title><h2 class="card-title">Left out on purpose</h2></mat-card-title>
+        </mat-card-header>
+        <mat-card-content>
+          <ul class="choices">
+            @for (e of r.exceptions; track e.category.id) {
+              <li>{{ e.sentence }}</li>
+            }
+          </ul>
+        </mat-card-content>
+      </mat-card>
+    }
+
     @if (countsWithdrawals() && r.months.length > 0) {
       <mat-card class="taken-out">
         <mat-card-header>
@@ -257,6 +272,69 @@
                   Only the growth counts from an ordinary investment account, and a retirement
                   account counts in full.
                 </p>
+              </div>
+              <div class="exceptions">
+                <h4>Money you leave out on purpose</h4>
+                <p class="muted small">
+                  For example, a business may already tithe what it pays you. Name it here with the
+                  reason, and it stays in sight without being tithed.
+                </p>
+                @if (exceptions().length) {
+                  <ul class="choices">
+                    @for (e of exceptions(); track e.categoryId) {
+                      <li class="exception">
+                        <span
+                          ><strong>{{ e.name }}</strong
+                          >: {{ e.reason }}</span
+                        >
+                        <button
+                          mat-button
+                          type="button"
+                          [attr.aria-label]="'Remove ' + e.name + ' from what is left out'"
+                          (click)="removeException(e.categoryId)"
+                        >
+                          Remove
+                        </button>
+                      </li>
+                    }
+                  </ul>
+                }
+                <div class="fields">
+                  <mat-form-field appearance="outline">
+                    <mat-label>Category to leave out</mat-label>
+                    <mat-select
+                      name="newException"
+                      [ngModel]="newExceptionId()"
+                      (ngModelChange)="newExceptionId.set($event)"
+                    >
+                      @for (c of canLeaveOut(); track c.id) {
+                        <mat-option [value]="c.id">{{ c.name }}</mat-option>
+                      }
+                    </mat-select>
+                  </mat-form-field>
+                  <mat-form-field appearance="outline">
+                    <mat-label>Why it is left out</mat-label>
+                    <input
+                      matInput
+                      name="newReason"
+                      maxlength="200"
+                      [ngModel]="newReason()"
+                      (ngModelChange)="newReason.set($event)"
+                      (keydown.enter)="addException(); $event.preventDefault()"
+                    />
+                  </mat-form-field>
+                </div>
+                <button
+                  mat-stroked-button
+                  type="button"
+                  [disabled]="!canAddException()"
+                  (click)="addException()"
+                >
+                  Leave it out
+                </button>
+                @if (newExceptionId() !== null || newReason()) {
+                  <button mat-button type="button" (click)="clearNewException()">Clear</button>
+                }
               </div>
             </section>
 

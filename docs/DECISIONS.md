@@ -838,6 +838,18 @@ never taken as zero.
 form that has it would count swaps, where one holding was sold to buy another and the money never
 left. The proportion needs only the positions already imported, and anyone can check it by hand.
 
+**2026-12-28: money left out on purpose is an exception, with its reason (V39).** *Settled with
+Allen.* What a business pays back to the household is not tithed by the household when the business
+tithes its own sales: that would be tithing twice. A category that is only not chosen says nothing, and
+a year later nobody can tell a decision from an oversight. So a plan can name exceptions
+(`giving_plan_exception`), each with a reason a person typed, up to 200 characters. What came in under
+one since the start is worked out by the same query as the base, by month and in total, and is in no
+figure of the plan. The Tithing screen lists them under "Left out on purpose", with nothing come in too.
+A category cannot be both counted and an exception, and where the tithe is filed cannot be one. Like a
+counted category, an exception is that category only and not its sub-categories. Saving replaces the
+plan, exceptions included. This narrows the first point above: what a business pays its owners counts
+only when the person chooses it.
+
 **The setup is three questions in plain words.** *(2026-12-25.)* The screen asked for a base, a
 category and a date in the app's own terms, and Allen could not tell what it wanted. It now asks what
 share and from when, which money coming in counts, and where the tithe is filed when it is paid, and

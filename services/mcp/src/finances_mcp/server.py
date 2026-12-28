@@ -1982,7 +1982,13 @@ def giving() -> Any:
     ``withdrawals`` lists each one with ``counted`` and ``how``, the arithmetic in a sentence. Only
     the gain counts from an ordinary account; a retirement account counts in full. A null
     ``counted`` means the gain could not be worked out: it is in none of the figures, and
-    ``unresolved`` says how many. Say so; never report it as zero."""
+    ``unresolved`` says how many. Say so; never report it as zero.
+
+    ``exceptions`` is money the person leaves out on purpose. Each has its ``category``, the
+    ``reason`` they gave, what came in under it by month (``cameIn``) and in ``total`` since the
+    plan started, and a ``sentence`` to read out. None of it is in ``income``, ``due`` or
+    ``behind``. It is a decision, not an oversight: give the reason, and never call it untithed
+    money that is owed. When you talk about any of this, say tithing."""
     return _guard(lambda: client().get("/api/v1/giving"))
 
 
@@ -1993,6 +1999,7 @@ def set_giving_plan(
     giving_category_id: int,
     income_category_ids: list[int],
     count_withdrawals: bool = False,
+    exceptions: list[dict[str, Any]] | None = None,
 ) -> Any:
     """Set the tithing plan, replacing any earlier one. ``percent`` is a string such as "10".
     The tithe is taken from money in under ``income_category_ids`` (net, in every set of books);
@@ -2000,8 +2007,15 @@ def set_giving_plan(
     someone else are in neither. Nothing in the ledger changes. Returns the standing.
 
     ``count_withdrawals`` also counts money taken out of investments: the gain from an ordinary
-    account, all of it from a retirement account. Saving replaces the whole plan, so leaving this
-    out turns it off: read ``giving`` first and pass on what the plan has now."""
+    account, all of it from a retirement account.
+
+    ``exceptions`` names money left out on purpose, as a list of
+    ``{"category_id": 12, "reason": "the business tithes its own sales"}``. The reason is the
+    person's own, required, up to 200 characters: ask for it, never make one up. A category cannot
+    be both counted and an exception.
+
+    Saving replaces the whole plan, so leaving out ``count_withdrawals`` turns it off and leaving
+    out ``exceptions`` drops every one: read ``giving`` first and pass on what the plan has now."""
     return _guard(
         lambda: client().put(
             "/api/v1/giving",
@@ -2011,6 +2025,10 @@ def set_giving_plan(
                 "givingCategoryId": giving_category_id,
                 "incomeCategoryIds": income_category_ids,
                 "countWithdrawals": count_withdrawals,
+                "exceptions": [
+                    {"categoryId": e.get("category_id"), "reason": e.get("reason")}
+                    for e in exceptions or []
+                ],
             },
         )
     )

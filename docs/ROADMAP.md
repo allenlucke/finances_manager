@@ -700,6 +700,8 @@ Real statements are in; these are the things using them showed were missing.
   the plan (V23, off unless chosen). The gain from an ordinary investment account, by proportion
   from the nearest positions, and the whole amount from a retirement account; each withdrawal is
   listed with its arithmetic, and one that cannot be worked out is counted apart (D-25 addendum).
+* **Money left out of tithing on purpose, built 2026-12-28.** A plan names exceptions (V39), each with a
+  typed reason. The Tithing screen says what came in under each and why it is not tithed (D-25).
 
 ## M9 — The ledger's rhythm (D-21), built 2026-09-26
 

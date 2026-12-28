@@ -24,6 +24,13 @@ import { ColumnChartComponent, ColumnMonth, ColumnSeries } from '../../shared/co
 /** The name offered when nothing in the list is where tithes go. */
 const TITHING = 'Tithing';
 
+/** A category the form leaves out on purpose. It keeps the name, so a missing list cannot blank it. */
+interface FormException {
+  categoryId: number;
+  name: string;
+  reason: string;
+}
+
 /** "Paycheck", "Paycheck and Bonus", "Paycheck, Bonus and Interest". */
 function listed(names: string[]): string {
   return names.length < 2
@@ -84,6 +91,10 @@ export class GivingComponent {
   protected readonly givingCategoryId = signal<number | null>(null);
   protected readonly incomeCategoryIds = signal<number[]>([]);
   protected readonly countWithdrawals = signal(false);
+  protected readonly exceptions = signal<FormException[]>([]);
+  /** The exception being typed. It is in the plan only once it is added. */
+  protected readonly newExceptionId = signal<number | null>(null);
+  protected readonly newReason = signal('');
   protected readonly saving = signal(false);
   /** The server's own reason for refusing a plan, or a sentence when it gave none. */
   protected readonly saveError = signal<string | null>(null);
@@ -99,6 +110,20 @@ export class GivingComponent {
     this.expenseCategories().some((c) =>
       this.report.value()?.plan?.incomeCategories.some((chosen) => chosen.id === c.id),
     ),
+  );
+  /** What can still be left out: not what counts, nor where the tithe is filed, nor one twice. */
+  protected readonly canLeaveOut = computed(() => {
+    const tithing = this.givingCategoryId();
+    const taken = [...this.incomeCategoryIds(), ...this.exceptions().map((e) => e.categoryId)];
+    return (this.categories.value() ?? []).filter(
+      (c) =>
+        !taken.includes(c.id) && (tithing === null || (c.id !== tithing && c.parentId !== tithing)),
+    );
+  });
+  protected readonly canAddException = computed(
+    () =>
+      this.canLeaveOut().some((c) => c.id === this.newExceptionId()) &&
+      this.newReason().trim() !== '',
   );
   protected readonly hasTithing = computed(() =>
     this.expenseCategories().some((c) => c.name.trim().toLowerCase() === TITHING.toLowerCase()),
@@ -136,6 +161,10 @@ export class GivingComponent {
       this.validPercent() ? '' : 'a percentage above 0 and at most 100 in step 1',
       /^\d{4}-\d{2}-\d{2}$/.test(this.startsOn()) ? '' : 'a start date in step 1',
       this.incomeCategoryIds().length ? '' : 'at least one kind of money coming in in step 2',
+      // Typed and never added, it would be lost on saving without a word.
+      this.newExceptionId() !== null || this.newReason().trim()
+        ? 'the money you are leaving out in step 2, to be added or cleared'
+        : '',
       this.givingCategoryId() === null ? 'a category for the payments in step 3' : '',
     ].filter(Boolean);
     return steps.length ? `Still needed: ${listed(steps)}.` : null;
@@ -145,8 +174,12 @@ export class GivingComponent {
   protected readonly readBack = computed(() => {
     if (this.missing()) return null;
     const names = this.incomeCategoryIds().map((id) => this.categoryName(id));
+    const out = this.exceptions().length;
+    const leftOut = out
+      ? `; ${out} ${out === 1 ? 'category is' : 'categories are'} left out on purpose`
+      : '';
     return (
-      `From ${shortDate(this.startsOn())}: ${Number(this.percent().trim())}% of ${listed(names)}. ` +
+      `From ${shortDate(this.startsOn())}: ${Number(this.percent().trim())}% of ${listed(names)}${leftOut}. ` +
       `Payments filed under ${this.categoryName(this.givingCategoryId())} count as tithed.` +
       (this.countWithdrawals() ? ' Growth taken out of investments counts too.' : '')
     );
@@ -192,6 +225,25 @@ export class GivingComponent {
     this.incomeCategoryIds.update((ids) =>
       counts ? [...ids.filter((other) => other !== id), id] : ids.filter((other) => other !== id),
     );
+  }
+
+  protected addException(): void {
+    const id = this.newExceptionId();
+    if (id === null || !this.canAddException()) {
+      return;
+    }
+    const added = { categoryId: id, name: this.categoryName(id), reason: this.newReason().trim() };
+    this.exceptions.update((all) => [...all, added]);
+    this.clearNewException();
+  }
+
+  protected clearNewException(): void {
+    this.newExceptionId.set(null);
+    this.newReason.set('');
+  }
+
+  protected removeException(id: number): void {
+    this.exceptions.update((all) => all.filter((e) => e.categoryId !== id));
   }
 
   /** "$48,000.00 in the last 12 full months", or null while nobody knows. */
@@ -246,6 +298,7 @@ export class GivingComponent {
         givingCategoryId,
         incomeCategoryIds: this.incomeCategoryIds(),
         countWithdrawals: this.countWithdrawals(),
+        exceptions: this.exceptions().map(({ categoryId, reason }) => ({ categoryId, reason })),
       })
       .subscribe({
         next: (report) => {
@@ -285,6 +338,13 @@ export class GivingComponent {
     this.givingCategoryId.set(plan.givingCategory.id);
     this.incomeCategoryIds.set(plan.incomeCategories.map((c) => c.id));
     this.countWithdrawals.set(plan.countWithdrawals);
+    this.exceptions.set(
+      plan.exceptions.map((e) => ({
+        categoryId: e.category.id,
+        name: e.category.name,
+        reason: e.reason,
+      })),
+    );
   }
 }
 
