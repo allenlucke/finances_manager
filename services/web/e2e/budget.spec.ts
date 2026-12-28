@@ -44,7 +44,7 @@ test.describe('Funds that build up', () => {
     }
 
     await goTo(page, 'Budget', 'Does the plan add up?');
-    const card = page.locator('app-funds-card');
+    const card = page.locator('mat-card.categories section.funds');
     await expect(page.getByRole('heading', { name: 'Funds that build up' })).toBeHidden();
 
     // On the row: this year is its first.
@@ -58,8 +58,8 @@ test.describe('Funds that build up', () => {
     await expect(page.getByText(`Its first year is ${year}: the whole amount`)).toBeVisible();
     await page.getByRole('button', { name: 'Save', exact: true }).click();
     // 1,000 - 250 = 750.
-    await expect(card.locator('li')).toHaveCount(1);
-    await expect(card.locator('.left')).toContainText('$750.00');
+    await expect(card.locator('tr.mat-mdc-row')).toHaveCount(1);
+    await expect(card.locator('td.mat-column-left')).toContainText('$750.00');
     await expect(card).toContainText('This is a plan and not an account.');
 
     // From the form: it starts with next year.
@@ -75,7 +75,7 @@ test.describe('Funds that build up', () => {
     await form.getByLabel('Starting').blur();
     await expect(form.getByText(`Its first year is ${year + 1}: the whole amount`)).toBeVisible();
     await form.getByRole('button', { name: 'Set target' }).click();
-    await expect(card.locator('li')).toHaveCount(2);
+    await expect(card.locator('tr.mat-mdc-row')).toHaveCount(2);
     await expect(card).toContainText(`It has not begun. Its first year is ${year + 1}`);
   });
 });

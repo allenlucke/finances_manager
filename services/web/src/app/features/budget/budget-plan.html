@@ -1,9 +1,6 @@
 <mat-card>
   <mat-card-header>
     <mat-card-title><h2 class="card-title">Does the plan add up?</h2></mat-card-title>
-    <mat-card-subtitle>
-      A year of your household targets, beside a year of what comes in
-    </mat-card-subtitle>
   </mat-card-header>
   <mat-card-content>
     @if (plan().error()) {
@@ -15,69 +12,73 @@
           or use "Start from what you actually spent" on this screen.
         </p>
       } @else {
-        <p class="when">{{ p.when }}</p>
-        <p class="verdict" [class.warn]="p.difference !== null && p.difference < 0">
-          {{ p.verdict }}
-        </p>
-        <dl>
-          <div>
-            <dt>Planned spending</dt>
-            <dd class="total">{{ money(p.spending.perYear) }} a year</dd>
-            <dd class="muted how">{{ p.spending.sentence }}</dd>
-            @if (p.spending.setAside; as aside) {
-              <dd class="muted how">{{ aside.sentence }}</dd>
-            }
-          </div>
+        <dl class="strip">
           <div>
             <dt>{{ incomeLabel() }}</dt>
-            <dd class="total">
-              {{ p.income.perYear === null ? 'Not known' : money(p.income.perYear) + ' a year' }}
+            <dd>
+              @if (p.income.perYear === null) {
+                Not known
+              } @else {
+                {{ money(p.income.perYear) }} <span>a year</span>
+              }
             </dd>
-            <dd class="muted how">{{ p.income.sentence }}</dd>
+          </div>
+          <div>
+            <dt>Planned spending</dt>
+            <dd>{{ money(p.spending.perYear) }} <span>a year</span></dd>
+          </div>
+          <div class="answer" [class.warn]="(p.difference ?? 0) < 0">
+            <dt>{{ (p.difference ?? 0) < 0 ? 'More than comes in' : 'Left unplanned' }}</dt>
+            <dd>
+              @if (p.difference === null) {
+                Not known
+              } @else {
+                {{ money(p.difference < 0 ? -p.difference : p.difference) }} <span>a year</span>
+              }
+            </dd>
           </div>
         </dl>
-      }
-      @if (p.later; as later) {
-        <p class="later">
-          {{ later.sentence }}
-          <button mat-button type="button" (click)="dayChange.emit(later.first)">
-            Show the plan from {{ shortDate(later.first) }}
-          </button>
-        </p>
+        <p class="when">{{ p.when }}</p>
+        @if (p.difference === null) {
+          <p class="verdict">{{ p.verdict }}</p>
+        }
       }
       @if (day() !== null) {
         <button mat-button type="button" (click)="dayChange.emit(null)">
           Show the earlier plan
         </button>
       }
-      @if (p.targetCount > 0) {
-        <h3>Not in the plan</h3>
-        <p class="rest">{{ p.notPlanned.sentence }}</p>
-        @if (p.notPlanned.categories.length) {
-          <button
-            mat-button
-            class="fold"
-            type="button"
-            (click)="showRest.set(!showRest())"
-            [attr.aria-expanded]="showRest()"
-            aria-controls="not-planned"
-          >
-            <mat-icon aria-hidden="true" fontSet="material-symbols-outlined">{{
-              showRest() ? 'expand_less' : 'expand_more'
-            }}</mat-icon>
-            {{ counted(p.notPlanned.categories.length, 'category', 'categories') }} with no target,
-            {{ money(p.notPlanned.total) }}
-          </button>
-          <ul id="not-planned" [hidden]="!showRest()">
-            @for (c of p.notPlanned.categories; track c.categoryId) {
-              <li>
-                <span>{{ c.name }}</span>
-                <span class="amount">{{ money(c.spent) }}</span>
-              </li>
-            }
-          </ul>
-        }
+      @if (p.targetCount === 0) {
+        <ng-container [ngTemplateOutlet]="later" />
+      } @else {
+        <details class="how" [open]="open()" (toggle)="open.set($any($event.target).open)">
+          <summary>How this is worked out</summary>
+          <p>A year of your household targets, beside a year of what comes in.</p>
+          @if (p.difference !== null) {
+            <p class="verdict">{{ p.verdict }}</p>
+          }
+          <h3>{{ incomeLabel() }}</h3>
+          <p>{{ p.income.sentence }}</p>
+          <h3>Planned spending</h3>
+          <p>{{ p.spending.sentence }}</p>
+          @if (p.spending.setAside; as aside) {
+            <p>{{ aside.sentence }}</p>
+          }
+          <h3>Not in the plan</h3>
+          <p>{{ p.notPlanned.sentence }}</p>
+          <ng-container [ngTemplateOutlet]="later" />
+        </details>
       }
+      <ng-template #later>
+        @if (p.later; as next) {
+          <p class="later">
+            {{ next.sentence }}
+            <button mat-button type="button" (click)="dayChange.emit(next.first)">
+              Show the plan from {{ shortDate(next.first) }}
+            </button>
+          </p>
+        }
+      </ng-template>
     } @else {
       <p class="muted">Adding up the plan.</p>
       <mat-progress-bar mode="indeterminate" aria-label="Adding up the plan"></mat-progress-bar>

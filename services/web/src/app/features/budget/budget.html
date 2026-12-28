@@ -8,234 +8,24 @@
 
   <app-budget-plan [plan]="plan" [day]="planDay()" (dayChange)="showPlan($event)" />
 
-  <app-funds-card [funds]="funds" [household]="householdId()" />
-
-  <mat-card class="by-month">
-    <mat-card-header>
-      <mat-card-title><h2 class="card-title">Spending by month</h2></mat-card-title>
-      <mat-card-subtitle
-        >Card payments and transfers are excluded; they are not spending</mat-card-subtitle
-      >
-    </mat-card-header>
-    <mat-card-content>
-      @if (spend.error()) {
-        <p class="state-error-inline" role="alert">{{ spend.error() }}</p>
-      } @else if (spend.value() && recentSpend().length === 0) {
-        <p class="muted">
-          Nothing categorized yet. Each month's spending is totalled here once transactions have
-          categories.
-        </p>
-      } @else if (spend.value()) {
-        <mat-form-field appearance="outline" subscriptSizing="dynamic" class="month-pick">
-          <mat-label>Month</mat-label>
-          <mat-select [value]="shownMonth()" (valueChange)="historyMonth.set($event)">
-            @for (month of months(); track month) {
-              <mat-option [value]="month">{{ monthLabel(month) }}</mat-option>
-            }
-          </mat-select>
-        </mat-form-field>
-        @if (shownMonthIsPast()) {
-          <p class="muted past-month">
-            A finished month keeps the target it had. To change this month's, use Categories below.
-          </p>
-        }
-        @if (monthSpend().length === 0) {
-          <p class="muted">
-            Nothing was spent under a category in {{ monthLabel(shownMonth()!) }}.
-          </p>
-        }
-        <div class="month">
-          @if (monthBars().length) {
-            @if (narrow()) {
-              <details class="month-bars">
-                <summary>Show it as bars</summary>
-                <ng-container [ngTemplateOutlet]="bars" />
-              </details>
-            } @else {
-              <div class="month-bars"><ng-container [ngTemplateOutlet]="bars" /></div>
-            }
-          }
-          <div class="table-scroll" [hidden]="monthSpend().length === 0">
-            <table
-              mat-table
-              class="phone-list"
-              [dataSource]="monthSpend()"
-              [trackBy]="byMonthAndBooks"
-            >
-              <tr mat-header-row *matHeaderRowDef="historyColumns"></tr>
-              <tr mat-row *matRowDef="let row; columns: historyColumns"></tr>
-
-              <ng-container matColumnDef="category">
-                <th mat-header-cell *matHeaderCellDef>Category</th>
-                <td mat-cell *matCellDef="let row" class="cell-main">
-                  {{ row.categoryName }}
-                  @if (otherBooks(row.ledgerEntityId); as books) {
-                    <span class="muted"> · {{ books }}</span>
-                  }
-                </td>
-              </ng-container>
-              <ng-container matColumnDef="spent">
-                <th mat-header-cell *matHeaderCellDef class="amount">Spent</th>
-                <td mat-cell *matCellDef="let row" class="amount cell-figure" data-label="Spent">
-                  {{ money(row.netAmount) }}
-                </td>
-              </ng-container>
-              <ng-container matColumnDef="target">
-                <th mat-header-cell *matHeaderCellDef class="amount">Target</th>
-                <td
-                  mat-cell
-                  *matCellDef="let row"
-                  class="amount muted cell-left"
-                  data-label="Target"
-                  [class.cell-none]="shownTarget(row).amount === null && shownMonthIsPast()"
-                >
-                  @if (shownMonthIsPast()) {
-                    @let had = shownTarget(row);
-                    {{
-                      had.amount === null
-                        ? '—'
-                        : money(had.amount) + ' ' + cadenceLabel(had.cadence, had.carries)
-                    }}
-                  } @else {
-                    <app-target-cell
-                      [categoryId]="row.categoryId"
-                      [ledgerEntityId]="row.ledgerEntityId"
-                      [name]="row.categoryName"
-                      [amount]="shownTarget(row).amount"
-                      [cadence]="shownTarget(row).cadence"
-                      [carries]="shownTarget(row).carries"
-                      [income]="false"
-                      [upcoming]="upcoming(row.categoryId, row.ledgerEntityId)"
-                      [note]="targetNote(row.categoryId, row.ledgerEntityId)"
-                      (saved)="
-                        targetSaved(
-                          {
-                            categoryId: row.categoryId,
-                            ledgerEntityId: row.ledgerEntityId,
-                            name: row.categoryName,
-                            income: false,
-                          },
-                          $event
-                        )
-                      "
-                    />
-                  }
-                </td>
-              </ng-container>
-              <ng-container matColumnDef="remaining">
-                <th mat-header-cell *matHeaderCellDef class="amount">Remaining</th>
-                <td
-                  mat-cell
-                  *matCellDef="let row"
-                  class="cell-side"
-                  [class.year]="row.yearTarget !== null"
-                  [class.over]="row.yearRemaining < 0 || row.remaining < 0"
-                  [attr.data-label]="row.yearTarget === null ? 'Left' : null"
-                  [class.cell-none]="row.remaining === null && row.yearTarget === null"
-                  [class]="leftClass(row.remaining)"
-                >
-                  <!-- A yearly target has no figure for one month, only how the year stands. -->
-                  {{ yearStanding(row) ?? (row.remaining === null ? '—' : money(row.remaining)) }}
-                </td>
-              </ng-container>
-            </table>
-          </div>
-        </div>
-      }
-    </mat-card-content>
-  </mat-card>
-
-  @if (monthIncome().length) {
-    <mat-card class="by-month">
-      <mat-card-header>
-        <mat-card-title><h2 class="card-title">Income by month</h2></mat-card-title>
-        <mat-card-subtitle
-          >{{ monthLabel(shownMonth()!) }}: received against what was expected, where a target is
-          set</mat-card-subtitle
-        >
-      </mat-card-header>
-      <mat-card-content>
-        <div class="table-scroll">
-          <table
-            mat-table
-            class="phone-list"
-            [dataSource]="monthIncome()"
-            [trackBy]="byMonthAndBooks"
-          >
-            <tr mat-header-row *matHeaderRowDef="incomeColumns"></tr>
-            <tr mat-row *matRowDef="let row; columns: incomeColumns"></tr>
-
-            <ng-container matColumnDef="category">
-              <th mat-header-cell *matHeaderCellDef>Category</th>
-              <td mat-cell *matCellDef="let row" class="cell-main">
-                {{ row.categoryName }}
-                @if (otherBooks(row.ledgerEntityId); as books) {
-                  <span class="muted"> · {{ books }}</span>
-                }
-              </td>
-            </ng-container>
-            <ng-container matColumnDef="received">
-              <th mat-header-cell *matHeaderCellDef class="amount">Received</th>
-              <!-- The view flips sign so that "spent" is positive; income therefore arrives
-                   negative. Shown as the positive figure it is. -->
-              <td mat-cell *matCellDef="let row" class="amount cell-figure" data-label="Received">
-                {{ money(-row.netAmount) }}
-              </td>
-            </ng-container>
-            <ng-container matColumnDef="expected">
-              <th mat-header-cell *matHeaderCellDef class="amount">Expected</th>
-              <td
-                mat-cell
-                *matCellDef="let row"
-                class="amount muted cell-left"
-                data-label="Expected"
-                [class.cell-none]="shownTarget(row).amount === null && shownMonthIsPast()"
-              >
-                @if (shownMonthIsPast()) {
-                  @let had = shownTarget(row);
-                  {{
-                    had.amount === null ? '—' : money(had.amount) + ' ' + cadenceLabel(had.cadence)
-                  }}
-                } @else {
-                  <app-target-cell
-                    [categoryId]="row.categoryId"
-                    [ledgerEntityId]="row.ledgerEntityId"
-                    [name]="row.categoryName"
-                    [amount]="shownTarget(row).amount"
-                    [cadence]="shownTarget(row).cadence"
-                    [income]="true"
-                    [upcoming]="upcoming(row.categoryId, row.ledgerEntityId)"
-                    [note]="targetNote(row.categoryId, row.ledgerEntityId)"
-                    (saved)="
-                      targetSaved(
-                        {
-                          categoryId: row.categoryId,
-                          ledgerEntityId: row.ledgerEntityId,
-                          name: row.categoryName,
-                          income: true,
-                        },
-                        $event
-                      )
-                    "
-                  />
-                }
-                @if (yearStanding(row); as standing) {
-                  <div class="year">{{ standing }}</div>
-                }
-              </td>
-            </ng-container>
-          </table>
-        </div>
-      </mat-card-content>
-    </mat-card>
-  }
-
   <mat-card class="categories">
     <mat-card-header>
-      <mat-card-title><h2 class="card-title">Categories</h2></mat-card-title>
+      <mat-card-title><h2 class="card-title">Your budget</h2></mat-card-title>
       <mat-card-subtitle>
-        Click a figure, or Set, to change it from this month on, or from the day it starts if that
-        is later. Most need no target; spending is tracked either way
+        @if (table()?.startsOn; as from) {
+          <p class="not-begun">
+            @if (table()?.staggered) {
+              Nothing is judged until the first of it starts on {{ shortDate(from) }}. What starts
+              later says its own day.
+            } @else {
+              Nothing is judged until it starts on {{ shortDate(from) }}.
+            }
+          </p>
+        }
+        <p>
+          Click a figure, or Set, to change it from this month on, or from the day it starts if that
+          is later.
+        </p>
       </mat-card-subtitle>
     </mat-card-header>
     <mat-card-content>
@@ -259,236 +49,544 @@
         } @else if (entities.error()) {
           <p class="state-error-inline" role="alert">{{ entities.error() }}</p>
         }
-        @for (group of categoryGroups(); track group.kind) {
-          <h3>{{ group.kind === 'income' ? 'Income' : 'Spending' }}</h3>
-          <div class="halves">
-            @for (rows of group.halves; track $index) {
-              <div class="table-scroll">
-                <ng-container
-                  [ngTemplateOutlet]="categoryTable"
-                  [ngTemplateOutletContext]="{ rows, income: group.kind === 'income' }"
-                />
-              </div>
+        @if (funds.error()) {
+          <p class="state-error-inline" role="alert">{{ funds.error() }}</p>
+        }
+        @if (table(); as all) {
+          <div class="groups" [class.pairs]="all.startsOn !== null">
+            @for (group of all.groups; track group.key) {
+              @if (group.key === 'none') {
+                <details
+                  class="no-target"
+                  [open]="noTargetOpen()"
+                  (toggle)="noTargetOpen.set($any($event.target).open)"
+                >
+                  <summary>
+                    <h3>{{ groupTitle('none') }}</h3>
+                    &ngsp;
+                    <span class="muted">{{ noTarget().said }}</span>
+                  </summary>
+                  <p class="muted">Most need no target; spending is tracked either way.</p>
+                  <div class="groups halves">
+                    @if (noTarget().spent.length) {
+                      <ng-container
+                        [ngTemplateOutlet]="rowsTable"
+                        [ngTemplateOutletContext]="{
+                          key: 'none',
+                          rows: noTarget().spent,
+                          columns: noTargetColumns,
+                        }"
+                      />
+                    }
+                    @if (noTarget().rest.length) {
+                      <div>
+                        @if (noTarget().spent.length) {
+                          <p class="rest">{{ noTarget().restSaid }}</p>
+                        }
+                        <ng-container
+                          [ngTemplateOutlet]="rowsTable"
+                          [ngTemplateOutletContext]="{
+                            key: 'rest',
+                            rows: noTarget().rest,
+                            columns: plannedColumns,
+                          }"
+                        />
+                      </div>
+                    }
+                  </div>
+                </details>
+              } @else {
+                <section [class]="'group ' + group.key">
+                  <div class="group-head">
+                    <h3>{{ groupTitle(group.key) }}</h3>
+                    &ngsp;
+                    @if (groupSum(group); as sum) {
+                      <p class="sum" [class.over]="(group.left ?? 0) < 0">
+                        <strong>{{ sum.figure }}</strong
+                        >&ngsp;<span class="muted">{{ sum.rest }}</span>
+                      </p>
+                    }
+                  </div>
+                  <ng-container
+                    [ngTemplateOutlet]="rowsTable"
+                    [ngTemplateOutletContext]="{
+                      key: group.key,
+                      rows: group.rows,
+                      columns: columnsOf(group.key, all.startsOn !== null),
+                    }"
+                  />
+                  @for (note of group.notes; track note) {
+                    <p class="muted note">{{ note }}</p>
+                  }
+                </section>
+              }
             }
           </div>
+        } @else {
+          <p class="muted">Loading the budget.</p>
+          <mat-progress-bar mode="indeterminate" aria-label="Loading the budget"></mat-progress-bar>
         }
       }
     </mat-card-content>
   </mat-card>
 
-  @if (!startFirst()) {
-    <app-start-budget [entities]="entities" [folded]="true" (saved)="started($event)" />
-  }
-
-  <mat-card class="targets fold-card">
-    <mat-card-content>
-      <!-- Open when it has a failure to say, which nobody would unfold it to find. -->
-      <details [open]="targets.error() !== null">
-        <summary><h2 class="card-title">Targets in effect</h2></summary>
-        <p class="muted">
-          Optional: set one only where you want to spend differently than you have been
-        </p>
-        @if (targets.error()) {
-          <p class="state-error-inline" role="alert">{{ targets.error() }}</p>
-        } @else if (targets.value() && activeTargets().length === 0) {
-          <p class="muted">
-            No targets set. Spending is still tracked without them. To set one, click Set beside a
-            category. To set several at once, use "Start from what you actually spent" above.
-          </p>
-        } @else if (targets.value()) {
-          @if (currentTargets().length) {
-            <ng-container
-              [ngTemplateOutlet]="targetTable"
-              [ngTemplateOutletContext]="{ rows: currentTargets(), columns: targetColumns }"
-            />
-          } @else {
-            <p class="muted">None is in effect today.</p>
-          }
-          @for (group of upcomingTargets(); track group.from) {
-            <h3 class="starting">Starting {{ shortDate(group.from) }}</h3>
-            <ng-container
-              [ngTemplateOutlet]="targetTable"
-              [ngTemplateOutletContext]="{
-                rows: group.targets,
-                columns: upcomingColumns,
-                later: true,
-              }"
-            />
-          }
-        }
-
-        @if (pastTargets().length) {
-          <details class="history">
-            <summary class="muted">{{ counted(pastTargets().length, 'previous target') }}</summary>
-            <div class="table-scroll">
-              <table mat-table class="phone-list" [dataSource]="pastTargets()">
-                <tr mat-header-row *matHeaderRowDef="targetColumns"></tr>
-                <tr mat-row *matRowDef="let row; columns: targetColumns"></tr>
-                <ng-container matColumnDef="category">
-                  <th mat-header-cell *matHeaderCellDef>Category</th>
-                  <td mat-cell *matCellDef="let row" class="cell-main">
-                    {{ categoryName(row.categoryId) }}
-                  </td>
-                </ng-container>
-                <ng-container matColumnDef="entity">
-                  <th mat-header-cell *matHeaderCellDef>Books</th>
-                  <td mat-cell *matCellDef="let row" class="muted">
-                    {{ entityName(row.ledgerEntityId) }}
-                  </td>
-                </ng-container>
-                <ng-container matColumnDef="amount">
-                  <th mat-header-cell *matHeaderCellDef class="amount">Amount</th>
-                  <td mat-cell *matCellDef="let row" class="amount cell-figure">
-                    {{ money(row.amount) }}
-                    <span class="muted"> {{ cadenceLabel(row.cadence, row.carriesForward) }}</span>
-                  </td>
-                </ng-container>
-                <ng-container matColumnDef="from">
-                  <th mat-header-cell *matHeaderCellDef>From</th>
-                  <td
-                    mat-cell
-                    *matCellDef="let row"
-                    class="muted nowrap cell-left"
-                    data-label="From"
+  <section class="below" aria-label="Past months">
+    <p class="section-label">Past months</p>
+    <mat-card class="by-month fold-card">
+      <mat-card-content>
+        <!-- Open when it has a failure to say, which nobody would unfold it to find. -->
+        <details [open]="spend.error() !== null">
+          <summary><h2 class="card-title">Month by month</h2></summary>
+          <section class="spending-month">
+            <h3>Spending by month</h3>
+            <p class="muted">Card payments and transfers are excluded; they are not spending</p>
+            @if (spend.error()) {
+              <p class="state-error-inline" role="alert">{{ spend.error() }}</p>
+            } @else if (spend.value() && recentSpend().length === 0) {
+              <p class="muted">
+                Nothing categorized yet. Each month's spending is totalled here once transactions
+                have categories.
+              </p>
+            } @else if (spend.value()) {
+              <mat-form-field appearance="outline" subscriptSizing="dynamic" class="month-pick">
+                <mat-label>Month</mat-label>
+                <mat-select [value]="shownMonth()" (valueChange)="historyMonth.set($event)">
+                  @for (month of months(); track month) {
+                    <mat-option [value]="month">{{ monthLabel(month) }}</mat-option>
+                  }
+                </mat-select>
+              </mat-form-field>
+              @if (shownMonthIsPast()) {
+                <p class="muted past-month">
+                  A finished month keeps the target it had. To change this month's, use the budget
+                  above.
+                </p>
+              }
+              @if (monthSpend().length === 0) {
+                <p class="muted">
+                  Nothing was spent under a category in {{ monthLabel(shownMonth()!) }}.
+                </p>
+              }
+              <div class="month">
+                @if (monthBars().length) {
+                  @if (narrow()) {
+                    <details class="month-bars">
+                      <summary>Show it as bars</summary>
+                      <ng-container [ngTemplateOutlet]="bars" />
+                    </details>
+                  } @else {
+                    <div class="month-bars"><ng-container [ngTemplateOutlet]="bars" /></div>
+                  }
+                }
+                <div class="table-scroll" [hidden]="monthSpend().length === 0">
+                  <table
+                    mat-table
+                    class="phone-list"
+                    [dataSource]="monthSpend()"
+                    [trackBy]="byMonthAndBooks"
                   >
-                    {{ shortDate(row.effectiveFrom) }}
-                  </td>
-                </ng-container>
-                <ng-container matColumnDef="to">
-                  <th mat-header-cell *matHeaderCellDef>Until</th>
-                  <td
-                    mat-cell
-                    *matCellDef="let row"
-                    class="muted nowrap cell-side"
-                    data-label="until"
-                  >
-                    {{ shortDate(row.effectiveTo) }}
-                  </td>
-                </ng-container>
-              </table>
-            </div>
-          </details>
-        }
-      </details>
-    </mat-card-content>
-  </mat-card>
+                    <tr mat-header-row *matHeaderRowDef="historyColumns"></tr>
+                    <tr mat-row *matRowDef="let row; columns: historyColumns"></tr>
 
-  <mat-card class="fold-card">
-    <mat-card-content>
-      <details>
-        <summary><h2 class="card-title">Add a category</h2></summary>
-        <form
-          class="inline-form"
-          #categoryF="ngForm"
-          [formGroup]="categoryForm"
-          (ngSubmit)="addCategory(categoryF)"
-        >
-          <mat-form-field appearance="outline">
-            <mat-label>Name</mat-label>
-            <input matInput formControlName="name" placeholder="Groceries" />
-          </mat-form-field>
-          <mat-form-field appearance="outline">
-            <mat-label>Kind</mat-label>
-            <mat-select formControlName="kind">
-              <mat-option value="expense">Expense</mat-option>
-              <mat-option value="income">Income</mat-option>
-            </mat-select>
-          </mat-form-field>
-          <button mat-flat-button type="submit" [disabled]="categoryForm.invalid || saving()">
-            <mat-icon aria-hidden="true" fontSet="material-symbols-outlined">add</mat-icon>
-            Add category
-          </button>
-        </form>
-      </details>
-    </mat-card-content>
-  </mat-card>
+                    <ng-container matColumnDef="category">
+                      <th mat-header-cell *matHeaderCellDef>Category</th>
+                      <td mat-cell *matCellDef="let row" class="cell-main">
+                        {{ row.categoryName }}
+                        @if (otherBooks(row.ledgerEntityId); as books) {
+                          <span class="muted"> · {{ books }}</span>
+                        }
+                      </td>
+                    </ng-container>
+                    <ng-container matColumnDef="spent">
+                      <th mat-header-cell *matHeaderCellDef class="amount">Spent</th>
+                      <td
+                        mat-cell
+                        *matCellDef="let row"
+                        class="amount cell-figure"
+                        data-label="Spent"
+                      >
+                        {{ money(row.netAmount) }}
+                      </td>
+                    </ng-container>
+                    <ng-container matColumnDef="target">
+                      <th mat-header-cell *matHeaderCellDef class="amount">Target</th>
+                      <td
+                        mat-cell
+                        *matCellDef="let row"
+                        class="amount muted cell-left"
+                        data-label="Target"
+                        [class.cell-none]="shownTarget(row).amount === null && shownMonthIsPast()"
+                      >
+                        @if (shownMonthIsPast()) {
+                          @let had = shownTarget(row);
+                          {{
+                            had.amount === null
+                              ? '—'
+                              : money(had.amount) + ' ' + cadenceLabel(had.cadence, had.carries)
+                          }}
+                        } @else {
+                          <app-target-cell
+                            [categoryId]="row.categoryId"
+                            [ledgerEntityId]="row.ledgerEntityId"
+                            [name]="row.categoryName"
+                            [amount]="shownTarget(row).amount"
+                            [cadence]="shownTarget(row).cadence"
+                            [carries]="shownTarget(row).carries"
+                            [income]="false"
+                            [upcoming]="upcoming(row.categoryId, row.ledgerEntityId)"
+                            [note]="targetNote(row.categoryId, row.ledgerEntityId)"
+                            (saved)="
+                              targetSaved(
+                                {
+                                  categoryId: row.categoryId,
+                                  ledgerEntityId: row.ledgerEntityId,
+                                  name: row.categoryName,
+                                  income: false,
+                                },
+                                $event
+                              )
+                            "
+                          />
+                        }
+                      </td>
+                    </ng-container>
+                    <ng-container matColumnDef="remaining">
+                      <th mat-header-cell *matHeaderCellDef class="amount">Remaining</th>
+                      <td
+                        mat-cell
+                        *matCellDef="let row"
+                        class="cell-side"
+                        [class.year]="row.yearTarget !== null"
+                        [class.over]="row.yearRemaining < 0 || row.remaining < 0"
+                        [attr.data-label]="row.yearTarget === null ? 'Left' : null"
+                        [class.cell-none]="row.remaining === null && row.yearTarget === null"
+                        [class]="leftClass(row.remaining)"
+                      >
+                        <!-- A yearly target has no figure for one month, only how the year stands. -->
+                        {{
+                          yearStanding(row) ?? (row.remaining === null ? '—' : money(row.remaining))
+                        }}
+                      </td>
+                    </ng-container>
+                  </table>
+                </div>
+              </div>
+            }
+          </section>
+          @if (monthIncome().length) {
+            <section class="income-month">
+              <h3>Income by month</h3>
+              <p class="muted">
+                {{ monthLabel(shownMonth()!) }}: received against what was expected, where a target
+                is set
+              </p>
+              <div class="table-scroll">
+                <table
+                  mat-table
+                  class="phone-list"
+                  [dataSource]="monthIncome()"
+                  [trackBy]="byMonthAndBooks"
+                >
+                  <tr mat-header-row *matHeaderRowDef="incomeColumns"></tr>
+                  <tr mat-row *matRowDef="let row; columns: incomeColumns"></tr>
 
-  <mat-card class="fold-card">
-    <mat-card-content>
-      <details id="unusual-target" [open]="entities.error() !== null">
-        <summary>
-          <h2 class="card-title">A weekly or quarterly target, or a later start</h2>
-        </summary>
-        <p class="muted">
-          For a monthly or yearly target from this month, click the figure beside the category
-        </p>
-        @if (entities.error()) {
-          <p class="state-error-inline" role="alert">
-            {{ entities.error() }}
-          </p>
-        }
-        @if (categories.isEmpty()) {
-          <p class="muted">A target belongs to a category, so add a category first.</p>
-        }
-        <form
-          class="inline-form"
-          #targetF="ngForm"
-          [formGroup]="targetForm"
-          (ngSubmit)="setTarget(targetF)"
-        >
-          <mat-form-field appearance="outline">
-            <mat-label>Category</mat-label>
-            <mat-select formControlName="categoryId">
-              @for (category of categories.value() ?? []; track category.id) {
-                <mat-option [value]="category.id">{{ category.name }}</mat-option>
-              }
-            </mat-select>
-          </mat-form-field>
-          <mat-form-field appearance="outline">
-            <mat-label>Books</mat-label>
-            <mat-select formControlName="ledgerEntityId">
-              @for (entity of entities.value() ?? []; track entity.id) {
-                <mat-option [value]="entity.id">{{ booksLabel(entity) }}</mat-option>
-              }
-            </mat-select>
-          </mat-form-field>
-          <mat-form-field appearance="outline">
-            <mat-label>Amount</mat-label>
-            <input matInput formControlName="amount" inputmode="decimal" placeholder="0.00" />
-            <span matTextPrefix>$&nbsp;</span>
-          </mat-form-field>
-          <mat-form-field appearance="outline" subscriptSizing="dynamic">
-            <mat-label>Per</mat-label>
-            <mat-select formControlName="cadence">
-              @for (cadence of cadences; track cadence.value) {
-                <mat-option [value]="cadence.value">{{ cadence.label }}</mat-option>
-              }
-            </mat-select>
-            <mat-hint>{{
-              targetForm.controls.cadence.value === 'yearly'
-                ? yearlyMeans
-                : 'Compared to spending as a monthly figure'
-            }}</mat-hint>
-          </mat-form-field>
-          <mat-form-field appearance="outline">
-            <mat-label>Starting</mat-label>
-            <input matInput [matDatepicker]="fromPicker" formControlName="effectiveFrom" />
-            <mat-datepicker-toggle matIconSuffix [for]="fromPicker"></mat-datepicker-toggle>
-            <mat-datepicker #fromPicker></mat-datepicker>
-            <mat-hint>Governs the month it starts in</mat-hint>
-          </mat-form-field>
-          @if (canBuild()) {
-            <div class="building">
-              <mat-checkbox formControlName="carriesForward"
-                >Builds up from year to year</mat-checkbox
-              >
-              @if (buildingNote(); as note) {
-                <p [class.over]="!targetForm.controls.carriesForward.value">{{ note }}</p>
-              }
-            </div>
+                  <ng-container matColumnDef="category">
+                    <th mat-header-cell *matHeaderCellDef>Category</th>
+                    <td mat-cell *matCellDef="let row" class="cell-main">
+                      {{ row.categoryName }}
+                      @if (otherBooks(row.ledgerEntityId); as books) {
+                        <span class="muted"> · {{ books }}</span>
+                      }
+                    </td>
+                  </ng-container>
+                  <ng-container matColumnDef="received">
+                    <th mat-header-cell *matHeaderCellDef class="amount">Received</th>
+                    <!-- The view flips sign so that "spent" is positive; income therefore arrives
+                   negative. Shown as the positive figure it is. -->
+                    <td
+                      mat-cell
+                      *matCellDef="let row"
+                      class="amount cell-figure"
+                      data-label="Received"
+                    >
+                      {{ money(-row.netAmount) }}
+                    </td>
+                  </ng-container>
+                  <ng-container matColumnDef="expected">
+                    <th mat-header-cell *matHeaderCellDef class="amount">Expected</th>
+                    <td
+                      mat-cell
+                      *matCellDef="let row"
+                      class="amount muted cell-left"
+                      data-label="Expected"
+                      [class.cell-none]="shownTarget(row).amount === null && shownMonthIsPast()"
+                    >
+                      @if (shownMonthIsPast()) {
+                        @let had = shownTarget(row);
+                        {{
+                          had.amount === null
+                            ? '—'
+                            : money(had.amount) + ' ' + cadenceLabel(had.cadence)
+                        }}
+                      } @else {
+                        <app-target-cell
+                          [categoryId]="row.categoryId"
+                          [ledgerEntityId]="row.ledgerEntityId"
+                          [name]="row.categoryName"
+                          [amount]="shownTarget(row).amount"
+                          [cadence]="shownTarget(row).cadence"
+                          [income]="true"
+                          [upcoming]="upcoming(row.categoryId, row.ledgerEntityId)"
+                          [note]="targetNote(row.categoryId, row.ledgerEntityId)"
+                          (saved)="
+                            targetSaved(
+                              {
+                                categoryId: row.categoryId,
+                                ledgerEntityId: row.ledgerEntityId,
+                                name: row.categoryName,
+                                income: true,
+                              },
+                              $event
+                            )
+                          "
+                        />
+                      }
+                      @if (yearStanding(row); as standing) {
+                        <div class="year">{{ standing }}</div>
+                      }
+                    </td>
+                  </ng-container>
+                </table>
+              </div>
+            </section>
           }
-          <button
-            mat-flat-button
-            type="submit"
-            [disabled]="targetForm.invalid || saving()"
-            matTooltip="Replacing a target that has begun keeps the old one as history"
+        </details>
+      </mat-card-content>
+    </mat-card>
+  </section>
+
+  <section class="below" aria-label="Set up">
+    <p class="section-label">Set up</p>
+    @if (!startFirst()) {
+      <app-start-budget [entities]="entities" [folded]="true" (saved)="started($event)" />
+    }
+
+    <mat-card class="fold-card">
+      <mat-card-content>
+        <details>
+          <summary><h2 class="card-title">Add a category</h2></summary>
+          <form
+            class="inline-form"
+            #categoryF="ngForm"
+            [formGroup]="categoryForm"
+            (ngSubmit)="addCategory(categoryF)"
           >
-            Set target
-          </button>
-        </form>
-      </details>
-    </mat-card-content>
-  </mat-card>
+            <mat-form-field appearance="outline">
+              <mat-label>Name</mat-label>
+              <input matInput formControlName="name" placeholder="Groceries" />
+            </mat-form-field>
+            <mat-form-field appearance="outline">
+              <mat-label>Kind</mat-label>
+              <mat-select formControlName="kind">
+                <mat-option value="expense">Expense</mat-option>
+                <mat-option value="income">Income</mat-option>
+              </mat-select>
+            </mat-form-field>
+            <button mat-flat-button type="submit" [disabled]="categoryForm.invalid || saving()">
+              <mat-icon aria-hidden="true" fontSet="material-symbols-outlined">add</mat-icon>
+              Add category
+            </button>
+          </form>
+        </details>
+      </mat-card-content>
+    </mat-card>
+
+    <mat-card class="fold-card">
+      <mat-card-content>
+        <details id="unusual-target" [open]="entities.error() !== null">
+          <summary>
+            <h2 class="card-title">A weekly or quarterly target, or a later start</h2>
+          </summary>
+          <p class="muted">
+            For a monthly or yearly target from this month, click the figure beside the category
+          </p>
+          @if (entities.error()) {
+            <p class="state-error-inline" role="alert">
+              {{ entities.error() }}
+            </p>
+          }
+          @if (categories.isEmpty()) {
+            <p class="muted">A target belongs to a category, so add a category first.</p>
+          }
+          <form
+            class="inline-form"
+            #targetF="ngForm"
+            [formGroup]="targetForm"
+            (ngSubmit)="setTarget(targetF)"
+          >
+            <mat-form-field appearance="outline">
+              <mat-label>Category</mat-label>
+              <mat-select formControlName="categoryId">
+                @for (category of categories.value() ?? []; track category.id) {
+                  <mat-option [value]="category.id">{{ category.name }}</mat-option>
+                }
+              </mat-select>
+            </mat-form-field>
+            <mat-form-field appearance="outline">
+              <mat-label>Books</mat-label>
+              <mat-select formControlName="ledgerEntityId">
+                @for (entity of entities.value() ?? []; track entity.id) {
+                  <mat-option [value]="entity.id">{{ booksLabel(entity) }}</mat-option>
+                }
+              </mat-select>
+            </mat-form-field>
+            <mat-form-field appearance="outline">
+              <mat-label>Amount</mat-label>
+              <input matInput formControlName="amount" inputmode="decimal" placeholder="0.00" />
+              <span matTextPrefix>$&nbsp;</span>
+            </mat-form-field>
+            <mat-form-field appearance="outline" subscriptSizing="dynamic">
+              <mat-label>Per</mat-label>
+              <mat-select formControlName="cadence">
+                @for (cadence of cadences; track cadence.value) {
+                  <mat-option [value]="cadence.value">{{ cadence.label }}</mat-option>
+                }
+              </mat-select>
+              <mat-hint>{{
+                targetForm.controls.cadence.value === 'yearly'
+                  ? yearlyMeans
+                  : 'Compared to spending as a monthly figure'
+              }}</mat-hint>
+            </mat-form-field>
+            <mat-form-field appearance="outline">
+              <mat-label>Starting</mat-label>
+              <input matInput [matDatepicker]="fromPicker" formControlName="effectiveFrom" />
+              <mat-datepicker-toggle matIconSuffix [for]="fromPicker"></mat-datepicker-toggle>
+              <mat-datepicker #fromPicker></mat-datepicker>
+              <mat-hint>Governs the month it starts in</mat-hint>
+            </mat-form-field>
+            @if (canBuild()) {
+              <div class="building">
+                <mat-checkbox formControlName="carriesForward"
+                  >Builds up from year to year</mat-checkbox
+                >
+                @if (buildingNote(); as note) {
+                  <p [class.over]="!targetForm.controls.carriesForward.value">{{ note }}</p>
+                }
+              </div>
+            }
+            <button
+              mat-flat-button
+              type="submit"
+              [disabled]="targetForm.invalid || saving()"
+              matTooltip="Replacing a target that has begun keeps the old one as history"
+            >
+              Set target
+            </button>
+          </form>
+        </details>
+      </mat-card-content>
+    </mat-card>
+    <mat-card class="targets fold-card">
+      <mat-card-content>
+        <!-- Open when it has a failure to say, which nobody would unfold it to find. -->
+        <details [open]="targets.error() !== null">
+          <summary><h2 class="card-title">Previous and upcoming targets</h2></summary>
+          <p class="muted">
+            Optional: set one only where you want to spend differently than you have been. What is
+            in effect for the household is in the budget above.
+          </p>
+          @if (targets.error()) {
+            <p class="state-error-inline" role="alert">{{ targets.error() }}</p>
+          } @else if (targets.value() && activeTargets().length === 0) {
+            <p class="muted">
+              No targets set. Spending is still tracked without them. To set one, click Set beside a
+              category. To set several at once, use "Start from what you actually spent" above.
+            </p>
+          } @else if (targets.value()) {
+            @if (otherTargets().length) {
+              <h3 class="starting">In effect in other books</h3>
+              <ng-container
+                [ngTemplateOutlet]="targetTable"
+                [ngTemplateOutletContext]="{ rows: otherTargets(), columns: targetColumns }"
+              />
+            }
+            @if (currentTargets().length === 0) {
+              <p class="muted">None is in effect today.</p>
+            }
+            @for (group of upcomingTargets(); track group.from) {
+              <h3 class="starting">Starting {{ shortDate(group.from) }}</h3>
+              <ng-container
+                [ngTemplateOutlet]="targetTable"
+                [ngTemplateOutletContext]="{
+                  rows: group.targets,
+                  columns: upcomingColumns,
+                  later: true,
+                }"
+              />
+            }
+          }
+
+          @if (pastTargets().length) {
+            <details class="history">
+              <summary class="muted">
+                {{ counted(pastTargets().length, 'previous target') }}
+              </summary>
+              <div class="table-scroll">
+                <table mat-table class="phone-list" [dataSource]="pastTargets()">
+                  <tr mat-header-row *matHeaderRowDef="targetColumns"></tr>
+                  <tr mat-row *matRowDef="let row; columns: targetColumns"></tr>
+                  <ng-container matColumnDef="category">
+                    <th mat-header-cell *matHeaderCellDef>Category</th>
+                    <td mat-cell *matCellDef="let row" class="cell-main">
+                      {{ categoryName(row.categoryId) }}
+                    </td>
+                  </ng-container>
+                  <ng-container matColumnDef="entity">
+                    <th mat-header-cell *matHeaderCellDef>Books</th>
+                    <td mat-cell *matCellDef="let row" class="muted">
+                      {{ entityName(row.ledgerEntityId) }}
+                    </td>
+                  </ng-container>
+                  <ng-container matColumnDef="amount">
+                    <th mat-header-cell *matHeaderCellDef class="amount">Amount</th>
+                    <td mat-cell *matCellDef="let row" class="amount cell-figure">
+                      {{ money(row.amount) }}
+                      <span class="muted">
+                        {{ cadenceLabel(row.cadence, row.carriesForward) }}</span
+                      >
+                    </td>
+                  </ng-container>
+                  <ng-container matColumnDef="from">
+                    <th mat-header-cell *matHeaderCellDef>From</th>
+                    <td
+                      mat-cell
+                      *matCellDef="let row"
+                      class="muted nowrap cell-left"
+                      data-label="From"
+                    >
+                      {{ shortDate(row.effectiveFrom) }}
+                    </td>
+                  </ng-container>
+                  <ng-container matColumnDef="to">
+                    <th mat-header-cell *matHeaderCellDef>Until</th>
+                    <td
+                      mat-cell
+                      *matCellDef="let row"
+                      class="muted nowrap cell-side"
+                      data-label="until"
+                    >
+                      {{ shortDate(row.effectiveTo) }}
+                    </td>
+                  </ng-container>
+                </table>
+              </div>
+            </details>
+          }
+        </details>
+      </mat-card-content>
+    </mat-card>
+  </section>
 </div>
 
 <ng-template #bars>
@@ -499,20 +597,34 @@
   />
 </ng-template>
 
-<ng-template #categoryTable let-rows="rows" let-income="income">
-  <table mat-table class="phone-list" [dataSource]="rows" [trackBy]="byId">
-    <tr mat-header-row *matHeaderRowDef="categoryColumns"></tr>
-    <tr mat-row *matRowDef="let row; columns: categoryColumns"></tr>
+<ng-template #rowsTable let-key="key" let-rows="rows" let-columns="columns">
+  <table
+    mat-table
+    class="phone-list budget-rows"
+    [class.planned]="columns === plannedColumns"
+    [class.unplanned]="columns === noTargetColumns"
+    [dataSource]="rows"
+    [trackBy]="byKey"
+  >
+    <tr mat-header-row *matHeaderRowDef="columns"></tr>
+    <tr mat-row *matRowDef="let row; columns: columns"></tr>
 
     <ng-container matColumnDef="name">
       <th mat-header-cell *matHeaderCellDef>Category</th>
-      <td mat-cell *matCellDef="let row" class="cell-main" [class.child]="row.parentId !== null">
+      <td mat-cell *matCellDef="let row" class="cell-main">
         {{ row.name }}
-        @if (row.parentId !== null) {
-          <!-- The indent says this to the eye and to nobody else. -->
-          <span class="visually-hidden">under {{ categoryName(row.parentId) }}</span>
+        @if (row.aside) {
+          <span class="muted aside">{{ row.category ? 'under' : '·' }} {{ row.aside }}</span>
         }
-        @if (editing() === row.id) {
+        @if (key === 'funds' && row.left < 0) {
+          <div class="over small">
+            Overdrawn by {{ money(-row.left) }}. Next year's amount goes to that first.
+          </div>
+        } @else if (key === 'funds' && row.target.amount !== null && row.since) {
+          <div class="muted small">Building up since {{ shortDate(row.since) }}</div>
+        }
+        @if (editing() === row.category?.id) {
+          @let category = row.category;
           <div class="category-editor">
             <input
               #draftName
@@ -520,9 +632,9 @@
               maxlength="160"
               [value]="categoryDraft().name"
               (input)="setCategoryDraft({ name: draftName.value })"
-              [attr.aria-label]="'New name for ' + row.name"
+              [attr.aria-label]="'New name for ' + category.name"
             />
-            @if (hasChildren(row)) {
+            @if (hasChildren(category)) {
               <p class="muted">
                 It has categories under it, so it stays at the top level. Categories nest one level
                 deep.
@@ -531,7 +643,7 @@
               <select
                 #draftParent
                 class="plain-input"
-                [attr.aria-label]="'Put ' + row.name + ' under'"
+                [attr.aria-label]="'Put ' + category.name + ' under'"
                 (change)="
                   setCategoryDraft({
                     parentId: draftParent.value ? +draftParent.value : null,
@@ -539,7 +651,7 @@
                 "
               >
                 <option value="" [selected]="categoryDraft().parentId === null">Top level</option>
-                @for (parent of possibleParents(row); track parent.id) {
+                @for (parent of possibleParents(category); track parent.id) {
                   <option [value]="parent.id" [selected]="parent.id === categoryDraft().parentId">
                     Under {{ parent.name }}
                   </option>
@@ -554,7 +666,7 @@
                 mat-stroked-button
                 type="button"
                 [disabled]="!categoryDraft().name.trim() || saving()"
-                (click)="saveCategory(row)"
+                (click)="saveCategory(category)"
               >
                 Save category
               </button>
@@ -565,27 +677,37 @@
       </td>
     </ng-container>
     <ng-container matColumnDef="target">
-      <th mat-header-cell *matHeaderCellDef class="amount">{{ income ? 'Expected' : 'Target' }}</th>
-      <td mat-cell *matCellDef="let row" class="amount cell-left">
-        @if (household(); as books) {
+      <th mat-header-cell *matHeaderCellDef class="amount">{{ targetHead(key) }}</th>
+      <td
+        mat-cell
+        *matCellDef="let row"
+        class="amount"
+        [class.cell-figure]="columns === plannedColumns"
+        [class.cell-side]="columns !== plannedColumns"
+        [attr.data-label]="columns === plannedColumns ? null : targetHead(key)"
+      >
+        @if (row.category === null) {
+          {{ money(row.target.amount ?? row.upcoming?.amount) }}
+        } @else if (householdId(); as books) {
           @if (spend.value() && !spend.error()) {
             <app-target-cell
-              [categoryId]="row.id"
-              [ledgerEntityId]="books.id"
+              [categoryId]="row.category.id"
+              [ledgerEntityId]="books"
               [name]="row.name"
-              [amount]="householdTarget(row).amount"
-              [cadence]="householdTarget(row).cadence"
-              [carries]="householdTarget(row).carries"
-              [income]="row.kind === 'income'"
-              [upcoming]="upcoming(row.id, books.id)"
-              [note]="categoryNote(row)"
+              [amount]="row.target.amount"
+              [cadence]="row.target.cadence"
+              [carries]="row.target.carries"
+              [income]="row.category.kind === 'income'"
+              [upcoming]="row.upcoming"
+              [quiet]="row.quiet"
+              [note]="categoryNote(row.category)"
               (saved)="
                 targetSaved(
                   {
-                    categoryId: row.id,
-                    ledgerEntityId: books.id,
+                    categoryId: row.category.id,
+                    ledgerEntityId: books,
                     name: row.name,
-                    income: row.kind === 'income',
+                    income: row.category.kind === 'income',
                   },
                   $event
                 )
@@ -595,26 +717,113 @@
         }
       </td>
     </ng-container>
-    <ng-container matColumnDef="actions">
+    <!-- How much of it is gone, for the eye; the figures beside it say it to everyone. -->
+    <ng-container matColumnDef="used">
+      <th mat-header-cell *matHeaderCellDef><span class="visually-hidden">Used</span></th>
+      <td mat-cell *matCellDef="let row" class="used">
+        @let part = share(row);
+        @if (part !== null) {
+          <div class="bar" [class.full]="row.left < 0" aria-hidden="true">
+            <span [style.width.%]="part"></span>
+          </div>
+        }
+      </td>
+    </ng-container>
+    <ng-container matColumnDef="carried">
+      <th mat-header-cell *matHeaderCellDef class="amount">Carried in</th>
+      <td mat-cell *matCellDef="let row" class="amount muted carried" data-label="Carried in">
+        {{ row.carriedIn === null ? '' : money(row.carriedIn) }}
+      </td>
+    </ng-container>
+    <ng-container matColumnDef="spent">
+      <th mat-header-cell *matHeaderCellDef class="amount">{{ spentHead(key) }}</th>
+      <td
+        mat-cell
+        *matCellDef="let row"
+        class="amount cell-left"
+        [class.cell-none]="row.spent === null"
+        data-label="Spent"
+      >
+        {{ row.spent === null ? '' : money(row.spent) }}
+      </td>
+    </ng-container>
+    <ng-container matColumnDef="received">
+      <th mat-header-cell *matHeaderCellDef class="amount">{{ spentHead(key) }}</th>
+      <td mat-cell *matCellDef="let row" class="amount cell-figure" data-label="Received">
+        {{ money(row.spent ?? 0) }}
+        @if (row.target.cadence === 'yearly') {
+          <span class="muted">this year</span>
+        }
+      </td>
+    </ng-container>
+    <ng-container matColumnDef="blank">
       <th mat-header-cell *matHeaderCellDef></th>
-      <td mat-cell *matCellDef="let row" class="nowrap cell-figure">
-        <!-- "Edit", not "Rename": a label containing "name" is found by anything looking
-           for the Name field of the form below. -->
-        <app-ask-about class="in-ledger" kind="category" [id]="row.id" [what]="row.name" />
-        <button
-          mat-icon-button
-          class="edit"
-          type="button"
-          (click)="editCategory(row)"
-          [attr.aria-label]="'Edit ' + row.name"
-          matTooltip="Rename it, or put it under another category"
-        >
-          <mat-icon aria-hidden="true" fontSet="material-symbols-outlined">edit</mat-icon>
-        </button>
+      <td mat-cell *matCellDef="let row" class="cell-wide"></td>
+    </ng-container>
+    <ng-container matColumnDef="blankLeft">
+      <th mat-header-cell *matHeaderCellDef></th>
+      <td mat-cell *matCellDef="let row" class="cell-wide"></td>
+    </ng-container>
+    <ng-container matColumnDef="lately">
+      <th mat-header-cell *matHeaderCellDef class="amount">Spent</th>
+      <td mat-cell *matCellDef="let row" class="amount cell-figure" data-label="Spent">
+        {{ money(row.spent) }}
+      </td>
+    </ng-container>
+    <ng-container matColumnDef="left">
+      <th mat-header-cell *matHeaderCellDef class="amount">Left</th>
+      <td
+        mat-cell
+        *matCellDef="let row"
+        class="amount cell-figure left"
+        [class.over]="row.left < 0"
+      >
+        @if (row.left !== null) {
+          {{ row.left < 0 ? money(-row.left) + ' over' : money(row.left) }}
+          @if (row.left >= 0) {
+            <span class="phone-only muted">left</span>
+          }
+        } @else {
+          <span class="muted">Not begun</span>
+        }
+      </td>
+    </ng-container>
+    <ng-container matColumnDef="actions">
+      <th mat-header-cell *matHeaderCellDef><span class="visually-hidden">More</span></th>
+      <td mat-cell *matCellDef="let row" class="more-cell">
+        @if (row.category; as category) {
+          <button
+            mat-icon-button
+            class="more"
+            type="button"
+            [matMenuTriggerFor]="more"
+            [matMenuTriggerData]="{ category }"
+            [attr.aria-label]="'More for ' + row.name"
+          >
+            <mat-icon aria-hidden="true" fontSet="material-symbols-outlined">more_vert</mat-icon>
+          </button>
+        }
       </td>
     </ng-container>
   </table>
 </ng-template>
+
+<mat-menu #more="matMenu">
+  <ng-template matMenuContent let-category="category">
+    <button mat-menu-item type="button" (click)="editCategory(category)">
+      <mat-icon aria-hidden="true" fontSet="material-symbols-outlined">edit</mat-icon>
+      Rename or move
+    </button>
+    <button
+      mat-menu-item
+      type="button"
+      (click)="assistant.askAbout('category', category.id, category.name)"
+    >
+      <mat-icon aria-hidden="true" fontSet="material-symbols-outlined">chat</mat-icon>
+      Ask about this
+    </button>
+  </ng-template>
+</mat-menu>
 
 <ng-template #targetTable let-rows="rows" let-columns="columns" let-later="later">
   <div class="table-scroll">
@@ -630,7 +839,12 @@
       </ng-container>
       <ng-container matColumnDef="entity">
         <th mat-header-cell *matHeaderCellDef>Books</th>
-        <td mat-cell *matCellDef="let row" class="muted cell-left">
+        <td
+          mat-cell
+          *matCellDef="let row"
+          class="muted cell-left"
+          [class.cell-none]="row.ledgerEntityId === householdId()"
+        >
           {{ entityName(row.ledgerEntityId) }}
         </td>
       </ng-container>

@@ -13,7 +13,7 @@ describe('BudgetPlanComponent', () => {
 
   const root = () => fixture.nativeElement as HTMLElement;
   const text = () => (root().textContent ?? '').replace(/\s+/g, ' ');
-  const label = () => root().querySelectorAll('dt')[1].textContent?.trim();
+  const label = () => root().querySelectorAll('dt')[0].textContent?.trim();
   const button = (label: string) =>
     [...root().querySelectorAll('button')].find((b) => b.textContent?.trim() === label);
 
@@ -87,9 +87,16 @@ describe('BudgetPlanComponent', () => {
       [...d.children].map((c) => c.textContent?.trim()),
     );
     expect(figures).toEqual([
-      ['Planned spending', '$7,800.00 a year', plan.spending.sentence],
-      ['What came in', '$60,000.00 a year', plan.income.sentence],
+      ['What came in', '$60,000.00 a year'],
+      ['Planned spending', '$7,800.00 a year'],
+      ['Left unplanned', '$52,200.00 a year'],
     ]);
+    // How they came about is folded, and all of it is there.
+    const how = root().querySelector('details')!;
+    expect(how.open).toBe(false);
+    for (const said of [plan.spending, plan.income, plan.notPlanned]) {
+      expect(how.textContent).toContain(said.sentence);
+    }
     expect(text()).not.toContain('Expected income');
     expect(root().querySelector('.verdict')?.textContent?.trim()).toBe(plan.verdict);
     expect(root().querySelector('.warn')).toBeNull();
@@ -98,7 +105,11 @@ describe('BudgetPlanComponent', () => {
 
   it('cautions, and does not fail, when more is planned than comes in', () => {
     show({ difference: -10, verdict: 'The plan is $10.00 a year more than comes in.' });
-    expect(root().querySelector('.verdict.warn')?.textContent).toContain('$10.00 a year more');
+    expect(root().querySelector('.verdict')?.textContent).toContain('$10.00 a year more');
+    expect(root().querySelector('.warn')?.textContent?.replace(/\s+/g, ' ').trim()).toBe(
+      'More than comes in $10.00 a year',
+    );
+    expect(text()).not.toContain('Left unplanned');
     expect(root().querySelector('[role=alert]')).toBeNull();
   });
 
@@ -110,24 +121,9 @@ describe('BudgetPlanComponent', () => {
     show({ income: { ...plan.income, basis: 'none', perYear: null }, difference: null });
     expect(label()).toBe('Expected income');
     expect(text()).toContain('Not known');
+    // Why there is no answer is not something to unfold.
+    expect(root().querySelector('.verdict')!.closest('details')).toBeNull();
     expect(text()).not.toContain('—');
-  });
-
-  it('folds the categories with no target under their count and total, largest first', () => {
-    show();
-    const list = root().querySelector<HTMLElement>('#not-planned')!;
-    const fold = root().querySelector<HTMLButtonElement>('[aria-controls=not-planned]')!;
-    expect(fold.textContent?.replace(/\s+/g, ' ')).toContain(
-      '2 categories with no target, $245.00',
-    );
-    expect(list.hidden).toBe(true);
-    fold.click();
-    fixture.detectChanges();
-    expect(list.hidden).toBe(false);
-    expect([...list.querySelectorAll('li')].map((li) => li.textContent?.trim())).toEqual([
-      expect.stringMatching(/^Vet\s*\$200\.00$/),
-      expect.stringMatching(/^Clothing\s*\$45\.00$/),
-    ]);
   });
 
   it('offers the plan from a later day, and the way back', () => {
