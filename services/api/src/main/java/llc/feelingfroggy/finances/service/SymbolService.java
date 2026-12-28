@@ -507,7 +507,7 @@ public class SymbolService {
             userId, security.getId()).stream().collect(Collectors.groupingBy(Match::accountId));
         return jdbc.query("""
             SELECT m.account_id, a.name AS account_name, e.kind = 'held' AS others, m.trade_date, m.security_id,
-                   s.symbol, m.security_name, m.kind, m.quantity, m.cash, m.stated_value, m.readable, m.description,
+                   s.symbol, m.security_name, m.kind, m.quantity, m.cash, m.stated_value, m.price, m.readable, m.description,
                    m.security_id IS NULL AND 1 = (
                        SELECT COUNT(DISTINCT h.security_id) FROM holding h JOIN security n ON n.id = h.security_id
                        WHERE h.account_id = m.account_id AND lower(n.name) = lower(m.security_name))
@@ -528,7 +528,7 @@ public class SymbolService {
                 var move = new Move(rs.getObject("trade_date", LocalDate.class),
                     rs.getObject("security_id", Long.class), rs.getString("symbol"), rs.getString("security_name"),
                     rs.getString("kind"), rs.getBigDecimal("quantity"), rs.getBigDecimal("cash"),
-                    rs.getBigDecimal("stated_value"), rs.getBoolean("readable"), rs.getString("description"));
+                    rs.getBigDecimal("stated_value"), rs.getBigDecimal("price"), rs.getBoolean("readable"), rs.getString("description"));
                 boolean about = security.getId().equals(move.securityId()) || rs.getBoolean("by_name")
                     || said.getOrDefault(rs.getLong("account_id"), List.of()).stream().anyMatch(x -> x.is(move));
                 return about ? new Row(rs.getLong("account_id"), rs.getString("account_name"),

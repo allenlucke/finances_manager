@@ -128,14 +128,24 @@ class FinancesClient:
     def delete(self, path: str, **params: Any) -> Any:
         return self._unwrap(self._client.delete(path, params=params))
 
-    def upload(self, path: str, filename: str, content: bytes, account_id: int | None) -> Any:
+    def upload(
+        self,
+        path: str,
+        filename: str,
+        content: bytes,
+        account_id: int | None,
+        *,
+        shares_only: bool = False,
+    ) -> Any:
         """Posts a statement file as multipart.
 
         Note what is *not* set: a Content-Type header. Setting ``multipart/form-data`` by hand
         pins it without a boundary and the receiver parses zero parts — the exact failure recorded
         in CLAUDE.md against services/ai. httpx writes the header, boundary and all.
         """
-        params = {"accountId": account_id} if account_id is not None else {}
+        params: dict[str, Any] = {"accountId": account_id} if account_id is not None else {}
+        if shares_only:
+            params["sharesOnly"] = "true"
         return self._unwrap(
             self._client.post(
                 path,

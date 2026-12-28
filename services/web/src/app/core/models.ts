@@ -571,6 +571,11 @@ export interface ImportResult {
   warnings: string[];
   /** Those of `warnings` that name days no history file covers. Empty for a past import. */
   gaps: HistoryGap[];
+  /**
+   * The file's shares and prices were kept and none of its money, as asked. `rowCount` is then its
+   * movements. False for a past import, whose first note still says it.
+   */
+  sharesOnly: boolean;
 }
 
 export interface UnlinkedAccount {

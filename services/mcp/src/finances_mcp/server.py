@@ -1240,6 +1240,11 @@ def net_worth_worked_history() -> Any:
     can go further back later, so do not call the start final.
     ``gaps`` has the days no history file covers, with their dates. If the user says the broker
     shows nothing for them, ``confirm_quiet`` settles it.
+    A fund no price source carries, such as a plan's own trust, is priced by the account's own
+    history when that lists prices (``import_statement`` with ``shares_only``). Between the days it
+    traded it is drawn at the last of those prices, and ``investmentNotes`` names it: a flat stretch
+    there says nothing about the fund. ``investmentNotes`` also has every stated balance more than a
+    dollar from what the account held that day, with both figures. It moves no line; pass it on.
     NOT KNOWN: anything before a line starts. That is missing data, not zero; never say the
     household had nothing then, and never estimate it. Prices between positions files are not used.
 
@@ -1868,7 +1873,9 @@ def _statement_path(file_path: str) -> Path | dict[str, Any]:
 
 
 @mcp.tool(annotations=WRITES)
-def import_statement(file_path: str, account_id: int | None = None) -> Any:
+def import_statement(
+    file_path: str, account_id: int | None = None, shares_only: bool = False
+) -> Any:
     """Import a statement file (CSV, OFX, QFX or PDF) from this machine.
 
     Args:
@@ -1876,6 +1883,16 @@ def import_statement(file_path: str, account_id: int | None = None) -> Any:
         account_id: which account the rows belong to. Optional for exports that name an account on
             every row, such as a Fidelity history covering the whole portfolio; required for a
             single-account statement, which carries nothing to identify itself by.
+        shares_only: keep what a history says about shares and prices, and add no transactions.
+
+    A share-level history is a CSV with ``Date``, ``Shares``, ``Price``, ``Amount`` and ``Fund`` or
+    ``Ticker``, and ``Type``, ``Pay Date`` and ``Source`` when it has them, in any order. It needs
+    ``account_id``. It takes an investment account back before its first positions file. Set
+    ``shares_only`` when the account's contributions are here already from another file: the two
+    word them differently, so without it they would be counted twice, and the import is refused with
+    a sentence saying so. The first of ``warnings`` then says no transactions were added. The next
+    ones say whether the file's dollars are the ledger's, and name each month that differs with both
+    figures: pass those on, and change nothing to make them fit.
 
     A file that says it is for an account ending in other digits than the one chosen is refused, and
     the error names both. Ask which account it belongs to. Do not retry without ``account_id``, and
@@ -1904,7 +1921,9 @@ def import_statement(file_path: str, account_id: int | None = None) -> Any:
     if isinstance(path, dict):
         return path
     return _guard(
-        lambda: client().upload("/api/v1/imports", path.name, path.read_bytes(), account_id)
+        lambda: client().upload(
+            "/api/v1/imports", path.name, path.read_bytes(), account_id, shares_only=shares_only
+        )
     )
 
 

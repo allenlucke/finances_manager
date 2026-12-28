@@ -16,6 +16,15 @@
   }
 }
 
+.shares-only {
+  flex: 1 1 100%;
+
+  // Under the words of the box and not under the box.
+  p {
+    margin: 0 0 0 40px;
+  }
+}
+
 .submit {
   display: flex;
   flex: 1 1 100%;

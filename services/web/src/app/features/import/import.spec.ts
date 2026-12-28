@@ -62,6 +62,7 @@ describe('ImportComponent', () => {
     unlinkedAccounts: [],
     warnings: [],
     gaps: [],
+    sharesOnly: false,
   };
 
   beforeEach(() => {
@@ -187,7 +188,7 @@ describe('ImportComponent', () => {
     component['upload']();
     backend.expectNone('/api/v1/imports');
 
-    component['form'].setValue({ accountId: 4 });
+    component['form'].patchValue({ accountId: 4 });
     fixture.detectChanges();
     expect(submit().disabled).toBe(false);
     expect(whyNot()).toBe('');
@@ -202,7 +203,7 @@ describe('ImportComponent', () => {
       'This file says it is for an account ending in 5678, and Everyday checking ends in 1234.';
     fixture.detectChanges();
     component['file'].set(aFile());
-    component['form'].setValue({ accountId: 4 });
+    component['form'].patchValue({ accountId: 4 });
     component['upload']();
 
     const request = backend.expectOne('/api/v1/imports');
@@ -217,11 +218,84 @@ describe('ImportComponent', () => {
     expect(submit().disabled).toBe(false);
   });
 
+  const sharesOnlyBox = () =>
+    (fixture.nativeElement as HTMLElement).querySelector(
+      'mat-checkbox input[type="checkbox"]',
+    ) as HTMLInputElement;
+
+  it('offers shares only, off, with what it does said beside it', () => {
+    fixture.detectChanges();
+
+    expect(sharesOnlyBox().checked).toBe(false);
+    const box = (fixture.nativeElement as HTMLElement).querySelector('.shares-only')!;
+    expect(box.textContent?.replace(/\s+/g, ' ').trim()).toBe(
+      "Shares only For a history that lists shares, when this account's money is already here " +
+        'from another file: its shares and prices are kept, and no transactions are added.',
+    );
+    expect(sharesOnlyBox().getAttribute('aria-describedby')).toContain('shares-only-hint');
+
+    // And a file that is not one says nothing of it to the server.
+    component['file'].set(aFile());
+    component['form'].controls.accountId.setValue(4);
+    component['upload']();
+    const request = backend.expectOne('/api/v1/imports');
+    expect((request.request.body as FormData).has('sharesOnly')).toBe(false);
+    request.flush(applied);
+    backend.match(() => true).forEach((r) => r.flush([]));
+  });
+
+  it('sends shares only when ticked, says what was not added, and is off for the next file', () => {
+    const said =
+      "Shares and prices were recorded. No transactions were added, because this account's money " +
+      'is already here from another file.';
+    fixture.detectChanges();
+    sharesOnlyBox().click();
+    fixture.detectChanges();
+    component['file'].set(aFile());
+    component['form'].controls.accountId.setValue(4);
+    component['upload']();
+
+    const request = backend.expectOne('/api/v1/imports');
+    expect((request.request.body as FormData).get('sharesOnly')).toBe('true');
+    request.flush({
+      ...applied,
+      rowCount: 8,
+      appliedCount: 0,
+      sharesOnly: true,
+      warnings: [said],
+    });
+    backend.match(() => true).forEach((r) => r.flush([]));
+    fixture.detectChanges();
+
+    const text = (fixture.nativeElement as HTMLElement).textContent?.replace(/\s+/g, ' ') ?? '';
+    expect(text).toContain('8 rows read for shares and prices. No transactions were added.');
+    expect(text).toContain(said);
+    expect(text).not.toContain('already present');
+    expect(document.body.textContent).not.toContain('Nothing new.');
+    expect(sharesOnlyBox().checked).toBe(false);
+  });
+
+  it('leaves the box ticked when the server refused the file', () => {
+    fixture.detectChanges();
+    sharesOnlyBox().click();
+    fixture.detectChanges();
+    component['file'].set(aFile());
+    component['form'].controls.accountId.setValue(4);
+    component['upload']();
+    backend
+      .expectOne('/api/v1/imports')
+      .flush({ detail: 'This file lists no shares' }, { status: 422, statusText: 'No' });
+    backend.match(() => true).forEach((r) => r.flush([]));
+    fixture.detectChanges();
+    expect(document.body.textContent).toContain('This file lists no shares');
+    expect(sharesOnlyBox().checked).toBe(true);
+  });
+
   it('sends no account at all when the file is to say', () => {
     // An id of 0 for "none" was a 400 the person could not read; an export that names its own
     // accounts, and the first import into an empty install, both have none to give.
     component['file'].set(aFile());
-    component['form'].setValue({ accountId: 'file' });
+    component['form'].patchValue({ accountId: 'file' });
     component['upload']();
 
     const request = backend.expectOne('/api/v1/imports');

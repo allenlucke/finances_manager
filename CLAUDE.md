@@ -178,7 +178,12 @@ either: it runs on the Mac with `make assistant`, and only `services/api` calls 
   file is the newest file on or before the day, at the file's own values and never at a quote.
   Before its first file it is the shares that file lists, walked back through its trade history, at
   each day's unadjusted closing price, with its cash walked back the same way; it is known only as
-  far back as that adds up. A closed market uses the last close before it. A day the market was open
+  far back as that adds up. A closed market uses the last close before it. One exception: a security
+  that every price source says it does not carry is priced by what its own history paid for a share,
+  held at the last of those prices until the next one, and a note names it and says how many days it was
+  priced on. A security any source carries never is, and "could not ask" is not "does not carry". A
+  stated balance is compared with what the account held that day; more than a dollar apart is said with
+  both figures and moves nothing. Otherwise a day the market was open
   and nobody had a price, a split only one side knows of, a row nobody could read, or more shares
   than it held stops the walk there, and the account says why. The daily snapshots knew only the
   days the app was running, and drew two points. The net worth line starts on the first day every
@@ -216,7 +221,15 @@ either: it runs on the Mac with `make assistant`, and only `services/api` calls 
   each row of a brokerage history did to shares and to cash. A split is a movement and never a
   transaction. Shares and cash move opposite ways in a trade; when both move the same way no cash
   moved, and the dollar figure is only what the file thinks the shares are worth. The same file
-  again adds each movement once and changes nothing in the ledger. `MovementImportTest`.
+  again adds each movement once and changes nothing in the ledger. The price a history states is kept on
+  its movement (V42), never in `daily_close`, which is only for what a price source said.
+  `MovementImportTest`.
+- **One account's money comes from one file, and its shares may come from another.** A history of shares
+  imported as shares only adds movements and never a transaction. Its dollars are compared with the
+  ledger month by month, and a month that differs is named with both figures as a warning. The same kind
+  of file without shares only is refused when the account already has other money for those days,
+  because two files word one contribution differently and it would be counted twice.
+  `MovementImportTest`, `test_share_history.py`.
 - **Past closing prices are filled in a few at a time, never by the request that draws the graph.**
   `CloseHistoryService` runs with a quote refresh and shares the second source's hourly allowance
   with `PriceLookupService`. "Not carried", "nothing in those dates", "could not ask" and a day

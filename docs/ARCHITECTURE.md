@@ -209,6 +209,13 @@ that names its security in words or by a CUSIP is resolved by `security_name_mat
 `SecurityNameService` writes when told (`/api/v1/security-names`, and the MCP `match_security_name`
 tool) and checks against those closes before the walk may use it.
 
+A history with the fund, shares and price of every row (`share_history.py` in the parser, recognised by
+its header) can be imported with `sharesOnly=true` on `POST /api/v1/imports`, by the "Shares only" box on
+the Import screen, or with `shares_only` on the MCP `import_statement` tool. It writes `security_movement`
+and no transactions. `LedgerDollarsService` compares its dollars with the ledger's by month, for the
+import's `warnings`. The price each row states is in `security_movement.price` (V42). The walk reads those
+only for a security whose `close_backfill` says no source carries it, and `investmentNotes` names it.
+
 ## Categorization (M3a, D-22)
 
 `CategorizationService.suggestFor` runs after every import's rows are saved and on demand for the
