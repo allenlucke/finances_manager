@@ -1,12 +1,10 @@
-import { BreakpointObserver } from '@angular/cdk/layout';
-import { of } from 'rxjs';
 import { TestBed } from '@angular/core/testing';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { provideZonelessChangeDetection } from '@angular/core';
 import { provideNativeDateAdapter } from '@angular/material/core';
 import { MatSnackBar } from '@angular/material/snack-bar';
-import { firstOfThisMonth } from '../../core/money';
+import { firstOfThisMonth, isoDate, monthLabel } from '../../core/money';
 import { BudgetComponent } from './budget';
 
 /** What a row says when its target is not a yearly one. */
@@ -19,6 +17,10 @@ const noYear = {
 };
 /** What is said when no target builds up. */
 const noFunds = { on: '2026-12-28', funds: [], sentence: 'No target builds up from year to year.' };
+
+/** The 1st of a month so many before this one. */
+const monthsAgo = (n: number) =>
+  isoDate(new Date(new Date().getFullYear(), new Date().getMonth() - n, 1))!;
 
 describe('BudgetComponent', () => {
   let backend: HttpTestingController;
@@ -53,7 +55,7 @@ describe('BudgetComponent', () => {
 
   it('reports income in its own words, never as spending', () => {
     // The view flips sign so that "spent" is positive, which makes a paycheque arrive negative;
-    // unfiltered it read Spent -$3,000.00 / Remaining $6,000.00. Income has its own table.
+    // unfiltered it read Spent -$3,000.00 / Remaining $6,000.00. Income has its own group.
     backend.expectOne('/api/v1/entities').flush([]);
     backend.expectOne('/api/v1/categories').flush([]);
     backend.expectOne('/api/v1/targets').flush([]);
@@ -61,7 +63,7 @@ describe('BudgetComponent', () => {
       .expectOne((r) => r.url.startsWith('/api/v1/reports/spend-vs-target'))
       .flush([
         {
-          month: '2026-08-01',
+          month: monthsAgo(1),
           categoryId: 2,
           categoryName: 'Salary',
           categoryKind: 'income',
@@ -75,7 +77,8 @@ describe('BudgetComponent', () => {
       ]);
     fixture.detectChanges();
 
-    expect(text()).toContain('Income by month');
+    const named = (fixture.nativeElement as HTMLElement).querySelector('.by-month section.income');
+    expect(named?.textContent).toContain('Income');
     expect(text()).toContain('Received');
     expect(text()).toContain('$3,000.00');
     expect(text()).not.toContain('-$3,000.00');
@@ -91,7 +94,7 @@ describe('BudgetComponent', () => {
     backend.expectOne('/api/v1/categories').flush([]);
     backend.expectOne('/api/v1/targets').flush([]);
     const pay = {
-      month: '2026-08-01',
+      month: monthsAgo(1),
       categoryName: 'Pay',
       categoryKind: 'income',
       targetAmount: null,
@@ -107,10 +110,17 @@ describe('BudgetComponent', () => {
       ]);
     fixture.detectChanges();
 
-    const names = [...(fixture.nativeElement as HTMLElement).querySelectorAll('td.cell-main')].map(
-      (cell) => cell.textContent?.replace(/\s+/g, ' ').trim(),
+    const page = fixture.nativeElement as HTMLElement;
+    const read = (e: Element | null) => e?.textContent?.replace(/\s+/g, ' ').trim();
+    expect(read(page.querySelector('.by-month .mine section.income td.mat-column-received'))).toBe(
+      '$3,000.00',
     );
-    expect(names).toEqual(['Pay', 'Pay · Example Studio']);
+    const [others] = [...page.querySelectorAll('.by-month details.other-books')];
+    expect(read(others.querySelector('summary'))).toBe(
+      'Example Studio $0.00 spent, $1,200.00 received',
+    );
+    expect(read(others.querySelector('td.mat-column-name'))).toBe('Pay');
+    expect(read(page.querySelector('.by-month .mine'))).not.toContain('Example Studio');
   });
 
   it('with nothing to choose from, Set target is disabled and the empty states say so', () => {
@@ -156,7 +166,7 @@ describe('BudgetComponent', () => {
     expect(text()).not.toContain('Nothing categorized yet');
   });
 
-  it('keeps income out of the spending table', () => {
+  it('keeps income out of the spending groups', () => {
     // The view flips sign so that "spent" is positive, which makes a paycheque arrive negative.
     // Unfiltered, it rendered Spent -$3,000.00 / Remaining $6,000.00 under "Spending by month".
     backend.expectOne('/api/v1/entities').flush([]);
@@ -166,7 +176,7 @@ describe('BudgetComponent', () => {
       .expectOne((r) => r.url.startsWith('/api/v1/reports/spend-vs-target'))
       .flush([
         {
-          month: '2026-08-01',
+          month: monthsAgo(1),
           categoryId: 1,
           categoryName: 'Groceries',
           categoryKind: 'expense',
@@ -178,7 +188,7 @@ describe('BudgetComponent', () => {
           ...noYear,
         },
         {
-          month: '2026-08-01',
+          month: monthsAgo(1),
           categoryId: 2,
           categoryName: 'Salary',
           categoryKind: 'income',
@@ -191,17 +201,15 @@ describe('BudgetComponent', () => {
         },
       ]);
 
-    expect(component['recentSpend']().map((r: { categoryName: string }) => r.categoryName)).toEqual(
-      ['Groceries'],
-    );
-    expect(
-      component['recentIncome']().map((r: { categoryName: string }) => r.categoryName),
-    ).toEqual(['Salary']);
     fixture.detectChanges();
-    const bars = [
-      ...(fixture.nativeElement as HTMLElement).querySelectorAll('app-category-bars li'),
-    ].map((b) => b.textContent?.replace(/\s+/g, ' ').trim());
-    expect(bars).toEqual(['Groceries $150.00 of $400.00']);
+    const names = (group: string) =>
+      [
+        ...(fixture.nativeElement as HTMLElement).querySelectorAll(
+          `.by-month .${group} td.mat-column-name`,
+        ),
+      ].map((cell) => cell.textContent?.trim());
+    expect(names('monthly')).toEqual(['Groceries']);
+    expect(names('income')).toEqual(['Salary']);
   });
 
   it('shows one month of spending at a time, the newest first, and another when chosen', () => {
@@ -223,17 +231,24 @@ describe('BudgetComponent', () => {
     backend.expectOne('/api/v1/targets').flush([]);
     backend
       .expectOne((r) => r.url.startsWith('/api/v1/reports/spend-vs-target'))
-      .flush([row('2026-07-01', 'Fuel', 41.5), row('2026-08-01', 'Groceries', 152.25)]);
+      .flush([row(monthsAgo(2), 'Fuel', 41.5), row(monthsAgo(1), 'Groceries', 152.25)]);
     fixture.detectChanges();
 
-    expect(text()).toContain('$152.25');
-    expect(text()).not.toContain('$41.50');
+    const shown = () =>
+      (fixture.nativeElement as HTMLElement).querySelector('.shown-month')!.textContent!;
+    expect(shown()).toContain('$152.25');
+    expect(shown()).not.toContain('$41.50');
 
-    component['historyMonth'].set('2026-07-01');
+    const pick = [
+      ...(fixture.nativeElement as HTMLElement).querySelectorAll<HTMLElement>('button.pick'),
+    ].find((b) => b.textContent?.trim() === monthLabel(monthsAgo(2)))!;
+    expect(pick.getAttribute('aria-pressed')).toBe('false');
+    pick.click();
     fixture.detectChanges();
 
-    expect(text()).toContain('$41.50');
-    expect(text()).not.toContain('$152.25');
+    expect(pick.getAttribute('aria-pressed')).toBe('true');
+    expect(shown()).toContain('$41.50');
+    expect(shown()).not.toContain('$152.25');
   });
 
   it('sends the chosen start date and cadence rather than a hidden first-of-month', () => {
@@ -416,8 +431,8 @@ describe('BudgetComponent', () => {
     const words = (e: Element | null | undefined) => e?.textContent?.replace(/\s+/g, ' ').trim();
     const places: Record<string, string> = {
       'Your budget': 'mat-card.categories',
-      'Spending by month': '.spending-month',
-      'Income by month': '.income-month',
+      'The month': '.by-month app-budget-table.mine',
+      'The other books': '.by-month .other-books',
     };
     const cell = (table: string, column: string, name: string) => {
       const row = [...element().querySelectorAll(`${places[table]} tr.mat-mdc-row`)].find((r) =>
@@ -520,8 +535,8 @@ describe('BudgetComponent', () => {
       );
       expect(box(row)).toBeNull();
       expect(words(cell('Your budget', 'target', 'Clothing'))).toContain('$450.50');
-      expect(words(cell('Spending by month', 'target', 'Clothing'))).toContain('$450.50');
-      expect(words(cell('Spending by month', 'remaining', 'Clothing'))).toBe('$350.50');
+      expect(words(cell('The month', 'target', 'Clothing'))).toContain('$450.50');
+      expect(words(cell('The month', 'left', 'Clothing'))).toBe('$350.50 left');
       expect(text()).not.toContain('$400.00');
     });
 
@@ -546,7 +561,7 @@ describe('BudgetComponent', () => {
 
     it('refuses what is not dollars and cents, beside the box, and posts nothing', () => {
       start();
-      const row = cell('Spending by month', 'target', 'Fuel');
+      const row = cell('The month', 'target', 'Fuel');
       expect(words(figure(row))).toMatch(/^Set/);
       const sentence = 'Type an amount in dollars and cents, like 250 or 1200.00.';
       for (const wrong of ['abc', '-5', '12.345', '84,31', '1,2', '1,2000']) {
@@ -590,10 +605,10 @@ describe('BudgetComponent', () => {
       expect(figure(row).getAttribute('aria-label')).toBe(
         '$450.00 a month from Jan 1, 2199, change or remove this target for Fuel',
       );
-      expect(words(cell('Spending by month', 'target', 'Fuel'))).toContain('from Jan 1, 2199');
+      expect(words(cell('The month', 'target', 'Fuel'))).toContain('from Jan 1, 2199');
       expect(words(cell('Your budget', 'target', 'Clothing'))).not.toContain('from');
       // The other books' is not this row's.
-      expect(words(figure(cell('Your budget', 'target', 'Pay')))).toMatch(/^Set/);
+      expect(words(element().querySelector('mat-card.categories'))).not.toContain('Pay');
 
       figure(row).click();
       fixture.detectChanges();
@@ -901,7 +916,7 @@ describe('BudgetComponent', () => {
       );
       press(row, 'Escape');
 
-      const theirs = cell('Spending by month', 'target', 'Clothing · Example Studio');
+      const theirs = cell('The other books', 'target', 'Clothing');
       type(theirs, '80');
       press(theirs, 'Enter');
       const request = backend.expectOne('/api/v1/targets/this-month');
@@ -938,37 +953,36 @@ describe('BudgetComponent', () => {
 
       it('says how the year stands, and nothing over or under for the month', () => {
         start([target(1, 4800, { cadence: 'yearly' }), target(2, 80)], thisYear);
-        const left = cell('Spending by month', 'remaining', 'Clothing');
-        expect(words(left)).toBe('$1,115.00 of $4,800.00 this year, $3,685.00 left');
+        const left = cell('The month', 'left', 'Clothing');
+        expect(words(left)).toBe('$3,685.00 left');
         expect(left.className).not.toMatch(/over|negative|positive|cell-none/);
-        // Not "Left $1,115.00 of" on a phone.
-        expect(left.hasAttribute('data-label')).toBe(false);
-        expect(words(cell('Spending by month', 'spent', 'Clothing'))).toBe('$1,100.00');
-        expect(words(cell('Spending by month', 'target', 'Clothing'))).toContain(
-          '$4,800.00 a year',
-        );
+        // The year's own figures, each in its column, and the month's nowhere among them.
+        expect(words(cell('The month', 'spent', 'Clothing'))).toBe('$1,115.00');
+        expect(words(cell('The month', 'target', 'Clothing'))).toContain('$4,800.00');
+        expect(text()).not.toContain('$1,100.00');
         const row = cell('Your budget', 'target', 'Clothing');
         expect(row.closest('section')!.classList).toContain('yearly');
         expect(figure(row).getAttribute('aria-label')).toContain('$4,800.00 a year');
         expect(words(cell('Your budget', 'spent', 'Clothing'))).toBe('$1,115.00');
         expect(words(cell('Your budget', 'left', 'Clothing'))).toBe('$3,685.00 left');
-        // A twelfth of it is said nowhere, and the bar is held against nothing.
+        // A twelfth of it is said nowhere, and no bar is drawn against one.
         expect(text()).not.toContain('$400.00');
-        const bar = [...element().querySelectorAll('app-category-bars li')].map(words);
-        expect(bar[0]).toBe('Clothing $1,100.00');
         // The monthly one beside it is still judged by the month.
-        const fuel = cell('Spending by month', 'remaining', 'Fuel');
-        expect(words(fuel)).toBe('-$20.00');
-        expect(fuel.getAttribute('data-label')).toBe('Left');
+        const fuel = cell('The month', 'left', 'Fuel');
+        expect(words(fuel)).toBe('$20.00 over');
       });
 
       it('is a caution, not a failure, once the year is over it', () => {
-        start([], [spent(1, 'Clothing', null, yearly(1000, 1185, { month: '2020-07-01' }))]);
-        const over = cell('Spending by month', 'remaining', 'Clothing');
-        expect(words(over)).toBe('$1,185.00 of $1,000.00 in 2020, $185.00 over');
+        start([], [spent(1, 'Clothing', null, yearly(1000, 1185, { month: monthsAgo(1) }))]);
+        const over = cell('The month', 'left', 'Clothing');
+        expect(words(over)).toBe('$185.00 over');
+        expect(words(cell('The month', 'spent', 'Clothing'))).toBe('$1,185.00');
         expect(over.classList).toContain('over');
         expect(over.className).not.toContain('negative');
-        expect(words(cell('Spending by month', 'target', 'Clothing'))).toBe('$1,000.00 a year');
+        expect(words(cell('The month', 'target', 'Clothing'))).toBe('$1,000.00');
+        expect(words(element().querySelector('.by-month section.yearly .sum'))).toContain(
+          `$185.00 over of $1,000.00 for ${monthsAgo(1).slice(0, 4)}, at the end of`,
+        );
       });
 
       it('says what came in of a yearly amount expected, with nothing left or over', () => {
@@ -981,9 +995,9 @@ describe('BudgetComponent', () => {
             }),
           ],
         );
-        const expected = words(cell('Income by month', 'expected', 'Pay'));
-        expect(expected).toContain('$60,000.00 a year');
-        expect(expected).toMatch(/\$10,000\.00 of \$60,000\.00 this year$/);
+        const expected = words(cell('The month', 'target', 'Pay'));
+        expect(expected).toContain('$60,000.00');
+        expect(words(cell('The month', 'received', 'Pay'))).toBe('$10,000.00 this year');
       });
 
       it('edits a yearly target by the year, and it stays yearly', () => {
@@ -1026,10 +1040,10 @@ describe('BudgetComponent', () => {
           [target(1, 5000, { cadence: 'yearly', carriesForward: true }), target(2, 80)],
           [spent(1, 'Clothing', null, fund), spent(2, 'Fuel', 80)],
         );
-        const left = cell('Spending by month', 'remaining', 'Clothing');
-        expect(words(left)).toBe(
-          `$2,500.00 left in the fund: $5,000.00 for ${month.slice(0, 4)}, $3,500.00 carried in, $6,000.00 spent`,
-        );
+        const left = cell('The month', 'left', 'Clothing');
+        expect(words(left)).toBe('$2,500.00 left');
+        expect(words(cell('The month', 'carried', 'Clothing'))).toBe('$3,500.00');
+        expect(words(cell('The month', 'spent', 'Clothing'))).toBe('$6,000.00');
         expect(left.classList).not.toContain('over');
         const built = figure(cell('Your budget', 'target', 'Clothing'));
         expect(built.closest('section')!.classList).toContain('funds');
@@ -1041,16 +1055,14 @@ describe('BudgetComponent', () => {
 
       it('says a fund is overdrawn in the colour of a caution', () => {
         const row = yearly(1000, 900, { yearRemaining: -100, yearCarriedIn: -200 });
-        start([], [spent(1, 'Clothing', null, { ...row, month: '2020-07-01' })]);
-        const over = cell('Spending by month', 'remaining', 'Clothing');
-        expect(words(over)).toBe(
-          'Fund overdrawn by $100.00: $1,000.00 for 2020, $200.00 overdrawn before, $900.00 spent',
-        );
+        start([], [spent(1, 'Clothing', null, { ...row, month: monthsAgo(1) })]);
+        const over = cell('The month', 'left', 'Clothing');
+        expect(words(over)).toBe('$100.00 over');
+        expect(words(cell('The month', 'carried', 'Clothing'))).toBe('-$200.00');
+        expect(words(cell('The month', 'name', 'Clothing'))).toBe('Clothing Overdrawn by $100.00.');
         expect(over.classList).toContain('over');
         expect(over.className).not.toContain('negative');
-        expect(words(cell('Spending by month', 'target', 'Clothing'))).toBe(
-          '$1,000.00 a year, building up',
-        );
+        expect(words(cell('The month', 'target', 'Clothing'))).toBe('$1,000.00');
       });
 
       it('offers building up for a year only, and says which year is the first', () => {
@@ -1074,7 +1086,7 @@ describe('BudgetComponent', () => {
         const request = backend.expectOne('/api/v1/targets/this-month');
         expect(request.request.body).toMatchObject({ cadence: 'yearly', carriesForward: true });
         request.flush(target(1, 5000, { cadence: 'yearly', carriesForward: true }));
-        answer([], []);
+        answer([], [spent(3, 'Pay', null, income)]);
 
         const pay = cell('Your budget', 'target', 'Pay');
         figure(pay).click();
@@ -1215,7 +1227,7 @@ describe('BudgetComponent', () => {
         const request = backend.expectOne('/api/v1/targets/this-month');
         expect(request.request.body).toMatchObject({ amount: '4800.00', cadence: 'monthly' });
         request.flush(target(1, 4800));
-        answer([], []);
+        answer([], [spent(2, 'Fuel', null)]);
 
         const unset = cell('Your budget', 'target', 'Fuel');
         figure(unset).click();
@@ -1229,7 +1241,7 @@ describe('BudgetComponent', () => {
 
     it('sets what is expected on an income row, in its own words', () => {
       start();
-      const row = cell('Income by month', 'expected', 'Pay');
+      const row = cell('The month', 'target', 'Pay');
       expect(figure(row).getAttribute('aria-label')).toBe('Set the expected amount for Pay');
       type(row, '3000');
       press(row, 'Enter');
@@ -1242,14 +1254,14 @@ describe('BudgetComponent', () => {
       });
       request.flush(target(3, 3000));
       answer([target(3, 3000)], [spent(3, 'Pay', 3000, income)]);
-      expect(words(cell('Income by month', 'expected', 'Pay'))).toContain('$3,000.00');
+      expect(words(cell('The month', 'target', 'Pay'))).toContain('$3,000.00');
       expect(words(cell('Your budget', 'target', 'Pay'))).toContain('$3,000.00');
     });
 
     it('only reads the target of a finished month, and says where to change it', () => {
-      start([target(1, 400)], [spent(1, 'Clothing', 400, { month: '2020-01-01' })]);
-      const row = cell('Spending by month', 'target', 'Clothing');
-      expect(words(row)).toBe('$400.00 a month');
+      start([target(1, 400)], [spent(1, 'Clothing', 400, { month: monthsAgo(1) })]);
+      const row = cell('The month', 'target', 'Clothing');
+      expect(words(row)).toBe('$400.00');
       expect(figure(row)).toBeNull();
       expect(text()).toContain('A finished month keeps the target it had.');
     });
@@ -1339,21 +1351,6 @@ describe('BudgetComponent', () => {
       expect(fold(startTitle).open).toBe(false);
     });
 
-    it('folds the bars on a phone, where the rows under them say the same, and not on a desk', () => {
-      start();
-      const bars = () => element().querySelector('app-category-bars')!;
-      expect(bars().closest('details.month-bars')).toBeNull();
-
-      vi.spyOn(TestBed.inject(BreakpointObserver), 'observe').mockReturnValue(
-        of({ matches: true, breakpoints: {} }),
-      );
-      fixture = TestBed.createComponent(BudgetComponent);
-      start();
-      expect(bars().closest('details')!.open).toBe(false);
-      expect(words(bars().closest('details')!.querySelector('summary'))).toBe('Show it as bars');
-      expect(words(cell('Spending by month', 'spent', 'Clothing'))).toBe('$100.00');
-    });
-
     const headings = () =>
       [...element().querySelectorAll('.categories .group-head')].map((head) => words(head));
     const group = (key: string) => element().querySelector<HTMLElement>(`section.${key}`)!;
@@ -1372,6 +1369,10 @@ describe('BudgetComponent', () => {
         ],
         [],
       );
+      // The plan over it says the day, so this says it only when that could not be loaded.
+      expect(text()).not.toContain(notJudged);
+      plans().forEach((r) => r.flush(null, { status: 500, statusText: 'Error' }));
+      fixture.detectChanges();
       expect(words(element().querySelector('.not-begun'))).toBe(
         'Nothing is judged until it starts on Jan 1, 2199.',
       );
@@ -1395,6 +1396,8 @@ describe('BudgetComponent', () => {
         [target(1, 400, { effectiveFrom: next }), target(2, 60, { effectiveFrom: '2199-06-01' })],
         [],
       );
+      plans().forEach((r) => r.flush(null, { status: 500, statusText: 'Error' }));
+      fixture.detectChanges();
       expect(words(element().querySelector('.not-begun'))).toContain(
         'Nothing is judged until the first of it starts on Jan 1, 2199.',
       );
@@ -1491,7 +1494,13 @@ describe('BudgetComponent', () => {
       backend.expectOne('/api/v1/targets').flush([target(1, 400)]);
       backend
         .expectOne((r) => r.url.startsWith('/api/v1/reports/spend-vs-target'))
-        .flush([spent(1, 'Clothing', 400)]);
+        .flush([
+          spent(1, 'Clothing', 400),
+          spent(2, 'Fuel', null, { month: monthsAgo(3) }),
+          spent(4, 'Vet', null, { month: monthsAgo(3) }),
+          // This month only, which is in no full month.
+          spent(5, 'Toys', null),
+        ]);
       fixture.detectChanges();
     };
     const rest = () => element().querySelector<HTMLDetailsElement>('details.no-target')!;
@@ -1617,6 +1626,294 @@ describe('BudgetComponent', () => {
       });
     });
 
+    describe('which categories are listed', () => {
+      const card = () => element().querySelector('mat-card.categories')!;
+      const idle = () => element().querySelector<HTMLElement>('mat-card.not-listed');
+      const theirs = { ledgerEntityId: 2 };
+
+      it("leaves out another set of books' category, and keeps it where a target can be set", () => {
+        start(
+          [target(1, 400), target(2, 90, theirs)],
+          [
+            spent(1, 'Clothing', 400),
+            spent(2, 'Fuel', 90, theirs),
+            spent(3, 'Pay', null, { ...income, ...theirs }),
+          ],
+        );
+        expect(budgetNames(card())).toEqual(['Clothing']);
+        expect(headings().join()).not.toContain('Income');
+        expect(words(idle()!.querySelector('summary'))).toBe(
+          'Categories not listed above 2 categories',
+        );
+        expect(budgetNames(idle()!)).toEqual(['Fuel', 'Pay']);
+
+        // Set there, it joins the budget, and the keyboard goes with it.
+        const row = idle()!.querySelector<HTMLElement>('tr[data-category="3"]')!;
+        type(row, '3000');
+        press(row, 'Enter');
+        const request = backend.expectOne('/api/v1/targets/this-month');
+        expect(request.request.body).toMatchObject({ categoryId: 3, ledgerEntityId: 1 });
+        request.flush(target(3, 3000));
+        answer([target(1, 400), target(3, 3000)], [spent(1, 'Clothing', 400)]);
+        expect(budgetNames(card())).toEqual(['Clothing', 'Pay']);
+        expect(budgetNames(idle()!)).toEqual(['Fuel']);
+      });
+
+      it('lists one with a target or money here: in effect, to come, ended, or a year ago', () => {
+        const listed = (targets: unknown[], rows: unknown[]) => {
+          start(targets, rows);
+          const names = budgetNames(card());
+          fixture = TestBed.createComponent(BudgetComponent);
+          component = fixture.componentInstance as unknown as Record<string, any>;
+          return names;
+        };
+        const old = '2001-01-01';
+        expect(listed([target(2, 90, { effectiveFrom: next })], [])).toEqual(['Fuel']);
+        const ended = { effectiveFrom: old, effectiveTo: monthsAgo(3) };
+        expect(listed([target(2, 90, ended)], [])).toEqual(['Fuel']);
+        expect(listed([target(2, 90, { ...ended, effectiveTo: '2002-01-01' })], [])).toEqual([]);
+        expect(listed([], [spent(2, 'Fuel', null, { month: monthsAgo(12) })])).toEqual(['Fuel']);
+        start([], [spent(2, 'Fuel', null, { month: monthsAgo(13) })]);
+        expect(budgetNames(card())).toEqual([]);
+        expect(words(card())).toContain('No category has a target or any money');
+      });
+
+      it('leaves none out when the later targets are not known', () => {
+        backend
+          .expectOne('/api/v1/entities')
+          .flush([{ id: 1, name: 'Personal', kind: 'personal', active: true }]);
+        backend.expectOne('/api/v1/categories').flush([category(1, 'Clothing')]);
+        backend.expectOne('/api/v1/targets').flush(null, { status: 500, statusText: 'Error' });
+        backend
+          .expectOne((r) => r.url.startsWith('/api/v1/reports/spend-vs-target'))
+          .flush([spent(2, 'Fuel', null)]);
+        fixture.detectChanges();
+        expect(budgetNames(card())).toEqual(['Clothing']);
+        expect(idle()).toBeNull();
+      });
+
+      it('asks for the 12 full months before this one, and shows a new category at once', () => {
+        backend.expectOne('/api/v1/entities').flush([]);
+        backend.expectOne('/api/v1/categories').flush([]);
+        backend.expectOne('/api/v1/targets').flush([]);
+        const request = backend.expectOne((r) =>
+          r.url.startsWith('/api/v1/reports/spend-vs-target'),
+        );
+        expect(request.request.params.get('from')).toBe(monthsAgo(12));
+        request.flush([]);
+        expect(component['idleOpen']()).toBe(false);
+        component['categoryForm'].setValue({ name: 'Boat', kind: 'expense' });
+        component['addCategory']();
+        backend.expectOne('/api/v1/categories').flush(category(7, 'Boat'));
+        backend.match(() => true).forEach((r) => r.flush([]));
+        expect(component['idleOpen']()).toBe(true);
+      });
+    });
+
+    describe('after a target is set', () => {
+      beforeEach(() => document.body.append(element()));
+      afterEach(() => element().remove());
+      const set = async (row: HTMLElement, amount: string) => {
+        type(row, amount);
+        press(row, 'Enter');
+        backend.expectOne((r) => r.url === '/api/v1/targets/this-month').flush(target(2, 55));
+        await fixture.whenStable();
+      };
+      const planned = async () => {
+        plans().forEach((request) => request.flush(notPlanned()));
+        await fixture.whenStable();
+      };
+      const rows = [spent(1, 'Clothing', 400), spent(2, 'Fuel', null)];
+
+      it('the keyboard is on the row in its new group', async () => {
+        start([target(1, 400)], rows);
+        await set(cell('Your budget', 'target', 'Fuel'), '55');
+        answer([target(1, 400), target(2, 55)], [rows[0], spent(2, 'Fuel', 55)]);
+        await planned();
+        const now = figure(cell('Your budget', 'target', 'Fuel'));
+        expect(now.closest('section')!.classList).toContain('monthly');
+        expect(document.activeElement).toBe(now);
+      });
+
+      it('the keyboard is on the fold when the row went into a closed one', async () => {
+        start([target(2, 55), target(1, 400)], [rows[0], spent(2, 'Fuel', 55)]);
+        await set(cell('Your budget', 'target', 'Fuel'), '');
+        answer([target(1, 400)], rows);
+        await planned();
+        expect(words(document.activeElement)).toMatch(/^No target 1 category/);
+      });
+
+      it('the keyboard stays with a row the plan moves once more', async () => {
+        start([target(2, 55), target(1, 400)], [rows[0], spent(2, 'Fuel', 55)]);
+        component['noTargetOpen'].set(true);
+        await set(cell('Your budget', 'target', 'Fuel'), '');
+        answer([target(1, 400)], rows);
+        await fixture.whenStable();
+        await planned();
+        const fuel = cell('Your budget', 'lately', 'Fuel');
+        expect(words(fuel)).toBe('$45.00');
+        expect(document.activeElement).toBe(figure(cell('Your budget', 'target', 'Fuel')));
+      });
+
+      it('somebody who has gone on to something else is left there', async () => {
+        start([target(1, 400)], rows);
+        await set(cell('Your budget', 'target', 'Fuel'), '55');
+        const elsewhere = element().querySelector<HTMLElement>('#unusual-target summary')!;
+        elsewhere.tabIndex = 0;
+        elsewhere.focus();
+        answer([target(1, 400), target(2, 55)], [rows[0], spent(2, 'Fuel', 55)]);
+        await planned();
+        expect(document.activeElement).toBe(elsewhere);
+      });
+    });
+
+    it('says the day a target took effect once its box is open, and nothing with none', () => {
+      start([target(1, 400, { effectiveFrom: '2020-03-01' })]);
+      const row = cell('Your budget', 'target', 'Clothing');
+      const said = 'In effect since Mar 1, 2020.';
+      expect(words(row)).not.toContain(said);
+      figure(row).click();
+      fixture.detectChanges();
+      expect(words(row)).toContain(said);
+      const fuel = cell('Your budget', 'target', 'Fuel');
+      figure(fuel).click();
+      fixture.detectChanges();
+      expect(words(fuel)).not.toContain('In effect since');
+    });
+
+    describe('month by month', () => {
+      const at = (n: number, more: object = {}) => ({ month: monthsAgo(n), ...more });
+      const card = () => element().querySelector('mat-card.by-month')!;
+      const line = (n: number) =>
+        [...card().querySelectorAll('.months tr.mat-mdc-row')].find((r) =>
+          words(r)!.startsWith(monthLabel(monthsAgo(n))),
+        )!;
+      const pick = (n: number) => {
+        line(n).querySelector<HTMLElement>('button.pick')!.click();
+        fixture.detectChanges();
+      };
+      // Two finished months, 300 and 500 against 400, and this one with 100 so far.
+      const three = [
+        spent(1, 'Clothing', 400, at(2, { netAmount: 300, remaining: 100 })),
+        spent(1, 'Clothing', 400, at(1, { netAmount: 500, remaining: -100 })),
+        spent(2, 'Fuel', null, at(1, { netAmount: 40 })),
+        spent(3, 'Pay', null, at(1, income)),
+        spent(1, 'Clothing', 400),
+      ];
+
+      it('has a line for each, and leaves the one under way out of the average', () => {
+        start([target(1, 400)], three);
+        const read = (n: number) =>
+          [...line(n).querySelectorAll('td')].map(words).filter((cell) => cell !== '');
+        expect(read(2).slice(1)).toEqual([
+          '$400.00',
+          '$300.00',
+          '$100.00 left',
+          '$300.00',
+          '$0.00',
+        ]);
+        expect(read(1).slice(1)).toEqual([
+          '$400.00',
+          '$500.00',
+          '$100.00 over',
+          '$540.00',
+          '$3,000.00',
+        ]);
+        expect(line(1).querySelector('td.over')).not.toBeNull();
+        expect(read(0)[0]).toBe(`${monthLabel(month)} so far`);
+        expect(line(0).classList).toContain('under-way');
+        expect(line(1).classList).not.toContain('under-way');
+        expect(words(line(1))).not.toContain('so far');
+        // (300 + 540) / 2 = 420, and this month's 100 is not a third.
+        expect(words(card().querySelector('.how-it-went'))).toBe(
+          '1 of the 2 finished months with monthly targets kept within them. ' +
+            'An average finished month: $420.00 spent, $1,500.00 received.',
+        );
+        expect(words(card())).toContain(
+          `${monthLabel(month)} is not over, so it is in no average.`,
+        );
+      });
+
+      it('shows the last finished month in the groups of the budget, with nothing to press', () => {
+        start([target(1, 400)], three);
+        const shown = card().querySelector('.shown-month')!;
+        expect(words(shown.querySelector('h3'))).toBe(monthLabel(monthsAgo(1)));
+        const name = monthLabel(monthsAgo(1)).split(' ')[0];
+        expect([...shown.querySelectorAll('.group-head')].map(words)).toEqual([
+          `Every month $100.00 over of $400.00 for ${name}`,
+          'Income',
+        ]);
+        expect(words(shown.querySelector('.no-target summary'))).toBe(
+          `No target 1 category, $40.00 in ${monthLabel(monthsAgo(1))}`,
+        );
+        expect(shown.querySelector('button.figure, button.more')).toBeNull();
+        expect(words(shown)).toContain('A finished month keeps the target it had.');
+
+        pick(0);
+        expect(words(shown.querySelector('h3'))).toBe(monthLabel(month));
+        expect(shown.querySelector('button.figure')).not.toBeNull();
+        expect(words(shown)).not.toContain('A finished month keeps the target it had.');
+      });
+
+      it('before any target there are no columns about them, and the month is not folded away', () => {
+        start([target(1, 400, { effectiveFrom: next })], [spent(1, 'Clothing', null, at(1))]);
+        const heads = () => [...card().querySelectorAll('.months th')].map(words);
+        expect(heads()).toEqual(['Month', 'All spending', 'Received']);
+        expect(words(card())).not.toContain('kept within them');
+        const fold = card().querySelector<HTMLDetailsElement>('.no-target')!;
+        expect(fold.open).toBe(true);
+        expect(words(fold)).toContain('Clothing $100.00');
+      });
+
+      it('draws no bar for a row that came to nothing, and folds one with no target', () => {
+        start(
+          [target(1, 400)],
+          [
+            spent(1, 'Clothing', 400, at(1, { netAmount: 0, remaining: 400 })),
+            spent(2, 'Fuel', null, at(1, { netAmount: 0 })),
+          ],
+        );
+        const shown = card().querySelector('.shown-month')!;
+        expect(words(cell('The month', 'left', 'Clothing'))).toBe('$400.00 left');
+        expect(shown.querySelector('.bar')).toBeNull();
+        expect(shown.querySelector<HTMLDetailsElement>('.no-target')!.open).toBe(false);
+        expect(words(shown.querySelector('.no-target'))).toContain('Fuel');
+      });
+
+      it('says how far into a year its figures go, and goes to the month beside it', () => {
+        const year = {
+          targetCadence: 'yearly',
+          yearTarget: 900,
+          yearSpent: 90,
+          yearRemaining: 810,
+        };
+        start(
+          [],
+          [spent(1, 'Clothing', null, at(1, year)), spent(1, 'Clothing', null, at(2, year))],
+        );
+        const shown = card().querySelector('.shown-month')!;
+        const past = monthLabel(monthsAgo(1)).split(' ')[0];
+        expect(words(shown.querySelector('.yearly .sum'))).toBe(
+          `$810.00 left of $900.00 for ${monthsAgo(1).slice(0, 4)}, at the end of ${past}`,
+        );
+        labelled<HTMLButtonElement>('The month before')!.click();
+        fixture.detectChanges();
+        expect(words(shown.querySelector('h3'))).toBe(monthLabel(monthsAgo(2)));
+        expect(labelled<HTMLButtonElement>('The month before')!.disabled).toBe(true);
+        expect(labelled<HTMLButtonElement>('The month after')!.disabled).toBe(false);
+      });
+
+      it('shows six months, and the earlier ones when asked', () => {
+        start([], [spent(1, 'Clothing', null, at(8))]);
+        const lines = () => card().querySelectorAll('.months tr.mat-mdc-row').length;
+        expect(lines()).toBe(6);
+        button('Show 3 earlier months')!.click();
+        fixture.detectChanges();
+        expect(lines()).toBe(9);
+        expect(words(card())).not.toContain('earlier month');
+      });
+    });
+
     it('is loading until the targets have answered, and never says there are none', () => {
       backend
         .expectOne('/api/v1/entities')
@@ -1635,12 +1932,12 @@ describe('BudgetComponent', () => {
 
     it('is a caution, not a failure, over a monthly target too', () => {
       start([target(1, 80)], [spent(1, 'Clothing', 80), spent(2, 'Fuel', 160)]);
-      const over = cell('Spending by month', 'remaining', 'Clothing');
-      expect(words(over)).toBe('-$20.00');
+      const over = cell('The month', 'left', 'Clothing');
+      expect(words(over)).toBe('$20.00 over');
       expect(over.classList).toContain('over');
       expect(over.className).not.toContain('negative');
-      const under = cell('Spending by month', 'remaining', 'Fuel');
-      expect(words(under)).toBe('$60.00');
+      const under = cell('The month', 'left', 'Fuel');
+      expect(words(under)).toBe('$60.00 left');
       expect(under.classList).not.toContain('over');
     });
 

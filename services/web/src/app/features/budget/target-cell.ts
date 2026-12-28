@@ -60,6 +60,7 @@ export interface SavedTarget {
   host: {
     '[class.open]': 'editing()',
     '[class.builds-up]': 'carries() && !quiet()',
+    '[class.followed]': 'amount() !== null && upcoming() !== null && !laterOnly()',
     '[class.dated]': 'upcoming() !== null && !laterOnly() && !(quiet() && amount() === null)',
   },
 })

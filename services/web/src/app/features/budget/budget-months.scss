@@ -1,0 +1,148 @@
+@use 'rows';
+
+:host {
+  display: block;
+}
+
+@include rows.left;
+
+p {
+  max-width: 760px;
+  margin: 0 0 8px;
+}
+
+.months {
+  @include rows.rows;
+
+  .mat-mdc-row {
+    cursor: pointer;
+
+    &:hover {
+      background: var(--mat-sys-surface-container-high);
+    }
+  }
+
+  .mat-mdc-row.chosen {
+    background: var(--mat-sys-secondary-container);
+  }
+
+  // Not over: the same figures, quieter, and the words beside its name say why.
+  .under-way .mat-mdc-cell {
+    font-weight: 400;
+    color: var(--mat-sys-on-surface-variant);
+  }
+}
+
+.pick {
+  min-height: 32px;
+  margin: 0;
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  background: none;
+  border: 0;
+  cursor: pointer;
+
+  &:focus-visible {
+    outline: 2px solid var(--mat-sys-primary);
+    outline-offset: 2px;
+  }
+}
+
+.chosen .pick {
+  font-weight: 500;
+}
+
+.how-it-went {
+  max-width: none;
+}
+
+.past-month {
+  margin-bottom: 16px;
+}
+
+.under {
+  margin-top: 8px;
+}
+
+.month-head {
+  display: flex;
+  align-items: center;
+  margin-top: 24px;
+
+  h3 {
+    margin: 0 8px 0 0;
+    font:
+      500 1.125rem / 1.5rem Roboto,
+      sans-serif;
+  }
+}
+
+.shown-month {
+  // Clear of the bar across the top.
+  scroll-margin-top: 72px;
+}
+
+.other-books {
+  margin-top: 16px;
+  border-top: 2px solid var(--mat-sys-outline);
+
+  h4 {
+    display: inline;
+    margin: 0 12px 0 0;
+    font:
+      500 1rem / 1.5rem Roboto,
+      sans-serif;
+  }
+}
+
+@media (min-width: 701px) {
+  // Three columns across the whole card put a month far from its figures.
+  .months.bare {
+    min-width: 0;
+    max-width: 640px;
+  }
+
+  .months {
+    // The colour of the chosen one reaches past its words.
+    .mat-mdc-cell.mat-mdc-cell:first-child,
+    .mat-mdc-header-cell.mat-mdc-header-cell:first-child {
+      width: 22%;
+      padding-left: 8px;
+    }
+
+    .mat-mdc-cell.mat-mdc-cell:last-child,
+    .mat-mdc-header-cell.mat-mdc-header-cell:last-child {
+      padding-right: 8px;
+    }
+  }
+}
+
+@media (min-width: 701px) {
+  .months.bare .mat-mdc-header-cell.mat-mdc-header-cell:first-child {
+    width: 40%;
+  }
+}
+
+@media (max-width: 700px) {
+  .months {
+    .mat-mdc-row {
+      gap: 0 12px;
+      padding: 0 8px 8px;
+    }
+
+    .cell-figure {
+      align-self: center;
+    }
+
+    .cell-side {
+      color: var(--mat-sys-on-surface-variant);
+    }
+  }
+
+  .pick,
+  .under button {
+    min-height: 44px;
+  }
+}
