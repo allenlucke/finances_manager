@@ -196,13 +196,18 @@ export class StartBudgetComponent {
     }
     const begins = category.currentFrom;
     const { now, next } = this.starts();
-    const target = `${money(category.currentTarget)} ${cadenceLabel(category.currentCadence ?? 'monthly')}`;
+    const target = `${money(category.currentTarget)} ${cadenceLabel(category.currentCadence ?? 'monthly', category.currentBuildsUp)}`;
+    const goesOn = !category.currentBuildsUp
+      ? ''
+      : this.per(category) === 'yearly'
+        ? ' It goes on building up.'
+        : ' By the month it stops building up.';
     if (begins <= now) {
-      return `Its target is ${target} already. An amount here replaces it from ${shortDate(this.from())}.`;
+      return `Its target is ${target} already. An amount here replaces it from ${shortDate(this.from())}.${goesOn}`;
     }
     const later = `Its target is ${target} from ${shortDate(begins)}.`;
     if (begins <= this.from()) {
-      return `${later} An amount here replaces it.`;
+      return `${later} An amount here replaces it.${goesOn}`;
     }
     return begins === next
       ? `${later} To change it here, start on that day.`

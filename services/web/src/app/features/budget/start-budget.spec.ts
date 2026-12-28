@@ -46,6 +46,7 @@ describe('StartBudgetComponent', () => {
     cadenceReason: null as string | null,
     currentTarget: null as number | null,
     currentCadence: null as string | null,
+    currentBuildsUp: false,
     currentFrom: null as string | null,
   });
   const proposal = {
@@ -319,6 +320,25 @@ describe('StartBudgetComponent', () => {
       ]);
       save.flush([{ id: 1 }]);
       expect(saved).toEqual([{ count: 1, from: '2027-01-01' }]);
+    });
+
+    it('says a target that builds up goes on doing so by the year, and stops by the month', () => {
+      const fund = {
+        currentTarget: 5000,
+        currentCadence: 'yearly',
+        currentBuildsUp: true,
+        currentFrom: '2020-01-01',
+        proposedCadence: 'yearly',
+      };
+      begin({ ...proposal, categories: [{ ...proposal.categories[0], ...fund }] });
+      expect(text()).toContain('Its target is $5,000.00 a year, building up already.');
+      expect(text()).toContain('It goes on building up.');
+      const per = root().querySelector<HTMLSelectElement>('.entry select')!;
+      per.value = 'monthly';
+      per.dispatchEvent(new Event('change'));
+      fixture.detectChanges();
+      expect(text()).toContain('By the month it stops building up.');
+      expect(text()).not.toContain('It goes on building up.');
     });
 
     it('says when a later target is in the way, and what to do', () => {

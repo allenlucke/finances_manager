@@ -1,5 +1,6 @@
 app-start-budget,
-app-budget-plan {
+app-budget-plan,
+app-funds-card {
   display: block;
   margin-bottom: 16px;
 }
@@ -48,6 +49,16 @@ h3 {
 
   > button {
     margin-top: 8px;
+  }
+}
+
+.building {
+  flex-basis: 100%;
+
+  p {
+    max-width: 60ch;
+    margin: 0;
+    font: var(--mat-sys-body-small);
   }
 }
 
@@ -184,7 +195,7 @@ h3 {
       overflow: visible;
     }
 
-    app-target-cell:not(.dated):not(.open) {
+    app-target-cell:not(.dated):not(.open):not(.builds-up) {
       margin: -9px 0;
     }
   }

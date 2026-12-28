@@ -7,6 +7,7 @@ import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
@@ -38,7 +39,12 @@ public class BudgetPlanService {
     public record Part(Cadence cadence, int count, BigDecimal amount, BigDecimal perYear) {
     }
 
-    public record Spending(int count, BigDecimal perYear, List<Part> parts, String sentence) {
+    /** Of the planned spending, the yearly targets that build up from year to year. */
+    public record SetAside(int count, BigDecimal perYear, String sentence) {
+    }
+
+    /** @param setAside null when no target builds up. What a fund carried in is not in any of it */
+    public record Spending(int count, BigDecimal perYear, List<Part> parts, String sentence, SetAside setAside) {
     }
 
     /**
@@ -172,7 +178,19 @@ public class BudgetPlanService {
         List<Part> parts = parts(expenses);
         BigDecimal perYear = perYear(parts);
         return new Spending(expenses.size(), perYear, parts, expenses.isEmpty()
-            ? "No spending has a target." : words(parts, perYear));
+            ? "No spending has a target." : words(parts, perYear), setAside(expenses));
+    }
+
+    private static SetAside setAside(List<Target> expenses) {
+        List<Target> funds = expenses.stream().filter(Target::isCarriesForward)
+            .sorted(Comparator.comparing(t -> t.getCategory().getName())).toList();
+        if (funds.isEmpty()) {
+            return null;
+        }
+        BigDecimal perYear = sum(funds.stream().map(Target::getAmount).toList());
+        return new SetAside(funds.size(), perYear, "Of that, " + dollars(perYear) + " a year is set aside in "
+            + (funds.size() == 1 ? "1 fund that builds" : funds.size() + " funds that build") + " up from year to year ("
+            + funds.stream().map(t -> t.getCategory().getName()).collect(Collectors.joining(", ")) + ").");
     }
 
     private static List<Part> parts(List<Target> targets) {

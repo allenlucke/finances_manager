@@ -1057,6 +1057,28 @@ def test_the_plan_is_read_for_the_household_unless_told_otherwise(api):
     assert "always say which it is" in tools["budget_plan"].description
 
 
+def test_a_fund_is_set_on_purpose_kept_when_unsaid_and_read(api):
+    server.set_target(3, 1, "5000.00", cadence="yearly", carries_forward=True)
+    assert json.loads(api.last.content)["carriesForward"] is True
+    server.set_target(3, 1, "5000.00", cadence="yearly", carries_forward=False)
+    assert json.loads(api.last.content)["carriesForward"] is False
+    # Unsaid is unsaid, and the server keeps what is there.
+    server.set_target(3, 1, "6000.00", cadence="yearly")
+    assert "carriesForward" not in json.loads(api.last.content)
+
+    server.funds()
+    assert api.last.method == "GET" and api.last.url.path == "/api/v1/targets/funds"
+    assert dict(api.last.url.params) == {}
+    server.funds(on="2027-01-01")
+    assert dict(api.last.url.params) == {"on": "2027-01-01"}
+
+    tools = {t.name: t for t in server.mcp._tool_manager.list_tools()}
+    assert tools["funds"].annotations.read_only_hint is True
+    assert "a plan and not an account" in tools["funds"].description
+    assert "ask first" in tools["set_target"].description
+    assert "carriesForward" in tools["list_targets"].description
+
+
 def test_a_target_not_begun_is_listed_replaced_and_removed(api):
     server.set_target(3, 1, "1400.00", cadence="yearly", effective_from="2027-01-01")
     assert api.last.method == "POST" and api.last.url.path == "/api/v1/targets"

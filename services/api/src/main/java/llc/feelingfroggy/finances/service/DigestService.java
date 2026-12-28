@@ -338,11 +338,13 @@ public class DigestService {
      * of the target. One more small purchase in a month already over is the same finding.
      *
      * <p>A yearly target is over only when the calendar year is, never on one month, and a new month
-     * of the same year is the same finding.
+     * of the same year is the same finding. One that builds up from year to year is over only when what
+     * it carried in is spent as well.
      */
     private List<Found> overBudget(Long userId, LocalDate today) {
         return jdbc.query("""
             SELECT ledger_entity_id, category_id, month, category_name, year_target IS NOT NULL AS yearly,
+                   year_carried_in IS NOT NULL AS fund,
                    COALESCE(year_target, target_amount) AS target, -COALESCE(year_remaining, remaining) AS over
             FROM v_spend_vs_target
             WHERE user_id = ? AND month = date_trunc('month', ?::date) AND category_kind = 'expense'
@@ -355,8 +357,11 @@ public class DigestService {
                 BigDecimal over = rs.getBigDecimal("over");
                 LocalDate month = rs.getObject("month", LocalDate.class);
                 return Found.of("budget",
-                    rs.getString("category_name") + " is " + dollars(over) + " over its " + dollars(target)
-                        + (yearly ? " target for the year" : " target this month"),
+                    rs.getBoolean("fund")
+                        ? rs.getString("category_name") + ", which builds up from year to year, is overdrawn by "
+                            + dollars(over)
+                        : rs.getString("category_name") + " is " + dollars(over) + " over its " + dollars(target)
+                            + (yearly ? " target for the year" : " target this month"),
                     "/budget", Finding.sized("budget:" + rs.getLong("ledger_entity_id") + ":" + rs.getLong("category_id"),
                         "medium", over, target.multiply(new BigDecimal("0.25")),
                         yearly ? "year " + month.getYear() : month, target));

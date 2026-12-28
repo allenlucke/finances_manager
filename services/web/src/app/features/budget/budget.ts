@@ -1,7 +1,7 @@
 import { BreakpointObserver } from '@angular/cdk/layout';
 import { NgTemplateOutlet } from '@angular/common';
 import { Component, computed, inject, signal } from '@angular/core';
-import { toSignal } from '@angular/core/rxjs-interop';
+import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import {
   FormBuilder,
   FormGroupDirective,
@@ -9,10 +9,11 @@ import {
   ValidatorFn,
   Validators,
 } from '@angular/forms';
-import { map } from 'rxjs';
+import { map, merge } from 'rxjs';
 import { clearAfterSave } from '../../core/forms';
 import { MatButtonModule } from '@angular/material/button';
 import { MatCardModule } from '@angular/material/card';
+import { MatCheckboxModule } from '@angular/material/checkbox';
 import { MatDatepickerModule } from '@angular/material/datepicker';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatIconModule } from '@angular/material/icon';
@@ -40,6 +41,7 @@ import {
   BudgetPlan,
   Category,
   CategoryKind,
+  Funds,
   LedgerEntity,
   SpendRow,
   Target,
@@ -48,6 +50,9 @@ import {
   asUpcoming,
   CADENCES,
   cadenceLabel,
+  firstYearOf,
+  FUND_ENDS,
+  FUND_MEANS,
   shownTarget,
   UpcomingTarget,
   upcomingTarget,
@@ -56,6 +61,7 @@ import {
 } from '../../core/targets';
 import { CategoryBar, CategoryBarsComponent } from '../../shared/category-bars';
 import { BudgetPlanComponent } from './budget-plan';
+import { FundsCardComponent } from './funds-card';
 import { StartBudgetComponent, StartedBudget } from './start-budget';
 import { SavedTarget, TargetCellComponent } from './target-cell';
 import { AskAboutComponent } from '../../shared/ask-about';
@@ -77,6 +83,7 @@ const dollars: ValidatorFn = (control) =>
     NgTemplateOutlet,
     ReactiveFormsModule,
     MatCardModule,
+    MatCheckboxModule,
     MatTableModule,
     MatFormFieldModule,
     MatInputModule,
@@ -88,6 +95,7 @@ const dollars: ValidatorFn = (control) =>
     MatTooltipModule,
     StartBudgetComponent,
     BudgetPlanComponent,
+    FundsCardComponent,
     TargetCellComponent,
     CategoryBarsComponent,
     AskAboutComponent,
@@ -107,6 +115,7 @@ export class BudgetComponent {
   protected readonly targets = new LoadState<Target[]>('Could not load targets.');
   protected readonly spend = new LoadState<SpendRow[]>('Could not load spending history.');
   protected readonly plan = new LoadState<BudgetPlan>('Could not add up the plan.');
+  protected readonly funds = new LoadState<Funds>('Could not load the funds that build up.');
   /** The day whose targets the plan is asked for; null leaves it to the server. */
   protected readonly planDay = signal<string | null>(null);
   protected readonly saving = signal(false);
@@ -206,6 +215,8 @@ export class BudgetComponent {
     ledgerEntityId: [null as number | null, Validators.required],
     amount: ['', [Validators.required, dollars]],
     cadence: ['monthly', Validators.required],
+    /** Asked only of a yearly target for spending. It starts as the one it would take over from. */
+    carriesForward: [false],
     // Defaults to today, and can be changed. It used to be hardcoded to the 1st of the month
     // and hidden, which meant a second target in the same month was refused with a message
     // about a date the person had never seen and could not change.
@@ -240,6 +251,8 @@ export class BudgetComponent {
     const entities = this.entities.value() ?? [];
     return entities.find((entity) => entity.kind === 'personal') ?? entities[0] ?? null;
   });
+
+  protected readonly householdId = computed(() => this.household()?.id ?? null);
 
   /**
    * This month's row for each category in the household's books. The same rows as the tables below,
@@ -322,6 +335,16 @@ export class BudgetComponent {
     `${row.month}/${row.categoryId}/${row.ledgerEntityId}`;
 
   constructor() {
+    const { categoryId, ledgerEntityId, effectiveFrom, carriesForward } = this.targetForm.controls;
+    merge(categoryId.valueChanges, ledgerEntityId.valueChanges)
+      .pipe(takeUntilDestroyed())
+      .subscribe(() => this.showWhetherItCarries());
+    // Another day is still the same category, so what somebody ticked for it stays ticked.
+    effectiveFrom.valueChanges.pipe(takeUntilDestroyed()).subscribe(() => {
+      if (!carriesForward.dirty) {
+        this.showWhetherItCarries();
+      }
+    });
     this.entities.run(this.api.entities(), () => {
       const personal = this.household();
       if (personal) {
@@ -329,6 +352,41 @@ export class BudgetComponent {
       }
     });
     this.reload();
+  }
+
+  /** Whether the form can ask it: only a yearly target for spending builds up. */
+  protected canBuild(): boolean {
+    const { cadence, categoryId } = this.targetForm.getRawValue();
+    return cadence === 'yearly' && categoryId !== null && !this.isIncome(categoryId);
+  }
+
+  /** What saving the form as it stands does to building up, in words. */
+  protected buildingNote(): string {
+    const { carriesForward, effectiveFrom } = this.targetForm.getRawValue();
+    const already = this.takenOver()?.carriesForward ?? false;
+    if (!carriesForward) {
+      return already ? FUND_ENDS : '';
+    }
+    const from = isoDate(effectiveFrom);
+    return already || from === null ? FUND_MEANS : `${FUND_MEANS} ${firstYearOf(from)}`;
+  }
+
+  /** The target the form would end or replace, by the server's own rule. */
+  private takenOver(): Target | undefined {
+    const { categoryId, ledgerEntityId, effectiveFrom } = this.targetForm.getRawValue();
+    const from = isoDate(effectiveFrom);
+    const mine = (this.targets.value() ?? []).filter(
+      (t) => t.categoryId === categoryId && t.ledgerEntityId === ledgerEntityId,
+    );
+    return from === null
+      ? undefined
+      : (mine.find((t) => t.effectiveFrom === from && from > today()) ??
+          mine.find((t) => t.effectiveTo === null && t.effectiveFrom < from));
+  }
+
+  /** So saving a new amount never ends a fund because a box was not looked at. */
+  private showWhetherItCarries(): void {
+    this.targetForm.controls.carriesForward.reset(this.takenOver()?.carriesForward ?? false);
   }
 
   /** Over a target is a caution, by the month as by the year, and never the red of a failure. */
@@ -410,7 +468,7 @@ export class BudgetComponent {
     const said =
       set.amount === null
         ? `${row.name} has no ${what} from this month on. ${row.income ? 'What comes in' : 'Spending'} is still tracked.`
-        : `${row.name}: ${money(Number(set.amount))} ${cadenceLabel(set.cadence)}, from this month on.`;
+        : `${row.name}: ${money(Number(set.amount))} ${cadenceLabel(set.cadence, set.carries)}, from this month on.`;
     this.reload();
     this.snackBar.open(
       later ? `${said} The one set to start ${shortDate(later)} still does.` : said,
@@ -433,12 +491,12 @@ export class BudgetComponent {
         t.effectiveTo === from,
     );
     const carriesOn = before
-      ? ` The one before it, ${money(before.amount)} ${cadenceLabel(before.cadence)}, carries on.`
+      ? ` The one before it, ${money(before.amount)} ${cadenceLabel(before.cadence, before.carriesForward)}, carries on.`
       : '';
     const said =
       set.amount === null
         ? `${row.name}: the ${row.income ? 'expected amount' : 'target'} from ${shortDate(from)} is removed.${carriesOn}`
-        : `${row.name}: ${money(Number(set.amount))} ${cadenceLabel(set.cadence)} from ${shortDate(from)}.`;
+        : `${row.name}: ${money(Number(set.amount))} ${cadenceLabel(set.cadence, set.carries)} from ${shortDate(from)}.`;
     this.reload();
     this.snackBar.open(said, undefined, { duration: carriesOn ? 6000 : 3500 });
   }
@@ -568,6 +626,7 @@ export class BudgetComponent {
         ledgerEntityId: value.ledgerEntityId,
         amount: typedAmount(value.amount, 4)!, // The form's own check has read it.
         cadence: value.cadence,
+        ...(this.canBuild() ? { carriesForward: value.carriesForward } : {}),
         effectiveFrom: from,
       })
       .subscribe({
@@ -578,6 +637,7 @@ export class BudgetComponent {
             ledgerEntityId: value.ledgerEntityId,
             amount: '',
             cadence: value.cadence,
+            carriesForward: false,
             effectiveFrom: new Date(),
           });
           this.reload();
@@ -626,12 +686,16 @@ export class BudgetComponent {
       }
     });
     this.targets.run(this.api.targets(), (targets) => {
+      if (!this.targetForm.controls.carriesForward.dirty) {
+        this.showWhetherItCarries();
+      }
       if (!this.startPlaced) {
         this.startPlaced = true;
         this.startFirst.set(targets.length === 0);
       }
     });
     this.spend.run(this.api.spendVsTarget());
+    this.funds.run(this.api.funds());
     this.loadPlan();
   }
 }

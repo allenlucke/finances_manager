@@ -57,12 +57,13 @@ public class BudgetProposalService {
      *                      and there are enough of them to say so; otherwise "monthly"
      * @param cadenceReason why it is proposed by the year, in words; null when it is not
      * @param currentTarget the target already set, as it was entered; null when there is none
+     * @param currentBuildsUp whether that target builds up from year to year
      * @param currentFrom   the day that target starts, which may still be to come
      */
     public record ProposedTarget(Long categoryId, String name, String parentName, List<BigDecimal> amounts,
                                  BigDecimal average, BigDecimal proposed, BigDecimal proposedYearly,
                                  String proposedCadence, String cadenceReason, BigDecimal currentTarget,
-                                 String currentCadence, LocalDate currentFrom) {
+                                 String currentCadence, boolean currentBuildsUp, LocalDate currentFrom) {
     }
 
     /** @param countedMonths how many months the averages are over: those on record */
@@ -150,6 +151,7 @@ public class BudgetProposalService {
                 nowAndThen ? "spent in " + spentIn + " of " + counted + " months" : null,
                 current == null ? null : current.getAmount(),
                 current == null ? null : current.getCadence().code(),
+                current != null && current.isCarriesForward(),
                 current == null ? null : current.getEffectiveFrom()));
         }
         // Largest first, then the ones with nothing to propose, by name: the sort keeps their order.

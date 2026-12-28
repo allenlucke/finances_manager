@@ -88,7 +88,7 @@
   gap: 4px;
 }
 
-input,
+input:not([type='checkbox']),
 select {
   box-sizing: border-box;
   height: 36px;
@@ -100,10 +100,27 @@ select {
   border-radius: 4px;
 }
 
-input {
+input:not([type='checkbox']) {
   width: 92px;
   font-variant-numeric: tabular-nums;
   text-align: right;
+}
+
+.builds {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  width: fit-content;
+  min-height: 32px;
+  cursor: pointer;
+
+  input {
+    flex: none;
+    width: 18px;
+    height: 18px;
+    margin: 0;
+    accent-color: var(--mat-sys-primary);
+  }
 }
 
 .warn {
@@ -143,7 +160,11 @@ p {
     min-height: 44px;
   }
 
-  input,
+  .builds {
+    min-height: 44px;
+  }
+
+  input:not([type='checkbox']),
   select {
     height: 44px;
     // Under 16px an iPhone zooms the page in when the box is touched.

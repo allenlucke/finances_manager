@@ -17,6 +17,7 @@ READ: dict[str, str] = {
     "list_entities": "Looking at your sets of books",
     "list_categories": "Looking at your categories",
     "list_targets": "Looking at your budget targets",
+    "funds": "Looking at the funds that build up",
     "list_transactions": "Looking at your transactions",
     "review_queue": "Looking at what is waiting for a category",
     "spending": "Looking at your spending",

@@ -156,9 +156,39 @@ export interface Target {
   ledgerEntityId: number;
   amount: number;
   cadence: string;
+  /** A yearly one whose unspent part is there the next year: a fund. */
+  carriesForward: boolean;
   effectiveFrom: string;
   effectiveTo: string | null;
   note: string | null;
+}
+
+/** One yearly target that builds up, as it stands in `year`. Every figure is the server's. */
+export interface Fund {
+  categoryId: number;
+  name: string;
+  ledgerEntityId: number;
+  books: string;
+  perYear: number;
+  /** The day it began, or is to begin. */
+  since: string;
+  /** False for one still to start, whose first year is `year`. */
+  begun: boolean;
+  year: number;
+  /** Below zero when earlier years were overdrawn. */
+  carriedIn: number;
+  added: number;
+  spent: number;
+  /** Below zero when it is overdrawn. */
+  left: number;
+  sentence: string;
+}
+
+export interface Funds {
+  on: string;
+  funds: Fund[];
+  /** What a fund is and is not, or that there is none. */
+  sentence: string;
 }
 
 /** A stated amount of one transaction that belongs to another category. */
@@ -277,8 +307,10 @@ export interface SpendRow {
   /** A yearly target, and the calendar year against it to the end of `month`. Null for any other. */
   yearTarget: number | null;
   yearSpent: number | null;
-  /** Below zero when the year is over it. Null for income. */
+  /** Below zero when the year is over it. Null for income. A fund's counts what it carried in. */
   yearRemaining: number | null;
+  /** What earlier years of a target that builds up left, or below zero. Null for any other target. */
+  yearCarriedIn: number | null;
 }
 
 /**
@@ -353,6 +385,7 @@ export interface ProposedTarget {
   cadenceReason: string | null;
   currentTarget: number | null;
   currentCadence: string | null;
+  currentBuildsUp: boolean;
   /** The day the current target starts, which may still be to come. */
   currentFrom: string | null;
 }
@@ -377,7 +410,14 @@ export interface BudgetPlan {
   from: string;
   to: string;
   monthsOnRecord: number;
-  spending: { count: number; perYear: number; parts: PlanPart[]; sentence: string };
+  spending: {
+    count: number;
+    perYear: number;
+    parts: PlanPart[];
+    sentence: string;
+    /** The part of it in targets that build up from year to year. Null when none does. */
+    setAside: { count: number; perYear: number; sentence: string } | null;
+  };
   income: {
     /** What the figure is: income targets, what came in, or neither. */
     basis: 'targets' | 'received' | 'none';

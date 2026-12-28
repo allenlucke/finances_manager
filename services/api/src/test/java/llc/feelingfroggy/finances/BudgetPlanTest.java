@@ -286,6 +286,38 @@ class BudgetPlanTest extends PostgresIntegrationTest {
     }
 
     @Test
+    @DisplayName("what a fund adds each year is planned, what it carried in is not, and one sentence says how much")
+    void fundsInThePlan() {
+        long vehicles = category("Vehicles", "expense");
+        long computers = category("Computers", "expense");
+        target(category("Gifts", "expense"), personal, "600.00", "yearly", thisMonth);
+        assertThat(plan("").get("spending").get("setAside").isNull()).isTrue();
+
+        // Three years of nothing spent: 15,000 carried in, and still 5,000 a year planned.
+        fund(vehicles, "5000.00", thisMonth.withDayOfYear(1).minusYears(3));
+        var p = plan("");
+        assertThat(money(p.get("spending"), "perYear")).isEqualByComparingTo("5600.00");
+        assertThat(p.get("spending").get("setAside").get("sentence").asText()).isEqualTo("Of that, $5,000.00 a year is "
+            + "set aside in 1 fund that builds up from year to year (Vehicles).");
+
+        // 5,000 + 1,200.50 = 6,200.50, and 600 that does not build up.
+        fund(computers, "1200.50", thisMonth);
+        p = plan("");
+        assertThat(money(p.get("spending"), "perYear")).isEqualByComparingTo("6800.50");
+        var aside = p.get("spending").get("setAside");
+        assertThat(aside.get("count").asInt()).isEqualTo(2);
+        assertThat(money(aside, "perYear")).isEqualByComparingTo("6200.50");
+        assertThat(aside.get("sentence").asText()).isEqualTo("Of that, $6,200.50 a year is set aside in 2 funds that "
+            + "build up from year to year (Computers, Vehicles).");
+    }
+
+    private void fund(long category, String amount, LocalDate from) {
+        var set = api.postJson("/api/v1/targets", Map.of("categoryId", category, "ledgerEntityId", personal,
+            "amount", amount, "cadence", "yearly", "carriesForward", true, "effectiveFrom", from.toString()));
+        assertThat(set.status()).as(set.body()).isEqualTo(201);
+    }
+
+    @Test
     @DisplayName("no targets is said, and is not a plan that leaves everything over")
     void noTargets() {
         long checking = account(personal, "Checking", "checking");

@@ -266,6 +266,28 @@ class DigestTest extends PostgresIntegrationTest {
     }
 
     @Test
+    @DisplayName("a target that builds up is news only when what it carried in is spent as well")
+    void aFund() {
+        long checking = account("Everyday checking");
+        LocalDate today = LocalDate.now(java.time.ZoneId.of("America/Chicago"));
+        long vehicles = api.postJson("/api/v1/categories", Map.of("name", "Vehicles", "kind", "expense"))
+            .json().get("id").asLong();
+        api.postJson("/api/v1/targets", Map.of("categoryId", vehicles, "ledgerEntityId", entityId, "amount", "1000",
+            "cadence", "yearly", "carriesForward", true, "effectiveFrom", today.withDayOfYear(1).minusYears(1).toString()));
+        java.util.function.BiConsumer<String, String> spend = (amount, what) -> assertThat(
+            api.postJson("/api/v1/transactions", Map.of("accountId", checking, "transactionDate", today.toString(),
+                "amount", amount, "direction", "debit", "description", what, "categoryId", vehicles)).status())
+            .isEqualTo(201);
+
+        // 1,900 of this year's 1,000 and last year's 1,000.
+        spend.accept("1900.00", "Used car");
+        assertThat(texts("/api/v1/digest/preview")).isEmpty();
+        spend.accept("150.00", "Title and plates");
+        assertThat(texts("/api/v1/digest/preview"))
+            .containsExactly("Vehicles, which builds up from year to year, is overdrawn by $50.00");
+    }
+
+    @Test
     @DisplayName("a hidden item leaves the list and the push, and comes back when it is materially worse")
     void hiding() {
         long checking = account("Everyday checking");

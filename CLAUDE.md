@@ -325,6 +325,16 @@ either: it runs on the Mac with `make assistant`, and only `services/api` calls 
   effect for that month. A new reader uses those or says nothing; it never divides by twelve. The
   proposal suggests one for what was bought in fewer than half of at least 6 counted months, and says
   why. Over it is amber. `ReportingViewsTest` works two years by hand.
+- **A fund is a yearly target that carries what was not spent, and it is a plan, never an account.** (V44)
+  `target.carries_forward`, off unless somebody sets it, and only on a yearly target for spending.
+  `v_fund_month` is the only place its figures are worked out: carried in, plus the year's amount, less
+  what was spent. No money moves and no balance reads it. A fund is a run of such targets, each starting
+  the day the last one ended; a gap, or one that does not carry, ends it, and the next starts from
+  nothing. Its first year is the calendar year it starts in, whole, as for any yearly target, and
+  nothing earlier counts. `year_remaining` has what was carried in, so "over" is the fund's answer. A
+  new yearly amount that does not say keeps it going. Overdrawn is amber and comes off the next year.
+  The plan counts the yearly amount and never what was carried in. `ReportingViewsTest`,
+  `SpendingByCategoryTest`, `BudgetPlanTest`, `funds-card.spec.ts`.
 - **A target typed on a category's row is for the whole of this month, and always takes.**
   `TargetService` is the one place that works it out: one from an earlier month ends on the 1st and is
   kept, one that started this month is replaced, one set for a later month still starts then. An empty
