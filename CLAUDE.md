@@ -231,9 +231,11 @@ either: it runs on the Mac with `make assistant`, and only `services/api` calls 
   hole. `MovementImportTest.roundedToZero`, `test_share_history.py`.
 - **One account's money comes from one file, and its shares may come from another.** A history of shares
   imported as shares only adds movements and never a transaction. Its dollars are compared with the
-  ledger month by month, and a month that differs is named with both figures as a warning. The same kind
-  of file without shares only is refused when the account already has other money for those days,
-  because two files word one contribution differently and it would be counted twice.
+  ledger month by month, and a month that differs is named with both figures as a warning. Two or three
+  months running whose differences come to nothing are money dated across a month's end, counted and
+  not named, and a ledger is said to lack dividends or fees only when no month agrees just with them
+  counted. The same kind of file without shares only is refused when the account already has other
+  money for those days, because two files word one contribution differently and it would be counted twice.
   `MovementImportTest`, `test_share_history.py`.
 - **Past closing prices are filled in a few at a time, never by the request that draws the graph.**
   `CloseHistoryService` runs with a quote refresh and shares the second source's hourly allowance

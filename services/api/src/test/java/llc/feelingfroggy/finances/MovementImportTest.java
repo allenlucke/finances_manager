@@ -307,6 +307,139 @@ class MovementImportTest extends PostgresIntegrationTest {
         assertThat(count("transaction")).isEqualTo(3);
     }
 
+    /** A row of a share history that is only money: a contribution, a dividend or a fee. */
+    private static ParsedMovement money(String day, String amount, String flow) {
+        return share(day, null, "cash", null, "0", amount, null, null, flow, "Row " + day + " " + flow);
+    }
+
+    /** What the comparison said, without the sentences about shares before it and movements after it. */
+    private List<String> compared(long account, ParsedMovement... file) {
+        var said = said(send(ITS_MONEY, List.of(file), account, true));
+        return said.subList(1, said.size()).stream().filter(n -> !n.startsWith("Kept")).toList();
+    }
+
+    private static final String NO_DIVIDENDS = "The ledger does not seem to list dividends for Example plan, so this"
+        + " file's were left out of that comparison.";
+
+    private static String dated(int months) {
+        return "In " + months + " months some of its dollars are dated the other side of a month's end from the"
+            + " ledger's, and come to the same once those months are added together.";
+    }
+
+    @Test
+    @DisplayName("a dividend and a fee dated across a month's end are counted in a sentence, and no month is named")
+    void datedAcrossAMonthsEnd() {
+        long plan = plan();
+        // Dividend: ledger Jun 28, file Jul 1. Fee the other way: ledger Oct 1, file Sep 30.
+        // Ledger: May 105, Jun 112, Jul 100, Aug 107, Sep 100, Oct 97.
+        // File:   May 105, Jun 100, Jul 112, Aug 107, Sep 97,  Oct 100. Without dividends or fees every month is
+        // 100, and only May, Jun and Aug would be apart, which is how it was wrongly said to list neither.
+        ledger(plan, "2025-05-05", "100", "2025-05-20", "5", "2025-06-05", "100", "2025-06-28", "12",
+            "2025-07-05", "100", "2025-08-05", "100", "2025-08-20", "7", "2025-09-05", "100", "2025-10-05", "97");
+
+        assertThat(compared(plan, money("2025-05-05", "100", "put_in"), money("2025-05-20", "5", "income"),
+            money("2025-06-05", "100", "put_in"), money("2025-07-01", "12", "income"),
+            money("2025-07-05", "100", "put_in"), money("2025-08-05", "100", "put_in"),
+            money("2025-08-20", "7", "income"), money("2025-09-05", "100", "put_in"),
+            money("2025-09-30", "-3", "fee"), money("2025-10-05", "100", "put_in")))
+            .containsExactly(dated(4), "In the other 2 months its dollars are the ledger's.");
+    }
+
+    @Test
+    @DisplayName("money dated across two month ends running is still only dates, but not across an empty month")
+    void datedAcrossTwoMonthEnds() {
+        long plan = plan();
+        // Ledger Jun 110, Jul 106, Aug 100. File Jun 100, Jul 110, Aug 106: apart by -10, 4 and 6.
+        ledger(plan, "2025-06-05", "100", "2025-06-30", "10", "2025-07-05", "100", "2025-07-31", "6",
+            "2025-08-05", "100");
+        assertThat(compared(plan, money("2025-06-05", "100", "put_in"), money("2025-07-01", "10", "income"),
+            money("2025-07-05", "100", "put_in"), money("2025-08-01", "6", "income"),
+            money("2025-08-05", "100", "put_in"))).containsExactly(dated(3));
+
+        // The same 10.00 each time: July is 110 in both, and June and August are apart by -10 and 10.
+        long even = plan2();
+        ledger(even, "2025-06-05", "100", "2025-06-30", "10", "2025-07-05", "100", "2025-07-31", "10",
+            "2025-08-05", "100");
+        assertThat(compared(even, money("2025-06-05", "100", "put_in"), money("2025-07-01", "10", "income"),
+            money("2025-07-05", "100", "put_in"), money("2025-08-01", "10", "income"),
+            money("2025-08-05", "100", "put_in")))
+            .containsExactly(dated(2), "In the other month its dollars are the ledger's.");
+
+        // With nothing at all in the month between, it is not a month's end that parts them.
+        long empty = plan3();
+        ledger(empty, "2025-06-05", "110", "2025-08-05", "100");
+        assertThat(compared(empty, money("2025-06-05", "100", "put_in"), money("2025-08-05", "110", "put_in")))
+            .containsExactly(
+                "Third plan, Jun 2025: this file has $100.00 and the ledger has $110.00. Nothing was changed.",
+                "Third plan, Aug 2025: this file has $110.00 and the ledger has $100.00. Nothing was changed.");
+    }
+
+    private long plan2() {
+        return api.postJson("/api/v1/accounts", Map.of("name", "Second plan", "accountType", "RETIREMENT",
+            "ledgerEntityId", books)).id();
+    }
+
+    private long plan3() {
+        return api.postJson("/api/v1/accounts", Map.of("name", "Third plan", "accountType", "RETIREMENT",
+            "ledgerEntityId", books)).id();
+    }
+
+    @Test
+    @DisplayName("a difference no neighbour balances is still named, the newest month's included")
+    void notBalancedByANeighbour() {
+        long plan = plan();
+        // June and July trade 12.00. August is 20.00 short with nothing beside it, and the ledger stops there,
+        // so September's only row, a dividend, is not a reason to say the ledger lists none. With dividends left
+        // out June is -12 and August 13, which come to a dollar and have nothing to do with each other.
+        ledger(plan, "2025-06-05", "100", "2025-06-28", "12", "2025-07-05", "100", "2025-08-05", "80",
+            "2025-08-20", "7");
+        assertThat(compared(plan, money("2025-06-05", "100", "put_in"), money("2025-07-01", "12", "income"),
+            money("2025-07-05", "100", "put_in"), money("2025-08-05", "100", "put_in"),
+            money("2025-08-20", "7", "income"), money("2025-09-15", "5", "income"))).containsExactly(
+            "Example plan, Aug 2025: this file has $107.00 and the ledger has $87.00. Nothing was changed.",
+            "Example plan, Sep 2025: this file has $5.00 and the ledger has $0.00. Nothing was changed.",
+            dated(2));
+    }
+
+    @Test
+    @DisplayName("a month that agrees only with its dividend counted shows the ledger lists them")
+    void oneMonthShowsItListsThem() {
+        long plan = plan();
+        // The ledger has June's dividend and missed July's and August's. Leaving dividends out would name one
+        // month and not two, and would say it lists none.
+        ledger(plan, "2025-06-05", "100", "2025-06-20", "5", "2025-07-05", "100", "2025-08-05", "100");
+        assertThat(compared(plan, money("2025-06-05", "100", "put_in"), money("2025-06-20", "5", "income"),
+            money("2025-07-05", "100", "put_in"), money("2025-07-20", "6", "income"),
+            money("2025-08-05", "100", "put_in"), money("2025-08-20", "7", "income"))).containsExactly(
+            "Example plan, Jul 2025: this file has $106.00 and the ledger has $100.00. Nothing was changed.",
+            "Example plan, Aug 2025: this file has $107.00 and the ledger has $100.00. Nothing was changed.",
+            "In the other month its dollars are the ledger's.");
+    }
+
+    @Test
+    @DisplayName("a ledger with no dividends is said to have none, and a month named says what its figure leaves out")
+    void noDividendsInTheLedger() {
+        long plan = plan();
+        // Fees are in both. July is 30.00 short whether its 6.00 dividend is counted or not; August has none.
+        ledger(plan, "2025-06-05", "97", "2025-07-05", "70", "2025-08-05", "150", "2025-09-05", "100");
+        assertThat(compared(plan, money("2025-06-05", "100", "put_in"), money("2025-06-20", "5", "income"),
+            money("2025-06-25", "-3", "fee"), money("2025-07-05", "100", "put_in"),
+            money("2025-07-20", "6", "income"), money("2025-08-05", "100", "put_in"),
+            money("2025-09-05", "100", "put_in"), money("2025-09-20", "7", "income"))).containsExactly(
+            "Example plan, Jul 2025: this file has $100.00 without its dividends and the ledger has $70.00. Nothing was"
+                + " changed.",
+            "Example plan, Aug 2025: this file has $100.00 and the ledger has $150.00. Nothing was changed.",
+            "In the other 2 months its dollars are the ledger's.", NO_DIVIDENDS);
+
+        // And with a contribution the ledger dates May 30 and the file June 2, both are said.
+        long across = plan2();
+        ledger(across, "2025-05-02", "100", "2025-05-30", "40", "2025-06-10", "100", "2025-07-05", "100");
+        assertThat(compared(across, money("2025-05-02", "100", "put_in"), money("2025-06-02", "40", "put_in"),
+            money("2025-06-10", "100", "put_in"), money("2025-07-05", "100", "put_in"),
+            money("2025-07-20", "6", "income"))).containsExactly(dated(2),
+            "In the other month its dollars are the ledger's.", NO_DIVIDENDS.replace("Example", "Second"));
+    }
+
     @Test
     @DisplayName("with no money on record there is nothing to compare, and the result does not claim there is")
     void sharesOnlyWithAnEmptyLedger() {
