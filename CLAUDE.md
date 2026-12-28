@@ -192,12 +192,18 @@ either: it runs on the Mac with `make assistant`, and only `services/api` calls 
   walked back to their start, come to nothing. A first statement that opens with $300 says otherwise;
   then those days stay unknown and a note says why. Its first money is said to be that, never a gain.
   `NetWorthHistoryTest`, `HoldingsHistoryTest`. A fourth line, what is known, adds up the accounts known each day, starts with
-  the first, and names and marks each one from the day it is counted; its arrival is never called a
+  the first that is owned, and names and marks each one from the day it is counted; its arrival is never called a
   gain. That day is where its records begin, not when it was opened, unless somebody has said when that
   was, and the screen says so and never
   says "join". A debt somebody has tied to what it is secured by (V37) comes in with it, once, with
   their net, on the first day all of them are known; if one of them never is, the others stay out and
   a note says why and by how much. Nothing guesses the tie.
+- **A line with only debts in it is not net worth.** The line of what is known begins on the first day
+  something owned is in it. The days before, when only debts are on record, are in `known.debtOnly`.
+  One sentence under the graph says so, and a fold draws them as "What was owed". They are never called
+  net worth, because nobody knows what was owned then. With only debts ever on record there is no line,
+  and the net worth line has none either. An account that says when it opened is something owned from
+  that day, as nothing. `NetWorthHistoryTest.onlyADebtAtFirst`, `onlyDebtsEver`, `onlyADebtUntilOneOpened`.
 - **Property is beside the line of what is known, never in it.** A house has a value on the
   few days somebody stated one, so in a line over time it can only be a wall. Every `property`
   account and every debt tied to one is in `known.apart` with today's balance and the day it was
@@ -421,7 +427,11 @@ either: it runs on the Mac with `make assistant`, and only `services/api` calls 
 - **A file that names its account is held to it.** A statement's own last four digits are compared
   with the account chosen, and a mismatch is refused with both endings named and nothing saved. The
   import form preselects nothing: the first account in a list is not a choice anyone made. A file
-  that states no number, or an account with no last four on record, imports as before.
+  that states no number, or an account with no last four on record, imports as before. An account
+  can have earlier last fours (`account_former_mask`, V41, with who and when), for a card that was
+  replaced. A file that names one is accepted for the account chosen, and a warning says which number
+  it named. Only a person says it, never a guess from a refusal, and one number belongs to one account,
+  now or before. With no account chosen an earlier number decides nothing.
   `MultiAccountImportTest`.
 - **A stretch no history file covers is said, never assumed quiet.** (V30) `history_coverage` keeps
   what each brokerage history covered, and a gap of more than 7 days between an account's files is

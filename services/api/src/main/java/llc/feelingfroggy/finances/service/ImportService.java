@@ -58,6 +58,7 @@ public class ImportService {
     private final TransferMatcher transferMatcher;
     private final MovementService movements;
     private final HistoryCoverageService coverage;
+    private final FormerMaskService formerMasks;
     private final AiServiceClient aiService;
     private final TransactionRepository transactions;
     private final AccountRepository accounts;
@@ -72,7 +73,9 @@ public class ImportService {
                          ImportBatchRecorder recorder, StatementRepository statements,
                          SecurityRepository securities, HoldingRepository holdings,
                          CategorizationService categorizations, TransferMatcher transferMatcher,
-                         MovementService movements, HistoryCoverageService coverage) {
+                         MovementService movements, HistoryCoverageService coverage,
+                         FormerMaskService formerMasks) {
+        this.formerMasks = formerMasks;
         this.movements = movements;
         this.coverage = coverage;
         this.transferMatcher = transferMatcher;
@@ -193,14 +196,32 @@ public class ImportService {
     }
 
     /**
+     * The earlier number of the chosen account that a file or a row names, or null (V41). Somebody said
+     * the account used to end in it, and somebody chose the account, so what names it goes there. With
+     * no account chosen the last four alone are not enough: another account can end in them too.
+     */
+    private static String earlier(Account chosen, List<String> former, String stated) {
+        if (chosen == null || stated == null) {
+            return null;
+        }
+        String now = chosen.getMask();
+        if (now != null && !now.isBlank() && stated.endsWith(now)) {
+            return null;
+        }
+        return former.stream().filter(stated::endsWith).findFirst().orElse(null);
+    }
+
+    /**
      * Whether the file names a different account from the one chosen, by the last four of each. An
      * account with no last four on record is not known to differ, and one already linked to the
-     * file's own number is the same account whatever its last four were typed as.
+     * file's own number is the same account whatever its last four were typed as. So is one that
+     * used to end in what the file names.
      */
-    private static boolean isForAnother(Account chosen, ParseResult parsed) {
+    private static boolean isForAnother(Account chosen, List<String> former, ParseResult parsed) {
         String stated = parsed.accountMask();
         String known = chosen.getMask();
-        if (stated == null || known == null || !known.matches("\\d+") || stated.endsWith(known)) {
+        if (stated == null || known == null || !known.matches("\\d+") || stated.endsWith(known)
+                || earlier(chosen, former, stated) != null) {
             return false;
         }
         String link = chosen.getExternalId();
@@ -209,6 +230,11 @@ public class ImportService {
                 .noneMatch(t -> link.equals(t.accountKey()) || link.equals(t.legacyAccountKey()))
             && parsed.safeMovements().stream()
                 .noneMatch(m -> link.equals(m.accountKey()) || link.equals(m.legacyAccountKey()));
+    }
+
+    @FunctionalInterface
+    private interface Resolver {
+        Optional<Account> of(String key, String legacyKey, String mask);
     }
 
     @Transactional
@@ -243,10 +269,12 @@ public class ImportService {
             recorder.fail(batchId, "This file does not name an account, so one must be chosen.");
             throw new DomainRuleViolation("This file does not name an account, so one must be chosen.");
         }
-        if (account != null && isForAnother(account, parsed)) {
+        List<String> former = account == null ? List.of() : formerMasks.of(userId, account.getId());
+        if (account != null && isForAnother(account, former, parsed)) {
             String reason = "This file says it is for an account ending in " + parsed.accountMask() + ", and "
                 + account.getName() + " ends in " + account.getMask() + ". Nothing was imported. Choose the account"
-                + " it belongs to, or correct the last four on the Accounts screen.";
+                + " it belongs to, correct the last four on the Accounts screen, or, if this account used to end in "
+                + parsed.accountMask() + ", add that as an earlier number on the Accounts screen.";
             recorder.fail(batchId, reason);
             throw new DomainRuleViolation(reason);
         }
@@ -266,6 +294,24 @@ public class ImportService {
         // Those of them that name days no history file covers.
         var named = new ArrayList<NamedGap>();
 
+        // Where a row or a balance goes that names an account. An earlier number of the chosen one is
+        // that account, and its import link is left alone: it belongs to the number it has now.
+        var earlierNamed = new java.util.TreeSet<String>();
+        if (parsed.transactions().stream().noneMatch(ParsedTransaction::carriesAccount)
+                && earlier(account, former, parsed.accountMask()) != null) {
+            earlierNamed.add(earlier(account, former, parsed.accountMask()));
+        }
+        Resolver owners = (key, legacyKey, mask) -> {
+            // The link first, as for any row: it is the whole number and not four digits of it.
+            var linked = accounts.findByUserIdAndExternalId(userId, key);
+            String old = linked.isPresent() ? null : earlier(account, former, mask);
+            if (old == null) {
+                return resolveAccount(userId, key, legacyKey, mask);
+            }
+            earlierNamed.add(old);
+            return Optional.of(account);
+        };
+
         // Everything from here to the flush is one attempt. If any of it fails the batch is marked
         // failed with a reason — in its own transaction, so the record survives the rollback —
         // and nothing from the file is kept. Before this, only the parser call was guarded: a row
@@ -281,12 +327,13 @@ public class ImportService {
         Account checkpointOwner = account;
         if (fileKeys.size() == 1 && parsed.transactions().stream().allMatch(ParsedTransaction::carriesAccount)) {
             var first = parsed.transactions().getFirst();
-            var owner = resolveAccount(userId, first.accountKey(), first.legacyAccountKey(), first.accountMask());
+            var owner = owners.of(first.accountKey(), first.legacyAccountKey(), first.accountMask());
             if (owner.isEmpty() && account != null && account.getExternalId() == null
                     && (account.getMask() == null || account.getMask().isBlank()
                         || account.getMask().equals(first.accountMask()))) {
                 account.setExternalId(first.accountKey());
-                if (first.accountMask() != null) {
+                // Unless it is what another account used to end in: a number belongs to one account.
+                if (first.accountMask() != null && formerMasks.holder(userId, first.accountMask()) == null) {
                     account.setMask(first.accountMask());
                 }
                 accounts.save(account);
@@ -308,8 +355,7 @@ public class ImportService {
             // history spans accounts, and applying all of it to one would be silently wrong.
             Account target = account;
             if (row.carriesAccount()) {
-                var resolved = resolveAccount(userId, row.accountKey(), row.legacyAccountKey(),
-                    row.accountMask());
+                var resolved = owners.of(row.accountKey(), row.legacyAccountKey(), row.accountMask());
                 if (resolved.isEmpty()) {
                     // Skipped rather than filed against a fallback account. An unimported row is
                     // visible and fixable; a row on the wrong account is neither.
@@ -400,7 +446,7 @@ public class ImportService {
         // did not keep.
         var keeper = movements.keeper(userId, batchId);
         for (var row : parsed.safeMovements()) {
-            var owner = resolveAccount(userId, row.accountKey(), row.legacyAccountKey(), row.accountMask());
+            var owner = owners.of(row.accountKey(), row.legacyAccountKey(), row.accountMask());
             if (owner.isPresent()) {
                 keeper.keep(owner.get().getId(), row);
                 spokenFor.put(owner.get().getId(), owner.get());
@@ -428,6 +474,12 @@ public class ImportService {
                     + " covers " + gap.days() + ". " + gap.advice()))));
             // First, so a file with many notes of its own cannot push it past the limit.
             notes.addAll(0, named.stream().map(NamedGap::note).toList());
+        }
+
+        for (String old : earlierNamed) {
+            // Second: a PDF's first line says whether it adds up.
+            notes.add(Math.min(1, notes.size()), "This file names the earlier number " + old
+                + ", which you said this account used to have.");
         }
 
         if (alike > 0) {
@@ -468,7 +520,7 @@ public class ImportService {
             if (summary.closingBalance() == null || summary.accountKey() == null) {
                 continue;
             }
-            resolveAccount(userId, summary.accountKey(), null, summary.accountMask())
+            owners.of(summary.accountKey(), null, summary.accountMask())
                 .ifPresent(owner -> recordStatement(userId, owner, batch, summary, notes));
         }
 

@@ -309,8 +309,13 @@ export class ImportComponent {
           duration: 5000,
         });
       }
-    } catch {
-      this.snackBar.open('Could not create those accounts.', undefined, { duration: 4000 });
+    } catch (error) {
+      // A refusal says what to do instead, as when the number is one an account here used to have.
+      const refused = error as { status?: number; error?: { detail?: string | null } | null };
+      const why = refused.status === 422 ? refused.error?.detail : null;
+      this.snackBar.open(why ?? 'Could not create those accounts.', why ? 'Close' : undefined, {
+        duration: why ? 0 : 4000,
+      });
     } finally {
       this.linking.set(false);
     }

@@ -355,7 +355,8 @@ class ImportHttpTest extends PostgresIntegrationTest {
             assertThat(refused.status()).as(name).isEqualTo(422);
             assertThat(refused.json().get("detail").asText()).isEqualTo("This file says it is for an account ending in"
                 + " 5678, and Everyday checking ends in 1234. Nothing was imported. Choose the account it belongs to,"
-                + " or correct the last four on the Accounts screen.");
+                + " correct the last four on the Accounts screen, or, if this account used to end in 5678, add that as"
+                + " an earlier number on the Accounts screen.");
         }
 
         assertThat(rowsKept()).isZero();
@@ -393,5 +394,95 @@ class ImportHttpTest extends PostgresIntegrationTest {
 
         assertThat(uploadTo(savings, "august.csv").status()).isEqualTo(201);
         assertThat(rowsKept()).isEqualTo(1);
+    }
+
+    private String refusedChange(long account, Map<String, Object> change) {
+        var r = api.putJson("/api/v1/accounts/" + account, change);
+        assertThat(r.status()).as(r.body()).isEqualTo(422);
+        return r.json().get("detail").asText();
+    }
+
+    @Test
+    @DisplayName("a replaced card keeps its old number: said, listed with who and when, used by the import, and taken off again")
+    void anEarlierNumber() {
+        long card = api.postJson("/api/v1/accounts", Map.of("name", "Travel card",
+            "accountType", "CREDIT_CARD", "ledgerEntityId", entityId, "mask", "1234")).id();
+        when(aiService.parsePdf(any(), any(), any())).thenReturn(stating("5678", row("2026-08-14", "84.31", "KROGER")));
+        assertThat(uploadTo(card, "old.pdf").status()).isEqualTo(422);
+
+        var said = api.putJson("/api/v1/accounts/" + card, Map.of("addFormerMask",
+            Map.of("mask", "5678", "note", "replaced as lost"), "saidBy", "assistant"));
+        assertThat(said.status()).as(said.body()).isEqualTo(200);
+        var former = said.json().get("formerMasks");
+        assertThat(former).hasSize(1);
+        assertThat(former.get(0).get("mask").asText()).isEqualTo("5678");
+        assertThat(former.get(0).get("note").asText()).isEqualTo("replaced as lost");
+        assertThat(former.get(0).get("saidBy").asText()).isEqualTo("assistant");
+        assertThat(former.get(0).get("saidAt").asText()).isNotBlank();
+        assertThat(said.json().get("mask").asText()).isEqualTo("1234");
+
+        var imported = uploadTo(card, "old.pdf");
+        assertThat(imported.status()).as(imported.body()).isEqualTo(201);
+        assertThat(imported.json().get("warnings")).extracting(w -> w.asText()).contains(
+            "This file names the earlier number 5678, which you said this account used to have.");
+
+        // Another change leaves it alone, and the list has it.
+        api.putJson("/api/v1/accounts/" + card, Map.of("name", "Trip card"));
+        for (var account : api.get("/api/v1/accounts").json()) {
+            assertThat(account.get("formerMasks")).hasSize(account.get("id").asLong() == card ? 1 : 0);
+        }
+
+        var off = api.putJson("/api/v1/accounts/" + card, Map.of("removeFormerMasks", List.of("5678")));
+        assertThat(off.json().get("formerMasks")).isEmpty();
+        assertThat(uploadTo(card, "old.pdf").status()).isEqualTo(422);
+        // Ended, and still on record.
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM account_former_mask WHERE undone_at IS NOT NULL",
+            Integer.class)).isEqualTo(1);
+        assertThat(refusedChange(card, Map.of("removeFormerMasks", List.of("5678"))))
+            .isEqualTo("5678 is not an earlier number of Trip card.");
+    }
+
+    @Test
+    @DisplayName("one number belongs to one account, from whichever end it is said")
+    void oneNumberOneAccount() {
+        long card = api.postJson("/api/v1/accounts", Map.of("name", "Travel card",
+            "accountType", "CREDIT_CARD", "ledgerEntityId", entityId, "mask", "1234")).id();
+        long other = api.postJson("/api/v1/accounts", Map.of("name", "Store card",
+            "accountType", "CREDIT_CARD", "ledgerEntityId", entityId, "mask", "4321")).id();
+
+        assertThat(refusedChange(card, Map.of("addFormerMask", Map.of("mask", "4321"))))
+            .isEqualTo("Store card ends in 4321, so that cannot be an earlier number of Travel card as well.");
+        assertThat(refusedChange(card, Map.of("addFormerMask", Map.of("mask", "1234"))))
+            .isEqualTo("Travel card ends in 1234 now, so that is not an earlier number of it.");
+        for (String wrong : List.of("56789", "56a8", "x")) {
+            assertThat(refusedChange(card, Map.of("addFormerMask", Map.of("mask", wrong))))
+                .isEqualTo("An earlier number is the last four digits it ended in, and nothing else.");
+        }
+
+        // Replaced today: the new number and the old one in one change.
+        assertThat(api.putJson("/api/v1/accounts/" + card, Map.of("mask", "9876", "addFormerMask",
+            Map.of("mask", "1234"))).status()).isEqualTo(200);
+        assertThat(refusedChange(card, Map.of("addFormerMask", Map.of("mask", "1234"))))
+            .isEqualTo("1234 is already an earlier number of Travel card.");
+        assertThat(refusedChange(other, Map.of("addFormerMask", Map.of("mask", "1234"))))
+            .isEqualTo("1234 is already an earlier number of Travel card, so it cannot be one of Store card as well.");
+
+        // And no account can be given it as its number now, new or not. A refusal changes nothing.
+        String taken = "1234 is an earlier number of Travel card, so %s cannot end in it. If they are the same account,"
+            + " choose Travel card when you import the file. If not, take it off Travel card first.";
+        assertThat(refusedChange(other, Map.of("mask", "1234", "name", "Shop card"))).isEqualTo(taken.formatted("Shop card"));
+        var created = api.postJson("/api/v1/accounts", Map.of("name", "New card", "accountType", "CREDIT_CARD",
+            "ledgerEntityId", entityId, "mask", "1234"));
+        assertThat(created.status()).isEqualTo(422);
+        assertThat(created.json().get("detail").asText()).isEqualTo(taken.formatted("New card"));
+        assertThat(refusedChange(card, Map.of("mask", "1234")))
+            .isEqualTo("1234 is on record as an earlier number of Travel card. Take it off there first.");
+        assertThat(api.get("/api/v1/accounts/" + other).json().get("name").asText()).isEqualTo("Store card");
+
+        // Taken off in the same change, it can be the number again.
+        var back = api.putJson("/api/v1/accounts/" + card, Map.of("mask", "1234", "removeFormerMasks", List.of("1234")));
+        assertThat(back.status()).as(back.body()).isEqualTo(200);
+        assertThat(back.json().get("mask").asText()).isEqualTo("1234");
+        assertThat(back.json().get("formerMasks")).isEmpty();
     }
 }

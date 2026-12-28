@@ -101,6 +101,9 @@ function parts(j: JoinedAccount): string {
  * much they come to, so the line's last figure is never taken for net worth, and
  * they have a chart of their own beneath it.
  *
+ * <p>Days before anything owned is on record are not net worth either. The server returns them apart,
+ * and they are folded away under the line in a chart that says what was owed.
+ *
  * <p>The bank accounts and the investments have a chart each and are not lines in the first:
  * investments can be many times what is in the bank, and on one scale the bank line would lie flat
  * along the bottom. All of them share the time axis, so a line that starts later is seen to.
@@ -131,8 +134,12 @@ export class NetWorthHistoryComponent {
   private readonly whole = computed(() => {
     const { banks, netWorth, known, investments } = this.history();
     const apart = known.apart?.groups.flatMap((g) => g.accounts) ?? [];
-    const days = [banks, netWorth, known, investments, ...apart]
-      .flatMap((line) => line?.points ?? [])
+    const inLines = [banks, netWorth, known, investments, ...apart].flatMap(
+      (line) => line?.points ?? [],
+    );
+    // What was owed before the line has a chart and an axis of its own, and stretches this one only
+    // when there is nothing else to draw.
+    const days = (inLines.length ? inLines : (known.debtOnly?.points ?? []))
       .map((p) => p.asOf)
       .sort();
     return days.length === 0 ? null : { from: days[0], to: days[days.length - 1] };
@@ -199,6 +206,24 @@ export class NetWorthHistoryComponent {
   private readonly funded = computed(() => {
     const { joined, startsOn } = this.history().known;
     return joined.filter((j) => j.firstMoney && startsOn !== null && j.firstMoney.asOf > startsOn);
+  });
+
+  /** Each debt that is first counted while only debts are known, after the first of them. */
+  protected readonly owedMarkers = computed<TimeMarker[]>(() => {
+    const owed = this.history().known.debtOnly;
+    const later = owed?.accounts.filter((j) => j.asOf > owed.from) ?? [];
+    return [...byDay(later, (j) => j.asOf)].map(([asOf, joined]) => ({
+      asOf,
+      ...arrival(joined),
+    }));
+  });
+  protected readonly owedDetails = computed(() => {
+    const accounts = this.history().known.debtOnly?.accounts ?? [];
+    return (asOf: string): string[] => [
+      `Includes ${new Intl.ListFormat('en-US').format(
+        accounts.filter((j) => j.asOf <= asOf).flatMap(namesIn),
+      )}`,
+    ];
   });
 
   /** One mark a day, however many are counted from it. */

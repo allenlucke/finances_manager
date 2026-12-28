@@ -236,6 +236,15 @@ account was nothing until its first record or is still not known.
 /api/v1/quiet-stretches`; an undo sets `undone_at` and keeps the row. The gaps still open are in `gaps`
 on the worked history and on an import's result.
 
+`account_former_mask` (V41) holds the last fours an account had before it was given a new number.
+`PUT /api/v1/accounts/{id}` adds one (`addFormerMask`, with `mask` and `note`) and takes them off
+(`removeFormerMasks`); `formerMasks` on an account lists them. `FormerMaskService` holds that a number
+belongs to one account. An import into the chosen account accepts a file that names one, says so in
+`warnings`, and leaves the account's import link as it was.
+
+`known.debtOnly` on the worked history has the days before anything owned is on record, with `from`,
+`to`, `sentence`, `accounts` and `points`. Those days are in neither `known` nor `netWorth`.
+
 ## Benefits and insurance (D-28)
 
 `benefit` and `benefit_figure` (V38) hold what a person wrote down about a plan: who it covers, when it

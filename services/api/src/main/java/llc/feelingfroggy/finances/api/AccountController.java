@@ -9,15 +9,20 @@ import llc.feelingfroggy.finances.domain.DomainRuleViolation;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
 import llc.feelingfroggy.finances.domain.Account;
 import llc.feelingfroggy.finances.domain.AccountType;
 import llc.feelingfroggy.finances.repo.AccountRepository;
 import llc.feelingfroggy.finances.repo.LedgerEntityRepository;
 import llc.feelingfroggy.finances.service.AccountHistoryService;
+import llc.feelingfroggy.finances.service.FormerMaskService;
+import llc.feelingfroggy.finances.service.FormerMaskService.FormerMask;
 import llc.feelingfroggy.finances.service.NetWorthHistoryService;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -43,11 +48,14 @@ public class AccountController {
     private final java.time.Clock clock;
     private final AccountHistoryService histories;
     private final NetWorthHistoryService worked;
+    private final FormerMaskService formerMasks;
 
     public AccountController(AccountRepository accounts, LedgerEntityRepository entities,
                              JdbcTemplate jdbc, CurrentUser currentUser,
                              StatementRepository statements, java.time.Clock clock,
-                             AccountHistoryService histories, NetWorthHistoryService worked) {
+                             AccountHistoryService histories, NetWorthHistoryService worked,
+                             FormerMaskService formerMasks) {
+        this.formerMasks = formerMasks;
         this.worked = worked;
         this.histories = histories;
         this.statements = statements;
@@ -61,6 +69,7 @@ public class AccountController {
     /** Accounts with their current balance, read from {@code v_account_balance}. */
     @GetMapping
     public List<AccountView> list() {
+        var former = formerMasks.all(currentUser.id());
         return jdbc.query("""
             SELECT account_id, account_name, account_type, ledger_entity_id, currency,
                    is_active, balance, transaction_count, last_activity,
@@ -70,7 +79,7 @@ public class AccountController {
             WHERE user_id = ?
             ORDER BY is_active DESC, account_name
             """,
-            this::toView,
+            (rs, row) -> toView(rs, former),
             currentUser.id());
     }
 
@@ -82,6 +91,7 @@ public class AccountController {
             .orElseThrow(() -> new ResponseStatusException(HttpStatus.BAD_REQUEST, "Unknown entity"));
 
         var account = new Account(userId, entity, request.name(), request.accountType());
+        formerMasks.checkCurrent(userId, null, request.name(), request.mask());
         account.setMask(request.mask());
         // The stable link an import reported. Setting it here means the very next import of that
         // file matches exactly, with nobody typing an account number.
@@ -94,7 +104,8 @@ public class AccountController {
 
         return new AccountView(saved.getId(), saved.getName(), saved.getAccountType().code(),
             entity.getId(), saved.getCurrency(), saved.isActive(), BigDecimal.ZERO, 0, null,
-            "transactions", null, null, saved.getMask(), saved.getOwner(), null, null);
+            "transactions", null, null, saved.getMask(), saved.getOwner(), null, null,
+            List.of());
     }
 
     /**
@@ -111,6 +122,7 @@ public class AccountController {
         // would refuse it without a sentence.
         Long securedBy = securedBy(account, request);
         LocalDate openedOn = openedOn(account, request);
+        earlierNumbers(account, request);
         if (request.name() != null && !request.name().isBlank()) {
             account.setName(request.name().strip());
         }
@@ -134,6 +146,26 @@ public class AccountController {
         account.setOpenedOn(openedOn);
         accounts.saveAndFlush(account);
         return get(id).getBody();
+    }
+
+    /**
+     * Those taken off first, then the last four it will have, then the one added. So one request can
+     * give a replaced card its new number and keep the old one.
+     */
+    private void earlierNumbers(Account account, UpdateAccount request) {
+        Long userId = account.getUserId();
+        String name = request.name() != null && !request.name().isBlank() ? request.name().strip() : account.getName();
+        String mask = request.mask() == null ? account.getMask() : request.mask().isBlank() ? null : request.mask();
+        if (request.removeFormerMasks() != null) {
+            request.removeFormerMasks().forEach(old -> formerMasks.remove(userId, account.getId(), name, old));
+        }
+        if (!Objects.equals(mask, account.getMask())) {
+            formerMasks.checkCurrent(userId, account.getId(), name, mask);
+        }
+        if (request.addFormerMask() != null) {
+            formerMasks.add(userId, account.getId(), name, mask, request.addFormerMask().mask(),
+                request.addFormerMask().note(), request.saidBy());
+        }
     }
 
     /** The day it opened once the request is applied, or null. Never after something in it is on record. */
@@ -241,11 +273,20 @@ public class AccountController {
      * @param unsecured true to say that nothing secures it, since leaving the other out changes nothing
      * @param openedOn the day it opened, before which it is counted as nothing. Left out, it stays as it was
      * @param openedNotKnown true to take that day off again
+     * @param addFormerMask a last four it used to have. A file that names it is then accepted
+     * @param removeFormerMasks those to take off again
+     * @param saidBy who said the earlier number: {@code person}, which it is when left out, or {@code assistant}
      */
     public record UpdateAccount(@Size(max = 160) String name, AccountType accountType, Long ledgerEntityId,
                                 @Size(max = 4) String mask, @Size(max = 60) String owner, Boolean active,
                                 Long securedByAccountId, Boolean unsecured,
-                                LocalDate openedOn, Boolean openedNotKnown) {
+                                LocalDate openedOn, Boolean openedNotKnown,
+                                @Valid AddFormerMask addFormerMask, List<String> removeFormerMasks,
+                                @Pattern(regexp = "person|assistant") String saidBy) {
+    }
+
+    /** @param note why it changed, as "replaced as lost in 2019"; may be left out */
+    public record AddFormerMask(@NotBlank String mask, @Size(max = 300) String note) {
     }
 
     /** @param balance signed: negative means owed */
@@ -257,6 +298,7 @@ public class AccountController {
         // One row. This used to run the whole balance report and filter in memory — trivial at
         // ten accounts, and the kind of thing that stops being trivial without anyone touching
         // this file again.
+        var former = formerMasks.all(currentUser.id());
         var rows = jdbc.query("""
             SELECT account_id, account_name, account_type, ledger_entity_id, currency,
                    is_active, balance, transaction_count, last_activity,
@@ -264,7 +306,7 @@ public class AccountController {
                    secured_by_account_id, opened_on
             FROM v_account_balance
             WHERE user_id = ? AND account_id = ?
-            """, this::toView, currentUser.id(), id);
+            """, (rs, row) -> toView(rs, former), currentUser.id(), id);
         return rows.isEmpty() ? ResponseEntity.notFound().build() : ResponseEntity.ok(rows.getFirst());
     }
 
@@ -282,7 +324,7 @@ public class AccountController {
             .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "There is no such account."));
     }
 
-    private AccountView toView(java.sql.ResultSet rs, int row) throws java.sql.SQLException {
+    private AccountView toView(java.sql.ResultSet rs, Map<Long, List<FormerMask>> former) throws java.sql.SQLException {
         return new AccountView(
             rs.getLong("account_id"),
             rs.getString("account_name"),
@@ -299,7 +341,8 @@ public class AccountController {
             rs.getString("mask"),
             rs.getString("owner"),
             rs.getObject("secured_by_account_id", Long.class),
-            rs.getObject("opened_on", LocalDate.class));
+            rs.getObject("opened_on", LocalDate.class),
+            former.getOrDefault(rs.getLong("account_id"), List.of()));
     }
 
     /**
@@ -325,7 +368,9 @@ public class AccountController {
                               /** The account a debt is secured by, when somebody has said so. */
                               Long securedByAccountId,
                               /** The day it opened, when somebody has said so. */
-                              LocalDate openedOn) {
+                              LocalDate openedOn,
+                              /** The last fours it had before it was given a new number. */
+                              List<FormerMask> formerMasks) {
     }
 
     public record CreateAccount(

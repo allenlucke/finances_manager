@@ -57,6 +57,16 @@ export interface Account {
   securedByAccountId: number | null;
   /** The day it opened, when somebody has said so. Before it the account is nothing, not unknown. */
   openedOn: string | null;
+  /** The last fours it had before it was given a new number, in the order they were said. */
+  formerMasks: FormerMask[];
+}
+
+/** A last four an account used to have, so that a file naming it is accepted. */
+export interface FormerMask {
+  mask: string;
+  note: string | null;
+  saidBy: 'person' | 'assistant';
+  saidAt: string;
 }
 
 /** Days no history file covers for an account, and the sentence that names them. */
@@ -1019,9 +1029,21 @@ export interface KeptApart {
   groups: ApartGroup[];
 }
 
+/** The days before the known line begins, when the only accounts on record are debts. */
+export interface DebtOnly {
+  from: string;
+  /** The day before the line begins, or today when there is no line. */
+  to: string;
+  /** What is on record then, and why it is not the line. */
+  sentence: string;
+  accounts: JoinedAccount[];
+  /** All of them together, below zero. Never net worth. */
+  points: { asOf: string; amount: number }[];
+}
+
 /**
  * Every account known on each day, but for what is `apart`. One is left out before its first day,
- * never taken as zero.
+ * never taken as zero. It begins when something owned is first in it.
  */
 export interface KnownLine extends WorkedLine {
   /** In the order they came in; those of the first day are what the line starts with. */
@@ -1032,6 +1054,8 @@ export interface KnownLine extends WorkedLine {
   neverIn: string[];
   /** Null when there is no property. */
   apart: KeptApart | null;
+  /** Null when something owned is in the line from the first record on. */
+  debtOnly: DebtOnly | null;
 }
 
 export interface WorkedHistory {

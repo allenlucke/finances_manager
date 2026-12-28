@@ -36,6 +36,7 @@ describe('AccountComponent', () => {
     owner: 'Sam',
     securedByAccountId: null,
     openedOn: null as string | null,
+    formerMasks: [],
   };
   const history = {
     basis: 'It was $1,200.00 at the end of Dec 10, 2026, from a statement.',

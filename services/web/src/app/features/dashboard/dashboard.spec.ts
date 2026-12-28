@@ -53,6 +53,7 @@ describe('DashboardComponent', () => {
       joined: [],
       neverIn: [],
       apart: null,
+      debtOnly: null,
       leavesOut: null,
     },
     investments: null,
@@ -377,6 +378,7 @@ describe('DashboardComponent', () => {
         string | null,
       neverIn: [] as string[],
       apart: null as unknown,
+      debtOnly: null as unknown,
     },
     investments: null as unknown,
     fillingIn: null as string | null,
@@ -1018,6 +1020,102 @@ describe('DashboardComponent', () => {
     press('net-worth', 'End');
     expect(tip()).toContain('$800.00');
     expect(tip()).toContain('Includes the one account');
+  });
+
+  const debtOnly = {
+    from: '2024-01-10',
+    to: '2026-11-30',
+    sentence:
+      'Before Dec 1, 2026 the only things on record are Example card and Student loan, which are debts. ' +
+      'That is not net worth, so the line starts when something you own is first on record.',
+    accounts: [
+      { accountId: 8, name: 'Example card', asOf: '2024-01-10', amount: -800, together: [] },
+      { accountId: 9, name: 'Student loan', asOf: '2025-06-20', amount: -200, together: [] },
+    ],
+    points: [
+      { asOf: '2024-01-10', amount: -800 },
+      { asOf: '2025-06-19', amount: -500 },
+      { asOf: '2025-06-20', amount: -700 },
+      { asOf: '2026-11-30', amount: -600 },
+    ],
+  };
+  const owedFold = () => host().querySelector<HTMLDetailsElement>('details.owed');
+  const words = (el: Element | null | undefined) =>
+    (el?.textContent ?? '').replace(/\s+/g, ' ').trim();
+
+  it('days with only a debt on record are not in the line: a sentence says so, and a fold draws what was owed', () => {
+    const known = { ...worked.known, debtOnly };
+    answerAll({ '/api/v1/reports/net-worth/worked-history': ok({ ...worked, known }) });
+    fixture.detectChanges();
+
+    // The line and its axis start where they did without those days.
+    const main = panel('net-worth')!.querySelector('app-time-chart');
+    expect(readLine(main, 'polyline.lighter')[0]).toEqual({ across: 0, dollars: 1000 });
+    expect(words(panel('net-worth')?.querySelector('.debt-only'))).toBe(debtOnly.sentence);
+
+    const fold = owedFold()!;
+    expect(fold.open).toBe(false);
+    expect(words(fold.querySelector('summary'))).toBe('Show what was owed before then');
+    expect(words(fold.querySelector('h3'))).toBe('What was owed');
+    expect(readLine(fold).map((p) => p.dollars)).toEqual([-800, -500, -700, -600]);
+    expect(words(fold)).toContain('Jan 10, 2024 to Nov 30, 2026. What was owed is below zero.');
+    expect(words(fold)).not.toMatch(/net worth/i);
+    expect(fold.querySelector('svg')?.getAttribute('aria-label')).not.toMatch(/net worth/i);
+    expect(words(fold.querySelector('.mark-name'))).toBe('Student loan counted from here, -$200');
+    press('owed', 'Home');
+    expect(tip()).toBe('-$800.00Owed, Jan 10, 2024Includes Example card');
+    press('owed', 'End');
+    expect(tip()).toContain('Includes Example card and Student loan');
+
+    // The figures under the graphs start with the line, and the earlier days are under the fold.
+    const days = (table: Element) =>
+      [...table.querySelectorAll('tbody tr')].map((r) => words(r.firstElementChild));
+    expect(days(host().querySelector('app-net-worth-history > .figures')!).at(-1)).toBe(
+      'Dec 1, 2026',
+    );
+    expect(days(fold)).toEqual(['Nov 30, 2026', 'Jun 20, 2025', 'Jun 19, 2025', 'Jan 10, 2024']);
+  });
+
+  it('with something owned from the first day says nothing of days with only a debt', () => {
+    answerAll({ '/api/v1/reports/net-worth/worked-history': ok(worked) });
+    fixture.detectChanges();
+    expect(owedFold()).toBeNull();
+    expect(host().querySelector('.debt-only')).toBeNull();
+    expect(trendText()).not.toContain('owed before then');
+  });
+
+  it('with only debts ever on record draws no line, says why, and offers what was owed', () => {
+    const none = { startsOn: null, span: null, points: [] };
+    const sentence =
+      'The only thing on record is Student loan, which is a debt. That is not net worth, so there ' +
+      'is no line until something you own is on record.';
+    const known = {
+      ...worked.known,
+      ...none,
+      startReason: 'Nothing you own is counted here yet, so there is no line.',
+      joined: [],
+      leavesOut: null,
+      debtOnly: { ...debtOnly, sentence, accounts: [debtOnly.accounts[1]] },
+    };
+    const banks = {
+      ...none,
+      startReason: 'No bank account or card has anything on record yet.',
+    };
+    const netWorth = {
+      ...none,
+      startReason: 'Only debts are on record, and that is not net worth.',
+    };
+    answerAll({
+      '/api/v1/reports/net-worth/worked-history': ok({ ...worked, known, banks, netWorth }),
+    });
+    fixture.detectChanges();
+
+    expect(words(panel('net-worth')?.querySelector('.debt-only'))).toBe(sentence);
+    expect(panel('net-worth')?.querySelectorAll('app-time-chart')).toHaveLength(1);
+    expect(words(owedFold()!.querySelector('summary'))).toBe('Show what was owed');
+    expect(readLine(owedFold())).toHaveLength(4);
+    // No empty table of figures under no graph.
+    expect(host().querySelector('app-net-worth-history > .figures')).toBeNull();
   });
 
   it('a history that cannot be loaded is a sentence, not an empty graph', () => {

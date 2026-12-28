@@ -37,6 +37,7 @@ describe('ApiClient', () => {
         owner: null,
         securedByAccountId: null,
         openedOn: null,
+        formerMasks: [],
       },
     ];
 

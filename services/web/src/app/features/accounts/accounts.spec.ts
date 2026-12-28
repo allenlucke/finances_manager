@@ -66,6 +66,7 @@ describe('AccountsComponent', () => {
         owner: null,
         securedByAccountId: null,
         openedOn: null,
+        formerMasks: [],
       },
       {
         id: 2,
@@ -84,6 +85,7 @@ describe('AccountsComponent', () => {
         owner: null,
         securedByAccountId: null,
         openedOn: null,
+        formerMasks: [],
       },
     ]);
     backend.expectOne('/api/v1/reports/net-worth').flush([{ ledgerEntityId: null, netWorth: 0.3 }]);
@@ -113,6 +115,7 @@ describe('AccountsComponent', () => {
         owner: null,
         securedByAccountId: null,
         openedOn: null,
+        formerMasks: [],
       },
     ]);
     backend.expectOne('/api/v1/reports/net-worth').flush([]);
@@ -174,6 +177,7 @@ describe('AccountsComponent', () => {
       owner: 'Joint',
       securedByAccountId: null,
       openedOn: null,
+      formerMasks: [],
     };
     const flush = () => {
       backend.expectOne('/api/v1/accounts').flush([card]);
@@ -217,6 +221,7 @@ describe('AccountsComponent', () => {
       owner: null,
       securedByAccountId: null as number | null,
       openedOn: null as string | null,
+      formerMasks: [],
       ...more,
     });
     const house = account(1, 'House', 'property');
@@ -327,6 +332,101 @@ describe('AccountsComponent', () => {
       answer([house]);
     });
 
+    describe('a number it used to have', () => {
+      const card = account(6, 'Travel card', 'credit_card', { mask: '1234' });
+      const old = {
+        mask: '5678',
+        note: 'replaced as lost',
+        saidBy: 'person',
+        saidAt: '2026-12-28T15:00:00Z',
+      };
+      const section = () => element().querySelector('.earlier')!;
+      const said = () => section().textContent!.replace(/\s+/g, ' ').trim();
+      const type = (control: string, value: string) => {
+        const input = section().querySelector<HTMLInputElement>(`[formcontrolname="${control}"]`)!;
+        input.value = value;
+        input.dispatchEvent(new Event('input'));
+        input.dispatchEvent(new Event('blur'));
+        fixture.detectChanges();
+      };
+
+      it('is asked for with what it is for, and sent with why', () => {
+        start([card]);
+        edit('Travel card');
+        expect(said()).toContain('Earlier numbers this account had');
+        expect(said()).toContain(
+          'A card that was replaced keeps its history under its old number.',
+        );
+        expect(said()).not.toContain('Said by');
+        expect(section().querySelector('.former-note')).toBeNull();
+
+        type('formerMask', '56a');
+        expect(said()).toContain('Only digits, up to four.');
+        expect(button('Save changes').disabled).toBe(true);
+        type('formerMask', '5678');
+        expect(said()).not.toContain('Only digits');
+        type('formerNote', ' replaced as lost ');
+        button('Save changes').click();
+        const request = backend.expectOne('/api/v1/accounts/6');
+        expect(request.request.body.addFormerMask).toEqual({
+          mask: '5678',
+          note: 'replaced as lost',
+        });
+        expect(request.request.body.mask).toBe('1234');
+        expect(request.request.body).not.toHaveProperty('formerMask');
+        expect(request.request.body).not.toHaveProperty('removeFormerMasks');
+
+        const detail =
+          'Store card ends in 5678, so that cannot be an earlier number of Travel card.';
+        request.flush({ detail }, { status: 422, statusText: 'Unprocessable' });
+        fixture.detectChanges();
+        expect(element().querySelector('.edit-card [role="alert"]')?.textContent).toContain(detail);
+      });
+
+      it('is listed with who said it, and comes off only when the form is saved', () => {
+        start([{ ...card, formerMasks: [old] }]);
+        edit('Travel card');
+        expect(said()).toContain('••••5678 replaced as lost');
+        expect(said()).toContain('Said by you on');
+        expect(said()).not.toContain('will be taken off');
+
+        const remove = () =>
+          section()
+            .querySelector<HTMLButtonElement>('button[aria-label="Remove earlier number 5678"]')!
+            .click();
+        remove();
+        fixture.detectChanges();
+        expect(said()).toContain('5678 will be taken off when you save.');
+        expect(said()).not.toContain('••••5678');
+        // Left without saving, nothing has changed.
+        button('Cancel').click();
+        fixture.detectChanges();
+        edit('Travel card');
+        expect(said()).toContain('••••5678');
+
+        remove();
+        button('Save changes').click();
+        const request = backend.expectOne('/api/v1/accounts/6');
+        expect(request.request.body.removeFormerMasks).toEqual(['5678']);
+        expect(request.request.body).not.toHaveProperty('addFormerMask');
+        request.flush(card);
+        answer([card]);
+      });
+
+      it('that a new account is given is refused in words', () => {
+        start([card]);
+        const detail = '5678 is an earlier number of Travel card, so New card cannot end in it.';
+        const component = fixture.componentInstance as unknown as Record<string, any>;
+        component['form'].patchValue({ name: 'New card', mask: '5678' });
+        component['submit']();
+        backend
+          .expectOne('/api/v1/accounts')
+          .flush({ detail }, { status: 422, statusText: 'Unprocessable' });
+        fixture.detectChanges();
+        expect(document.body.textContent).toContain(detail);
+      });
+    });
+
     it('left as it was sends nothing about it, and a refusal is read out', () => {
       start([house, { ...mortgage, securedByAccountId: 1 }]);
       edit('House');
@@ -360,6 +460,7 @@ describe('AccountsComponent', () => {
       owner: null,
       securedByAccountId: null,
       openedOn: null,
+      formerMasks: [],
     });
     const element = () => fixture.nativeElement as HTMLElement;
     const card = () => element().querySelector('app-books-card') as HTMLElement;

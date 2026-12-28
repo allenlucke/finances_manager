@@ -1012,4 +1012,182 @@ class NetWorthHistoryTest extends PostgresIntegrationTest {
         assertThat(alone.get("netFrom").isNull()).isTrue();
         assertThat(alone.get("points")).isEmpty();
     }
+
+    // ---------- days when only a debt is known ----------
+
+    private static String sentence(JsonNode known) {
+        return known.get("debtOnly").get("sentence").asText();
+    }
+
+    @Test
+    @DisplayName("a card known three years before anything owned is not net worth: the line starts later, and those days are apart")
+    void onlyADebtAtFirst() {
+        // 800.00 owed from day 1100, 500.00 from day 1000. A brokerage at 7,000.00 on day 50 and 7,500.00 on day 10.
+        long card = account(personal, "Example card", "credit_card");
+        state(card, "-800.00", ago(1100));
+        row(card, ago(1000), "300.00", "credit", "Payment thank you", null);
+        // A second debt in the same days: 200.00 from day 900.
+        state(account(personal, "Student loan", "loan"), "-200.00", ago(900));
+        long brokerage = account(personal, "Example brokerage", "brokerage");
+        holding(brokerage, "FUNDA", ago(50), "7000.00");
+        holding(brokerage, "FUNDA", ago(10), "7500.00");
+        // Somebody else's money, known for longer than any of it, is not something owned here.
+        long books = api.postJson("/api/v1/entities", Map.of("name", "Children", "kind", "held")).json().get("id").asLong();
+        state(account(books, "Savings for one", "savings"), "4200.00", ago(1200));
+
+        var history = history();
+        var known = history.get("known");
+        assertThat(known.get("startsOn").asText()).isEqualTo(ago(50).toString());
+        assertThat(days(known).getFirst()).isEqualTo(ago(50));
+        // 7,000.00 - 500.00 - 200.00 = 6,300.00, and 500.00 more from day 10.
+        assertThat(on(known, ago(50))).isEqualByComparingTo("6300.00");
+        assertThat(on(known, today)).isEqualByComparingTo("6800.00").isEqualByComparingTo(headline());
+        assertThat(known.get("span").asText()).startsWith(Dates.date(ago(50)) + " to ")
+            .endsWith("Up $500.00 from first to last.");
+        assertThat(known.get("startReason").asText()).isEqualTo("Starts on " + Dates.date(ago(50))
+            + ", the first day something you own is known, and every account is known from then on.");
+        assertThat(known.get("leavesOut").isNull()).isTrue();
+        assertThat(joined(known)).containsExactly("Example brokerage " + ago(50) + " 7000.00",
+            "Example card " + ago(50) + " -500.00", "Student loan " + ago(50) + " -200.00");
+
+        var owed = known.get("debtOnly");
+        assertThat(owed.get("from").asText()).isEqualTo(ago(1100).toString());
+        assertThat(owed.get("to").asText()).isEqualTo(ago(51).toString());
+        assertThat(sentence(known)).isEqualTo("Before " + Dates.date(ago(50)) + " the only things on record are Example card"
+            + " and Student loan, which are debts. That is not net worth, so the line starts when something you own is"
+            + " first on record.");
+        assertThat(StreamSupport.stream(owed.get("accounts").spliterator(), false)
+            .map(a -> a.get("name").asText() + " " + a.get("asOf").asText())).containsExactly(
+                "Example card " + ago(1100), "Student loan " + ago(900));
+        assertThat(days(owed)).isSorted().doesNotHaveDuplicates();
+        assertThat(days(owed).getFirst()).isEqualTo(ago(1100));
+        assertThat(days(owed).getLast()).isEqualTo(ago(51));
+        assertThat(on(owed, ago(1100))).isEqualByComparingTo("-800.00");
+        assertThat(on(owed, ago(901))).isEqualByComparingTo("-500.00");
+        assertThat(on(owed, ago(900))).isEqualByComparingTo("-700.00");
+        assertThat(on(owed, ago(51))).isEqualByComparingTo("-700.00");
+
+        // The line of every account is where it was, and so is the card by itself.
+        assertThat(history.get("netWorth").get("startsOn").asText()).isEqualTo(ago(50).toString());
+        assertThat(accountLine(card).get("startsOn").asText()).isEqualTo(ago(1100).toString());
+    }
+
+    @Test
+    @DisplayName("a card and a checking account known from one day, or the checking first: nothing is apart")
+    void aDebtWithSomethingOwned() {
+        steadyChecking();
+        long card = account(personal, "Example card", "credit_card");
+        state(card, "-250.00", ago(40));
+        var known = history().get("known");
+        assertThat(known.get("debtOnly").isNull()).isTrue();
+        assertThat(known.get("startsOn").asText()).isEqualTo(ago(40).toString());
+        assertThat(on(known, ago(40))).isEqualByComparingTo("750.00");
+        assertThat(known.get("startReason").asText()).contains("the first day any account is known");
+
+        // One day earlier it is a debt alone for that day.
+        state(card, "-260.00", ago(41));
+        known = history().get("known");
+        assertThat(known.get("startsOn").asText()).isEqualTo(ago(40).toString());
+        assertThat(on(known, ago(40))).isEqualByComparingTo("750.00");
+        assertThat(days(known.get("debtOnly"))).containsExactly(ago(41));
+        assertThat(on(known.get("debtOnly"), ago(41))).isEqualByComparingTo("-260.00");
+        assertThat(sentence(known)).isEqualTo("Before " + Dates.date(ago(40)) + " the only thing on record is Example card,"
+            + " which is a debt. That is not net worth, so the line starts when something you own is first on record.");
+    }
+
+    @Test
+    @DisplayName("with only debts on record there is no line of net worth at all, and what is owed is still given")
+    void onlyDebtsEver() {
+        state(account(personal, "Example card", "credit_card"), "-250.00", ago(40));
+        long books = api.postJson("/api/v1/entities", Map.of("name", "Children", "kind", "held")).json().get("id").asLong();
+        state(account(books, "Savings for one", "savings"), "4200.00", ago(50));
+
+        var history = history();
+        var known = history.get("known");
+        assertThat(known.get("startsOn").isNull()).isTrue();
+        assertThat(known.get("points")).isEmpty();
+        assertThat(known.get("span").isNull()).isTrue();
+        assertThat(known.get("joined")).isEmpty();
+        assertThat(known.get("startReason").asText()).isEqualTo("Nothing you own is counted here yet, so there is no line.");
+        assertThat(sentence(known)).isEqualTo("The only thing on record is Example card, which is a debt. That is not net"
+            + " worth, so there is no line until something you own is on record.");
+        assertThat(days(known.get("debtOnly")).getFirst()).isEqualTo(ago(40));
+        assertThat(known.get("debtOnly").get("to").asText()).isEqualTo(today.toString());
+        assertThat(on(known.get("debtOnly"), today)).isEqualByComparingTo("-250.00").isEqualByComparingTo(headline());
+        // Nor is it called net worth in the line of every account. As a card it is still in the banks'.
+        assertThat(history.get("netWorth").get("points")).isEmpty();
+        assertThat(history.get("netWorth").get("startReason").asText())
+            .isEqualTo("Only debts are on record, and that is not net worth.");
+        assertThat(on(history.get("banks"), today)).isEqualByComparingTo("-250.00");
+        assertThat(history.get("notes")).isEmpty();
+
+        // A mortgage whose house has no value yet is on record as well, and beside the line.
+        long mortgage = account(personal, "Mortgage", "loan");
+        state(mortgage, "-1000.00", ago(60));
+        long house = account(personal, "House", "property");
+        secure(mortgage, house);
+        known = history().get("known");
+        assertThat(sentence(known)).startsWith("The only thing counted here is Example card, which is a debt.");
+        assertThat(known.get("apart").get("sentence").asText()).endsWith("net worth today is -$1,250.00.");
+
+        // With a value the house is owned and has a net worth, and it is still not in this line: 5,000.00 - 1,250.00.
+        state(house, "5000.00", ago(20));
+        history = history();
+        assertThat(history.get("known").get("points")).isEmpty();
+        assertThat(history.get("netWorth").get("startsOn").asText()).isEqualTo(ago(20).toString());
+        assertThat(on(history.get("netWorth"), today)).isEqualByComparingTo("3750.00").isEqualByComparingTo(headline());
+    }
+
+    @Test
+    @DisplayName("something that opened is owned from the day it opened, as nothing, and the debt before that day is apart")
+    void onlyADebtUntilOneOpened() {
+        state(account(personal, "Example card", "credit_card"), "-250.00", ago(40));
+        long savings = account(personal, "Rainy day", "savings");
+        row(savings, ago(10), "300.00", "credit", "First deposit", null);
+        assertThat(history().get("known").get("startsOn").asText()).isEqualTo(ago(10).toString());
+
+        opened(savings, ago(30));
+        var history = history();
+        for (String line : List.of("known", "netWorth")) {
+            var l = history.get(line);
+            assertThat(l.get("startsOn").asText()).as(line).isEqualTo(ago(30).toString());
+            assertThat(on(l, ago(31))).as(line).isNull();
+            assertThat(on(l, ago(30))).as(line).isEqualByComparingTo("-250.00");
+            assertThat(on(l, ago(10))).as(line).isEqualByComparingTo("50.00");
+        }
+        var known = history.get("known");
+        assertThat(sentence(known)).isEqualTo("Before " + Dates.date(ago(30)) + " the only thing on record is Example card,"
+            + " which is a debt. That is not net worth, so the line starts on the day Rainy day opened.");
+        assertThat(known.get("debtOnly").get("to").asText()).isEqualTo(ago(31).toString());
+        assertThat(known.get("span").asText()).endsWith("Up $300.00 from first to last. That has in it the first money put"
+            + " into Rainy day, which is not money made.");
+        assertThat(history.get("netWorth").get("startReason").asText()).isEqualTo("Starts on " + Dates.date(ago(30))
+            + ", the first day something you own had opened. Before it only debts are on record.");
+
+        // Opened before the card was known, it was there with nothing in it all along.
+        opened(savings, ago(400));
+        known = history().get("known");
+        assertThat(known.get("debtOnly").isNull()).isTrue();
+        assertThat(known.get("startsOn").asText()).isEqualTo(ago(40).toString());
+        assertThat(on(known, ago(40))).isEqualByComparingTo("-250.00");
+    }
+
+    @Test
+    @DisplayName("something owned that waits for the debt on it is on record, so the sentence says counted and not on record")
+    void onlyADebtWhileAPairWaits() {
+        state(account(personal, "Example card", "credit_card"), "-250.00", ago(60));
+        long holdings = account(personal, "Holdings", "brokerage");
+        state(holdings, "9000.00", ago(50));
+        long margin = account(personal, "Margin loan", "loan");
+        state(margin, "-4000.00", ago(20));
+        secure(margin, holdings);
+
+        var known = history().get("known");
+        // 9,000.00 - 4,000.00 - 250.00.
+        assertThat(known.get("startsOn").asText()).isEqualTo(ago(20).toString());
+        assertThat(on(known, ago(20))).isEqualByComparingTo("4750.00");
+        assertThat(sentence(known)).isEqualTo("Before " + Dates.date(ago(20)) + " the only thing counted here is Example card,"
+            + " which is a debt. That is not net worth, so the line starts when something you own is first counted here.");
+        assertThat(on(known.get("debtOnly"), ago(21))).isEqualByComparingTo("-250.00");
+    }
 }

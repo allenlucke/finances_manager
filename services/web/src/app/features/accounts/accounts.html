@@ -166,6 +166,58 @@
                 <mat-label>Last four</mat-label>
                 <input matInput formControlName="mask" inputmode="numeric" maxlength="4" />
               </mat-form-field>
+              <fieldset class="earlier">
+                <legend>Earlier numbers this account had</legend>
+                <p class="muted">
+                  A card that was replaced keeps its history under its old number. A file that names
+                  a number listed here is taken as this account's.
+                </p>
+                @if (keptNumbers().length) {
+                  <ul>
+                    @for (f of keptNumbers(); track f.mask) {
+                      <li>
+                        <div class="number">
+                          <span class="nowrap">••••{{ f.mask }}</span
+                          >{{ f.note ? ' ' + f.note : '' }}
+                          <div class="muted as-of">
+                            Said by {{ f.saidBy === 'person' ? 'you' : 'the assistant' }} on
+                            {{ shortMoment(f.saidAt) }}
+                          </div>
+                        </div>
+                        <button
+                          mat-button
+                          type="button"
+                          (click)="takeOff(f.mask)"
+                          [attr.aria-label]="'Remove earlier number ' + f.mask"
+                        >
+                          Remove
+                        </button>
+                      </li>
+                    }
+                  </ul>
+                }
+                @if (takingOff().length) {
+                  <p class="taking-off" role="status">
+                    {{ takingOff().join(', ') }} will be taken off when you save.
+                  </p>
+                }
+                <mat-form-field appearance="outline" class="former-mask">
+                  <mat-label>Add an earlier last four</mat-label>
+                  <input matInput formControlName="formerMask" inputmode="numeric" maxlength="4" />
+                  <mat-error>Only digits, up to four.</mat-error>
+                </mat-form-field>
+                @if (editForm.controls.formerMask.value) {
+                  <mat-form-field appearance="outline" class="former-note">
+                    <mat-label>Why it changed, if you like</mat-label>
+                    <input
+                      matInput
+                      formControlName="formerNote"
+                      maxlength="300"
+                      placeholder="Replaced as lost in 2019"
+                    />
+                  </mat-form-field>
+                }
+              </fieldset>
               @if (owedType(editForm.controls.accountType.value)) {
                 <mat-form-field appearance="outline" class="secured-by">
                   <mat-label>{{
