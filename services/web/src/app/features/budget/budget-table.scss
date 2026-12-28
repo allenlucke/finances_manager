@@ -1,0 +1,253 @@
+@use 'rows';
+
+:host {
+  display: block;
+}
+
+@include rows.left;
+
+.groups {
+  display: grid;
+  margin-top: 8px;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 32px 48px;
+}
+
+.group-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 16px;
+  align-items: baseline;
+  justify-content: space-between;
+  padding-bottom: 8px;
+  border-bottom: 2px solid var(--mat-sys-outline);
+}
+
+h3 {
+  margin: 0;
+  font:
+    500 1rem / 1.5rem Roboto,
+    sans-serif;
+}
+
+.sum {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.over .muted {
+  color: inherit;
+}
+
+.note {
+  margin: 8px 0 0;
+}
+
+.small {
+  font: var(--mat-sys-body-small);
+}
+
+.halves {
+  align-items: start;
+}
+
+.rest {
+  margin: 0;
+  padding: 12px 0;
+  color: var(--mat-sys-on-surface-variant);
+}
+
+.no-target {
+  grid-column: 1 / -1;
+  border-top: 2px solid var(--mat-sys-outline);
+
+  h3 {
+    display: inline;
+    margin-right: 12px;
+  }
+}
+
+.budget-rows {
+  --app-figure-line: underline dotted;
+  --app-figure-pencil: none;
+  @include rows.rows;
+}
+
+@media (min-width: 701px) {
+  .budget-rows {
+    .mat-column-target {
+      width: 24%;
+      white-space: normal;
+    }
+
+    .mat-column-used,
+    .mat-column-carried,
+    .mat-column-blank,
+    .mat-column-spent,
+    .mat-column-received,
+    .mat-column-lately,
+    .mat-column-left,
+    .mat-column-blankLeft {
+      width: 15%;
+    }
+
+    .mat-column-actions {
+      width: 48px;
+      padding-left: 8px;
+    }
+  }
+
+  .planned .mat-column-target {
+    width: 46%;
+  }
+
+  .unplanned .mat-column-lately {
+    width: 22%;
+  }
+
+  .unplanned .mat-column-target {
+    width: 40%;
+  }
+}
+
+@media (min-width: 701px) {
+  // The box and its words need more than a column of figures has, so they take the figures' place.
+  .budget-rows:not(.planned):not(.unplanned) .mat-mdc-row:has(app-target-cell.open) {
+    app-target-cell {
+      width: 480px;
+      max-width: none;
+      margin-left: 16px;
+    }
+
+    .mat-column-target ~ .mat-mdc-cell:not(.mat-column-actions) {
+      visibility: hidden;
+    }
+  }
+
+  // Side by side while there is only a target to a row: the whole plan is then on one screen.
+  .pairs,
+  .halves {
+    @media (min-width: 961px) {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+}
+
+.more {
+  color: var(--mat-sys-on-surface-variant);
+}
+
+// A row is a name, the one figure that matters and a button on the first line, and the rest, quieter,
+// on the second.
+@media (max-width: 700px) {
+  .groups {
+    gap: 28px;
+  }
+
+  .budget-rows {
+    .mat-mdc-row {
+      grid-template-columns: minmax(0, 1fr) auto 44px;
+      gap: 0 8px;
+      align-items: center;
+      min-height: 52px;
+      padding: 4px 0;
+    }
+
+    .cell-figure {
+      order: 1;
+      grid-column: 2;
+    }
+
+    .more-cell {
+      order: 2;
+      grid-column: 3;
+      margin-right: -4px;
+      text-align: right;
+    }
+
+    .cell-left {
+      order: 3;
+      grid-column: 1;
+    }
+
+    .cell-side {
+      order: 4;
+      grid-column: 2;
+      color: var(--mat-sys-on-surface-variant);
+    }
+
+    .carried {
+      order: 5;
+      grid-column: 1 / -1;
+    }
+
+    .used {
+      display: none;
+    }
+
+    // Nothing to press on the row, so nothing to leave room for.
+    .mat-mdc-row:not(:has(.more-cell)) {
+      grid-template-columns: minmax(0, 1fr) auto;
+      min-height: 0;
+      padding: 8px 0;
+    }
+
+    // Room for the later target's line, which hangs under the figure it follows.
+    .mat-mdc-row:has(app-target-cell.followed:not(.open)) {
+      padding-bottom: 24px;
+    }
+
+    // The figure is a finger tall; the space it needs is over the line above, where nothing is pressed.
+    .cell-side app-target-cell:not(.open):not(.dated) {
+      margin: -8px -8px -8px 0;
+    }
+
+    // Its words are lower in it, so it is moved up to stand level with the others.
+    .cell-side app-target-cell.followed:not(.open) {
+      margin: -15px -8px -1px 0;
+    }
+
+    .mat-mdc-cell.mat-mdc-cell:has(app-target-cell.open),
+    .cell-side:has(app-target-cell.dated:not(.followed)),
+    .cell-main:has(.category-editor) {
+      grid-column: 1 / -1;
+      justify-self: stretch;
+      text-align: left;
+    }
+
+    // Under the name and its button.
+    .mat-mdc-cell.mat-mdc-cell:has(app-target-cell.open) {
+      order: 6;
+    }
+  }
+}
+
+.category-editor {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  margin: 4px 0;
+
+  p {
+    margin: 0;
+  }
+
+  .plain-input {
+    flex: 0 1 220px;
+    min-width: 0;
+    padding: 6px 8px;
+    font: inherit;
+    color: inherit;
+    background: var(--mat-sys-surface);
+    border: 1px solid var(--mat-sys-outline);
+    border-radius: 4px;
+  }
+}
+
+// One thing to the line-breaker, so Cancel never lands on a line by itself.
+.category-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}

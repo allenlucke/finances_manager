@@ -1,0 +1,39 @@
+// What the budget's tables share: the budget itself, and the months behind it.
+@mixin rows {
+  table-layout: fixed;
+  background: transparent;
+
+  .mat-mdc-header-cell {
+    font: var(--mat-sys-body-small);
+    color: var(--mat-sys-on-surface-variant);
+  }
+
+  .mat-mdc-cell {
+    overflow: visible;
+  }
+}
+
+@mixin left {
+  .left {
+    font-weight: 500;
+
+    .muted {
+      font-weight: 400;
+    }
+  }
+
+  // Over a target is a caution, never a failure, by the month as by the year.
+  .over {
+    color: var(--app-warn);
+  }
+
+  .phone-only {
+    display: none;
+  }
+
+  @media (max-width: 700px) {
+    .phone-only {
+      display: inline;
+    }
+  }
+}

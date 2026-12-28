@@ -1,7 +1,15 @@
-import { BreakpointObserver } from '@angular/cdk/layout';
 import { NgTemplateOutlet } from '@angular/common';
-import { Component, computed, inject, signal } from '@angular/core';
-import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
+import {
+  afterNextRender,
+  Component,
+  computed,
+  effect,
+  ElementRef,
+  inject,
+  Injector,
+  signal,
+} from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import {
   FormBuilder,
   FormGroupDirective,
@@ -9,7 +17,7 @@ import {
   ValidatorFn,
   Validators,
 } from '@angular/forms';
-import { map, merge } from 'rxjs';
+import { merge } from 'rxjs';
 import { clearAfterSave } from '../../core/forms';
 import { MatButtonModule } from '@angular/material/button';
 import { MatCardModule } from '@angular/material/card';
@@ -18,7 +26,6 @@ import { MatDatepickerModule } from '@angular/material/datepicker';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatIconModule } from '@angular/material/icon';
 import { MatInputModule } from '@angular/material/input';
-import { MatMenuModule } from '@angular/material/menu';
 import { MatProgressBarModule } from '@angular/material/progress-bar';
 import { MatSelectModule } from '@angular/material/select';
 import { MatSnackBar } from '@angular/material/snack-bar';
@@ -28,17 +35,7 @@ import { ApiClient } from '../../core/api';
 import { booksLabel } from '../../core/books';
 import { counted } from '../../core/words';
 import { LoadState } from '../../core/load-state';
-import {
-  amountClass,
-  firstOfThisMonth,
-  isoDate,
-  money,
-  monthLabel,
-  shortDate,
-  sumMoney,
-  today,
-  typedAmount,
-} from '../../core/money';
+import { firstOfThisMonth, isoDate, money, shortDate, today, typedAmount } from '../../core/money';
 import {
   BudgetPlan,
   Category,
@@ -55,18 +52,16 @@ import {
   firstYearOf,
   FUND_ENDS,
   FUND_MEANS,
-  shownTarget,
   UpcomingTarget,
   upcomingTarget,
   YEARLY_MEANS,
-  yearStanding,
 } from '../../core/targets';
-import { CategoryBar, CategoryBarsComponent } from '../../shared/category-bars';
+import { BudgetMonthsComponent } from './budget-months';
 import { BudgetPlanComponent } from './budget-plan';
-import { BudgetGroup, BudgetRow, budgetTable, BudgetTable, GroupKey } from './budget-groups';
+import { BudgetTable, budgetTable, idleTable, noTargetByPlan, usedIn } from './budget-groups';
+import { BudgetTableComponent, SavedOnRow } from './budget-table';
 import { StartBudgetComponent, StartedBudget } from './start-budget';
 import { SavedTarget, TargetCellComponent } from './target-cell';
-import { Assistant } from '../../core/assistant';
 
 /** The form takes four decimals, for a weekly amount worked out from something else. */
 const dollars: ValidatorFn = (control) =>
@@ -98,8 +93,8 @@ const dollars: ValidatorFn = (control) =>
     StartBudgetComponent,
     BudgetPlanComponent,
     TargetCellComponent,
-    CategoryBarsComponent,
-    MatMenuModule,
+    BudgetTableComponent,
+    BudgetMonthsComponent,
   ],
   templateUrl: './budget.html',
   styleUrl: './budget.scss',
@@ -108,7 +103,8 @@ export class BudgetComponent {
   private readonly api = inject(ApiClient);
   private readonly forms = inject(FormBuilder);
   private readonly snackBar = inject(MatSnackBar);
-  protected readonly assistant = inject(Assistant);
+  private readonly element = inject<ElementRef<HTMLElement>>(ElementRef);
+  private readonly injector = inject(Injector);
 
   protected readonly categories = new LoadState<Category[]>('Could not load categories.');
   protected readonly entities = new LoadState<LedgerEntity[]>(
@@ -126,36 +122,15 @@ export class BudgetComponent {
   protected readonly counted = counted;
   protected readonly shortDate = shortDate;
   protected readonly booksLabel = booksLabel;
-  protected readonly year = today().slice(0, 4);
-  protected readonly monthName = monthLabel(firstOfThisMonth()).split(' ')[0];
-  protected readonly monthLabel = monthLabel;
-
   protected readonly cadences = CADENCES;
   protected readonly cadenceLabel = cadenceLabel;
   protected readonly yearlyMeans = YEARLY_MEANS;
-  protected readonly yearStanding = yearStanding;
-  protected readonly shownTarget = shownTarget;
   protected readonly asUpcoming = asUpcoming;
 
   protected readonly targetColumns = ['category', 'entity', 'amount', 'from', 'to'];
   /** One not begun: the day it starts is the heading over it. */
   protected readonly upcomingColumns = ['category', 'entity', 'amount', 'to'];
-  protected readonly historyColumns = ['category', 'spent', 'target', 'remaining'];
-  protected readonly incomeColumns = ['category', 'received', 'expected'];
-  /** Before anything is judged, and where nothing is, there is a target and no more to say. */
-  protected readonly plannedColumns = ['name', 'target', 'actions'];
-  protected readonly noTargetColumns = ['name', 'lately', 'target', 'actions'];
-  private readonly judgedColumns = ['name', 'target', 'used', 'spent', 'left', 'actions'];
-  private readonly fundColumns = ['name', 'target', 'carried', 'spent', 'left', 'actions'];
-  private readonly expectedColumns = [
-    'name',
-    'target',
-    'blank',
-    'received',
-    'blankLeft',
-    'actions',
-  ];
-  private readonly nameColumns = ['name', 'actions'];
+
   /**
    * Whether starting from what was spent comes first, which is when nobody has set a target yet.
    * Settled when the targets first arrive, and again when a budget is saved from it. If it followed
@@ -165,19 +140,14 @@ export class BudgetComponent {
   private startPlaced = false;
   /** The categories with no target: folded, unless there is no target at all and they are the budget. */
   protected readonly noTargetOpen = signal(false);
-  /** On a phone the bars are folded: the rows under them say the same figures. */
-  protected readonly narrow = toSignal(
-    inject(BreakpointObserver)
-      .observe('(max-width: 700px)')
-      .pipe(map((state) => state.matches)),
-    { initialValue: false },
-  );
-  /** The category being edited, and what has been typed or chosen so far. */
-  protected readonly editing = signal<number | null>(null);
-  protected readonly categoryDraft = signal<{ name: string; parentId: number | null }>({
-    name: '',
-    parentId: null,
-  });
+  /** The categories these books do not use: open once one has been added, so it is not lost. */
+  protected readonly idleOpen = signal(false);
+  /** The start of the 12 full months before this one, which is as far back as the screen asks. */
+  private readonly since = isoDate(
+    new Date(new Date().getFullYear() - 1, new Date().getMonth(), 1),
+  )!;
+  /** The row a target was just saved on, until the tables have been drawn again. */
+  private readonly returnTo = signal<{ category: string; within: string } | null>(null);
 
   /**
    * Expenses first, then income — the order they are thought about — with each category's
@@ -226,13 +196,13 @@ export class BudgetComponent {
    * are no books to set one in, the categories are still listed and nothing is said about targets.
    */
   protected readonly table = computed<BudgetTable | null>(() => {
-    const listed = this.sortedCategories();
+    const all = this.sortedCategories();
     const books = this.householdId();
     if (
       this.spend.error() ||
       (books === null && (this.entities.value() || this.entities.error()))
     ) {
-      const none = budgetTable(listed, new Map(), [], null, -1, today());
+      const none = budgetTable(all, new Map(), [], null, -1, today());
       // Spending before income, as everywhere.
       const rows = [...none.groups].reverse().flatMap((group) => group.rows);
       return {
@@ -245,37 +215,33 @@ export class BudgetComponent {
     return books === null || loading
       ? null
       : budgetTable(
-          listed,
+          this.listed(all, books),
           this.householdRows(),
           this.targets.value() ?? [],
           this.funds.value(),
           books,
           today(),
+          { all },
         );
   });
 
-  /** Categories with no target: what each came to by the plan's own months, then the ones that did not. */
-  protected readonly noTarget = computed(() => {
-    const rows = this.table()?.groups.find((group) => group.key === 'none')?.rows ?? [];
-    const plan = this.plan.value();
-    const came = new Map(plan?.notPlanned.categories.map((c) => [c.categoryId, c.spent]));
-    const spent = rows
-      .filter((row) => came.has(row.category!.id))
-      .map((row) => ({ ...row, spent: came.get(row.category!.id)! }))
-      .sort((a, b) => b.spent - a.spent);
-    const rest = rows.filter((row) => !came.has(row.category!.id));
-    const span =
-      plan?.monthsOnRecord === 12
-        ? 'the last 12 full months'
-        : `the ${counted(plan?.monthsOnRecord ?? 0, 'full month')} on record`;
-    return {
-      spent,
-      rest,
-      said: spent.length
-        ? `${counted(spent.length, 'category', 'categories')}, ${money(sumMoney(spent.map((row) => row.spent)))} in ${span}`
-        : counted(rows.length, 'category', 'categories'),
-      restSaid: `${rest.length} more that came to nothing in the household's books in ${span}`,
-    };
+  protected readonly noTarget = computed(() => noTargetByPlan(this.table(), this.plan.value()));
+
+  /**
+   * The categories the household's books do not use, which the budget leaves out and which can still be
+   * renamed or given a target. Null when there are none, or when nobody can say which they are.
+   */
+  protected readonly idle = computed(() => {
+    const books = this.householdId();
+    if (books === null || this.table() === null || this.spend.error() || this.targets.error()) {
+      return null;
+    }
+    const all = this.sortedCategories();
+    const listed = new Set(this.listed(all, books));
+    const rest = all.filter((category) => !listed.has(category));
+    return rest.length
+      ? { count: counted(rest.length, 'category', 'categories'), table: idleTable(rest, all) }
+      : null;
   });
 
   /** Those in effect in other books, which the budget above does not show. */
@@ -328,74 +294,26 @@ export class BudgetComponent {
     );
   });
 
-  /**
-   * Expense rows only. The spend view reports income as a negative "spend" (it flips the sign so
-   * that positive means spent), and an unfiltered table showed a paycheque as Spent −$3,000 with
-   * Remaining $6,000. Income gets its own table with its own words.
-   */
-  // Every row the API returned — twelve months by default. A `.slice(0, 40)` here silently
-  // dropped the oldest months for anyone with more than a handful of categories, with nothing on
-  // screen to say so. The table scrolls inside its own container; it does not need a ceiling.
-  protected readonly recentSpend = computed(() =>
-    [...(this.spend.value() ?? [])]
-      .filter((row) => row.categoryKind === 'expense')
-      .sort((a, b) => b.month.localeCompare(a.month)),
-  );
-
-  protected readonly recentIncome = computed(() =>
-    [...(this.spend.value() ?? [])]
-      .filter((row) => row.categoryKind === 'income')
-      .sort((a, b) => b.month.localeCompare(a.month)),
-  );
-
-  // One month at a time. Every month of every category in one table was 5,000px of rows with
-  // the month repeated down the side, and this month's figures were no easier to find than
-  // last spring's.
-  protected readonly historyMonth = signal<string | null>(null);
-
-  /** Months that have anything in them, newest first. */
-  protected readonly months = computed(() =>
-    [...new Set((this.spend.value() ?? []).map((row) => row.month))].sort((a, b) =>
-      b.localeCompare(a),
-    ),
-  );
-
-  protected readonly shownMonth = computed(() => this.historyMonth() ?? this.months()[0] ?? null);
-
-  /** Most first, in the order of the bars beside it. */
-  protected readonly monthSpend = computed(() =>
-    this.recentSpend()
-      .filter((row) => row.month === this.shownMonth())
-      .sort((a, b) => b.netAmount - a.netAmount),
-  );
-
-  /** The month's spending, most first, each against its target where it has a monthly one. */
-  protected readonly monthBars = computed<CategoryBar[]>(() =>
-    this.monthSpend().map((row) => ({
-      key: `${row.categoryId}-${row.ledgerEntityId}`,
-      name: row.categoryName,
-      note: this.otherBooks(row.ledgerEntityId),
-      amount: row.netAmount,
-      target: row.targetAmount,
-    })),
-  );
-
-  protected readonly monthIncome = computed(() =>
-    this.recentIncome().filter((row) => row.month === this.shownMonth()),
-  );
-
-  /** A target is changed from this month on, so a past month's is only read. */
-  protected readonly shownMonthIsPast = computed(
-    () => (this.shownMonth() ?? '') < firstOfThisMonth(),
-  );
-
   // Rows are kept through a reload, so saving one figure does not close a box open on another.
   protected readonly byId = (_: number, row: { id: number }) => row.id;
-  protected readonly byKey = (_: number, row: BudgetRow) => row.key;
-  protected readonly byMonthAndBooks = (_: number, row: SpendRow) =>
-    `${row.month}/${row.categoryId}/${row.ledgerEntityId}`;
+
+  /** What to know before changing a target, for whichever books it is in. */
+  protected readonly noteFor = (category: Category, books: number) =>
+    books === this.householdId()
+      ? this.categoryNote(category)
+      : this.targetNote(category.id, books);
+  protected readonly householdNote = (category: Category) => this.categoryNote(category);
 
   constructor() {
+    effect(() => {
+      const row = this.returnTo();
+      // The plan moves a row too, between the two lots with no target.
+      const drawn = ![this.spend, this.targets, this.plan].some((load) => load.loading());
+      if (row !== null && drawn) {
+        this.returnTo.set(null);
+        afterNextRender(() => this.focusRow(row), { injector: this.injector });
+      }
+    });
     const { categoryId, ledgerEntityId, effectiveFrom, carriesForward } = this.targetForm.controls;
     merge(categoryId.valueChanges, ledgerEntityId.valueChanges)
       .pipe(takeUntilDestroyed())
@@ -450,94 +368,12 @@ export class BudgetComponent {
     this.targetForm.controls.carriesForward.reset(this.takenOver()?.carriesForward ?? false);
   }
 
-  /** Over a target is a caution, by the month as by the year, and never the red of a failure. */
-  protected leftClass(remaining: number | null): string {
-    return remaining !== null && remaining < 0 ? 'amount' : amountClass(remaining);
-  }
-
   protected categoryName(id: number): string {
     return this.categories.value()?.find((category) => category.id === id)?.name ?? '—';
   }
 
   protected entityName(id: number): string {
     return this.entities.value()?.find((entity) => entity.id === id)?.name ?? '—';
-  }
-
-  /**
-   * The books a row belongs to, when they are not the household's. Two sets of books can each have
-   * a "Pay", and without this the list shows the same name twice with no way to tell them apart.
-   */
-  protected otherBooks(id: number): string | null {
-    const entity = this.entities.value()?.find((candidate) => candidate.id === id);
-    return entity && entity.kind !== 'personal' ? entity.name : null;
-  }
-
-  protected groupTitle(key: GroupKey): string {
-    return {
-      monthly: 'Every month',
-      yearly: 'Over the year',
-      funds: 'Funds that build up',
-      income: 'Income',
-      none: this.targets.error() ? 'No target this month' : 'No target',
-      unknown: 'Categories',
-    }[key];
-  }
-
-  /** The one figure of a group: what is left of it, or before it begins what it comes to. */
-  protected groupSum(group: BudgetGroup): { figure: string; rest: string } | null {
-    if (group.total === 0) {
-      return null;
-    }
-    const total = money(group.total);
-    const per = cadenceLabel(group.per);
-    if (group.left === null) {
-      return { figure: total, rest: group.key === 'income' ? `expected ${per}` : per };
-    }
-    const how = group.left < 0 ? 'over' : 'left';
-    const when = group.per === 'yearly' ? `for ${this.year}` : `for ${this.monthName}`;
-    return {
-      figure: `${money(Math.abs(group.left))} ${how}`,
-      rest: group.key === 'funds' ? `with ${total} added ${when}` : `of ${total} ${when}`,
-    };
-  }
-
-  protected columnsOf(key: GroupKey, planned: boolean): string[] {
-    switch (key) {
-      case 'unknown':
-        return this.nameColumns;
-      case 'none':
-        return this.plannedColumns;
-      case 'funds':
-        return planned ? this.plannedColumns : this.fundColumns;
-      case 'income':
-        return planned ? this.plannedColumns : this.expectedColumns;
-      default:
-        return planned ? this.plannedColumns : this.judgedColumns;
-    }
-  }
-
-  protected targetHead(key: string): string {
-    const heads: Record<string, string> = {
-      income: 'Expected',
-      yearly: 'For the year',
-      funds: 'Each year',
-    };
-    return heads[key] ?? 'Target';
-  }
-
-  protected spentHead(key: string): string {
-    return key === 'income'
-      ? `Received in ${this.monthName}`
-      : `Spent in ${key === 'monthly' ? this.monthName : this.year}`;
-  }
-
-  /** How much of what there was to spend is gone, as the width of a bar. */
-  protected share(row: BudgetRow): number | null {
-    if (row.left === null || row.spent === null) {
-      return null;
-    }
-    const whole = row.spent + row.left;
-    return whole <= 0 ? 100 : Math.min(100, Math.max(0, (row.spent / whole) * 100));
   }
 
   protected isIncome(categoryId: number): boolean {
@@ -576,14 +412,16 @@ export class BudgetComponent {
     const whose = others.length
       ? `This one is for ${mine.name}. ${others.join(' and ')} ${others.length === 1 ? 'has its' : 'have their'} own, which this does not change.`
       : null;
-    return [whose, this.targetNote(category.id, mine.id)].filter(Boolean).join(' ') || null;
+    const since = this.currentTargets().find(
+      (t) => t.categoryId === category.id && t.ledgerEntityId === mine.id,
+    )?.effectiveFrom;
+    const from = since ? `In effect since ${shortDate(since)}.` : null;
+    return [whose, this.targetNote(category.id, mine.id), from].filter(Boolean).join(' ') || null;
   }
 
   /** After a figure is typed on a row: every table asks again, and a later target is not forgotten. */
-  protected targetSaved(
-    row: { categoryId: number; ledgerEntityId: number; name: string; income: boolean },
-    set: SavedTarget,
-  ): void {
+  protected targetSaved(row: SavedOnRow['row'], set: SavedTarget, within = '.categories'): void {
+    this.returnTo.set({ category: `${row.categoryId}`, within });
     if (set.from !== null) {
       this.laterTargetSaved(row, set, set.from);
       return;
@@ -603,11 +441,7 @@ export class BudgetComponent {
   }
 
   /** The same for one that has not begun, which was replaced or removed on its own day. */
-  private laterTargetSaved(
-    row: { categoryId: number; ledgerEntityId: number; name: string; income: boolean },
-    set: SavedTarget,
-    from: string,
-  ): void {
+  private laterTargetSaved(row: SavedOnRow['row'], set: SavedTarget, from: string): void {
     // The server gives the one before it back the time it was cut short by.
     const before = (this.targets.value() ?? []).find(
       (t) =>
@@ -626,6 +460,35 @@ export class BudgetComponent {
     this.snackBar.open(said, undefined, { duration: carriesOn ? 6000 : 3500 });
   }
 
+  /**
+   * A target can move its row to another group, which is another table, and the button that had the
+   * keyboard goes with the old one. Only then: somebody who has gone on to something else is left alone.
+   */
+  private focusRow({ category, within }: { category: string; within: string }): void {
+    const active = document.activeElement;
+    if (active !== null && active !== document.body) {
+      return;
+    }
+    const page = this.element.nativeElement;
+    const find = (place: string) =>
+      page.querySelector<HTMLElement>(`${place} tr[data-category="${category}"]`);
+    const row = find(within) ?? find('.not-listed');
+    const folded = row?.closest<HTMLElement>('details:not([open])');
+    (folded
+      ? folded.querySelector<HTMLElement>('summary')
+      : row?.querySelector<HTMLElement>('button.figure')
+    )?.focus();
+  }
+
+  /** Those with a target or money in these books. All of them when some targets are not known. */
+  private listed(all: Category[], books: number): Category[] {
+    if (this.targets.error()) {
+      return all;
+    }
+    const used = usedIn(books, this.spend.value() ?? [], this.targets.value() ?? [], this.since);
+    return all.filter((category) => used.has(category.id));
+  }
+
   private ended(target: Target): boolean {
     return target.effectiveTo !== null && target.effectiveTo <= today();
   }
@@ -641,6 +504,7 @@ export class BudgetComponent {
       next: () => {
         this.saving.set(false);
         clearAfterSave(this.categoryForm, directive, { name: '', kind: value.kind });
+        this.idleOpen.set(true);
         this.reload();
         this.snackBar.open('Category added', undefined, { duration: 2500 });
       },
@@ -651,72 +515,6 @@ export class BudgetComponent {
           undefined,
           { duration: 4000 },
         );
-      },
-    });
-  }
-
-  protected editCategory(row: Category): void {
-    this.categoryDraft.set({ name: row.name, parentId: row.parentId });
-    this.editing.set(row.id);
-  }
-
-  protected setCategoryDraft(change: { name?: string; parentId?: number | null }): void {
-    this.categoryDraft.update((draft) => ({ ...draft, ...change }));
-  }
-
-  protected hasChildren(row: Category): boolean {
-    return (this.categories.value() ?? []).some((category) => category.parentId === row.id);
-  }
-
-  /**
-   * What a category can go under: another of its kind, at the top level, still in use. The server
-   * holds the same rules; this is so nothing it would refuse is offered. Where the category
-   * already is stays in the list whatever its state, or the select would show the wrong answer.
-   */
-  protected possibleParents(row: Category): Category[] {
-    return this.sortedCategories().filter(
-      (category) =>
-        category.id === row.parentId ||
-        (category.id !== row.id &&
-          category.kind === row.kind &&
-          category.parentId === null &&
-          category.active),
-    );
-  }
-
-  /** Sends only what changed, in one request: a rename and a move are both done or neither is. */
-  protected saveCategory(row: Category): void {
-    const { name, parentId } = this.categoryDraft();
-    if (!name.trim() || this.saving()) {
-      return;
-    }
-    const body: { name?: string; parentId?: number; topLevel?: true } = {};
-    if (name.trim() !== row.name) {
-      body.name = name.trim();
-    }
-    if (parentId !== row.parentId) {
-      if (parentId === null) {
-        body.topLevel = true;
-      } else {
-        body.parentId = parentId;
-      }
-    }
-    if (Object.keys(body).length === 0) {
-      this.editing.set(null);
-      return;
-    }
-    this.saving.set(true);
-    this.api.updateCategory(row.id, body).subscribe({
-      next: () => {
-        this.saving.set(false);
-        this.editing.set(null);
-        this.reload();
-      },
-      error: (error: { error?: { detail?: string | null } | null }) => {
-        this.saving.set(false);
-        this.snackBar.open(error?.error?.detail || 'Could not change the category.', undefined, {
-          duration: 6000,
-        });
       },
     });
   }
@@ -803,7 +601,7 @@ export class BudgetComponent {
     this.plan.run(this.api.budgetPlan(this.planDay()));
   }
 
-  private reload(): void {
+  protected reload(): void {
     this.categories.run(this.api.categories(), (categories) => {
       const expense = categories.find((category) => category.kind === 'expense');
       if (expense && !this.targetForm.controls.categoryId.value) {
@@ -820,7 +618,7 @@ export class BudgetComponent {
         this.noTargetOpen.set(targets.length === 0);
       }
     });
-    this.spend.run(this.api.spendVsTarget());
+    this.spend.run(this.api.spendVsTarget(this.since));
     this.funds.run(this.api.funds());
     this.loadPlan();
   }

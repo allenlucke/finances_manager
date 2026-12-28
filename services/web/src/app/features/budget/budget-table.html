@@ -1,0 +1,294 @@
+<div class="groups" [class.pairs]="pairs()">
+  @for (group of table().groups; track group.key) {
+    @if (group.key === 'none') {
+      <details
+        class="no-target"
+        [open]="noTargetOpen()"
+        (toggle)="noTargetOpen.set($any($event.target).open)"
+      >
+        <summary>
+          <h3 [attr.aria-level]="level()">{{ groupTitle('none') }}</h3>
+          &ngsp;
+          <span class="muted">{{ noTarget().said }}</span>
+        </summary>
+        @if (!readOnly()) {
+          <p class="muted">Most need no target; spending is tracked either way.</p>
+        }
+        <div class="groups halves">
+          @if (noTarget().spent.length) {
+            <ng-container
+              [ngTemplateOutlet]="rowsTable"
+              [ngTemplateOutletContext]="{
+                key: 'none',
+                rows: noTarget().spent,
+                columns: columns().lately,
+              }"
+            />
+          }
+          @if (noTarget().rest.length) {
+            <div>
+              @if (noTarget().spent.length) {
+                <p class="rest">{{ noTarget().restSaid }}</p>
+              }
+              <ng-container
+                [ngTemplateOutlet]="rowsTable"
+                [ngTemplateOutletContext]="{
+                  key: 'rest',
+                  rows: noTarget().rest,
+                  columns: columns().rest,
+                }"
+              />
+            </div>
+          }
+        </div>
+      </details>
+    } @else {
+      <section [class]="'group ' + group.key">
+        <div class="group-head">
+          <h3 [attr.aria-level]="level()">{{ groupTitle(group.key) }}</h3>
+          &ngsp;
+          @if (groupSum(group); as sum) {
+            <p class="sum" [class.over]="(group.left ?? 0) < 0">
+              <strong>{{ sum.figure }}</strong
+              >&ngsp;<span class="muted">{{ sum.rest }}</span>
+            </p>
+          }
+        </div>
+        <ng-container
+          [ngTemplateOutlet]="rowsTable"
+          [ngTemplateOutletContext]="{
+            key: group.key,
+            rows: group.rows,
+            columns: columns()[group.key],
+          }"
+        />
+        @for (note of group.notes; track note) {
+          <p class="muted note">{{ note }}</p>
+        }
+      </section>
+    }
+  }
+</div>
+
+<ng-template #rowsTable let-key="key" let-rows="rows" let-columns="columns">
+  <table
+    mat-table
+    class="phone-list budget-rows"
+    [class.planned]="columns.length < 4 && !columns.includes('lately')"
+    [class.unplanned]="columns.includes('lately')"
+    [dataSource]="rows"
+    [trackBy]="byKey"
+  >
+    <tr mat-header-row *matHeaderRowDef="columns"></tr>
+    <tr mat-row *matRowDef="let row; columns: columns" [attr.data-category]="row.key"></tr>
+
+    <ng-container matColumnDef="name">
+      <th mat-header-cell *matHeaderCellDef>Category</th>
+      <td mat-cell *matCellDef="let row" class="cell-main">
+        {{ row.name }}
+        @if (row.aside) {
+          <span class="muted aside">{{ row.category ? 'under' : '·' }} {{ row.aside }}</span>
+        }
+        @if (key === 'funds' && row.left < 0) {
+          <div class="over small">
+            Overdrawn by {{ money(-row.left) }}.
+            @if (!readOnly()) {
+              Next year's amount goes to that first.
+            }
+          </div>
+        } @else if (key === 'funds' && row.target.amount !== null && row.since) {
+          <div class="muted small">Building up since {{ shortDate(row.since) }}</div>
+        }
+        @if (editing() === row.category?.id) {
+          @let category = row.category;
+          <div class="category-editor">
+            <input
+              #draftName
+              class="plain-input"
+              maxlength="160"
+              [value]="draft().name"
+              (input)="setDraft({ name: draftName.value })"
+              [attr.aria-label]="'New name for ' + category.name"
+            />
+            @if (hasChildren(category)) {
+              <p class="muted">
+                It has categories under it, so it stays at the top level. Categories nest one level
+                deep.
+              </p>
+            } @else {
+              <select
+                #draftParent
+                class="plain-input"
+                [attr.aria-label]="'Put ' + category.name + ' under'"
+                (change)="
+                  setDraft({
+                    parentId: draftParent.value ? +draftParent.value : null,
+                  })
+                "
+              >
+                <option value="" [selected]="draft().parentId === null">Top level</option>
+                @for (parent of possibleParents(category); track parent.id) {
+                  <option [value]="parent.id" [selected]="parent.id === draft().parentId">
+                    Under {{ parent.name }}
+                  </option>
+                }
+              </select>
+            }
+            @if (!draft().name.trim()) {
+              <p class="state-error-inline" role="alert">A category needs a name.</p>
+            }
+            <div class="category-actions">
+              <button
+                mat-stroked-button
+                type="button"
+                [disabled]="!draft().name.trim() || saving()"
+                (click)="saveCategory(category)"
+              >
+                Save category
+              </button>
+              <button mat-button type="button" (click)="editing.set(null)">Cancel</button>
+            </div>
+          </div>
+        }
+      </td>
+    </ng-container>
+    <ng-container matColumnDef="target">
+      <th mat-header-cell *matHeaderCellDef class="amount">{{ targetHead(key) }}</th>
+      <td
+        mat-cell
+        *matCellDef="let row"
+        class="amount"
+        [class.cell-figure]="columns.length === 3"
+        [class.cell-side]="columns.length !== 3"
+        [class.cell-none]="readOnly() && row.target.amount === null"
+        [attr.data-label]="columns.length === 3 ? null : targetHead(key)"
+      >
+        @if (row.category === null || readOnly()) {
+          {{
+            readOnly() && row.target.amount === null
+              ? '—'
+              : money(row.target.amount ?? row.upcoming?.amount)
+          }}
+        } @else if (books(); as mine) {
+          @if (settable()) {
+            <app-target-cell
+              [categoryId]="row.category.id"
+              [ledgerEntityId]="mine"
+              [name]="row.name"
+              [amount]="row.target.amount"
+              [cadence]="row.target.cadence"
+              [carries]="row.target.carries"
+              [income]="row.category.kind === 'income'"
+              [upcoming]="row.upcoming"
+              [quiet]="row.quiet"
+              [note]="note()(row.category)"
+              (saved)="targetSaved(row, $event)"
+            />
+          }
+        }
+      </td>
+    </ng-container>
+    <!-- How much of it is gone, for the eye; the figures beside it say it to everyone. -->
+    <ng-container matColumnDef="used">
+      <th mat-header-cell *matHeaderCellDef><span class="visually-hidden">Used</span></th>
+      <td mat-cell *matCellDef="let row" class="used">
+        <app-budget-bar [spent]="row.spent" [left]="row.left" />
+      </td>
+    </ng-container>
+    <ng-container matColumnDef="carried">
+      <th mat-header-cell *matHeaderCellDef class="amount">Carried in</th>
+      <td mat-cell *matCellDef="let row" class="amount muted carried" data-label="Carried in">
+        {{ row.carriedIn === null ? '' : money(row.carriedIn) }}
+      </td>
+    </ng-container>
+    <ng-container matColumnDef="spent">
+      <th mat-header-cell *matHeaderCellDef class="amount">{{ spentHead(key) }}</th>
+      <td
+        mat-cell
+        *matCellDef="let row"
+        class="amount cell-left"
+        [class.cell-none]="row.spent === null"
+        data-label="Spent"
+      >
+        {{ row.spent === null ? '' : money(row.spent) }}
+      </td>
+    </ng-container>
+    <ng-container matColumnDef="received">
+      <th mat-header-cell *matHeaderCellDef class="amount">{{ spentHead(key) }}</th>
+      <td mat-cell *matCellDef="let row" class="amount cell-figure" data-label="Received">
+        {{ money(row.spent ?? 0) }}
+        @if (row.target.cadence === 'yearly') {
+          <span class="muted">{{ receivedWhen() }}</span>
+        }
+      </td>
+    </ng-container>
+    <ng-container matColumnDef="blank">
+      <th mat-header-cell *matHeaderCellDef></th>
+      <td mat-cell *matCellDef="let row" class="cell-wide"></td>
+    </ng-container>
+    <ng-container matColumnDef="blankLeft">
+      <th mat-header-cell *matHeaderCellDef></th>
+      <td mat-cell *matCellDef="let row" class="cell-wide"></td>
+    </ng-container>
+    <ng-container matColumnDef="lately">
+      <th mat-header-cell *matHeaderCellDef class="amount">
+        {{ readOnly() ? spentHead('monthly') : 'Spent' }}
+      </th>
+      <td mat-cell *matCellDef="let row" class="amount cell-figure" data-label="Spent">
+        {{ money(row.spent) }}
+      </td>
+    </ng-container>
+    <ng-container matColumnDef="left">
+      <th mat-header-cell *matHeaderCellDef class="amount">Left</th>
+      <td
+        mat-cell
+        *matCellDef="let row"
+        class="amount cell-figure left"
+        [class.over]="row.left < 0"
+      >
+        @if (row.left !== null) {
+          {{ row.left < 0 ? money(-row.left) + ' over' : money(row.left) }}
+          @if (row.left >= 0) {
+            <span class="phone-only muted">left</span>
+          }
+        } @else {
+          <span class="muted">Not begun</span>
+        }
+      </td>
+    </ng-container>
+    <ng-container matColumnDef="actions">
+      <th mat-header-cell *matHeaderCellDef><span class="visually-hidden">More</span></th>
+      <td mat-cell *matCellDef="let row" class="more-cell">
+        @if (row.category; as category) {
+          <button
+            mat-icon-button
+            class="more"
+            type="button"
+            [matMenuTriggerFor]="more"
+            [matMenuTriggerData]="{ category }"
+            [attr.aria-label]="'More for ' + row.name"
+          >
+            <mat-icon aria-hidden="true" fontSet="material-symbols-outlined">more_vert</mat-icon>
+          </button>
+        }
+      </td>
+    </ng-container>
+  </table>
+</ng-template>
+
+<mat-menu #more="matMenu">
+  <ng-template matMenuContent let-category="category">
+    <button mat-menu-item type="button" (click)="editCategory(category)">
+      <mat-icon aria-hidden="true" fontSet="material-symbols-outlined">edit</mat-icon>
+      Rename or move
+    </button>
+    <button
+      mat-menu-item
+      type="button"
+      (click)="assistant.askAbout('category', category.id, category.name)"
+    >
+      <mat-icon aria-hidden="true" fontSet="material-symbols-outlined">chat</mat-icon>
+      Ask about this
+    </button>
+  </ng-template>
+</mat-menu>

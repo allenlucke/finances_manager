@@ -355,7 +355,10 @@ either: it runs on the Mac with `make assistant`, and only `services/api` calls 
   from the first day one starts, and a target not begun is never shown as in effect. `BudgetPlanTest`.
 - **The Budget screen is three figures, then one table by kind of target, then folds.** A group's total
   adds only figures on its rows, and names each target it leaves out because it starts later or is set by
-  another period. Before a plan begins there are no spent or left columns. `budget-groups.ts`, `budget.spec.ts`.
+  another period. Before a plan begins there are no spent or left columns. A category is listed only with a
+  target in these books or money there this month or in the 12 before it; the rest are under "Categories
+  not listed above", where a target can still be set. A past month is the same table, read only, and the
+  month under way is in no average. `budget-groups.ts`, `budget.spec.ts`.
 - **A month under way is not a month.** Money over time marks the current month incomplete, draws
   it fainter, and leaves it out of every average: three weeks of December is not a cheap December.
   What was kept is income less spending, and a transfer is neither, so money moved to savings or a

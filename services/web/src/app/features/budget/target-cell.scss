@@ -161,8 +161,24 @@ p {
     align-items: flex-start;
   }
 
-  .then {
-    text-align: left;
+  // Two buttons, a finger tall each, and their words close together: one's are at its foot, the
+  // other's at its head. The list leaves the room under the row (`budget-table.scss`).
+  :host(.followed:not(.open)) {
+    position: relative;
+
+    .figure:not(.then) {
+      align-items: flex-end;
+      padding-bottom: 5px;
+    }
+
+    .then {
+      position: absolute;
+      top: 100%;
+      right: 0;
+      align-items: flex-start;
+      padding-top: 1px;
+      white-space: nowrap;
+    }
   }
 
   .now {

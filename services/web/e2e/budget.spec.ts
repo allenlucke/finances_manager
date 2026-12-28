@@ -46,6 +46,14 @@ test.describe('Funds that build up', () => {
     await goTo(page, 'Budget', 'Does the plan add up?');
     const card = page.locator('mat-card.categories section.funds');
     await expect(page.getByRole('heading', { name: 'Funds that build up' })).toBeHidden();
+    // Nothing here uses vehicles yet, so it is not in the budget, and is where a target can be set.
+    await expect(page.locator('mat-card.categories')).not.toContainText('Test vehicles');
+    const others = page.locator('mat-card.not-listed');
+    await expect(others.locator('summary')).toHaveText(/Categories not listed above\s+1 category/);
+    await others.locator('summary').click();
+    await expect(
+      others.getByRole('button', { name: 'Set the target for Test vehicles' }),
+    ).toBeVisible();
 
     // On the row: this year is its first.
     await page
@@ -61,6 +69,8 @@ test.describe('Funds that build up', () => {
     await expect(card.locator('tr.mat-mdc-row')).toHaveCount(1);
     await expect(card.locator('td.mat-column-left')).toContainText('$750.00');
     await expect(card).toContainText('This is a plan and not an account.');
+    // The row went to another table, and the keyboard went with it.
+    await expect(card.getByRole('button', { name: /change the target/ })).toBeFocused();
 
     // From the form: it starts with next year.
     await page.getByText('A weekly or quarterly target, or a later start').click();
@@ -77,5 +87,15 @@ test.describe('Funds that build up', () => {
     await form.getByRole('button', { name: 'Set target' }).click();
     await expect(card.locator('tr.mat-mdc-row')).toHaveCount(2);
     await expect(card).toContainText(`It has not begun. Its first year is ${year + 1}`);
+    await expect(others).toBeHidden();
+
+    // A month as it was: this one first in the list, and the one chosen in the budget's own groups.
+    await page.getByText('Month by month', { exact: true }).click();
+    const months = page.locator('mat-card.by-month');
+    await expect(months.locator('.months tr.mat-mdc-row').first()).toContainText('so far');
+    await months.locator('button.pick').first().click();
+    await expect(months.locator('.shown-month section.funds td.mat-column-left')).toContainText(
+      '$750.00',
+    );
   });
 });

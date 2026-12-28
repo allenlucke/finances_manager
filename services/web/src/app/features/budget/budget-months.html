@@ -1,0 +1,181 @@
+<p class="muted about">
+  Card payments and transfers are excluded; they are not spending. What has no category yet is in
+  none of these figures.
+</p>
+@if (spend().error()) {
+  <p class="state-error-inline" role="alert">{{ spend().error() }}</p>
+} @else if (spend().value()) {
+  @if (!anySpending()) {
+    <p class="muted">
+      Nothing categorized yet. Each month's spending is totalled here once transactions have
+      categories.
+    </p>
+  }
+  @if (detail(); as d) {
+    @if (finished(); as f) {
+      <p class="how-it-went">
+        @if (f.judged) {
+          <strong
+            >{{ f.kept }} of the {{ counted(f.judged, 'finished month') }} with monthly targets kept
+            within them.</strong
+          >
+        }
+        An average finished month: {{ money(f.spent) }} spent, {{ money(f.received) }} received.
+      </p>
+    }
+    <table
+      mat-table
+      class="phone-list months"
+      [class.bare]="columns().length === 3"
+      [dataSource]="listed()"
+      [trackBy]="byMonth"
+    >
+      <tr mat-header-row *matHeaderRowDef="columns()"></tr>
+      <tr
+        mat-row
+        *matRowDef="let row; columns: columns()"
+        [class.chosen]="row.month === shown()"
+        [class.under-way]="row.underWay"
+        (click)="pick(row.month)"
+      ></tr>
+      <ng-container matColumnDef="month">
+        <th mat-header-cell *matHeaderCellDef>Month</th>
+        <td mat-cell *matCellDef="let row" class="cell-main">
+          <!-- The whole row can be pressed. This is the part of it a keyboard reaches. -->
+          <button type="button" class="pick" [attr.aria-pressed]="row.month === shown()">
+            {{ monthLabel(row.month) }}
+          </button>
+          @if (row.underWay) {
+            &ngsp;<span class="muted">so far</span>
+          }
+        </td>
+      </ng-container>
+      <ng-container matColumnDef="target">
+        <th mat-header-cell *matHeaderCellDef class="amount">Monthly targets</th>
+        <td mat-cell *matCellDef="let row" class="amount cell-wide">
+          {{ row.target === null ? 'None set' : money(row.target) }}
+        </td>
+      </ng-container>
+      <ng-container matColumnDef="used">
+        <th mat-header-cell *matHeaderCellDef><span class="visually-hidden">Used</span></th>
+        <td mat-cell *matCellDef="let row" class="cell-wide">
+          @if (row.target !== null) {
+            <app-budget-bar [spent]="row.against" [left]="row.left" />
+          }
+        </td>
+      </ng-container>
+      <ng-container matColumnDef="against">
+        <th mat-header-cell *matHeaderCellDef class="amount">Spent against them</th>
+        <td mat-cell *matCellDef="let row" class="amount cell-wide">
+          {{ row.target === null ? '' : money(row.against) }}
+        </td>
+      </ng-container>
+      <ng-container matColumnDef="left">
+        <th mat-header-cell *matHeaderCellDef class="amount">Left</th>
+        <td
+          mat-cell
+          *matCellDef="let row"
+          class="amount cell-figure left"
+          [class.over]="row.left < 0"
+        >
+          @if (row.target === null) {
+            <span class="phone-only muted">No monthly target</span>
+          } @else if (row.left < 0) {
+            {{ money(-row.left) }} over
+          } @else {
+            {{ money(row.left) }} <span class="phone-only muted">left</span>
+          }
+        </td>
+      </ng-container>
+      <ng-container matColumnDef="spent">
+        <th mat-header-cell *matHeaderCellDef class="amount">All spending</th>
+        <td mat-cell *matCellDef="let row" class="amount cell-left" data-label="All spending">
+          {{ money(row.spent) }}
+        </td>
+      </ng-container>
+      <ng-container matColumnDef="received">
+        <th mat-header-cell *matHeaderCellDef class="amount">Received</th>
+        <td mat-cell *matCellDef="let row" class="amount cell-side" data-label="Received">
+          {{ money(row.received) }}
+        </td>
+      </ng-container>
+    </table>
+    <p class="muted under">
+      {{ monthLabel(thisMonth) }} is not over, so it is in no average.
+      @if (earlier() > 0) {
+        <button mat-button type="button" (click)="all.set(true)">
+          Show {{ counted(earlier(), 'earlier month') }}
+        </button>
+      }
+    </p>
+
+    <section class="shown-month" [attr.aria-label]="monthLabel(d.month)">
+      <div class="month-head">
+        <h3>{{ monthLabel(d.month) }}</h3>
+        @let before = beside(-1);
+        @let after = beside(1);
+        <button
+          mat-icon-button
+          type="button"
+          aria-label="The month before"
+          [disabled]="before === null"
+          (click)="pick(before!)"
+        >
+          <mat-icon aria-hidden="true" fontSet="material-symbols-outlined">chevron_left</mat-icon>
+        </button>
+        <button
+          mat-icon-button
+          type="button"
+          aria-label="The month after"
+          [disabled]="after === null"
+          (click)="pick(after!)"
+        >
+          <mat-icon aria-hidden="true" fontSet="material-symbols-outlined">chevron_right</mat-icon>
+        </button>
+      </div>
+      @if (isPast()) {
+        <p class="muted past-month">
+          A finished month keeps the target it had. To change this month's, use the budget above.
+        </p>
+      }
+      @if (d.noSpending) {
+        <p class="muted">Nothing was spent under a category in {{ monthLabel(d.month) }}.</p>
+      }
+      <app-budget-table
+        class="mine"
+        [table]="d.mine.table"
+        [noTarget]="d.mine.noTarget"
+        [noTargetOpen]="d.mine.noTargetOpen"
+        [month]="d.month"
+        [books]="d.mine.books"
+        [readOnly]="isPast()"
+        [level]="4"
+        [categories]="categories()"
+        [note]="noteIn(d.mine.books)"
+        (saved)="saved.emit($event)"
+        (changed)="changed.emit()"
+      />
+      @for (other of d.others; track other.books) {
+        <details class="other-books">
+          <summary>
+            <h4>{{ other.name }}</h4>
+            &ngsp;<span class="muted">{{ other.said }}</span>
+          </summary>
+          <app-budget-table
+            [table]="other.table"
+            [noTarget]="other.noTarget"
+            [noTargetOpen]="other.noTargetOpen"
+            [month]="d.month"
+            [books]="other.books"
+            [readOnly]="isPast()"
+            [level]="5"
+            [categories]="categories()"
+            [note]="noteIn(other.books)"
+            (saved)="saved.emit($event)"
+            (changed)="changed.emit()"
+          />
+        </details>
+      }
+    </section>
+  }
+}

@@ -1,8 +1,18 @@
-import { Category, Fund, Funds, SpendRow, Target } from '../../core/models';
-import { sumMoney } from '../../core/money';
+import { BudgetPlan, Category, Fund, Funds, SpendRow, Target } from '../../core/models';
+import { money, monthLabel, sumMoney } from '../../core/money';
 import { shownTarget, UpcomingTarget, upcomingTarget } from '../../core/targets';
+import { counted } from '../../core/words';
 
-export type GroupKey = 'monthly' | 'yearly' | 'funds' | 'income' | 'none' | 'unknown';
+export type GroupKey =
+  | 'monthly'
+  | 'yearly'
+  | 'funds'
+  | 'income'
+  | 'none'
+  | 'unknown'
+  /** Listed apart, because nothing in these books uses them: spending, and income. */
+  | 'idle'
+  | 'idleIncome';
 
 /** One category on the budget table. Every figure is the server's. */
 export interface BudgetRow {
@@ -19,6 +29,8 @@ export interface BudgetRow {
   quiet: boolean;
   /** This month's, or the year's so far for a yearly target. Null when no target judges it. */
   spent: number | null;
+  /** What the month itself came to, whatever judges it. */
+  moved: number;
   /** Below zero when it is over. */
   left: number | null;
   carriedIn: number | null;
@@ -49,11 +61,14 @@ export interface BudgetTable {
 const ORDER: GroupKey[] = ['monthly', 'yearly', 'funds', 'income', 'none'];
 
 /**
- * The household's categories, by the kind of target each has. A category is in one group and none is
- * left out. The only sums are of figures on the rows.
+ * The categories of one set of books, by the kind of target each has. Each one given is in one group
+ * and none is left out. The only sums are of figures on the rows.
  *
  * @param categories in the order they are to be read
- * @param month the household's rows of this month, by category
+ * @param month the rows of one month in these books, by category
+ * @param asItWas a month by what was in effect in it: a target still to start is on its row and puts
+ *   it in no group
+ * @param all every category, for the name of the one a listed one is under
  */
 export function budgetTable(
   categories: Category[],
@@ -62,8 +77,9 @@ export function budgetTable(
   funds: Funds | null,
   household: number,
   day: string,
+  { asItWas = false, all = categories }: { asItWas?: boolean; all?: Category[] } = {},
 ): BudgetTable {
-  const names = new Map(categories.map((c) => [c.id, c.name]));
+  const names = new Map(all.map((c) => [c.id, c.name]));
   const mine = funds?.funds.filter((f) => f.ledgerEntityId === household) ?? [];
   const rows = categories.map((category): BudgetRow & { group: GroupKey } => {
     const spend = month.get(category.id);
@@ -83,15 +99,17 @@ export function budgetTable(
       quiet: false,
       // Income arrives as negative spending.
       spent: income && spent !== null ? -spent : income && spend ? -spend.netAmount : spent,
+      moved: (income ? -1 : 1) * (spend?.netAmount ?? 0) || 0,
       left: !spend || !begun || income ? null : yearly ? spend.yearRemaining : spend.remaining,
       carriedIn: spend?.yearCarriedIn ?? null,
       since: mine.find((f) => f.categoryId === category.id)?.since ?? null,
-      group: groupOf(income, target, upcoming),
+      group: groupOf(income, target, asItWas ? null : upcoming),
     };
   });
 
   const starts = rows.flatMap((r) => (r.upcoming ? [r.upcoming.from] : [])).sort();
-  const startsOn = rows.some((r) => r.target.amount !== null) ? null : (starts[0] ?? null);
+  const startsOn =
+    asItWas || rows.some((r) => r.target.amount !== null) ? null : (starts[0] ?? null);
   const others = (funds?.funds ?? []).filter((f) => f.ledgerEntityId !== household).map(otherFund);
 
   return {
@@ -103,6 +121,115 @@ export function budgetTable(
         ? group(key, [...its, ...others], startsOn, funds)
         : group(key, its, startsOn, null);
     }).filter(({ rows }) => rows.length > 0),
+  };
+}
+
+/**
+ * Which categories one set of books uses: those with a target in it that has not ended before `since`,
+ * or money in it since then. A category belongs to no books, so the others are somebody else's, or
+ * nobody's yet.
+ */
+export function usedIn(
+  books: number,
+  rows: SpendRow[],
+  targets: Target[],
+  since: string,
+): Set<number> {
+  return new Set([
+    ...rows.filter((r) => r.ledgerEntityId === books && r.month >= since).map((r) => r.categoryId),
+    ...targets
+      .filter((t) => t.ledgerEntityId === books)
+      .filter((t) => t.effectiveTo === null || t.effectiveTo > since)
+      .map((t) => t.categoryId),
+  ]);
+}
+
+/** The categories the books above do not use, as rows of their own. */
+export function idleTable(categories: Category[], all: Category[]): BudgetTable {
+  const { groups } = budgetTable(categories, new Map(), [], null, -1, '', { all });
+  const bare = (key: GroupKey, from: GroupKey) =>
+    groups.filter((g) => g.key === from).map((g) => ({ ...g, key }));
+  return {
+    startsOn: null,
+    staggered: false,
+    groups: [...bare('idle', 'none'), ...bare('idleIncome', 'income')],
+  };
+}
+
+/** The categories with no target, in two lots, with what to say over each. */
+export interface NoTarget {
+  /** Those that came to something, the most first, and `spent` is what. */
+  spent: BudgetRow[];
+  rest: BudgetRow[];
+  said: string;
+  restSaid: string;
+}
+
+function noTarget(rows: BudgetRow[], came: Map<number, number>, span: string): NoTarget {
+  const cameTo = (row: BudgetRow) => came.has(row.category!.id);
+  const spent = rows
+    .filter(cameTo)
+    .map((row) => ({ ...row, spent: came.get(row.category!.id)! }))
+    .sort((a, b) => b.spent - a.spent);
+  const rest = rows.filter((row) => !cameTo(row));
+  return {
+    spent,
+    rest,
+    said: spent.length
+      ? `${counted(spent.length, 'category', 'categories')}, ${money(sumMoney(spent.map((row) => row.spent)))} in ${span}`
+      : counted(rows.length, 'category', 'categories'),
+    restSaid: `${rest.length} more that came to nothing in the household's books in ${span}`,
+  };
+}
+
+const untargeted = (table: BudgetTable | null) =>
+  table?.groups.find((group) => group.key === 'none')?.rows ?? [];
+
+/** What each came to by the plan's own months. */
+export function noTargetByPlan(table: BudgetTable | null, plan: BudgetPlan | null): NoTarget {
+  return noTarget(
+    untargeted(table),
+    new Map(plan?.notPlanned.categories.map((c) => [c.categoryId, c.spent])),
+    plan?.monthsOnRecord === 12
+      ? 'the last 12 full months'
+      : `the ${counted(plan?.monthsOnRecord ?? 0, 'full month')} on record`,
+  );
+}
+
+/** What each came to in the one month. */
+export function noTargetInMonth(table: BudgetTable, month: string): NoTarget {
+  const rows = untargeted(table);
+  const came = new Map(rows.filter((r) => r.moved !== 0).map((r) => [r.category!.id, r.moved]));
+  const said = noTarget(rows, came, monthLabel(month));
+  return { ...said, restSaid: `${said.rest.length} more that came to nothing` };
+}
+
+/** One month of one set of books, added up. Every figure is a sum of the server's. */
+export interface MonthTotals {
+  month: string;
+  /** Not over yet, so it is in no average. */
+  underWay: boolean;
+  /** Everything spent under a category, with a target or not. */
+  spent: number;
+  received: number;
+  /** The targets by the month that were in effect, or null with none; and what they were held against. */
+  target: number | null;
+  against: number;
+  left: number;
+}
+
+export function monthTotals(rows: SpendRow[], month: string, thisMonth: string): MonthTotals {
+  const its = rows.filter((r) => r.month === month);
+  const spending = its.filter((r) => r.categoryKind === 'expense');
+  const judged = spending.filter((r) => r.targetAmount !== null);
+  return {
+    month,
+    underWay: month >= thisMonth,
+    spent: sumMoney(spending.map((r) => r.netAmount)),
+    received: sumMoney(its.filter((r) => r.categoryKind === 'income').map((r) => -r.netAmount)),
+    target: judged.length ? sumMoney(judged.map((r) => r.targetAmount!)) : null,
+    against: sumMoney(judged.map((r) => r.netAmount)),
+    left: sumMoney(judged.map((r) => r.remaining ?? 0)),
   };
 }
 
@@ -137,6 +264,7 @@ function otherFund(fund: Fund): BudgetRow {
       : { id: 0, amount: perYear, cadence: 'yearly', carries: true, from: since },
     quiet: false,
     spent: begun ? fund.spent : null,
+    moved: 0,
     left: begun ? fund.left : null,
     carriedIn: begun ? fund.carriedIn : null,
     since,
