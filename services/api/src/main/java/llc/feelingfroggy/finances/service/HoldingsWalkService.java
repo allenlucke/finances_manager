@@ -90,10 +90,12 @@ public class HoldingsWalkService {
      * @param from the first day it is known; {@code fileDay} when the walk got nowhere
      * @param because why not before {@code from}, as a clause: "its trade history starts that day"
      * @param unpriced needed securities whose closes are not in yet
+     * @param emptyBefore the history was walked to its first row and leaves nothing before it
      * @param unmatched what its history calls securities that nobody has matched to a symbol
      */
     public record Walk(long accountId, LocalDate fileDay, LocalDate from, Stop stop, String because,
-                       List<Need> needs, Set<Long> unpriced, List<String> unmatched, Valuer valuer) {
+                       List<Need> needs, Set<Long> unpriced, List<String> unmatched, boolean emptyBefore,
+                       Valuer valuer) {
 
         public boolean goesBack() {
             return from.isBefore(fileDay);
@@ -261,7 +263,7 @@ public class HoldingsWalkService {
             return new Walk(account.id(), fileDay, fileDay, account.moneyOnly() ? Stop.NO_SHARES : Stop.NO_HISTORY,
                 account.moneyOnly() ? "its history file lists contributions and no shares"
                     : "it has no trade history on record before its first positions file",
-                List.of(), Set.of(), List.of(), day -> null);
+                List.of(), Set.of(), List.of(), false, day -> null);
         }
         // Shares of a money fund that somebody named are cash from here on.
         List<Move> moves = account.moves().stream().map(m -> {
@@ -359,8 +361,12 @@ public class HoldingsWalkService {
         firstDayWithoutAPrice(shares, symbols, prices, unpriced, reach, fileDay).ifPresent(faults::add);
 
         Fault stopped = last(faults);
+        // A dollar either way, as for cash on the way back.
+        boolean emptyBefore = stopped.stop() == Stop.START
+            && shares.values().stream().allMatch(s -> s.firstEntry().getValue().signum() == 0)
+            && moves.stream().map(Move::cash).reduce(cash, BigDecimal::subtract).abs().compareTo(BigDecimal.ONE) <= 0;
         return new Walk(account.id(), fileDay, stopped.day(), stopped.stop(), stopped.because(), needs, unpriced, names,
-            day -> worth(day, shares, cashFrom, prices));
+            emptyBefore, day -> worth(day, shares, cashFrom, prices));
     }
 
     /** The latest one is where the walk stopped. On one day a fault says more than a history's start. */

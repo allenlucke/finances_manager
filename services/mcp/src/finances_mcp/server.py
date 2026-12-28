@@ -1147,6 +1147,50 @@ def remove_security_name_match(match_id: int) -> Any:
 
 
 @mcp.tool(annotations=READS)
+def quiet_stretches(account_id: int | None = None) -> Any:
+    """Days no history file covers in which somebody said nothing happened: for each its ``id``,
+    account, ``from`` and ``to``, the ``note``, and who said it and when. For one account, or all.
+    """
+    return _guard(lambda: client().get("/api/v1/quiet-stretches", accountId=account_id))
+
+
+@mcp.tool(annotations=WRITES)
+def confirm_quiet(account_id: int, start: str, end: str, note: str | None = None) -> Any:
+    """Say that nothing happened in an account from one day to another, both included.
+
+    For a gap named in ``gaps`` of ``net_worth_worked_history`` or of an import: it is then taken as
+    covered and not named again. Only on the user's word, or when the broker's own site shows
+    nothing for those days; put that in ``note``. Never because a gap is short or looks harmless.
+    When there may have been something, a history file for those days is the answer.
+
+    Days outside a gap, and days with something on record, are refused with a sentence; pass it on.
+    ``undo_quiet`` takes it back.
+
+    Args:
+        start: ISO date, the gap's ``from`` or later.
+        end: ISO date, the gap's ``to`` or earlier.
+    """
+    body = {
+        "accountId": account_id,
+        "from": start,
+        "to": end,
+        "note": note,
+        "saidBy": "assistant",
+    }
+    return _guard(lambda: client().post("/api/v1/quiet-stretches", body))
+
+
+@mcp.tool(annotations=REMOVES)
+def undo_quiet(id: int) -> Any:
+    """Take back that a stretch was quiet, by its ``id`` in ``quiet_stretches``. The gap is named
+    again, unless a file has covered it since."""
+    result = _guard(lambda: client().delete(f"/api/v1/quiet-stretches/{id}"))
+    if isinstance(result, dict) and "error" in result:
+        return result
+    return {"undone_quiet": id}
+
+
+@mcp.tool(annotations=READS)
 def net_worth_worked_history() -> Any:
     """What was owned on past days, worked out from the ledger as far back as it honestly goes.
 
@@ -1170,11 +1214,17 @@ def net_worth_worked_history() -> Any:
     out for good because the other one has nothing on record, and ``notes`` says so. Never quote a
     rise in ``known`` without taking those arrivals off; its ``span`` has them told apart.
 
-    ``known`` has no property in it, and no debt tied to one: a stated figure has no past to draw.
-    ``known.apart`` has them with today's balance, the day each was stated (``asOf``), the ``net``
-    and a ``sentence`` to pass on; it is null when there are none. The last point of ``known`` plus
-    ``apart.net`` is net worth, unless ``neverIn`` names an account. Never quote the end of
-    ``known`` as net worth while ``apart`` is set.
+    An entry with ``opened`` true is different: it is counted from ``openedOn``, the day it opened,
+    as nothing until ``firstMoney``. It was not missing before then, so do not say it was. Its first
+    money is a rise in the line and is not money made. ``openedOn`` with ``opened`` false is an
+    account that opened that day and whose first days nobody knows; ``notes`` says why.
+
+    ``known`` has no property in it, and no debt tied to one. ``known.apart`` has them with today's
+    balance, the day it was last stated (``asOf``), the ``net`` and a ``sentence`` to pass on; it is
+    null when there are none. Each account in it has its own ``points`` from ``startsOn``, and each
+    group the net of them from ``netFrom``, the first day all of them are known. The last
+    point of ``known`` plus ``apart.net`` is net worth, unless ``neverIn`` names an account.
+    Never quote the end of ``known`` as net worth while ``apart`` is set.
 
     KNOWN: a bank or card balance on any day since its first row or balance, from the nearest
     checkpoint and the transactions between. An investment account from its first positions file,
@@ -1182,6 +1232,8 @@ def net_worth_worked_history() -> Any:
     that file as far back as its trade history and closing prices reach, as the shares held each
     day at that day's close. ``fillingIn`` is set while closing prices are still to come: the lines
     can go further back later, so do not call the start final.
+    ``gaps`` has the days no history file covers, with their dates. If the user says the broker
+    shows nothing for them, ``confirm_quiet`` settles it.
     NOT KNOWN: anything before a line starts. That is missing data, not zero; never say the
     household had nothing then, and never estimate it. Prices between positions files are not used.
 
@@ -1310,9 +1362,18 @@ def update_account(
     mask: str | None = None,
     owner: str | None = None,
     active: bool | None = None,
+    opened_on: str | None = None,
+    opened_not_known: bool | None = None,
 ) -> Any:
     """Correct an account. Only the fields given change. ``active=false`` closes it and keeps its
-    history."""
+    history.
+
+    ``opened_on`` (ISO date) is the day the account opened. Before it the account is counted as
+    nothing, which is different from not known, so ``net_worth_worked_history`` no longer waits for
+    it or calls it left out. Only from something that shows it: the user's word, or a statement of
+    $0 before the first deposit. Never work it out from the first record alone. A day after the
+    first record is refused with a sentence; pass it on. ``opened_not_known=true`` takes the
+    day off."""
     return _guard(
         lambda: client().put(
             f"/api/v1/accounts/{account_id}",
@@ -1323,6 +1384,8 @@ def update_account(
                 "mask": mask,
                 "owner": owner,
                 "active": active,
+                "openedOn": opened_on,
+                "openedNotKnown": opened_not_known,
             },
         )
     )
@@ -1789,7 +1852,8 @@ def import_statement(file_path: str, account_id: int | None = None) -> Any:
     do not change the account's last four to make it fit.
 
     A brokerage history that leaves more than a week between itself and the other histories of the
-    same account says so in ``warnings``, with the dates. Pass that on: a file is probably missing.
+    same account says so in ``warnings``, with the dates in ``gaps``. Pass that on: a file is
+    probably missing. If the user says the broker shows nothing for those days, ``confirm_quiet``.
 
     Safe to repeat: rows already present are counted as duplicates and skipped, so importing the
     same file twice is a no-op rather than a doubling. If the file names accounts that do not exist

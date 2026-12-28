@@ -152,7 +152,12 @@
               </div>
               <ul class="warnings">
                 @for (warning of result.warnings; track $index) {
-                  <li>{{ warning }}</li>
+                  <li>
+                    {{ warning }}
+                    @if (gapFor(result, warning); as gap) {
+                      <app-quiet-gap [gap]="gap" />
+                    }
+                  </li>
                 }
               </ul>
               <app-ask-about kind="import" [id]="result.id" [what]="result.warnings.join(' ')" />

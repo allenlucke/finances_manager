@@ -65,6 +65,7 @@ describe('AccountsComponent', () => {
         costBasis: null,
         owner: null,
         securedByAccountId: null,
+        openedOn: null,
       },
       {
         id: 2,
@@ -82,6 +83,7 @@ describe('AccountsComponent', () => {
         costBasis: null,
         owner: null,
         securedByAccountId: null,
+        openedOn: null,
       },
     ]);
     backend.expectOne('/api/v1/reports/net-worth').flush([{ ledgerEntityId: null, netWorth: 0.3 }]);
@@ -110,6 +112,7 @@ describe('AccountsComponent', () => {
         costBasis: null,
         owner: null,
         securedByAccountId: null,
+        openedOn: null,
       },
     ]);
     backend.expectOne('/api/v1/reports/net-worth').flush([]);
@@ -170,6 +173,7 @@ describe('AccountsComponent', () => {
       costBasis: null,
       owner: 'Joint',
       securedByAccountId: null,
+      openedOn: null,
     };
     const flush = () => {
       backend.expectOne('/api/v1/accounts').flush([card]);
@@ -212,6 +216,7 @@ describe('AccountsComponent', () => {
       costBasis: null,
       owner: null,
       securedByAccountId: null as number | null,
+      openedOn: null as string | null,
       ...more,
     });
     const house = account(1, 'House', 'property');
@@ -287,6 +292,41 @@ describe('AccountsComponent', () => {
       answer([house, mortgage]);
     });
 
+    it('takes the day it opened, takes it off again, and otherwise says nothing of it', () => {
+      const field = () => element().querySelector<HTMLInputElement>('.opened-on input')!;
+      const save = (day: string) => {
+        field().value = day;
+        field().dispatchEvent(new Event('input'));
+        button('Save changes').click();
+        return backend.expectOne('/api/v1/accounts/1');
+      };
+      start([house]);
+      edit('House');
+      expect(element().querySelector('.opened-on')?.textContent?.replace(/\s+/g, ' ')).toContain(
+        'Before this day the account is counted as nothing, which is different from not known.',
+      );
+      const set = save('2023-05-01');
+      expect(set.request.body.openedOn).toBe('2023-05-01');
+      set.flush(house);
+      answer([{ ...house, openedOn: '2023-05-01' }]);
+
+      edit('House');
+      expect(field().value).toBe('2023-05-01');
+      button('Save changes').click();
+      const same = backend.expectOne('/api/v1/accounts/1');
+      expect(same.request.body).not.toHaveProperty('openedOn');
+      expect(same.request.body).not.toHaveProperty('openedNotKnown');
+      same.flush(house);
+      answer([{ ...house, openedOn: '2023-05-01' }]);
+
+      edit('House');
+      const off = save('');
+      expect(off.request.body.openedNotKnown).toBe(true);
+      expect(off.request.body).not.toHaveProperty('openedOn');
+      off.flush(house);
+      answer([house]);
+    });
+
     it('left as it was sends nothing about it, and a refusal is read out', () => {
       start([house, { ...mortgage, securedByAccountId: 1 }]);
       edit('House');
@@ -319,6 +359,7 @@ describe('AccountsComponent', () => {
       costBasis: null,
       owner: null,
       securedByAccountId: null,
+      openedOn: null,
     });
     const element = () => fixture.nativeElement as HTMLElement;
     const card = () => element().querySelector('app-books-card') as HTMLElement;

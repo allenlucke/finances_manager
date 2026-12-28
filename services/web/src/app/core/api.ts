@@ -61,6 +61,7 @@ import {
   Target,
   TargetProposal,
   Transaction,
+  QuietStretch,
   WorkedHistory,
   WorkedLine,
   YearReview,
@@ -198,11 +199,39 @@ export class ApiClient {
       active?: boolean;
       /** What a debt is secured by. Left out, it stays as it was. */
       securedByAccountId?: number;
+      openedOn?: string;
+      /** Takes the day it opened off again. */
+      openedNotKnown?: true;
       /** That nothing secures it. */
       unsecured?: boolean;
     },
   ): Observable<Account> {
     return this.http.put<Account>(`${this.base}/accounts/${id}`, body);
+  }
+
+  /** Says nothing happened in an account between two days no history file covers. */
+  confirmQuiet(
+    accountId: number,
+    from: string,
+    to: string,
+    note: string | null,
+  ): Observable<QuietStretch> {
+    return this.http.post<QuietStretch>(`${this.base}/quiet-stretches`, {
+      accountId,
+      from,
+      to,
+      note,
+    });
+  }
+
+  quietStretches(accountId: number): Observable<QuietStretch[]> {
+    return this.http.get<QuietStretch[]>(`${this.base}/quiet-stretches`, {
+      params: { accountId },
+    });
+  }
+
+  undoQuiet(id: number): Observable<void> {
+    return this.http.delete<void>(`${this.base}/quiet-stretches/${id}`);
   }
 
   /** What the account was worth at the end of a day. Signed: negative is owed. */

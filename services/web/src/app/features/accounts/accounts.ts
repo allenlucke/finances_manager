@@ -97,6 +97,8 @@ export class AccountsComponent {
     mask: ['', Validators.pattern(/^\d{0,4}$/)],
     owner: ['', Validators.maxLength(60)],
     active: [true],
+    /** Empty for not known. */
+    openedOn: [''],
     /** What a debt is secured by. Asked only while the kind chosen above is one that is owed. */
     securedByAccountId: [null as number | null],
   });
@@ -122,6 +124,7 @@ export class AccountsComponent {
       mask: account.mask ?? '',
       owner: account.owner ?? '',
       active: account.active,
+      openedOn: account.openedOn ?? '',
       securedByAccountId: account.securedByAccountId,
     });
     this.balanceForm.reset({ amount: '', asOf: today() });
@@ -149,7 +152,7 @@ export class AccountsComponent {
   protected saveEdit(): void {
     const account = this.editing();
     if (!account || this.editForm.invalid || this.saving()) return;
-    const { securedByAccountId, ...fields } = this.editForm.getRawValue();
+    const { securedByAccountId, openedOn, ...fields } = this.editForm.getRawValue();
     const securedBy = owedType(fields.accountType) ? securedByAccountId : null;
     const change =
       securedBy === account.securedByAccountId
@@ -157,7 +160,16 @@ export class AccountsComponent {
         : securedBy === null
           ? { unsecured: true }
           : { securedByAccountId: securedBy };
-    this.finish(this.api.updateAccount(account.id, { ...fields, ...change }), 'Account saved');
+    const opened =
+      openedOn === (account.openedOn ?? '')
+        ? {}
+        : openedOn
+          ? { openedOn }
+          : { openedNotKnown: true as const };
+    this.finish(
+      this.api.updateAccount(account.id, { ...fields, ...change, ...opened }),
+      'Account saved',
+    );
   }
 
   protected saveBalance(): void {

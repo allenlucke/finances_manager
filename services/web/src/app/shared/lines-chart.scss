@@ -1,0 +1,77 @@
+@use 'chart';
+
+:host {
+  display: block;
+  min-width: 0;
+}
+
+@include chart.tones;
+@include chart.axes;
+@include chart.legend;
+@include chart.figures;
+
+.key {
+  @include chart.key;
+}
+
+.plot {
+  position: relative;
+}
+
+svg {
+  display: block;
+  max-width: 100%;
+  // A finger drawn along the lines reads them; one drawn down them still scrolls the page.
+  touch-action: pan-y;
+  outline: none;
+
+  &:focus-visible {
+    border-radius: 4px;
+    outline: 2px solid var(--mat-sys-primary);
+  }
+}
+
+.dollars,
+.end-name {
+  text-anchor: end;
+}
+
+.end-name {
+  fill: var(--mat-sys-on-surface);
+}
+
+.line {
+  fill: none;
+  stroke: var(--tone);
+  stroke-width: 2px;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+
+.ring {
+  fill: var(--mat-sys-surface-container-low);
+  stroke: var(--mat-sys-on-surface);
+  stroke-width: 2px;
+}
+
+.cross {
+  stroke: var(--mat-sys-on-surface-variant);
+}
+
+.dot {
+  fill: var(--tone);
+  stroke: var(--mat-sys-surface-container-low);
+  stroke-width: 2px;
+}
+
+.tip {
+  @include chart.tip(120px);
+
+  > * {
+    display: block;
+  }
+
+  strong {
+    font: var(--mat-sys-title-small);
+  }
+}

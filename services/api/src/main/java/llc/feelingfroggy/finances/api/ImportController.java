@@ -8,6 +8,7 @@ import llc.feelingfroggy.finances.domain.DomainRuleViolation;
 import llc.feelingfroggy.finances.domain.ImportBatch;
 import llc.feelingfroggy.finances.repo.AccountRepository;
 import llc.feelingfroggy.finances.service.ImportService;
+import llc.feelingfroggy.finances.service.HistoryCoverageService.NamedGap;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -82,7 +83,7 @@ public class ImportController {
         try {
             var outcome = imports.importStatement(userId, account, content,
                 file.getOriginalFilename());
-            return ImportResult.of(outcome.batch(), outcome.unlinked());
+            return ImportResult.of(outcome.batch(), outcome.unlinked(), outcome.gaps());
         } catch (DomainRuleViolation | AiServiceClient.AiServiceException e) {
             // The batch row is already marked failed with the reason. Both of these carry a
             // sentence written for a person, so it is returned: an unparseable file is a normal
@@ -127,7 +128,7 @@ public class ImportController {
 
         try {
             var outcome = imports.importPositions(userId, content, file.getOriginalFilename());
-            return ImportResult.of(outcome.batch(), outcome.unlinked());
+            return ImportResult.of(outcome.batch(), outcome.unlinked(), outcome.gaps());
         } catch (DomainRuleViolation | AiServiceClient.AiServiceException e) {
             throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY, e.getMessage());
         } catch (RuntimeException e) {
@@ -139,7 +140,7 @@ public class ImportController {
     @GetMapping
     public List<ImportResult> recent() {
         return imports.recent(currentUser.id()).stream()
-            .map(batch -> ImportResult.of(batch, List.of()))
+            .map(batch -> ImportResult.of(batch, List.of(), List.of()))
             .toList();
     }
 
@@ -165,8 +166,14 @@ public class ImportController {
                                 * did not.
                                 */
                                List<String> warnings,
-                               int autoCategorized, int suggested, int transfersMarked) {
-        static ImportResult of(ImportBatch batch, List<ImportService.UnlinkedAccount> unlinked) {
+                               int autoCategorized, int suggested, int transfersMarked,
+                               /**
+                                * The warnings that name days no history file covers, with what it
+                                * takes to say nothing happened then. Only on the import itself.
+                                */
+                               List<NamedGap> gaps) {
+        static ImportResult of(ImportBatch batch, List<ImportService.UnlinkedAccount> unlinked,
+                               List<NamedGap> gaps) {
             return new ImportResult(batch.getId(),
                 batch.getAccount() == null ? null : batch.getAccount().getId(),
                 batch.getOriginalFilename(), batch.getStatus().code(), batch.getRowCount(),
@@ -174,7 +181,7 @@ public class ImportController {
                 batch.getStartedAt(), batch.getCompletedAt(),
                 unlinked.stream().map(UnlinkedAccountView::of).toList(),
                 batch.getWarnings(),
-                batch.getAutoCategorized(), batch.getSuggested(), batch.getTransfersMarked());
+                batch.getAutoCategorized(), batch.getSuggested(), batch.getTransfersMarked(), gaps);
         }
     }
 

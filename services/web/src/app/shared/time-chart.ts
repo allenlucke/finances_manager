@@ -52,7 +52,8 @@ const CHAR = 6;
  * Money over days: one line on a dollar axis, with the day under the pointer or the arrow keys
  * named with its figure, and a table of the same figures.
  *
- * <p>Points are placed by date, not by position. The stretch before `solidFrom` is drawn lighter
+ * <p>Points are placed by date, not by position. The stretch from `lighterFrom`, or from the start,
+ * to `solidFrom` is drawn lighter
  * and dashed: it is a line of something less complete, and the screen says what in words.
  */
 @Component({
@@ -69,6 +70,8 @@ export class TimeChartComponent {
   readonly tone = input<Tone>('in');
   readonly height = input(200);
   readonly solidFrom = input<string | null>(null);
+  /** The first day of the lighter stretch, when what is before that is complete as well. */
+  readonly lighterFrom = input<string | null>(null);
   readonly markers = input<TimeMarker[]>([]);
   /** The ends of the time axis, where it is shared with another chart. */
   readonly from = input<string | null>(null);
@@ -135,6 +138,15 @@ export class TimeChartComponent {
     const from = this.solidFrom();
     return from === null ? 0 : this.points().findIndex((p) => p.asOf >= from);
   });
+  /** Where the lighter part begins: the last point before anything is missing. */
+  private readonly thins = computed(() => {
+    const from = this.lighterFrom();
+    if (from === null || this.solid() === 0) return 0;
+    return Math.max(0, this.points().findIndex((p) => p.asOf >= from) - 1);
+  });
+  protected readonly early = computed(() =>
+    this.thins() > 0 ? path(this.dots().slice(0, this.thins() + 1)) : '',
+  );
   /** The complete part, and the lighter part that runs up to its first point. */
   protected readonly line = computed(() => {
     const at = this.solid();
@@ -142,7 +154,7 @@ export class TimeChartComponent {
   });
   protected readonly lighter = computed(() => {
     const at = this.solid();
-    return at === 0 ? '' : path(at < 0 ? this.dots() : this.dots().slice(0, at + 1));
+    return at === 0 ? '' : path(this.dots().slice(this.thins(), at < 0 ? undefined : at + 1));
   });
   /** Filled only down to a zero that is on the axis: a fill to anywhere else overstates it. */
   protected readonly area = computed(() => {

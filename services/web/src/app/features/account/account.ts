@@ -29,6 +29,7 @@ import {
   Holding,
   LedgerEntity,
   Page,
+  QuietStretch,
   SpendingByCategory,
   Transaction,
   WorkedLine,
@@ -37,6 +38,7 @@ import { counted } from '../../core/words';
 import { CategoryBar, CategoryBarsComponent } from '../../shared/category-bars';
 import { PickedCategory, SpendingDonutComponent } from '../../shared/spending-donut';
 import { TimeChartComponent } from '../../shared/time-chart';
+import { QuietStretchesComponent } from '../findings/quiet-stretches';
 import { HoldingsTableComponent } from '../accounts/holdings-table';
 import { ScreenContext } from '../../core/screen-context';
 
@@ -68,6 +70,7 @@ const NAMED = 8;
     CategoryBarsComponent,
     SpendingDonutComponent,
     TimeChartComponent,
+    QuietStretchesComponent,
   ],
   templateUrl: './account.html',
   styleUrl: './account.scss',
@@ -85,6 +88,9 @@ export class AccountComponent {
 
   protected readonly worked = new LoadState<WorkedLine>(
     'Could not load what this account was worth over time.',
+  );
+  protected readonly quiet = new LoadState<QuietStretch[]>(
+    'Could not load the stretches you said were quiet.',
   );
   /** The category a slice was picked for; the recent rows are then only its own. */
   protected readonly picked = signal<PickedCategory | null>(null);
@@ -238,6 +244,10 @@ export class AccountComponent {
     if (id !== undefined) this.loadRecent(id);
   }
 
+  protected reloadQuiet(id: number): void {
+    this.quiet.run(this.api.quietStretches(id));
+  }
+
   private loadRecent(id: number): void {
     this.allRecent.set(false);
     const picked = this.picked();
@@ -275,6 +285,7 @@ export class AccountComponent {
       this.recent,
       this.spending,
       this.worked,
+      this.quiet,
     ]) {
       state.value.set(null);
     }
@@ -297,6 +308,7 @@ export class AccountComponent {
       if (value === 'missing') return;
       this.history.run(this.api.accountHistory(id));
       this.worked.run(this.api.accountWorkedHistory(id));
+      this.reloadQuiet(id);
       this.loadRecent(id);
       this.loadSpending(id);
       if (this.invests()) {

@@ -214,6 +214,15 @@ class MovementImportTest extends PostgresIntegrationTest {
         assertThat(importCovering("2025-05-09", "2025-05-31", true, "2025-05-10")).containsExactly(
             "No history file for Example brokerage covers May 1, 2025 to May 8, 2025. Anything that happened then is"
                 + " missing. If you have a history for those days, import it.");
+        // With what it takes to answer it beside it, and once answered it is not in the next result.
+        var again = api.postFile("/api/v1/imports", "file", "history.csv", "x".getBytes(StandardCharsets.UTF_8), Map.of()).json();
+        var gap = again.get("gaps").get(0);
+        assertThat(gap.get("note").asText()).isEqualTo(again.get("warnings").get(0).asText());
+        assertThat(gap.get("from").asText() + " " + gap.get("to").asText()).isEqualTo("2025-05-01 2025-05-08");
+        long said = api.postJson("/api/v1/quiet-stretches", Map.of("accountId", gap.get("accountId").asLong(),
+            "from", "2025-05-01", "to", "2025-05-08")).id();
+        assertThat(importCovering("2025-01-10", "2025-01-20", true, "2025-01-15")).isEmpty();
+        api.delete("/api/v1/quiet-stretches/" + said);
         // A file inside one already here moves nothing, and one across the gap ends it.
         assertThat(importCovering("2025-01-10", "2025-01-20", true, "2025-01-15")).hasSize(1);
         assertThat(importCovering("2025-04-15", "2025-05-15", true, "2025-05-04")).isEmpty();

@@ -35,6 +35,7 @@ describe('AccountComponent', () => {
     costBasis: null,
     owner: 'Sam',
     securedByAccountId: null,
+    openedOn: null as string | null,
   };
   const history = {
     basis: 'It was $1,200.00 at the end of Dec 10, 2026, from a statement.',
@@ -108,6 +109,7 @@ describe('AccountComponent', () => {
     // Asked for with every account; what it draws is read in the tests that are about it.
     backend.match((r) => r.url === '/api/v1/reports/spending-by-category');
     backend.match((r) => r.url.endsWith('/worked-history'));
+    backend.match((r) => r.url === '/api/v1/quiet-stretches');
     backend.verify();
   });
 
@@ -367,6 +369,51 @@ describe('AccountComponent', () => {
     fixture.detectChanges();
     expect(textOf('.over-time')).toContain('Nothing is on record for this account yet.');
     expect(root().querySelector('.over-time svg, .over-time [role="alert"]')).toBeNull();
+  });
+
+  it('says when it opened, and lists the stretches said to be quiet with a way back', () => {
+    open();
+    backend.expectOne('/api/v1/accounts/7').flush({ ...checking, openedOn: '2023-05-01' });
+    backend.expectOne('/api/v1/accounts/7/history').flush(history);
+    recentRequest().flush(transactions);
+    workedRequest().flush(line);
+    const asked = () =>
+      backend.expectOne((r) => r.method === 'GET' && r.url === '/api/v1/quiet-stretches');
+    const first = asked();
+    expect(first.request.params.get('accountId')).toBe('7');
+    first.flush([
+      {
+        id: 4,
+        accountId: 7,
+        accountName: 'Everyday checking',
+        from: '2023-03-15',
+        to: '2023-04-03',
+        note: 'the search shows nothing',
+        saidBy: 'person',
+        saidAt: '2026-12-28T18:00:00Z',
+      },
+    ]);
+    fixture.detectChanges();
+    expect(textOf('.facts')).toContain('opened May 1, 2023');
+    expect(text()).toContain('Stretches you said were quiet');
+    expect(text()).toContain('Mar 15, 2023 to Apr 3, 2023');
+    expect(text()).toMatch(/Said by you on Dec 28, 2026.*: the search shows nothing/);
+
+    root().querySelector<HTMLButtonElement>('app-quiet-stretches button')!.click();
+    backend.expectOne({ method: 'DELETE', url: '/api/v1/quiet-stretches/4' }).flush(null);
+    asked().flush([]);
+    fixture.detectChanges();
+    expect(text()).not.toContain('Stretches you said were quiet');
+  });
+
+  it('stretches that could not be loaded are a failure and not an empty list', () => {
+    load();
+    workedRequest().flush(line);
+    backend.expectOne((r) => r.url === '/api/v1/quiet-stretches').flush(null, error);
+    fixture.detectChanges();
+    expect(textOf('.over-time [role="alert"]')).toContain(
+      'Could not load the stretches you said were quiet.',
+    );
   });
 
   it('puts holdings past the eighth in one bar, and the same symbol in one', () => {

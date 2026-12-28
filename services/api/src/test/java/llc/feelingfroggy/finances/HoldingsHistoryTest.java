@@ -564,4 +564,144 @@ class HoldingsHistoryTest extends PostgresIntegrationTest {
         assertThat(history.get("investments").get("startsOn").asText()).isEqualTo("2025-06-02");
         assertThat(walk().worthOn(june(3))).isEqualByComparingTo("1055.00");
     }
+
+    @Test
+    @DisplayName("a gap somebody says was quiet is named no more, and is named again when they take it back")
+    void aGapSaidToBeQuiet() {
+        long id = brokerage();
+        covered(id, june(1), june(4));
+        covered(id, june(13), june(20));
+        var gap = history().get("gaps").get(0);
+        assertThat(gap.get("accountId").asLong()).isEqualTo(id);
+        assertThat(gap.get("from").asText() + " " + gap.get("to").asText()).isEqualTo("2025-06-05 2025-06-12");
+        assertThat(texts(history().get("investmentNotes"))).contains(gap.get("note").asText());
+
+        var say = new java.util.HashMap<String, Object>(Map.of("accountId", id, "from", "2025-06-05", "to", "2025-06-12",
+            "note", " the broker's search shows nothing "));
+        // Outside the gap, back to front, somebody else's: refused in words.
+        assertThat(refusedQuiet(Map.of("accountId", id, "from", "2025-06-04", "to", "2025-06-12"))).isEqualTo(
+            "Jun 4, 2025 to Jun 12, 2025 is not inside a gap between the history files for Example brokerage. What they do"
+                + " not cover is Jun 5, 2025 to Jun 12, 2025.");
+        assertThat(refusedQuiet(Map.of("accountId", id, "from", "2025-06-12", "to", "2025-06-05"))).contains("before the first");
+        assertThat(refusedQuiet(Map.of("accountId", 999999, "from", "2025-06-05", "to", "2025-06-12"))).contains("no such account");
+
+        var said = api.postJson("/api/v1/quiet-stretches", say);
+        assertThat(said.status()).as(said.body()).isEqualTo(201);
+        assertThat(said.json().get("note").asText()).isEqualTo("the broker's search shows nothing");
+        assertThat(said.json().get("saidBy").asText()).isEqualTo("person");
+        assertThat(history().get("gaps")).isEmpty();
+        assertThat(texts(history().get("investmentNotes"))).noneMatch(n -> n.contains("No history file"));
+        assertThat(refusedQuiet(say)).endsWith("They leave no gap.");
+        assertThat(api.get("/api/v1/quiet-stretches?accountId=" + id).json()).hasSize(1);
+        assertThat(api.get("/api/v1/quiet-stretches?accountId=999999").json()).isEmpty();
+
+        String path = "/api/v1/quiet-stretches/" + said.json().get("id").asLong();
+        assertThat(api.delete(path).status()).isEqualTo(204);
+        assertThat(history().get("gaps").get(0)).isEqualTo(gap);
+        assertThat(api.get("/api/v1/quiet-stretches").json()).isEmpty();
+        assertThat(api.delete(path).status()).isEqualTo(404);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM quiet_stretch WHERE undone_at IS NOT NULL", Integer.class)).isOne();
+
+        // Something on record on one of those days is not quiet, whoever says so.
+        moved(id, 9, "cash", null, "0", "5");
+        assertThat(refusedQuiet(say)).isEqualTo("Example brokerage has something on record on Jun 9, 2025, so those days were not quiet.");
+    }
+
+    private String refusedQuiet(Map<String, Object> say) {
+        var r = api.postJson("/api/v1/quiet-stretches", say);
+        assertThat(r.status()).as(r.body()).isEqualTo(422);
+        return r.json().get("detail").asText();
+    }
+
+    @Test
+    @DisplayName("part of a gap can be said to be quiet, and what is left is named while it is longer than a week")
+    void partOfAGapSaidToBeQuiet() {
+        long id = brokerage();
+        covered(id, LocalDate.of(2025, 1, 1), LocalDate.of(2025, 1, 31));
+        covered(id, june(1), june(20));
+        // Feb 1 to May 31. March quiet leaves February, and April and May.
+        assertThat(api.postJson("/api/v1/quiet-stretches", Map.of("accountId", id, "from", "2025-03-01", "to", "2025-03-31",
+            "saidBy", "assistant")).status()).isEqualTo(201);
+        assertThat(ranges()).containsExactly("2025-02-01 2025-02-28", "2025-04-01 2025-05-31");
+        // All but the last seven days of May.
+        api.postJson("/api/v1/quiet-stretches", Map.of("accountId", id, "from", "2025-04-01", "to", "2025-05-24"));
+        assertThat(ranges()).containsExactly("2025-02-01 2025-02-28");
+    }
+
+    private List<String> ranges() {
+        return StreamSupport.stream(history().get("gaps").spliterator(), false)
+            .map(g -> g.get("from").asText() + " " + g.get("to").asText()).toList();
+    }
+
+    // ---------- the day it opened ----------
+
+    private void opened(long account, LocalDate day) {
+        var r = api.putJson("/api/v1/accounts/" + account, Map.of("openedOn", day.toString()));
+        assertThat(r.status()).as(r.body()).isEqualTo(200);
+    }
+
+    @Test
+    @DisplayName("a history that comes down to nothing was nothing back to the day the account opened; one that does not stays unknown")
+    void openedBeforeItsHistory() {
+        long id = brokerage();
+        split(id);
+        long checking = account("Everyday checking", "checking", books);
+        api.postJson("/api/v1/accounts/" + checking + "/balance", Map.of("balance", "100.00", "asOf", "2025-05-01"));
+        bothPriced();
+        refresh();
+        opened(id, LocalDate.of(2025, 5, 20));
+
+        // 1,055.00 on June 2, of which 1,000.00 came in that day: 55.00 was there before it.
+        var history = history();
+        assertThat(walk().emptyBefore()).isFalse();
+        assertThat(history.get("netWorth").get("startsOn").asText()).isEqualTo("2025-06-02");
+        assertThat(texts(history.get("notes"))).containsExactly("Example brokerage was said to have opened on May 20, 2025,"
+            + " and its trade history, walked back to its start, does not come down to nothing. So what it came to is not"
+            + " known before Jun 2, 2025.");
+        assertThat(history.get("known").get("leavesOut").asText())
+            .contains("Example brokerage (from May 20, 2025, when it opened, until Jun 2, 2025)");
+
+        // A deposit of 1,055.00 is all of it.
+        jdbc.update("UPDATE security_movement SET cash = 1055 WHERE trade_date = ?", june(2));
+        history = history();
+        assertThat(walk().emptyBefore()).isTrue();
+        assertThat(history.get("notes")).isEmpty();
+        assertThat(history.get("netWorth").get("startsOn").asText()).isEqualTo("2025-05-01");
+        assertThat(on(history.get("netWorth"), LocalDate.of(2025, 5, 31))).isEqualByComparingTo("100.00");
+        var known = history.get("known");
+        assertThat(known.get("leavesOut").isNull()).isTrue();
+        assertThat(on(known, june(1))).isEqualByComparingTo("100.00");
+        assertThat(on(known, june(2))).isEqualByComparingTo("1155.00");
+        assertThat(known.get("joined").get(1).get("firstMoney").get("asOf").asText()).isEqualTo("2025-06-02");
+        // The line of investments starts with its first record, not with days of nothing.
+        assertThat(history.get("investments").get("startsOn").asText()).isEqualTo("2025-06-02");
+        assertThat(history.get("investments").get("startReason").asText()).startsWith("Starts on Jun 2, 2025, where the"
+            + " records begin. Every account in this line is known from the day it opened.");
+        var alone = api.get("/api/v1/accounts/" + id + "/worked-history").json();
+        assertThat(alone.get("startsOn").asText()).isEqualTo("2025-05-20");
+        assertThat(on(alone, LocalDate.of(2025, 5, 20))).isEqualByComparingTo("0.00");
+        assertThat(on(alone, june(30))).isEqualByComparingTo("1160.00");
+
+        // A row nobody could read stops the walk before it gets there, and the days before it stay unknown.
+        moved(id, 12, "trade", null, null, "0", "0", false);
+        history = history();
+        assertThat(history.get("netWorth").get("startsOn").asText()).isEqualTo("2025-06-12");
+        assertThat(texts(history.get("notes"))).isEmpty();
+        assertThat(history.get("known").get("leavesOut").asText()).contains("(from May 20, 2025, when it opened, until Jun 12, 2025)");
+    }
+
+    @Test
+    @DisplayName("with no history, a first positions file with money in it leaves the days since the account opened unknown")
+    void openedWithOnlyAFile() {
+        long id = account("Example brokerage", "brokerage", books);
+        held(id, "SPAXX", null, null, "600.00");
+        opened(id, june(1));
+        var history = history();
+        assertThat(history.get("netWorth").get("startsOn").asText()).isEqualTo("2025-06-20");
+        assertThat(texts(history.get("notes")).getFirst()).contains("its first record is a positions file with money already in it");
+        // The day of the file itself needs nothing before it.
+        opened(id, june(20));
+        assertThat(history().get("notes")).isEmpty();
+        assertThat(texts(history().get("investmentNotes"))).hasSize(1);
+    }
 }

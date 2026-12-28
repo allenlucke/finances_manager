@@ -65,7 +65,7 @@ public class AccountController {
             SELECT account_id, account_name, account_type, ledger_entity_id, currency,
                    is_active, balance, transaction_count, last_activity,
                    balance_source, balance_as_of, cost_basis, mask, owner,
-                   secured_by_account_id
+                   secured_by_account_id, opened_on
             FROM v_account_balance
             WHERE user_id = ?
             ORDER BY is_active DESC, account_name
@@ -94,7 +94,7 @@ public class AccountController {
 
         return new AccountView(saved.getId(), saved.getName(), saved.getAccountType().code(),
             entity.getId(), saved.getCurrency(), saved.isActive(), BigDecimal.ZERO, 0, null,
-            "transactions", null, null, saved.getMask(), saved.getOwner(), null);
+            "transactions", null, null, saved.getMask(), saved.getOwner(), null, null);
     }
 
     /**
@@ -110,6 +110,7 @@ public class AccountController {
         // Before anything is set: a query would write the half-made change first, and the database
         // would refuse it without a sentence.
         Long securedBy = securedBy(account, request);
+        LocalDate openedOn = openedOn(account, request);
         if (request.name() != null && !request.name().isBlank()) {
             account.setName(request.name().strip());
         }
@@ -130,8 +131,33 @@ public class AccountController {
             account.setActive(request.active());
         }
         account.setSecuredByAccountId(securedBy);
+        account.setOpenedOn(openedOn);
         accounts.saveAndFlush(account);
         return get(id).getBody();
+    }
+
+    /** The day it opened once the request is applied, or null. Never after something in it is on record. */
+    private LocalDate openedOn(Account account, UpdateAccount request) {
+        if (Boolean.TRUE.equals(request.openedNotKnown())) {
+            if (request.openedOn() != null) {
+                throw new DomainRuleViolation("Say the day it opened, or that nobody knows it, and not both.");
+            }
+            return null;
+        }
+        LocalDate day = request.openedOn();
+        if (day == null) {
+            return account.getOpenedOn();
+        }
+        if (day.isAfter(LocalDate.now(clock))) {
+            throw new DomainRuleViolation("The day an account opened cannot be in the future.");
+        }
+        LocalDate first = jdbc.queryForObject(
+            "SELECT first_record FROM v_account_known_since WHERE account_id = ?", LocalDate.class, account.getId());
+        if (first != null && day.isAfter(first)) {
+            throw new DomainRuleViolation(account.getName() + " has something on record on " + Dates.date(first)
+                + ", so it cannot have opened after that. Give that day or an earlier one.");
+        }
+        return day;
     }
 
     /**
@@ -213,10 +239,13 @@ public class AccountController {
     /**
      * @param securedByAccountId what a debt is secured by. Left out, it stays as it was
      * @param unsecured true to say that nothing secures it, since leaving the other out changes nothing
+     * @param openedOn the day it opened, before which it is counted as nothing. Left out, it stays as it was
+     * @param openedNotKnown true to take that day off again
      */
     public record UpdateAccount(@Size(max = 160) String name, AccountType accountType, Long ledgerEntityId,
                                 @Size(max = 4) String mask, @Size(max = 60) String owner, Boolean active,
-                                Long securedByAccountId, Boolean unsecured) {
+                                Long securedByAccountId, Boolean unsecured,
+                                LocalDate openedOn, Boolean openedNotKnown) {
     }
 
     /** @param balance signed: negative means owed */
@@ -232,7 +261,7 @@ public class AccountController {
             SELECT account_id, account_name, account_type, ledger_entity_id, currency,
                    is_active, balance, transaction_count, last_activity,
                    balance_source, balance_as_of, cost_basis, mask, owner,
-                   secured_by_account_id
+                   secured_by_account_id, opened_on
             FROM v_account_balance
             WHERE user_id = ? AND account_id = ?
             """, this::toView, currentUser.id(), id);
@@ -269,7 +298,8 @@ public class AccountController {
             rs.getBigDecimal("cost_basis"),
             rs.getString("mask"),
             rs.getString("owner"),
-            rs.getObject("secured_by_account_id", Long.class));
+            rs.getObject("secured_by_account_id", Long.class),
+            rs.getObject("opened_on", LocalDate.class));
     }
 
     /**
@@ -293,7 +323,9 @@ public class AccountController {
                               /** Whose it is, as a label. */
                               String owner,
                               /** The account a debt is secured by, when somebody has said so. */
-                              Long securedByAccountId) {
+                              Long securedByAccountId,
+                              /** The day it opened, when somebody has said so. */
+                              LocalDate openedOn) {
     }
 
     public record CreateAccount(

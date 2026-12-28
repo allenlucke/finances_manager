@@ -222,7 +222,7 @@ export class DashboardComponent {
     // dashboard should not take five round trips to appear.
     this.entities.run(this.api.entities());
     this.netWorth.run(this.api.netWorth());
-    this.history.run(this.api.workedNetWorthHistory());
+    this.loadHistory();
     this.reconciliation.run(this.api.reconciliation());
     this.spend.run(this.api.spendVsTarget(this.monthStart(), today(this.now())));
     this.totals.run(this.api.monthlyTotals(this.monthStart(), today(this.now())));
@@ -261,5 +261,9 @@ export class DashboardComponent {
 
   protected accountName(id: number): string {
     return this.accounts.value()?.find((account) => account.id === id)?.name ?? 'an account';
+  }
+
+  protected loadHistory(): void {
+    this.history.run(this.api.workedNetWorthHistory());
   }
 }
