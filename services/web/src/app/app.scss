@@ -13,7 +13,7 @@
 
 .nav {
   display: flex;
-  gap: 4px;
+  gap: 2px;
   // The toolbar is the one place that may scroll sideways on a narrow screen; the page must not.
   overflow-x: auto;
 }
@@ -21,13 +21,15 @@
 .nav a {
   // A shrinking link lets its label run under its neighbour.
   flex: 0 0 auto;
+  // Thirteen links fit a 1280px screen with this much beside each, and not with Material's 12px.
+  --mat-button-text-horizontal-padding: 9px;
 }
 
 .nav-menu {
   display: none;
 }
 
-// Below this width the twelve links stop fitting beside the brand, Ask and the account button.
+// Below this width the thirteen links stop fitting beside the brand, Ask and the account button.
 @media (max-width: 1270px) {
   .nav {
     display: none;

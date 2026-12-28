@@ -222,6 +222,14 @@ that, or naming a category they lack, the suggestion waits on the review row wit
 `categorization-stats` reports precision from those decisions. The categorizer being down is a
 note on the import, never a failed import.
 
+## Benefits and insurance (D-28)
+
+`benefit` and `benefit_figure` (V38) hold what a person wrote down about a plan: who it covers, when it
+runs, what it costs and a list of labelled figures. `GET /api/v1/benefits` gives what is in effect on a
+day (`?on=`), or everything (`?all=true`), with each yearly cost and their total. `POST`, `PUT /{id}`
+(the whole record, figures included) and `DELETE /{id}` change it, and `PUT /paychecks-per-year` sets
+`app_user.paychecks_per_year`. No view, balance or report reads these tables.
+
 ## The system's account of itself
 
 `GET /api/v1/system/status` gathers what `make doctor` prints from the outside — the AI service's

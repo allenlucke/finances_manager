@@ -928,3 +928,28 @@ When Claude Code is missing, signed out or out of allowance, the panel says whic
 
 *This does not reopen D-15.* Bulk categorization is thousands of rows with nobody watching, and that is
 still rules, then the API if it is ever needed.
+
+### D-28 — Benefits and insurance: a record of what a person was told
+*Settled 2026-12-28.*
+
+**Allen's decision:** the facts of his benefits (plans, deductibles, what each costs, a match, a vesting
+date) are worth storing, so that "what is our deductible?" has an answer and a budget target built on one
+has a source.
+
+**What it is:** `benefit` and `benefit_figure` (V38), read at `/benefits`, by the Ask panel and by the MCP
+`benefits` tool. A person types the facts, or has them typed. One that ends is kept as history, and one
+that starts later is shown as starting later.
+
+**What it is not:**
+
+* **Not a calculation.** The one piece of arithmetic is what a cost comes to in a year. Nothing works out
+  a match, what is left of a deductible or what a grant is worth.
+* **Not money.** Nothing here is in the ledger, a balance, net worth, a budget or a forecast.
+* **Not a place for identifiers.** There is no column for a member, policy or account number, and any text
+  with nine or more digits in a row is refused. A shorter number, or one broken up by dashes or spaces, is
+  not caught: the words beside the notes box are what asks for those to be left out.
+
+**Paychecks a year is one column on `app_user`**, 24 until somebody changes it, and the screen says the
+number it is counting with. *Why not a settings table:* it is one number about one person.
+
+**A cost nobody knows is not zero.** It is left out of the yearly total and counted beside it.

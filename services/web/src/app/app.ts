@@ -51,6 +51,7 @@ export class App {
     { path: '/budget', label: 'Budget' },
     { path: '/tithing', label: 'Tithing' },
     { path: '/cashflow', label: 'Cash flow' },
+    { path: '/benefits', label: 'Benefits' },
     { path: '/reports', label: 'Year' },
     { path: '/trends', label: 'Over time' },
     { path: '/markets', label: 'Markets' },

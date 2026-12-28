@@ -1,0 +1,49 @@
+.notice {
+  margin: 0 0 12px;
+
+  &:empty {
+    margin: 0;
+  }
+}
+
+h2 {
+  margin: 0 0 8px;
+  font: var(--mat-sys-title-medium);
+}
+
+.groups {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(420px, 100%), 1fr));
+  gap: 16px;
+  align-items: start;
+  margin-bottom: 24px;
+
+  section {
+    min-width: 0;
+  }
+
+  section mat-card + mat-card {
+    margin-top: 12px;
+  }
+}
+
+.counted {
+  margin: 0;
+}
+
+.paychecks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  margin-top: 12px;
+
+  mat-form-field {
+    width: 170px;
+  }
+}
+
+.past {
+  padding: 16px 0;
+  border-top: 1px solid var(--mat-sys-outline-variant);
+}

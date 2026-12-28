@@ -60,6 +60,7 @@ READ: dict[str, str] = {
     "what_to_fetch_next": "Checking which accounts need new files",
     "money_over_time": "Looking at money over time",
     "giving": "Looking at your tithing",
+    "benefits": "Looking at your benefits",
 }
 
 WRITE: frozenset[str] = frozenset(
@@ -94,6 +95,7 @@ WRITE: frozenset[str] = frozenset(
         "propose_order",
         "record_transaction",
         "refresh_quotes",
+        "remove_benefit",
         "remove_giving_plan",
         "remove_security_name_match",
         "remove_target",
@@ -101,6 +103,7 @@ WRITE: frozenset[str] = frozenset(
         "rename_entity",
         "restore_transaction",
         "run_backtest",
+        "save_benefit",
         "save_strategy",
         "send_digest",
         "set_balance",

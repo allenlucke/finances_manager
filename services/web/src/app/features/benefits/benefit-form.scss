@@ -1,0 +1,76 @@
+.fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: 12px;
+  align-items: start;
+  margin-top: 12px;
+}
+
+fieldset {
+  min-width: 0;
+  margin: 8px 0 20px;
+  padding: 0;
+  border: 0;
+
+  p {
+    margin: 4px 0 12px;
+  }
+}
+
+legend {
+  padding: 0;
+  font: var(--mat-sys-title-medium);
+}
+
+.figure {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 2fr) 48px;
+  gap: 12px;
+  align-items: center;
+  margin-bottom: 12px;
+}
+
+.notes {
+  width: 100%;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+// The card a benefit is changed in is half a desk wide, so it is the form's own room that counts.
+:host {
+  display: block;
+  container-type: inline-size;
+}
+
+@container (max-width: 560px) {
+  .fields {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .figure {
+    grid-template-columns: minmax(0, 1fr) 48px;
+    gap: 8px 4px;
+    margin-bottom: 20px;
+  }
+
+  .label {
+    grid-area: 1 / 1;
+  }
+
+  .figure-amount {
+    grid-area: 2 / 1;
+  }
+
+  .words {
+    grid-area: 3 / 1;
+  }
+
+  .figure button {
+    grid-area: 1 / 2;
+  }
+}

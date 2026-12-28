@@ -1,0 +1,95 @@
+<form [formGroup]="form" (ngSubmit)="save()">
+  <div class="fields">
+    <mat-form-field appearance="outline">
+      <mat-label>Kind</mat-label>
+      <mat-select formControlName="kind">
+        @for (k of kinds; track k.kind) {
+          <mat-option [value]="k.kind">{{ k.label }}</mat-option>
+        }
+      </mat-select>
+    </mat-form-field>
+    <mat-form-field appearance="outline">
+      <mat-label>Name</mat-label>
+      <input matInput formControlName="name" placeholder="High-deductible plan" />
+    </mat-form-field>
+    <mat-form-field appearance="outline">
+      <mat-label>Provider</mat-label>
+      <input matInput formControlName="provider" placeholder="Insurer or employer" />
+    </mat-form-field>
+    <mat-form-field appearance="outline">
+      <mat-label>Who it covers</mat-label>
+      <input matInput formControlName="covers" placeholder="The family" />
+    </mat-form-field>
+    <mat-form-field appearance="outline">
+      <mat-label>Starts</mat-label>
+      <input matInput type="date" formControlName="startsOn" />
+    </mat-form-field>
+    <mat-form-field appearance="outline">
+      <mat-label>Last day, if it has one</mat-label>
+      <input matInput type="date" formControlName="endsOn" />
+    </mat-form-field>
+    <mat-form-field appearance="outline">
+      <mat-label>Cost</mat-label>
+      <input matInput formControlName="costAmount" inputmode="decimal" />
+      <mat-hint>Blank if you do not know it</mat-hint>
+    </mat-form-field>
+    <mat-form-field appearance="outline">
+      <mat-label>Paid</mat-label>
+      <mat-select formControlName="costPer">
+        @for (c of costPer; track c.per) {
+          <mat-option [value]="c.per">{{ c.label }}</mat-option>
+        }
+      </mat-select>
+    </mat-form-field>
+  </div>
+
+  <fieldset formArrayName="figures">
+    <legend>Figures</legend>
+    <p class="muted">
+      A deductible, a maximum, a match. Give each a label, then an amount, some words, or both.
+    </p>
+    @for (row of form.controls.figures.controls; track row; let i = $index) {
+      <div class="figure" [formGroupName]="i">
+        <mat-form-field appearance="outline" subscriptSizing="dynamic" class="label">
+          <mat-label>Label</mat-label>
+          <input matInput formControlName="label" placeholder="Family deductible" />
+        </mat-form-field>
+        <mat-form-field appearance="outline" subscriptSizing="dynamic" class="figure-amount">
+          <mat-label>Amount</mat-label>
+          <input matInput formControlName="amount" inputmode="decimal" />
+        </mat-form-field>
+        <mat-form-field appearance="outline" subscriptSizing="dynamic" class="words">
+          <mat-label>In words</mat-label>
+          <input matInput formControlName="text" />
+        </mat-form-field>
+        <button
+          mat-icon-button
+          type="button"
+          (click)="dropFigure(i)"
+          [attr.aria-label]="'Take out figure ' + (i + 1)"
+        >
+          <mat-icon aria-hidden="true" fontSet="material-symbols-outlined">close</mat-icon>
+        </button>
+      </div>
+    }
+    <button mat-button type="button" (click)="addFigure()">Add a figure</button>
+  </fieldset>
+
+  <mat-form-field appearance="outline" class="notes">
+    <mat-label>Notes</mat-label>
+    <textarea matInput formControlName="notes" rows="3"></textarea>
+    <mat-hint>Leave out member and account numbers</mat-hint>
+  </mat-form-field>
+
+  @if (problem(); as why) {
+    <p class="state-error-inline" role="alert">{{ why }}</p>
+  }
+  <div class="actions">
+    <button mat-flat-button type="submit" [disabled]="saving()">
+      {{ benefit() ? 'Save changes' : 'Add benefit' }}
+    </button>
+    @if (benefit()) {
+      <button mat-button type="button" (click)="cancelled.emit()">Cancel</button>
+    }
+  </div>
+</form>

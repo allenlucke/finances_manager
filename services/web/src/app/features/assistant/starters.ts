@@ -32,6 +32,11 @@ const STARTERS: Record<string, string[]> = {
     'Which subscriptions am I paying for?',
     'How long would my cash last?',
   ],
+  benefits: [
+    'What is our deductible?',
+    'What do our benefits cost each paycheck?',
+    'Which benefits start or end soon?',
+  ],
   reports: [
     'What stands out about this year?',
     'What did the business bring in and spend this year?',
