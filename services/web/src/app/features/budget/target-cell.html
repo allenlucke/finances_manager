@@ -105,11 +105,14 @@
     @if (amount() === null) {
       @if (upcoming(); as later) {
         <span>
-          {{ money(later.amount) }} <span class="muted">{{ cadenceLabel(later.cadence) }}</span>
-          @if (!laterOnly()) {
+          {{ money(later.amount) }}
+          @if (!quiet()) {
+            <span class="muted">{{ cadenceLabel(later.cadence) }}</span>
+          }
+          @if (!laterOnly() && !quiet()) {
             <span class="muted from">from {{ shortDate(later.from) }}</span>
           }
-          @if (later.carries) {
+          @if (later.carries && !quiet()) {
             <span class="muted from">builds up</span>
           }
         </span>
@@ -118,8 +121,11 @@
       }
     } @else {
       <span>
-        {{ money(amount()) }} <span class="muted">{{ cadenceLabel(cadence()) }}</span>
-        @if (carries()) {
+        {{ money(amount()) }}
+        @if (!quiet()) {
+          <span class="muted">{{ cadenceLabel(cadence()) }}</span>
+        }
+        @if (carries() && !quiet()) {
           <span class="muted from">builds up</span>
         }
       </span>

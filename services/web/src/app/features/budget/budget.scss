@@ -1,13 +1,11 @@
 app-start-budget,
-app-budget-plan,
-app-funds-card {
+app-budget-plan {
   display: block;
   margin-bottom: 16px;
 }
 
 // The chart and its rows are the same figures in the same order, so they stand side by side.
-.month,
-.halves {
+.month {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
 }
@@ -16,19 +14,6 @@ app-funds-card {
   .month:has(.month-bars) {
     grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
     gap: 32px;
-  }
-
-  // Down one side and then the other: across the whole page a figure was a hand's width from its name.
-  .halves:has(> :nth-child(2)) {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 32px;
-  }
-}
-
-@media (min-width: 701px) and (max-width: 960px) {
-  // One list, so its column names are said once.
-  .halves > :nth-child(2) .mat-mdc-header-row {
-    display: none;
   }
 }
 
@@ -108,10 +93,6 @@ h3 {
   }
 }
 
-.mat-mdc-cell.child {
-  padding-left: 24px;
-}
-
 .category-editor {
   display: flex;
   flex-wrap: wrap;
@@ -147,42 +128,6 @@ h3 {
   margin-bottom: 8px;
 }
 
-// Held still: sized by their contents, the columns moved when a category was opened. Half a page each.
-@media (min-width: 701px) {
-  .categories {
-    // Fixed, or an open editor is as wide as it likes and pushes the buttons out of sight.
-    table {
-      table-layout: fixed;
-    }
-
-    .mat-column-name {
-      width: 36%;
-    }
-
-    // Room for the box and its two buttons.
-    .mat-column-target {
-      width: 48%;
-      // One in effect and one to come is a long line.
-      white-space: normal;
-    }
-  }
-}
-
-// The size and the grey of "Ask" beside it, as in the ledger.
-.edit {
-  --mat-icon-button-state-layer-size: 32px;
-  width: 32px;
-  height: 32px;
-  padding: 6px;
-  color: var(--mat-sys-on-surface-variant);
-
-  mat-icon {
-    width: 20px;
-    height: 20px;
-    font-size: 20px;
-  }
-}
-
 // What was spent and its target, in two close lines. The figure keeps its finger's height by reaching
 // over the space above and below it, which nothing else can be pressed in.
 @media (max-width: 700px) {
@@ -201,67 +146,266 @@ h3 {
   }
 }
 
-@media (max-width: 960px) {
-  // The two halves read as one list.
-  .halves > :nth-child(2) {
-    border-top: 1px solid var(--mat-sys-outline-variant);
+// What is below the budget is not the budget: a quiet name over each lot, and close together.
+.section-label {
+  margin: 32px 0 8px;
+  color: var(--mat-sys-on-surface-variant);
+}
+
+.page.page > section.below > mat-card.mat-mdc-card.fold-card,
+.below > app-start-budget {
+  margin-bottom: 8px;
+}
+
+// --- The budget itself ---------------------------------------------------------------------------
+.not-begun {
+  margin: 0;
+  color: var(--mat-sys-on-surface);
+}
+
+mat-card-subtitle p {
+  margin: 0;
+}
+
+.groups {
+  display: grid;
+  margin-top: 8px;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 32px 48px;
+}
+
+.group-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 16px;
+  align-items: baseline;
+  justify-content: space-between;
+  padding-bottom: 8px;
+  border-bottom: 2px solid var(--mat-sys-outline);
+}
+
+.categories h3 {
+  margin: 0;
+  font:
+    500 1rem / 1.5rem Roboto,
+    sans-serif;
+}
+
+.sum {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.over .muted {
+  color: inherit;
+}
+
+.note {
+  margin: 8px 0 0;
+}
+
+.small {
+  font: var(--mat-sys-body-small);
+}
+
+.halves {
+  align-items: start;
+}
+
+.rest {
+  margin: 0;
+  padding: 12px 0;
+  color: var(--mat-sys-on-surface-variant);
+}
+
+.no-target {
+  grid-column: 1 / -1;
+  border-top: 2px solid var(--mat-sys-outline);
+
+  h3 {
+    display: inline;
+    margin-right: 12px;
   }
 }
 
-// A name, its figure and its buttons on one line of a phone. What opens or carries a date takes the
-// line under them.
-@media (max-width: 700px) {
-  // Nothing in them scrolls: a button's touch area past the edge is all there is out there.
-  .categories .table-scroll {
-    overflow-x: clip;
-    background: none;
+.phone-only {
+  display: none;
+}
+
+.left {
+  font-weight: 500;
+
+  .muted {
+    font-weight: 400;
+  }
+}
+
+.budget-rows {
+  --app-figure-line: underline dotted;
+  --app-figure-pencil: none;
+  table-layout: fixed;
+  background: transparent;
+
+  .mat-mdc-header-cell {
+    font: var(--mat-sys-body-small);
+    color: var(--mat-sys-on-surface-variant);
   }
 
-  .categories .phone-list {
-    .mat-mdc-cell {
-      overflow: visible;
+  .mat-mdc-cell {
+    overflow: visible;
+  }
+}
+
+@media (min-width: 701px) {
+  .budget-rows {
+    .mat-column-target {
+      width: 24%;
+      white-space: normal;
     }
 
+    .mat-column-used,
+    .mat-column-carried,
+    .mat-column-blank,
+    .mat-column-spent,
+    .mat-column-received,
+    .mat-column-lately,
+    .mat-column-left,
+    .mat-column-blankLeft {
+      width: 15%;
+    }
+
+    .mat-column-actions {
+      width: 48px;
+      padding-left: 8px;
+    }
+  }
+
+  .planned .mat-column-target {
+    width: 46%;
+  }
+
+  .unplanned .mat-column-lately {
+    width: 22%;
+  }
+
+  .unplanned .mat-column-target {
+    width: 40%;
+  }
+}
+
+@media (min-width: 701px) {
+  // The box and its words need more than a column of figures has, so they take the figures' place.
+  .budget-rows:not(.planned):not(.unplanned) .mat-mdc-row:has(app-target-cell.open) {
+    app-target-cell {
+      width: 480px;
+      max-width: none;
+      margin-left: 16px;
+    }
+
+    .mat-column-target ~ .mat-mdc-cell:not(.mat-column-actions) {
+      visibility: hidden;
+    }
+  }
+
+  // Side by side while there is only a target to a row: the whole plan is then on one screen.
+  .pairs,
+  .halves {
+    @media (min-width: 961px) {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+}
+
+.bar {
+  height: 4px;
+  overflow: hidden;
+  background: var(--mat-sys-surface-container-highest);
+  border-radius: 3px;
+
+  span {
+    display: block;
+    height: 100%;
+    background: color-mix(in srgb, var(--series-in) 65%, transparent);
+    border-radius: inherit;
+  }
+
+  &.full span {
+    background: var(--app-warn);
+  }
+}
+
+.more {
+  color: var(--mat-sys-on-surface-variant);
+}
+
+// A row is a name, the one figure that matters and a button on the first line, and the rest, quieter,
+// on the second.
+@media (max-width: 700px) {
+  .phone-only {
+    display: inline;
+  }
+
+  .groups {
+    gap: 28px;
+  }
+
+  .budget-rows {
     .mat-mdc-row {
-      grid-template-columns: minmax(0, 1fr) auto auto;
+      grid-template-columns: minmax(0, 1fr) auto 44px;
       gap: 0 8px;
       align-items: center;
       min-height: 52px;
-      padding: 2px 0;
+      padding: 4px 0;
     }
 
-    .cell-left {
+    .cell-figure {
       order: 1;
       grid-column: 2;
     }
 
-    .cell-figure {
+    .more-cell {
       order: 2;
       grid-column: 3;
-      // The buttons' own padding, so the icon is at the edge the figures above stand at.
-      margin-right: -6px;
+      margin-right: -4px;
+      text-align: right;
     }
 
-    .cell-left:has(app-target-cell.dated),
-    .cell-left:has(app-target-cell.open) {
+    .cell-left {
+      order: 3;
+      grid-column: 1;
+    }
+
+    .cell-side {
+      order: 4;
+      grid-column: 2;
+      color: var(--mat-sys-on-surface-variant);
+    }
+
+    .carried {
       order: 5;
       grid-column: 1 / -1;
     }
 
-    .child {
-      padding-left: 16px;
+    .used {
+      display: none;
     }
 
-    // Being renamed or moved, it has the line, and the figure and buttons the one under it.
+    // The figure is a finger tall; the space it needs is over the line above, where nothing is pressed.
+    .cell-side app-target-cell:not(.open):not(.dated) {
+      margin: -8px -8px -8px 0;
+    }
+
+    .mat-mdc-cell.mat-mdc-cell:has(app-target-cell.open),
+    .cell-side:has(app-target-cell.dated),
     .cell-main:has(.category-editor) {
       grid-column: 1 / -1;
+      justify-self: stretch;
+      text-align: left;
     }
 
-    .edit {
-      --mat-icon-button-state-layer-size: 36px;
-      width: 36px;
-      height: 40px;
-      padding: 10px 8px;
+    // Under the name and its button.
+    .mat-mdc-cell.mat-mdc-cell:has(app-target-cell.open) {
+      order: 6;
     }
   }
 }

@@ -3,71 +3,84 @@ p {
   margin: 0 0 8px;
 }
 
-.verdict {
-  font: var(--mat-sys-title-medium);
-}
-
-// More than comes in is a caution, never a failure.
-.warn {
-  color: var(--app-warn);
-}
-
-dl {
+.strip {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 16px;
-  max-width: 960px;
-  margin: 16px 0;
+  margin: 4px 0 12px;
+
+  > div + div {
+    padding-left: 16px;
+    border-left: 1px solid var(--mat-sys-outline-variant);
+  }
 }
 
 dt {
-  font: var(--mat-sys-body-small);
   color: var(--mat-sys-on-surface-variant);
 }
 
 dd {
   margin: 0;
+  font: var(--mat-sys-headline-small);
+  font-variant-numeric: tabular-nums;
+
+  span {
+    font: var(--mat-sys-body-medium);
+    color: var(--mat-sys-on-surface-variant);
+  }
 }
 
-.total {
-  font: var(--mat-sys-title-large);
-  font-variant-numeric: tabular-nums;
+// More than comes in is a caution, never a failure.
+.warn dd,
+.warn dt {
+  color: var(--app-warn);
 }
 
 .how {
-  font: var(--mat-sys-body-small);
-}
+  color: var(--mat-sys-on-surface-variant);
 
-h3 {
-  margin: 16px 0 4px;
-  font: var(--mat-sys-title-small);
-}
+  > summary {
+    width: fit-content;
+    padding-bottom: 4px;
+  }
 
-.fold {
-  // The count and the amount can take two lines on a phone.
-  height: auto;
-  min-height: 40px;
-  text-align: left;
-}
-
-ul {
-  max-width: 480px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-li {
-  display: flex;
-  gap: 12px;
-  justify-content: space-between;
-  padding: 8px 0;
-  overflow-wrap: anywhere;
-  border-bottom: 1px solid var(--mat-sys-outline-variant);
+  h3 {
+    margin: 12px 0 0;
+    font: var(--mat-sys-title-small);
+    color: var(--mat-sys-on-surface);
+  }
 }
 
 @media (max-width: 700px) {
-  dl {
+  // One to a line, each figure at the edge the amounts below it stand at.
+  .strip {
     grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+
+    > div {
+      display: flex;
+      gap: 12px;
+      align-items: baseline;
+      justify-content: space-between;
+      padding: 8px 0;
+    }
+
+    > div + div {
+      padding-left: 0;
+      border-top: 1px solid var(--mat-sys-outline-variant);
+      border-left: 0;
+    }
+  }
+
+  dd {
+    font: var(--mat-sys-title-large);
+    white-space: nowrap;
+  }
+
+  // The words can take two lines.
+  .later button {
+    height: auto;
+    min-height: 44px;
+    text-align: left;
   }
 }

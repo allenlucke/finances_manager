@@ -59,8 +59,8 @@ export interface SavedTarget {
   styleUrl: './target-cell.scss',
   host: {
     '[class.open]': 'editing()',
-    '[class.builds-up]': 'carries()',
-    '[class.dated]': 'upcoming() !== null && !laterOnly()',
+    '[class.builds-up]': 'carries() && !quiet()',
+    '[class.dated]': 'upcoming() !== null && !laterOnly() && !(quiet() && amount() === null)',
   },
 })
 export class TargetCellComponent {
@@ -82,6 +82,8 @@ export class TargetCellComponent {
   readonly upcoming = input<UpcomingTarget | null>(null);
   /** The cell is only about the later one, and the day it starts is a heading over it. */
   readonly laterOnly = input(false);
+  /** The period and the start day are said by the heading over it. The label still says them. */
+  readonly quiet = input(false);
   /** Income is expected; it has no target to stay under. */
   readonly income = input(false);
   /** What a person should know before changing this one: a tooltip, and in words once it is open. */

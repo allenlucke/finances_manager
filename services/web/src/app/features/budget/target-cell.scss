@@ -38,7 +38,16 @@
     outline: 2px solid var(--mat-sys-primary);
   }
 
+  // In a long list of them, a line under the figure says it can be pressed and a pencil each is noise.
+  > span,
+  &.then {
+    text-decoration: var(--app-figure-line, none);
+    text-decoration-color: var(--mat-sys-outline);
+    text-underline-offset: 4px;
+  }
+
   mat-icon {
+    display: var(--app-figure-pencil, inline-block);
     flex: none;
     width: 16px;
     height: 16px;

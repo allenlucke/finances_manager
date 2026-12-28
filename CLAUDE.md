@@ -334,7 +334,7 @@ either: it runs on the Mac with `make assistant`, and only `services/api` calls 
   nothing earlier counts. `year_remaining` has what was carried in, so "over" is the fund's answer. A
   new yearly amount that does not say keeps it going. Overdrawn is amber and comes off the next year.
   The plan counts the yearly amount and never what was carried in. `ReportingViewsTest`,
-  `SpendingByCategoryTest`, `BudgetPlanTest`, `funds-card.spec.ts`.
+  `SpendingByCategoryTest`, `BudgetPlanTest`, `budget.spec.ts`.
 - **A target typed on a category's row is for the whole of this month, and always takes.**
   `TargetService` is the one place that works it out: one from an earlier month ends on the 1st and is
   kept, one that started this month is replaced, one set for a later month still starts then. An empty
@@ -353,6 +353,9 @@ either: it runs on the Mac with `make assistant`, and only `services/api` calls 
   none. It says which, and never adds the two. What was spent with no target is named beside the
   answer. No target is no plan, never "everything is left". With none in effect today it is the plan
   from the first day one starts, and a target not begun is never shown as in effect. `BudgetPlanTest`.
+- **The Budget screen is three figures, then one table by kind of target, then folds.** A group's total
+  adds only figures on its rows, and names each target it leaves out because it starts later or is set by
+  another period. Before a plan begins there are no spent or left columns. `budget-groups.ts`, `budget.spec.ts`.
 - **A month under way is not a month.** Money over time marks the current month incomplete, draws
   it fainter, and leaves it out of every average: three weeks of December is not a cheap December.
   What was kept is income less spending, and a transfer is neither, so money moved to savings or a

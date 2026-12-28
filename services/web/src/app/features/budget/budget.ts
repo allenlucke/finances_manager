@@ -18,6 +18,7 @@ import { MatDatepickerModule } from '@angular/material/datepicker';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatIconModule } from '@angular/material/icon';
 import { MatInputModule } from '@angular/material/input';
+import { MatMenuModule } from '@angular/material/menu';
 import { MatProgressBarModule } from '@angular/material/progress-bar';
 import { MatSelectModule } from '@angular/material/select';
 import { MatSnackBar } from '@angular/material/snack-bar';
@@ -34,6 +35,7 @@ import {
   money,
   monthLabel,
   shortDate,
+  sumMoney,
   today,
   typedAmount,
 } from '../../core/money';
@@ -61,10 +63,10 @@ import {
 } from '../../core/targets';
 import { CategoryBar, CategoryBarsComponent } from '../../shared/category-bars';
 import { BudgetPlanComponent } from './budget-plan';
-import { FundsCardComponent } from './funds-card';
+import { BudgetGroup, BudgetRow, budgetTable, BudgetTable, GroupKey } from './budget-groups';
 import { StartBudgetComponent, StartedBudget } from './start-budget';
 import { SavedTarget, TargetCellComponent } from './target-cell';
-import { AskAboutComponent } from '../../shared/ask-about';
+import { Assistant } from '../../core/assistant';
 
 /** The form takes four decimals, for a weekly amount worked out from something else. */
 const dollars: ValidatorFn = (control) =>
@@ -95,10 +97,9 @@ const dollars: ValidatorFn = (control) =>
     MatTooltipModule,
     StartBudgetComponent,
     BudgetPlanComponent,
-    FundsCardComponent,
     TargetCellComponent,
     CategoryBarsComponent,
-    AskAboutComponent,
+    MatMenuModule,
   ],
   templateUrl: './budget.html',
   styleUrl: './budget.scss',
@@ -107,6 +108,7 @@ export class BudgetComponent {
   private readonly api = inject(ApiClient);
   private readonly forms = inject(FormBuilder);
   private readonly snackBar = inject(MatSnackBar);
+  protected readonly assistant = inject(Assistant);
 
   protected readonly categories = new LoadState<Category[]>('Could not load categories.');
   protected readonly entities = new LoadState<LedgerEntity[]>(
@@ -124,6 +126,8 @@ export class BudgetComponent {
   protected readonly counted = counted;
   protected readonly shortDate = shortDate;
   protected readonly booksLabel = booksLabel;
+  protected readonly year = today().slice(0, 4);
+  protected readonly monthName = monthLabel(firstOfThisMonth()).split(' ')[0];
   protected readonly monthLabel = monthLabel;
 
   protected readonly cadences = CADENCES;
@@ -138,7 +142,20 @@ export class BudgetComponent {
   protected readonly upcomingColumns = ['category', 'entity', 'amount', 'to'];
   protected readonly historyColumns = ['category', 'spent', 'target', 'remaining'];
   protected readonly incomeColumns = ['category', 'received', 'expected'];
-  protected readonly categoryColumns = ['name', 'target', 'actions'];
+  /** Before anything is judged, and where nothing is, there is a target and no more to say. */
+  protected readonly plannedColumns = ['name', 'target', 'actions'];
+  protected readonly noTargetColumns = ['name', 'lately', 'target', 'actions'];
+  private readonly judgedColumns = ['name', 'target', 'used', 'spent', 'left', 'actions'];
+  private readonly fundColumns = ['name', 'target', 'carried', 'spent', 'left', 'actions'];
+  private readonly expectedColumns = [
+    'name',
+    'target',
+    'blank',
+    'received',
+    'blankLeft',
+    'actions',
+  ];
+  private readonly nameColumns = ['name', 'actions'];
   /**
    * Whether starting from what was spent comes first, which is when nobody has set a target yet.
    * Settled when the targets first arrive, and again when a budget is saved from it. If it followed
@@ -146,6 +163,8 @@ export class BudgetComponent {
    */
   protected readonly startFirst = signal(false);
   private startPlaced = false;
+  /** The categories with no target: folded, unless there is no target at all and they are the budget. */
+  protected readonly noTargetOpen = signal(false);
   /** On a phone the bars are folded: the rows under them say the same figures. */
   protected readonly narrow = toSignal(
     inject(BreakpointObserver)
@@ -179,27 +198,6 @@ export class BudgetComponent {
       .flatMap(withChildren);
   });
 
-  /**
-   * Spending, then income, each in two halves to stand side by side on a desk. A category and
-   * those under it are never parted.
-   */
-  protected readonly categoryGroups = computed(() => {
-    const listed = this.sortedCategories();
-    const ids = new Set(listed.map((category) => category.id));
-    return (['expense', 'income'] as const)
-      .map((kind) => {
-        const rows = listed.filter((category) => category.kind === kind);
-        const tops = rows.flatMap((category, i) =>
-          i > 0 && (category.parentId === null || !ids.has(category.parentId)) ? [i] : [],
-        );
-        const middle = (i: number) => Math.abs(i - rows.length / 2);
-        // The nearest place to the middle where a new top-level category starts, the later of two.
-        const half = tops.reduce((best, i) => (middle(i) <= middle(best) ? i : best), 0);
-        return { kind, halves: half === 0 ? [rows] : [rows.slice(0, half), rows.slice(half)] };
-      })
-      .filter(({ halves }) => halves[0].length > 0);
-  });
-
   protected readonly categoryForm = this.forms.nonNullable.group({
     name: ['', [Validators.required, Validators.maxLength(160)]],
     kind: ['expense' as CategoryKind, Validators.required],
@@ -222,6 +220,68 @@ export class BudgetComponent {
     // about a date the person had never seen and could not change.
     effectiveFrom: [new Date() as Date | null, Validators.required],
   });
+
+  /**
+   * The budget, by kind of target. Null while it is loading. When the targets are not known, or there
+   * are no books to set one in, the categories are still listed and nothing is said about targets.
+   */
+  protected readonly table = computed<BudgetTable | null>(() => {
+    const listed = this.sortedCategories();
+    const books = this.householdId();
+    if (
+      this.spend.error() ||
+      (books === null && (this.entities.value() || this.entities.error()))
+    ) {
+      const none = budgetTable(listed, new Map(), [], null, -1, today());
+      // Spending before income, as everywhere.
+      const rows = [...none.groups].reverse().flatMap((group) => group.rows);
+      return {
+        startsOn: null,
+        staggered: false,
+        groups: [{ key: 'unknown', rows, total: 0, per: 'monthly', left: null, notes: [] }],
+      };
+    }
+    const loading = !this.spend.value() || !(this.targets.value() || this.targets.error());
+    return books === null || loading
+      ? null
+      : budgetTable(
+          listed,
+          this.householdRows(),
+          this.targets.value() ?? [],
+          this.funds.value(),
+          books,
+          today(),
+        );
+  });
+
+  /** Categories with no target: what each came to by the plan's own months, then the ones that did not. */
+  protected readonly noTarget = computed(() => {
+    const rows = this.table()?.groups.find((group) => group.key === 'none')?.rows ?? [];
+    const plan = this.plan.value();
+    const came = new Map(plan?.notPlanned.categories.map((c) => [c.categoryId, c.spent]));
+    const spent = rows
+      .filter((row) => came.has(row.category!.id))
+      .map((row) => ({ ...row, spent: came.get(row.category!.id)! }))
+      .sort((a, b) => b.spent - a.spent);
+    const rest = rows.filter((row) => !came.has(row.category!.id));
+    const span =
+      plan?.monthsOnRecord === 12
+        ? 'the last 12 full months'
+        : `the ${counted(plan?.monthsOnRecord ?? 0, 'full month')} on record`;
+    return {
+      spent,
+      rest,
+      said: spent.length
+        ? `${counted(spent.length, 'category', 'categories')}, ${money(sumMoney(spent.map((row) => row.spent)))} in ${span}`
+        : counted(rows.length, 'category', 'categories'),
+      restSaid: `${rest.length} more that came to nothing in the household's books in ${span}`,
+    };
+  });
+
+  /** Those in effect in other books, which the budget above does not show. */
+  protected readonly otherTargets = computed(() =>
+    this.currentTargets().filter((target) => target.ledgerEntityId !== this.householdId()),
+  );
 
   /** Not ended yet: in effect, or still to start. */
   protected readonly activeTargets = computed(() =>
@@ -331,6 +391,7 @@ export class BudgetComponent {
 
   // Rows are kept through a reload, so saving one figure does not close a box open on another.
   protected readonly byId = (_: number, row: { id: number }) => row.id;
+  protected readonly byKey = (_: number, row: BudgetRow) => row.key;
   protected readonly byMonthAndBooks = (_: number, row: SpendRow) =>
     `${row.month}/${row.categoryId}/${row.ledgerEntityId}`;
 
@@ -411,8 +472,72 @@ export class BudgetComponent {
     return entity && entity.kind !== 'personal' ? entity.name : null;
   }
 
-  protected householdTarget(category: Category): ReturnType<typeof shownTarget> {
-    return shownTarget(this.householdRows().get(category.id));
+  protected groupTitle(key: GroupKey): string {
+    return {
+      monthly: 'Every month',
+      yearly: 'Over the year',
+      funds: 'Funds that build up',
+      income: 'Income',
+      none: this.targets.error() ? 'No target this month' : 'No target',
+      unknown: 'Categories',
+    }[key];
+  }
+
+  /** The one figure of a group: what is left of it, or before it begins what it comes to. */
+  protected groupSum(group: BudgetGroup): { figure: string; rest: string } | null {
+    if (group.total === 0) {
+      return null;
+    }
+    const total = money(group.total);
+    const per = cadenceLabel(group.per);
+    if (group.left === null) {
+      return { figure: total, rest: group.key === 'income' ? `expected ${per}` : per };
+    }
+    const how = group.left < 0 ? 'over' : 'left';
+    const when = group.per === 'yearly' ? `for ${this.year}` : `for ${this.monthName}`;
+    return {
+      figure: `${money(Math.abs(group.left))} ${how}`,
+      rest: group.key === 'funds' ? `with ${total} added ${when}` : `of ${total} ${when}`,
+    };
+  }
+
+  protected columnsOf(key: GroupKey, planned: boolean): string[] {
+    switch (key) {
+      case 'unknown':
+        return this.nameColumns;
+      case 'none':
+        return this.plannedColumns;
+      case 'funds':
+        return planned ? this.plannedColumns : this.fundColumns;
+      case 'income':
+        return planned ? this.plannedColumns : this.expectedColumns;
+      default:
+        return planned ? this.plannedColumns : this.judgedColumns;
+    }
+  }
+
+  protected targetHead(key: string): string {
+    const heads: Record<string, string> = {
+      income: 'Expected',
+      yearly: 'For the year',
+      funds: 'Each year',
+    };
+    return heads[key] ?? 'Target';
+  }
+
+  protected spentHead(key: string): string {
+    return key === 'income'
+      ? `Received in ${this.monthName}`
+      : `Spent in ${key === 'monthly' ? this.monthName : this.year}`;
+  }
+
+  /** How much of what there was to spend is gone, as the width of a bar. */
+  protected share(row: BudgetRow): number | null {
+    if (row.left === null || row.spent === null) {
+      return null;
+    }
+    const whole = row.spent + row.left;
+    return whole <= 0 ? 100 : Math.min(100, Math.max(0, (row.spent / whole) * 100));
   }
 
   protected isIncome(categoryId: number): boolean {
@@ -692,6 +817,7 @@ export class BudgetComponent {
       if (!this.startPlaced) {
         this.startPlaced = true;
         this.startFirst.set(targets.length === 0);
+        this.noTargetOpen.set(targets.length === 0);
       }
     });
     this.spend.run(this.api.spendVsTarget());
