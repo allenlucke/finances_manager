@@ -39,6 +39,7 @@ describe('GivingComponent', () => {
     givingCategory: { id: 2, name: 'Giving' },
     incomeCategories: [{ id: 1, name: 'Paycheck' }],
     countWithdrawals: false,
+    exceptions: [],
   };
   const standing = {
     plan,
@@ -50,6 +51,7 @@ describe('GivingComponent', () => {
     investmentGain: 0,
     withdrawals: [],
     unresolved: 0,
+    exceptions: [],
     due: 1162.7,
     given: 1150,
     behind: 12.7,
@@ -63,6 +65,7 @@ describe('GivingComponent', () => {
     investmentGain: 0,
     withdrawals: [],
     unresolved: 0,
+    exceptions: [],
     due: 0,
     given: 0,
     behind: 0,
@@ -154,6 +157,7 @@ describe('GivingComponent', () => {
       givingCategoryId: 2,
       incomeCategoryIds: [1],
       countWithdrawals: false,
+      exceptions: [],
     });
     request.flush(standing);
     fixture.detectChanges();
@@ -444,6 +448,115 @@ describe('GivingComponent', () => {
     expect(step(2)).toContain('Paycheck');
     expect(step(2)).not.toContain('nothing in');
     expect(step(2)).not.toContain('$0.00');
+  });
+
+  const shop = {
+    category: { id: 3, name: 'Returned to Household' },
+    reason: 'the shop tithes its own sales',
+  };
+  const leavingOut = {
+    ...standing,
+    plan: { ...plan, exceptions: [shop] },
+    exceptions: [
+      {
+        ...shop,
+        months: [
+          { month: '2027-01-01', cameIn: 4000 },
+          { month: '2027-02-01', cameIn: 0 },
+        ],
+        total: 4000,
+        sentence:
+          'Returned to Household: $4,000.00 came in since Jan 1, 2027 and is not tithed here. Why: the shop tithes its own sales.',
+      },
+    ],
+  };
+  const leftOut = () =>
+    (fixture.nativeElement as HTMLElement)
+      .querySelector('.left-out')
+      ?.textContent?.replace(/\s+/g, ' ')
+      .trim();
+
+  it('shows what is left out on purpose, with its reason, under the months', () => {
+    flushGiving(leavingOut);
+    fixture.detectChanges();
+    expect(leftOut()).toBe(
+      'Left out on purposeReturned to Household: $4,000.00 came in since Jan 1, 2027 and is not tithed here. Why: the shop tithes its own sales.',
+    );
+    expect(text().indexOf('Left out on purpose')).toBeGreaterThan(text().indexOf('Month by month'));
+    expect(readBack()).toBe(
+      'From Jan 1, 2027: 10% of Paycheck; 1 category is left out on purpose. Payments filed under Giving count as tithed.',
+    );
+  });
+
+  it('a plan that leaves nothing out has no such section and does not mention it', () => {
+    flushGiving(standing);
+    fixture.detectChanges();
+    expect(leftOut()).toBeUndefined();
+    expect(text()).not.toContain('Left out on purpose');
+    expect(readBack()).not.toContain('left out');
+  });
+
+  it('a plan that has not started still shows what it leaves out', () => {
+    const sentence =
+      'Returned to Household: nothing has come in yet, counting from Jan 1, 2027. Why: the shop tithes its own sales.';
+    flushGiving({
+      ...leavingOut,
+      months: [],
+      exceptions: [{ ...shop, months: [], total: 0, sentence }],
+    });
+    fixture.detectChanges();
+    expect(text()).not.toContain('Month by month');
+    expect(leftOut()).toContain(sentence);
+  });
+
+  it('adds an exception with its reason, and will not save one that was typed and not added', () => {
+    flushGiving(standing);
+    fixture.detectChanges();
+    // Not what counts, nor where the tithe is filed.
+    expect(component['canLeaveOut']().map((c: { name: string }) => c.name)).toEqual(['Groceries']);
+
+    component['newExceptionId'].set(3);
+    fixture.detectChanges();
+    expect(button('Leave it out')!.disabled).toBe(true);
+    component['newReason'].set('  the shop tithes its own sales ');
+    fixture.detectChanges();
+    expect(readBack()).toBe(
+      'Still needed: the money you are leaving out in step 2, to be added or cleared.',
+    );
+    expect(button('Save these changes')!.disabled).toBe(true);
+
+    button('Leave it out')!.click();
+    fixture.detectChanges();
+    expect(step(2)).toContain('Groceries: the shop tithes its own sales');
+    expect(readBack()).toContain('1 category is left out on purpose');
+    button('Save these changes')!.click();
+    const request = backend.expectOne({ method: 'PUT', url: '/api/v1/giving' });
+    expect(request.request.body.exceptions).toEqual([
+      { categoryId: 3, reason: 'the shop tithes its own sales' },
+    ]);
+    request.flush(leavingOut);
+    fixture.detectChanges();
+    expect(leftOut()).toContain('$4,000.00 came in');
+  });
+
+  it('removing an exception saves the plan without it', () => {
+    flushGiving(leavingOut);
+    fixture.detectChanges();
+    expect(step(2)).toContain('Returned to Household: the shop tithes its own sales');
+
+    (fixture.nativeElement as HTMLElement)
+      .querySelector<HTMLButtonElement>(
+        '[aria-label="Remove Returned to Household from what is left out"]',
+      )!
+      .click();
+    fixture.detectChanges();
+    expect(step(2)).not.toContain('the shop tithes its own sales');
+    component['save']();
+    const request = backend.expectOne({ method: 'PUT', url: '/api/v1/giving' });
+    expect(request.request.body.exceptions).toEqual([]);
+    request.flush(standing);
+    fixture.detectChanges();
+    expect(leftOut()).toBeUndefined();
   });
 
   it('draws the tithe beside what was tithed, each month', () => {

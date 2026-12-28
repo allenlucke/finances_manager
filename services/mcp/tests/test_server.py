@@ -778,10 +778,22 @@ def test_a_tithing_plan_is_sent_with_its_share_as_a_string_and_removal_is_destru
         "givingCategoryId": 6,
         "incomeCategoryIds": [38, 53],
         "countWithdrawals": False,
+        "exceptions": [],
     }
 
     server.set_giving_plan("10", "2027-01-01", 6, [38], count_withdrawals=True)
     assert json.loads(api.last.content)["countWithdrawals"] is True
+
+    server.set_giving_plan(
+        "10",
+        "2027-01-01",
+        6,
+        [38],
+        exceptions=[{"category_id": 53, "reason": "the shop tithes its own sales"}],
+    )
+    assert json.loads(api.last.content)["exceptions"] == [
+        {"categoryId": 53, "reason": "the shop tithes its own sales"}
+    ]
 
     server.giving()
     assert api.last.method == "GET" and api.last.url.path == "/api/v1/giving"

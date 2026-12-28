@@ -6,9 +6,12 @@ import java.time.Clock;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Optional;
 import llc.feelingfroggy.finances.domain.Dates;
 import llc.feelingfroggy.finances.domain.DomainRuleViolation;
@@ -21,7 +24,7 @@ import org.springframework.transaction.annotation.Transactional;
  * The owner calls it tithing, so every sentence here says tithing; the code keeps the name giving.
  *
  * <p>Arithmetic over the ledger, like the recurring charges, so it lives here and not in the AI
- * service. Three rules, each of which changes the answer:
+ * service. The rules, each of which changes the answer:
  * <ul>
  *   <li>The base is the money in under the categories the person chose, net of anything taken
  *       back out of them, in every set of books. It is not "all income": a reimbursement is not
@@ -35,6 +38,9 @@ import org.springframework.transaction.annotation.Transactional;
  *       an ordinary account, because what was put in was counted when it was earned, and all of it
  *       from a retirement account, because that never was. Where the gain cannot be worked out the
  *       withdrawal is listed and counted apart, never taken as zero.</li>
+ *   <li>An exception is a category left out on purpose, with the reason a person gave. What came
+ *       in under it is worked out exactly as the base is, and shown, and is in none of the
+ *       plan's figures.</li>
  * </ul>
  */
 @Service
@@ -45,8 +51,28 @@ public class GivingService {
     public record NamedCategory(Long id, String name) {
     }
 
+    /** A category the plan leaves out on purpose, and the reason a person typed. */
+    public record PlanException(NamedCategory category, String reason) {
+    }
+
     public record Plan(BigDecimal percent, LocalDate startsOn, NamedCategory givingCategory,
-                       List<NamedCategory> incomeCategories, boolean countWithdrawals) {
+                       List<NamedCategory> incomeCategories, boolean countWithdrawals,
+                       List<PlanException> exceptions) {
+    }
+
+    /** @param cameIn net money in under one exception in the month */
+    public record LeftOutMonth(LocalDate month, BigDecimal cameIn) {
+    }
+
+    /**
+     * What came in under one exception since the plan started. In none of the plan's figures.
+     *
+     * @param months   the same months as the report's
+     * @param total    the months added up
+     * @param sentence all of it as a person reads it, with the reason
+     */
+    public record LeftOut(NamedCategory category, String reason, List<LeftOutMonth> months,
+                          BigDecimal total, String sentence) {
     }
 
     /**
@@ -75,22 +101,34 @@ public class GivingService {
      * @param withdrawals oldest first; empty when the plan does not count them
      * @param unresolved  how many withdrawals are in none of these figures, because their gain
      *                    could not be worked out
+     * @param exceptions  what the plan leaves out on purpose, and what came in under each
      */
     public record Report(Plan plan, List<Month> months, BigDecimal income, BigDecimal investmentGain,
                          BigDecimal due, BigDecimal given, BigDecimal behind,
-                         List<Withdrawal> withdrawals, int unresolved, String summary) {
+                         List<Withdrawal> withdrawals, int unresolved, List<LeftOut> exceptions, String summary) {
 
         /** A report with nothing to add up yet, only a sentence. */
-        static Report only(Plan plan, String summary) {
+        static Report only(Plan plan, List<LeftOut> exceptions, String summary) {
             return new Report(plan, List.of(), BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO,
-                BigDecimal.ZERO, BigDecimal.ZERO, List.of(), 0, summary);
+                BigDecimal.ZERO, BigDecimal.ZERO, List.of(), 0, exceptions, summary);
         }
     }
 
-    /** @param countWithdrawals null means no: saving replaces the plan, it does not amend it */
-    public record SavePlan(BigDecimal percent, LocalDate startsOn, Long givingCategoryId,
-                           List<Long> incomeCategoryIds, Boolean countWithdrawals) {
+    public record SaveException(Long categoryId, String reason) {
     }
+
+    /**
+     * Saving replaces the plan, it does not amend it.
+     *
+     * @param countWithdrawals null means no
+     * @param exceptions       null means none
+     */
+    public record SavePlan(BigDecimal percent, LocalDate startsOn, Long givingCategoryId,
+                           List<Long> incomeCategoryIds, Boolean countWithdrawals,
+                           List<SaveException> exceptions) {
+    }
+
+    private static final int LONGEST_REASON = 200;
 
     private final JdbcTemplate jdbc;
     private final Clock clock;
@@ -104,34 +142,23 @@ public class GivingService {
     public Report report(Long userId) {
         Optional<Long> planId = planId(userId);
         if (planId.isEmpty()) {
-            return Report.only(null, "No tithing plan is set.");
+            return Report.only(null, List.of(), "No tithing plan is set.");
         }
         Plan plan = plan(planId.get());
         LocalDate today = LocalDate.now(clock);
         String share = percentText(plan.percent());
         String base = names(plan.incomeCategories());
         if (plan.startsOn().isAfter(today)) {
-            return Report.only(plan, "Tithing starts on " + Dates.date(plan.startsOn()) + ": " + share
-                + " of what comes in as " + base + ".");
+            return Report.only(plan,
+                plan.exceptions().stream().map(e -> leftOut(plan, e, List.of(), Map.of())).toList(),
+                "Tithing starts on " + Dates.date(plan.startsOn()) + ": " + share
+                    + " of what comes in as " + base + leftOutCount(plan) + ".");
         }
         LocalDate firstMonth = plan.startsOn().withDayOfMonth(1);
         LocalDate thisMonth = today.withDayOfMonth(1);
         LocalDate end = thisMonth.plusMonths(1).minusDays(1);
 
-        var income = new HashMap<LocalDate, BigDecimal>();
-        jdbc.query("""
-            SELECT date_trunc('month', r.transaction_date)::date AS month, SUM(r.signed_amount) AS total
-            FROM v_transaction_line r
-            WHERE r.user_id = ? AND r.is_transfer = false
-              AND r.transaction_date >= ? AND r.transaction_date <= ?
-              AND r.ledger_entity_id NOT IN (SELECT id FROM ledger_entity WHERE kind = 'held')
-              AND r.category_id IN (SELECT category_id FROM giving_plan_income WHERE plan_id = ?)
-            GROUP BY 1
-            """,
-            rs -> {
-                income.put(rs.getObject("month", LocalDate.class), rs.getBigDecimal("total"));
-            },
-            userId, plan.startsOn(), end, planId.get());
+        var income = cameIn(userId, plan.startsOn(), end, plan.incomeCategories());
         var given = new HashMap<LocalDate, BigDecimal>();
         jdbc.query("""
             SELECT date_trunc('month', r.transaction_date)::date AS month, SUM(-r.signed_amount) AS total
@@ -177,6 +204,11 @@ public class GivingService {
             dueTotal = dueTotal.add(due);
             givenTotal = givenTotal.add(out);
         }
+        var monthStarts = months.stream().map(Month::month).toList();
+        var exceptions = plan.exceptions().stream()
+            .map(e -> leftOut(plan, e, monthStarts,
+                cameIn(userId, plan.startsOn(), end, List.of(e.category()))))
+            .toList();
         BigDecimal behind = dueTotal.subtract(givenTotal);
         String standing = behind.signum() > 0 ? dollars(behind) + " short."
             : behind.signum() < 0 ? dollars(behind.negate()) + " ahead." : "Exactly on it.";
@@ -185,14 +217,65 @@ public class GivingService {
             + (withdrawals.isEmpty() ? ", "
                 : ", and " + dollars(gainTotal) + " of gain came out of investments; ")
             + share + " of that is " + dollars(dueTotal) + ", and "
-            + dollars(givenTotal) + " was tithed. " + standing;
+            + dollars(givenTotal) + " was tithed" + leftOutCount(plan) + ". " + standing;
         if (unresolved > 0) {
             summary += unresolved == 1
                 ? " 1 withdrawal from investments could not be worked out and is not in these figures."
                 : " " + unresolved + " withdrawals from investments could not be worked out and are not in these figures.";
         }
         return new Report(plan, List.copyOf(months), incomeTotal, gainTotal, dueTotal, givenTotal, behind,
-            withdrawals, unresolved, summary);
+            withdrawals, unresolved, exceptions, summary);
+    }
+
+    /**
+     * Money in under these categories by month, net, in every set of books but those held for
+     * someone else. The base and the exceptions are both read here, so they cannot follow
+     * different rules. A category counts itself only, not its sub-categories. A month with no
+     * rows has no entry.
+     */
+    private Map<LocalDate, BigDecimal> cameIn(Long userId, LocalDate from, LocalDate to,
+                                              List<NamedCategory> categories) {
+        var args = new ArrayList<Object>(List.of(userId, from, to));
+        categories.forEach(c -> args.add(c.id()));
+        var byMonth = new HashMap<LocalDate, BigDecimal>();
+        jdbc.query("""
+            SELECT date_trunc('month', r.transaction_date)::date AS month, SUM(r.signed_amount) AS total
+            FROM v_transaction_line r
+            WHERE r.user_id = ? AND r.is_transfer = false
+              AND r.transaction_date >= ? AND r.transaction_date <= ?
+              AND r.ledger_entity_id NOT IN (SELECT id FROM ledger_entity WHERE kind = 'held')
+              AND r.category_id IN (%s)
+            GROUP BY 1
+            """.formatted(String.join(", ", Collections.nCopies(categories.size(), "?"))),
+            rs -> {
+                byMonth.put(rs.getObject("month", LocalDate.class), rs.getBigDecimal("total"));
+            },
+            args.toArray());
+        return byMonth;
+    }
+
+    private static LeftOut leftOut(Plan plan, PlanException exception, List<LocalDate> monthStarts,
+                                   Map<LocalDate, BigDecimal> cameIn) {
+        var months = monthStarts.stream()
+            .map(m -> new LeftOutMonth(m, cents(cameIn.getOrDefault(m, BigDecimal.ZERO))))
+            .toList();
+        BigDecimal total = months.stream().map(LeftOutMonth::cameIn).reduce(BigDecimal.ZERO, BigDecimal::add);
+        String start = Dates.date(plan.startsOn());
+        String what = cameIn.isEmpty() ? "nothing has come in yet, counting from " + start + "."
+            : total.signum() < 0 ? dollars(total.negate()) + " more went out than came in since " + start
+                + ", and none of it is in the tithe."
+            : dollars(total) + " came in since " + start + " and is not tithed here.";
+        String reason = exception.reason();
+        String stop = reason.matches("(?s).*[.!?]") ? "" : ".";
+        return new LeftOut(exception.category(), reason, months, total,
+            exception.category().name() + ": " + what + " Why: " + reason + stop);
+    }
+
+    /** "; 1 category is left out on purpose", or nothing. */
+    private static String leftOutCount(Plan plan) {
+        int n = plan.exceptions().size();
+        return n == 0 ? "" : n == 1 ? "; 1 category is left out on purpose"
+            : "; " + n + " categories are left out on purpose";
     }
 
     /**
@@ -354,6 +437,8 @@ public class GivingService {
                 throw new DomainRuleViolation("The tithing category cannot also be money the tithe is taken from.");
             }
         }
+        List<SaveException> exceptions = request.exceptions() == null ? List.of() : request.exceptions();
+        checkExceptions(userId, request.givingCategoryId(), incomeIds, exceptions);
         jdbc.update("DELETE FROM giving_plan WHERE user_id = ?", userId);
         Long planId = jdbc.queryForObject("""
             INSERT INTO giving_plan (user_id, percent, starts_on, giving_category_id, count_withdrawals)
@@ -364,7 +449,43 @@ public class GivingService {
             jdbc.update("INSERT INTO giving_plan_income (plan_id, user_id, category_id) VALUES (?, ?, ?)",
                 planId, userId, id);
         }
+        for (SaveException e : exceptions) {
+            jdbc.update("INSERT INTO giving_plan_exception (plan_id, user_id, category_id, reason) VALUES (?, ?, ?, ?)",
+                planId, userId, e.categoryId(), e.reason().strip());
+        }
         return report(userId);
+    }
+
+    private void checkExceptions(Long userId, Long givingCategoryId, List<Long> incomeIds,
+                                 List<SaveException> exceptions) {
+        var seen = new HashSet<Long>();
+        for (SaveException e : exceptions) {
+            if (e == null || e.categoryId() == null || !owns(userId, e.categoryId())) {
+                throw new DomainRuleViolation("One of the categories left out on purpose does not exist.");
+            }
+            String name = jdbc.queryForObject("SELECT name FROM category WHERE id = ?", String.class, e.categoryId());
+            if (incomeIds.contains(e.categoryId())) {
+                throw new DomainRuleViolation(name + " cannot be both counted and left out on purpose. Choose one.");
+            }
+            // A sub-category of it counts as tithed, so money under one is already in the figures.
+            Integer tithing = jdbc.queryForObject(
+                "SELECT count(*) FROM category WHERE id = ? AND (id = ? OR parent_id = ?)",
+                Integer.class, e.categoryId(), givingCategoryId, givingCategoryId);
+            if (tithing != null && tithing > 0) {
+                throw new DomainRuleViolation(name + " is where the tithe is filed, so it cannot be left out on purpose.");
+            }
+            if (!seen.add(e.categoryId())) {
+                throw new DomainRuleViolation(name + " is listed twice as left out on purpose.");
+            }
+            String reason = e.reason() == null ? "" : e.reason().strip();
+            if (reason.isEmpty()) {
+                throw new DomainRuleViolation("Say why " + name + " is left out on purpose.");
+            }
+            if (reason.length() > LONGEST_REASON) {
+                throw new DomainRuleViolation("The reason " + name + " is left out can be at most "
+                    + LONGEST_REASON + " characters.");
+            }
+        }
     }
 
     @Transactional
@@ -382,13 +503,18 @@ public class GivingService {
             SELECT c.id, c.name FROM giving_plan_income i JOIN category c ON c.id = i.category_id
             WHERE i.plan_id = ? ORDER BY c.name
             """, (rs, i) -> new NamedCategory(rs.getLong("id"), rs.getString("name")), planId);
+        List<PlanException> exceptions = jdbc.query("""
+            SELECT c.id, c.name, e.reason FROM giving_plan_exception e JOIN category c ON c.id = e.category_id
+            WHERE e.plan_id = ? ORDER BY c.name
+            """, (rs, i) -> new PlanException(new NamedCategory(rs.getLong("id"), rs.getString("name")),
+                rs.getString("reason")), planId);
         return jdbc.queryForObject("""
             SELECT p.percent, p.starts_on, p.count_withdrawals, c.id, c.name
             FROM giving_plan p JOIN category c ON c.id = p.giving_category_id WHERE p.id = ?
             """,
             (rs, i) -> new Plan(rs.getBigDecimal("percent"), rs.getObject("starts_on", LocalDate.class),
                 new NamedCategory(rs.getLong("id"), rs.getString("name")), incomeCategories,
-                rs.getBoolean("count_withdrawals")),
+                rs.getBoolean("count_withdrawals"), exceptions),
             planId);
     }
 

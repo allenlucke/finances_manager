@@ -6,8 +6,49 @@
   font: var(--mat-sys-body-small);
 }
 
+.left-out,
 .taken-out {
   margin-top: 16px;
+}
+
+.left-out li {
+  max-width: 70ch;
+  overflow-wrap: anywhere;
+
+  + li {
+    margin-top: 8px;
+  }
+}
+
+.exceptions {
+  margin-top: 16px;
+
+  h4 {
+    margin: 0;
+    font: var(--mat-sys-title-small);
+  }
+
+  .fields {
+    margin-bottom: 12px;
+  }
+}
+
+.exception {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  justify-content: space-between;
+  max-width: 70ch;
+  margin-bottom: 8px;
+
+  span {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  button {
+    flex: none;
+  }
 }
 
 .plan {
