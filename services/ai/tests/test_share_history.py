@@ -272,6 +272,17 @@ def test_a_file_that_shows_more_decimals_hides_less(other, left_out):
     assert all(m.readable for m in result.movements) is left_out
 
 
+@pytest.mark.parametrize(("finer_on", "left_out"), [("2026-01-05", True), ("2025-07-01", False)])
+def test_a_row_is_held_to_the_decimals_of_rows_near_it(finer_on, left_out):
+    # Several statements in one file: three decimals one year and six the next.
+    result = parse_csv(
+        ONE_ORDER + "2025-06-03,Contribution,,,Plan Fund,PLAN01,1.000,10.00,10.00\n"
+        "2025-06-10,Rebalance,,,Plan Fund Two,PLAN02,0,72.40,0.04\n"
+        f"{finer_on},Contribution,,,Plan Fund,PLAN01,1.000000,10.00,10.00\n"
+    )
+    assert bool(result.rounded_to_zero) is left_out
+
+
 def test_a_dividend_or_a_fee_of_a_cent_is_still_cash():
     result = parse_csv(
         ONE_ORDER + "2025-06-10,Dividend Payment,,,Plan Fund,PLAN01,,,0.01\n"

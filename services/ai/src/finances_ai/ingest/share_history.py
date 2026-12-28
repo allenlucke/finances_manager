@@ -53,6 +53,8 @@ _DATE_FORMATS = ("%Y-%m-%d", "%m/%d/%Y", "%m/%d/%y")
 _FEE_DAYS = 7
 # Decimals of a share that such files show. A file that shows more is held to what it shows.
 _SHARE_PLACES = 3
+# Rows this near each other are taken to be written the same way.
+_SAME_STATEMENT_DAYS = 31
 _CENT = Decimal("0.01")
 _NO_SHARE_COUNT = "not kept: it should move shares and has no share count"
 _ACCOUNT_NUMBER = re.compile(r"^\s*\"?Account (?:Number|No\.?)\s*:\s*(\S+?)\"?\s*$", re.IGNORECASE)
@@ -178,7 +180,7 @@ def read(
     paid_in_cash = any(r.kind == "income" and r.amount and not r.shares for r in read_rows)
     fees_alone = [r.day for r in read_rows if r.is_fee_alone]
 
-    places = max([_SHARE_PLACES, *(_places(r.stated_shares) for r in read_rows)])
+    shown = [(r.day, _places(r.stated_shares)) for r in read_rows if r.day is not None]
     rounded: list[_Row] = []
     movements: list[ParsedMovement] = []
     transactions: list[ParsedTransaction] = []
@@ -188,6 +190,16 @@ def read(
         if row.wrong is None:
             fee_apart = any(abs((row.day - day).days) <= _FEE_DAYS for day in fees_alone)
             moved, row.wrong = _what_it_did(row, fee_apart, paid_in_cash)
+        # A file stitched from several statements can show three decimals in one year and six in the
+        # next, so a row is held to what the rows of its own month show.
+        places = max(
+            [_SHARE_PLACES]
+            + [
+                p
+                for day, p in shown
+                if row.day and abs((day - row.day).days) <= _SAME_STATEMENT_DAYS
+            ]
+        )
         if row.wrong == _NO_SHARE_COUNT and _rounded_to_zero(row, places):
             rounded.append(row)
             continue
