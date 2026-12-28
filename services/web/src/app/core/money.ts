@@ -104,6 +104,11 @@ export function firstOfThisMonth(now: Date = new Date()): string {
   return isoDate(new Date(now.getFullYear(), now.getMonth(), 1))!;
 }
 
+/** The 1st of the month after this one. */
+export function firstOfNextMonth(now: Date = new Date()): string {
+  return isoDate(new Date(now.getFullYear(), now.getMonth() + 1, 1))!;
+}
+
 export function today(now: Date = new Date()): string {
   return isoDate(now)!;
 }

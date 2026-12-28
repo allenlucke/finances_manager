@@ -70,11 +70,15 @@ form {
   margin: 0 0 8px;
 }
 
-// An open box needs the whole line on a phone; beside "Kind" or "Left" it ran out of room.
+// An open box, or a figure with a date, needs the whole line on a phone. Beside "Kind" or "Left" it
+// ran out of room, and a cell that runs out shows three dots and nothing to press.
 @media (max-width: 700px) {
-  .cell-left:has(app-target-cell.open) {
+  .cell-left:has(app-target-cell.dated),
+  .cell-left:has(app-target-cell.open),
+  .cell-figure:has(app-target-cell.open) {
     order: 5;
     grid-column: 1 / -1;
+    justify-self: stretch;
     overflow: visible;
     white-space: normal;
   }

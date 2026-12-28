@@ -283,8 +283,15 @@ either: it runs on the Mac with `make assistant`, and only `services/api` calls 
 - **A target typed on a category's row is for the whole of this month, and always takes.**
   `TargetService` is the one place that works it out: one from an earlier month ends on the 1st and is
   kept, one that started this month is replaced, one set for a later month still starts then. An empty
-  box ends it. A finished month's target is only read. The form and the bulk save keep their own rule,
-  which refuses an overlap by date. `SpendingByCategoryTest`, `budget.spec.ts`.
+  box ends it. A finished month's target is only read. The form and the bulk save refuse an overlap by
+  date with a target that has begun. `SpendingByCategoryTest`, `budget.spec.ts`.
+- **A target that has not begun has no history, so it is replaced or removed.** Setting one for the same
+  category, books and start day replaces it, and its note stays unless a new one is given;
+  `DELETE /targets/{id}` removes it, and gives the one before it back the time it was cut short by. With
+  nothing in effect the category's row edits the later one on its own day; with both, a second button
+  does. One that has begun, today's included, is refused in words. A first budget starts today or on the
+  1st of next month, and says the day. `SpendingByCategoryTest`, `budget.spec.ts`,
+  `start-budget.spec.ts`.
 - **Whether the plan adds up is worked out in one place, and says what its income is.**
   `BudgetPlanService` takes the targets in effect on one day, a year of each (52 weeks, 12 months, 4
   quarters), against the income targets, or what came in over the last 12 full months when there are

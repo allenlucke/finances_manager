@@ -544,20 +544,27 @@ describe('BudgetComponent', () => {
       answer([], []);
     });
 
-    it('says a target that starts later starts later, and what typing over it does', () => {
-      start(
-        [
-          target(1, 400),
-          target(2, 450, { effectiveFrom: next }),
-          target(2, 470, { id: 21, effectiveFrom: '2199-06-01', cadence: 'yearly' }),
-          target(3, 90, { ledgerEntityId: 2, effectiveFrom: next }),
-        ],
-        [spent(1, 'Clothing', 400), spent(2, 'Fuel', null)],
-      );
+    /** Answers the save, and gives the screen its new rows. */
+    const saveLater = (body: object) => {
+      const request = backend.expectOne('/api/v1/targets');
+      expect(request.request.method).toBe('POST');
+      expect(request.request.body).toEqual({ ledgerEntityId: 1, effectiveFrom: next, ...body });
+      return request;
+    };
+
+    it('changes a target that starts later on its own day, when none is in effect', () => {
+      const open = vi.spyOn(TestBed.inject(MatSnackBar), 'open');
+      const others = [
+        target(1, 400),
+        target(2, 470, { id: 21, effectiveFrom: '2199-06-01', cadence: 'yearly' }),
+        target(3, 90, { ledgerEntityId: 2, effectiveFrom: next }),
+      ];
+      const spend = [spent(1, 'Clothing', 400), spent(2, 'Fuel', null)];
+      start([...others, target(2, 450, { effectiveFrom: next, effectiveTo: '2199-06-01' })], spend);
       const row = cell('Categories', 'target', 'Fuel');
       expect(words(figure(row))).toMatch(/^\$450\.00 a month ?from Jan 1, 2199/);
       expect(figure(row).getAttribute('aria-label')).toBe(
-        '$450.00 a month from Jan 1, 2199. Set the target for Fuel until then',
+        '$450.00 a month from Jan 1, 2199, change or remove this target for Fuel',
       );
       expect(words(cell('Spending by month', 'target', 'Fuel'))).toContain('from Jan 1, 2199');
       expect(words(cell('Categories', 'target', 'Clothing'))).not.toContain('from');
@@ -566,14 +573,187 @@ describe('BudgetComponent', () => {
 
       figure(row).click();
       fixture.detectChanges();
+      expect(box(row)!.value).toBe('450.00');
+      expect(box(row)!.getAttribute('aria-label')).toBe(
+        'Monthly target for Fuel from Jan 1, 2199, in dollars',
+      );
+      expect(words(row)).toContain(
+        'This is the target from Jan 1, 2199. Nothing changes before then. Empty it and save to remove it.',
+      );
+      expect(words(row)).not.toContain('Empty it and save to have no target.');
+      press(row, 'Enter');
+      expect(box(row)).toBeNull();
+      // Not changed, so nothing was sent. Now it is.
+      plans();
+      type(row, '500');
+      press(row, 'Enter');
+      saveLater({ categoryId: 2, amount: '500', cadence: 'monthly' }).flush(target(2, 500));
+      answer([...others, target(2, 500, { effectiveFrom: next })], spend);
+      expect(open).toHaveBeenCalledWith('Fuel: $500.00 a month from Jan 1, 2199.', undefined, {
+        duration: 3500,
+      });
+      expect(words(cell('Categories', 'target', 'Fuel'))).toContain('$500.00');
+      expect(text()).not.toContain('$450.00');
+      // The plan was added up again without a reload.
+      expect(plans().length).toBe(1);
+    });
+
+    it('removes a target not begun when the box is emptied, and says why when it cannot', () => {
+      const open = vi.spyOn(TestBed.inject(MatSnackBar), 'open');
+      start([target(2, 450, { effectiveFrom: next })], [spent(2, 'Fuel', null)]);
+      const row = cell('Categories', 'target', 'Fuel');
+      type(row, '');
+      press(row, 'Enter');
+      const detail =
+        'The target for Fuel began on Jan 1, 2199. Only a target that has not begun can be removed.';
+      let request = backend.expectOne('/api/v1/targets/20');
+      expect(request.request.method).toBe('DELETE');
+      request.flush({ detail }, { status: 409, statusText: 'Conflict' });
+      fixture.detectChanges();
+      expect(words(row.querySelector('[role=alert]'))).toBe(detail);
+
+      plans();
+      press(row, 'Enter');
+      request = backend.expectOne('/api/v1/targets/20');
+      request.flush(null);
+      answer([], [spent(2, 'Fuel', null)]);
+      expect(open).toHaveBeenCalledWith(
+        'Fuel: the target from Jan 1, 2199 is removed.',
+        undefined,
+        { duration: 3500 },
+      );
+      expect(words(figure(cell('Categories', 'target', 'Fuel')))).toMatch(/^Set/);
+      expect(plans().length).toBe(1);
+    });
+
+    it('can still set one for this month alone, ahead of the later one', () => {
+      start([target(2, 450, { effectiveFrom: next })], [spent(2, 'Fuel', null)]);
+      const row = cell('Categories', 'target', 'Fuel');
+      figure(row).click();
+      fixture.detectChanges();
+      button('Set one for this month instead')!.click();
+      fixture.detectChanges();
       expect(box(row)!.value).toBe('');
+      expect(button('Set one for this month instead')).toBeUndefined();
       expect(words(row)).toContain(
         'An amount here runs from this month until Jan 1, 2199. Then $450.00 a month starts, and ' +
           'this does not change it.',
       );
+      type(row, '60');
       press(row, 'Enter');
-      expect(box(row)).toBeNull();
-      // afterEach: an empty box over a later target sent nothing.
+      const request = backend.expectOne('/api/v1/targets/this-month');
+      expect(request.request.body).toMatchObject({ categoryId: 2, amount: '60' });
+      request.flush(target(2, 60));
+      answer([], []);
+    });
+
+    it('with one in effect and one to come, changes each by its own button', () => {
+      const open = vi.spyOn(TestBed.inject(MatSnackBar), 'open');
+      const both = [
+        target(1, 400, { effectiveTo: next }),
+        target(1, 90, { id: 11, effectiveFrom: next, cadence: 'weekly' }),
+      ];
+      start(both, [spent(1, 'Clothing', 400)]);
+      const row = cell('Categories', 'target', 'Clothing');
+      const then = () => row.querySelector<HTMLButtonElement>('button.then')!;
+      expect(words(figure(row))).toMatch(/^\$400\.00 a month/);
+      expect(words(then())).toMatch(/^Then \$90\.00 a week from Jan 1, 2199/);
+      figure(row).click();
+      fixture.detectChanges();
+      expect(box(row)!.value).toBe('400.00');
+      press(row, 'Escape');
+
+      then().click();
+      fixture.detectChanges();
+      expect(box(row)!.value).toBe('90.00');
+      const per = row.querySelector('select')!;
+      expect([...per.options].map((o) => o.text.trim())).toEqual(['a month', 'a year', 'a week']);
+      expect(per.value).toBe('weekly');
+      expect(words(row)).toContain(
+        'Empty it and save to remove it, and the one in effect now carries on.',
+      );
+      expect(button('Set one for this month instead')).toBeUndefined();
+      type(row, '95');
+      press(row, 'Enter');
+      saveLater({ categoryId: 1, amount: '95', cadence: 'weekly' }).flush(target(1, 95));
+      answer(both, [spent(1, 'Clothing', 400)]);
+
+      then().click();
+      fixture.detectChanges();
+      type(row, '');
+      press(row, 'Enter');
+      backend.expectOne('/api/v1/targets/11').flush(null);
+      answer([target(1, 400)], [spent(1, 'Clothing', 400)]);
+      expect(open).toHaveBeenLastCalledWith(
+        'Clothing: the target from Jan 1, 2199 is removed. ' +
+          'The one before it, $400.00 a month, carries on.',
+        undefined,
+        { duration: 6000 },
+      );
+      expect(then()).toBeNull();
+    });
+
+    it('changes one still to start in the list of targets, whatever its books', () => {
+      start([target(3, 90, { ledgerEntityId: 2, effectiveFrom: next }), target(1, 400)], []);
+      const card = element().querySelector('mat-card.targets')!;
+      const [now, later] = [...card.querySelectorAll<HTMLElement>('td.mat-column-amount')];
+      expect(figure(now)).toBeNull();
+      // The heading over it says the day.
+      expect(words(figure(later))).toMatch(/^\$90\.00 a month ?edit$/);
+      expect(figure(later).getAttribute('aria-label')).toBe(
+        '$90.00 a month from Jan 1, 2199, change or remove this expected amount for Pay',
+      );
+      figure(later).click();
+      fixture.detectChanges();
+      expect(words(later)).toContain('This is the expected amount from Jan 1, 2199.');
+      expect(button('Set one for this month instead')).toBeUndefined();
+      type(later, '95');
+      press(later, 'Enter');
+      saveLater({ categoryId: 3, ledgerEntityId: 2, amount: '95', cadence: 'monthly' }).flush(
+        target(3, 95),
+      );
+      answer([], []);
+    });
+
+    it('says the form replaced one not begun, and reads out the refusal as the server wrote it', () => {
+      const open = vi.spyOn(TestBed.inject(MatSnackBar), 'open');
+      start([target(2, 450, { effectiveFrom: next })], []);
+      const fill = (day: Date) => {
+        component['targetForm'].setValue({
+          categoryId: 2,
+          ledgerEntityId: 1,
+          amount: '25',
+          cadence: 'weekly',
+          effectiveFrom: day,
+        });
+        component['setTarget']();
+      };
+      fill(new Date(2199, 0, 1));
+      saveLater({ categoryId: 2, amount: '25', cadence: 'weekly' }).flush(target(2, 25));
+      answer([target(2, 25, { effectiveFrom: next, cadence: 'weekly' })], []);
+      expect(open).toHaveBeenLastCalledWith(
+        'Target set. It replaces the one that was to start Jan 1, 2199.',
+        undefined,
+        { duration: 3500 },
+      );
+      fill(new Date(2198, 0, 1));
+      const detail = 'A target for Fuel already starts on Jan 1, 2199.';
+      backend
+        .expectOne('/api/v1/targets')
+        .flush({ detail }, { status: 409, statusText: 'Conflict' });
+      expect(open).toHaveBeenLastCalledWith(detail, undefined, { duration: 6000 });
+    });
+
+    it('says the day a whole budget starts, and adds the plan up again', () => {
+      const open = vi.spyOn(TestBed.inject(MatSnackBar), 'open');
+      start();
+      plans();
+      component['started']({ count: 25, from: next });
+      answer([], []);
+      expect(open).toHaveBeenCalledWith('25 targets set from Jan 1, 2199.', undefined, {
+        duration: 3500,
+      });
+      expect(plans().length).toBe(1);
     });
 
     it('lists the targets still to start under the day they do, not as in effect', () => {

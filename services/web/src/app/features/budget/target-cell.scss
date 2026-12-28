@@ -3,6 +3,13 @@
   max-width: 100%;
 }
 
+// Two figures, one under the other: the cell's label sits beside the first, not the last.
+:host(.dated:not(.open)) {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-end;
+}
+
 .figure {
   display: inline-flex;
   gap: 4px;
@@ -32,6 +39,7 @@
   }
 
   mat-icon {
+    flex: none;
     width: 16px;
     height: 16px;
     font-size: 16px;
@@ -44,6 +52,21 @@
   display: block;
   font: var(--mat-sys-body-small);
   text-align: right;
+}
+
+// The one after it: smaller, on its own line, and still a button.
+.then {
+  font: var(--mat-sys-body-small);
+  color: var(--mat-sys-on-surface-variant);
+  text-align: right;
+}
+
+.now {
+  // The words can take two lines on a phone.
+  height: auto;
+  min-height: 40px;
+  margin-top: 4px;
+  text-align: left;
 }
 
 .editor {
@@ -106,6 +129,18 @@ p {
 
   .from {
     text-align: left;
+  }
+
+  :host(.dated:not(.open)) {
+    align-items: flex-start;
+  }
+
+  .then {
+    text-align: left;
+  }
+
+  .now {
+    min-height: 44px;
   }
 
   input,

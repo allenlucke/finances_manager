@@ -626,6 +626,10 @@ Real statements are in; these are the things using them showed were missing.
   against a year's income, what that leaves, and what was spent under categories with no target.
   `BudgetPlanService`, `GET /api/v1/targets/plan`, one MCP tool. A target that has not begun is
   listed under the day it starts.
+* **Changing a target before it begins, built 2026-12-28.** A target that starts later is changed or
+  removed on its own row, in the list of targets, by saving a whole budget again for that day, or by
+  MCP (`list_targets`, `set_target`, `remove_target`). It has governed no month, so nothing is kept of it. A first
+  budget can start today or on the 1st of next month, and starts next month after the 20th.
 * **A note on a row, and "come back to this", built 2026-12-23.** `transaction.note` and
   `transaction.set_aside` (V19). A set-aside row is still uncategorized in every total; it goes to
   the end of the review queue and is counted apart ("13 transactions need a category, 5 of them
