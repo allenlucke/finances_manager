@@ -9,12 +9,10 @@ import { MatSelectModule } from '@angular/material/select';
 import { ApiClient } from '../../core/api';
 import { booksLabel } from '../../core/books';
 import { LoadState } from '../../core/load-state';
-import { money, monthLabel, sumMoney } from '../../core/money';
+import { money, monthLabel, sumMoney, typedAmount } from '../../core/money';
 import { LedgerEntity, ProposedTarget, TargetProposal } from '../../core/models';
 import { cadenceLabel, ChosenCadence, YEARLY_MEANS } from '../../core/targets';
 import { counted } from '../../core/words';
-
-const AMOUNT = /^\d+(\.\d{1,2})?$/;
 
 /**
  * A first budget from what was actually spent. The server works out an average per category; here it
@@ -81,11 +79,12 @@ export class StartBudgetComponent {
   );
   private readonly filled = computed(() =>
     (this.proposal.value()?.categories ?? [])
-      .map((c) => ({ category: c, amount: (this.amounts()[c.categoryId] ?? '').trim() }))
-      .filter((row) => row.amount !== ''),
+      .map((c) => ({ category: c, typed: (this.amounts()[c.categoryId] ?? '').trim() }))
+      .filter((row) => row.typed !== '')
+      .map((row) => ({ category: row.category, amount: typedAmount(row.typed) })),
   );
   protected readonly problem = computed(() => {
-    const wrong = this.filled().find((row) => !AMOUNT.test(row.amount));
+    const wrong = this.filled().find((row) => row.amount === null);
     return wrong
       ? `${wrong.category.name} needs an amount in dollars and cents, like 250 or 250.00.`
       : null;
@@ -179,7 +178,7 @@ export class StartBudgetComponent {
         this.filled().map((row) => ({
           categoryId: row.category.categoryId,
           ledgerEntityId: proposal.ledgerEntityId,
-          amount: row.amount,
+          amount: row.amount!, // `problem` has refused the ones that are not amounts.
           cadence: this.per(row.category),
         })),
       )

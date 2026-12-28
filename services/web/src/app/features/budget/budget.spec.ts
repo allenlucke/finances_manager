@@ -29,7 +29,12 @@ describe('BudgetComponent', () => {
     backend = TestBed.inject(HttpTestingController);
   });
 
-  afterEach(() => backend.verify());
+  // The plan has its own spec, and here only the tests about it answer for it.
+  const plans = () => backend.match((r) => r.url === '/api/v1/targets/plan');
+  afterEach(() => {
+    plans();
+    backend.verify();
+  });
 
   const text = () => (fixture.nativeElement as HTMLElement).textContent ?? '';
 
@@ -520,12 +525,102 @@ describe('BudgetComponent', () => {
       const row = cell('Spending by month', 'target', 'Fuel');
       expect(words(figure(row))).toMatch(/^Set/);
       const sentence = 'Type an amount in dollars and cents, like 250 or 1200.00.';
-      for (const wrong of ['abc', '-5', '12.345', '1,200']) {
+      for (const wrong of ['abc', '-5', '12.345', '84,31', '1,2', '1,2000']) {
         type(row, wrong);
         expect(words(row)).not.toContain(sentence);
         press(row, 'Enter');
         expect(words(row.querySelector('[role=alert]'))).toBe(sentence);
       }
+    });
+
+    it('takes a comma between thousands, and sends the amount without it', () => {
+      start();
+      const row = cell('Categories', 'target', 'Fuel');
+      type(row, '1,200.50');
+      press(row, 'Enter');
+      const request = backend.expectOne('/api/v1/targets/this-month');
+      expect(request.request.body.amount).toBe('1200.50');
+      request.flush(target(2, 1200.5));
+      answer([], []);
+    });
+
+    it('says a target that starts later starts later, and what typing over it does', () => {
+      start(
+        [
+          target(1, 400),
+          target(2, 450, { effectiveFrom: next }),
+          target(2, 470, { id: 21, effectiveFrom: '2199-06-01', cadence: 'yearly' }),
+          target(3, 90, { ledgerEntityId: 2, effectiveFrom: next }),
+        ],
+        [spent(1, 'Clothing', 400), spent(2, 'Fuel', null)],
+      );
+      const row = cell('Categories', 'target', 'Fuel');
+      expect(words(figure(row))).toMatch(/^\$450\.00 a month ?from Jan 1, 2199/);
+      expect(figure(row).getAttribute('aria-label')).toBe(
+        '$450.00 a month from Jan 1, 2199. Set the target for Fuel until then',
+      );
+      expect(words(cell('Spending by month', 'target', 'Fuel'))).toContain('from Jan 1, 2199');
+      expect(words(cell('Categories', 'target', 'Clothing'))).not.toContain('from');
+      // The other books' is not this row's.
+      expect(words(figure(cell('Categories', 'target', 'Pay')))).toMatch(/^Set/);
+
+      figure(row).click();
+      fixture.detectChanges();
+      expect(box(row)!.value).toBe('');
+      expect(words(row)).toContain(
+        'An amount here runs from this month until Jan 1, 2199. Then $450.00 a month starts, and ' +
+          'this does not change it.',
+      );
+      press(row, 'Enter');
+      expect(box(row)).toBeNull();
+      // afterEach: an empty box over a later target sent nothing.
+    });
+
+    it('lists the targets still to start under the day they do, not as in effect', () => {
+      start([target(1, 400), target(2, 450, { effectiveFrom: next })], []);
+      const card = element().querySelector('mat-card.targets')!;
+      const tables = [...card.querySelectorAll('table')];
+      expect(tables.map((t) => words(t.querySelector('tbody')))).toEqual([
+        expect.stringMatching(/^Clothing/),
+        expect.stringMatching(/^Fuel/),
+      ]);
+      expect([...card.querySelectorAll('h3')].map(words)).toEqual(['Starting Jan 1, 2199']);
+      expect(words(tables[1])).not.toContain('Since');
+      expect(words(card)).not.toContain('None is in effect today.');
+    });
+
+    it('says none is in effect when every target is still to start', () => {
+      start([target(2, 450, { effectiveFrom: next })], []);
+      const card = element().querySelector('mat-card.targets')!;
+      expect(words(card)).toMatch(/None is in effect today\. ?Starting Jan 1, 2199/);
+      expect(words(card)).not.toContain('No targets set');
+      expect(card.querySelectorAll('table').length).toBe(1);
+    });
+
+    it('does not offer Set in silence when the later targets could not be loaded', () => {
+      backend
+        .expectOne('/api/v1/entities')
+        .flush([{ id: 1, name: 'Personal', kind: 'personal', active: true }]);
+      backend.expectOne('/api/v1/categories').flush([category(1, 'Clothing')]);
+      backend.expectOne('/api/v1/targets').flush(null, { status: 500, statusText: 'Error' });
+      backend.expectOne((r) => r.url.startsWith('/api/v1/reports/spend-vs-target')).flush([]);
+      fixture.detectChanges();
+      expect(text()).toContain('Could not load the targets that start later');
+    });
+
+    it('adds the plan up again after a target is saved, and for another day when asked', () => {
+      start();
+      expect(plans().map((r) => r.request.params.get('on'))).toEqual([null]);
+      const row = cell('Categories', 'target', 'Fuel');
+      type(row, '55');
+      press(row, 'Enter');
+      backend.expectOne('/api/v1/targets/this-month').flush(target(2, 55));
+      answer([], []);
+      expect(plans().length).toBe(1);
+      component['showPlan'](next);
+      fixture.detectChanges();
+      expect(text()).toContain('Adding up the plan.');
+      expect(plans().map((r) => r.request.params.get('on'))).toEqual([next]);
     });
 
     it('says why the server refused, keeps what was typed, and the old figure stays', () => {

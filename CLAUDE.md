@@ -285,6 +285,12 @@ either: it runs on the Mac with `make assistant`, and only `services/api` calls 
   kept, one that started this month is replaced, one set for a later month still starts then. An empty
   box ends it. A finished month's target is only read. The form and the bulk save keep their own rule,
   which refuses an overlap by date. `SpendingByCategoryTest`, `budget.spec.ts`.
+- **Whether the plan adds up is worked out in one place, and says what its income is.**
+  `BudgetPlanService` takes the targets in effect on one day, a year of each (52 weeks, 12 months, 4
+  quarters), against the income targets, or what came in over the last 12 full months when there are
+  none. It says which, and never adds the two. What was spent with no target is named beside the
+  answer. No target is no plan, never "everything is left". With none in effect today it is the plan
+  from the first day one starts, and a target not begun is never shown as in effect. `BudgetPlanTest`.
 - **A month under way is not a month.** Money over time marks the current month incomplete, draws
   it fainter, and leaves it out of every average: three weeks of December is not a cheap December.
   What was kept is income less spending, and a transfer is neither, so money moved to savings or a

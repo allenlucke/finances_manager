@@ -1,5 +1,12 @@
+import { NgTemplateOutlet } from '@angular/common';
 import { Component, computed, inject, signal } from '@angular/core';
-import { FormBuilder, FormGroupDirective, ReactiveFormsModule, Validators } from '@angular/forms';
+import {
+  FormBuilder,
+  FormGroupDirective,
+  ReactiveFormsModule,
+  ValidatorFn,
+  Validators,
+} from '@angular/forms';
 import { clearAfterSave } from '../../core/forms';
 import { MatButtonModule } from '@angular/material/button';
 import { MatCardModule } from '@angular/material/card';
@@ -24,19 +31,34 @@ import {
   monthLabel,
   shortDate,
   today,
+  typedAmount,
 } from '../../core/money';
-import { Category, CategoryKind, LedgerEntity, SpendRow, Target } from '../../core/models';
+import {
+  BudgetPlan,
+  Category,
+  CategoryKind,
+  LedgerEntity,
+  SpendRow,
+  Target,
+} from '../../core/models';
 import {
   CADENCES,
   cadenceLabel,
   shownTarget,
+  UpcomingTarget,
+  upcomingTarget,
   YEARLY_MEANS,
   yearStanding,
 } from '../../core/targets';
 import { CategoryBar, CategoryBarsComponent } from '../../shared/category-bars';
+import { BudgetPlanComponent } from './budget-plan';
 import { StartBudgetComponent } from './start-budget';
 import { SavedTarget, TargetCellComponent } from './target-cell';
 import { AskAboutComponent } from '../../shared/ask-about';
+
+/** The form takes four decimals, for a weekly amount worked out from something else. */
+const dollars: ValidatorFn = (control) =>
+  !control.value || typedAmount(control.value, 4) !== null ? null : { amount: true };
 
 /**
  * Categories and targets.
@@ -48,6 +70,7 @@ import { AskAboutComponent } from '../../shared/ask-about';
 @Component({
   selector: 'app-budget',
   imports: [
+    NgTemplateOutlet,
     ReactiveFormsModule,
     MatCardModule,
     MatTableModule,
@@ -60,6 +83,7 @@ import { AskAboutComponent } from '../../shared/ask-about';
     MatProgressBarModule,
     MatTooltipModule,
     StartBudgetComponent,
+    BudgetPlanComponent,
     TargetCellComponent,
     CategoryBarsComponent,
     AskAboutComponent,
@@ -78,6 +102,9 @@ export class BudgetComponent {
   );
   protected readonly targets = new LoadState<Target[]>('Could not load targets.');
   protected readonly spend = new LoadState<SpendRow[]>('Could not load spending history.');
+  protected readonly plan = new LoadState<BudgetPlan>('Could not add up the plan.');
+  /** The day whose targets the plan is asked for; null leaves it to the server. */
+  protected readonly planDay = signal<string | null>(null);
   protected readonly saving = signal(false);
 
   protected readonly money = money;
@@ -94,6 +121,8 @@ export class BudgetComponent {
   protected readonly shownTarget = shownTarget;
 
   protected readonly targetColumns = ['category', 'entity', 'amount', 'from', 'to'];
+  /** One not begun: the day it starts is the heading over it. */
+  protected readonly upcomingColumns = ['category', 'entity', 'amount', 'to'];
   protected readonly historyColumns = ['category', 'spent', 'target', 'remaining'];
   protected readonly incomeColumns = ['category', 'received', 'expected'];
   protected readonly categoryColumns = ['name', 'kind', 'target', 'actions'];
@@ -138,7 +167,7 @@ export class BudgetComponent {
   protected readonly targetForm = this.forms.nonNullable.group({
     categoryId: [null as number | null, Validators.required],
     ledgerEntityId: [null as number | null, Validators.required],
-    amount: ['', [Validators.required, Validators.pattern(/^\d+(\.\d{1,4})?$/)]],
+    amount: ['', [Validators.required, dollars]],
     cadence: ['monthly', Validators.required],
     // Defaults to today, and can be changed. It used to be hardcoded to the 1st of the month
     // and hidden, which meant a second target in the same month was refused with a message
@@ -146,10 +175,24 @@ export class BudgetComponent {
     effectiveFrom: [new Date() as Date | null, Validators.required],
   });
 
-  /** Not ended yet. One that ends when a later one starts is still the one in effect until then. */
+  /** Not ended yet: in effect, or still to start. */
   protected readonly activeTargets = computed(() =>
     (this.targets.value() ?? []).filter((target) => !this.ended(target)),
   );
+
+  /** One that ends when a later one starts is still the one in effect until then. */
+  protected readonly currentTargets = computed(() =>
+    this.activeTargets().filter((target) => target.effectiveFrom <= today()),
+  );
+
+  /** Still to start, by the day they do, the soonest first. */
+  protected readonly upcomingTargets = computed(() => {
+    const later = this.activeTargets().filter((target) => target.effectiveFrom > today());
+    return [...new Set(later.map((target) => target.effectiveFrom))].sort().map((from) => ({
+      from,
+      targets: later.filter((target) => target.effectiveFrom === from),
+    }));
+  });
 
   protected readonly pastTargets = computed(() =>
     (this.targets.value() ?? []).filter((target) => this.ended(target)),
@@ -271,6 +314,11 @@ export class BudgetComponent {
     return shownTarget(this.householdRows().get(category.id));
   }
 
+  /** The one set to start in a later month, which is not a target for this one. */
+  protected upcoming(categoryId: number, ledgerEntityId: number): UpcomingTarget | null {
+    return upcomingTarget(this.targets.value() ?? [], categoryId, ledgerEntityId, today());
+  }
+
   /** What to know before typing over a target: that the figure shown is not the one entered. */
   protected targetNote(categoryId: number, ledgerEntityId: number): string | null {
     const live = this.activeTargets().filter((target) => target.categoryId === categoryId);
@@ -306,11 +354,7 @@ export class BudgetComponent {
     row: { categoryId: number; ledgerEntityId: number; name: string; income: boolean },
     set: SavedTarget | null,
   ): void {
-    const later = this.activeTargets()
-      .filter((t) => t.categoryId === row.categoryId && t.ledgerEntityId === row.ledgerEntityId)
-      .map((t) => t.effectiveFrom)
-      .filter((from) => from.slice(0, 7) > today().slice(0, 7))
-      .sort()[0];
+    const later = this.upcoming(row.categoryId, row.ledgerEntityId)?.from;
     const what = row.income ? 'expected amount' : 'target';
     const said =
       set === null
@@ -438,7 +482,7 @@ export class BudgetComponent {
       .setTarget({
         categoryId: value.categoryId,
         ledgerEntityId: value.ledgerEntityId,
-        amount: value.amount,
+        amount: typedAmount(value.amount, 4)!, // The form's own check has read it.
         cadence: value.cadence,
         effectiveFrom: from,
       })
@@ -476,6 +520,17 @@ export class BudgetComponent {
     this.snackBar.open(`${counted(count, 'target')} set.`, undefined, { duration: 3500 });
   }
 
+  protected showPlan(day: string | null): void {
+    this.planDay.set(day);
+    // Another day's figures must not sit there as this one's while it loads.
+    this.plan.clear();
+    this.loadPlan();
+  }
+
+  private loadPlan(): void {
+    this.plan.run(this.api.budgetPlan(this.planDay()));
+  }
+
   private reload(): void {
     this.categories.run(this.api.categories(), (categories) => {
       const expense = categories.find((category) => category.kind === 'expense');
@@ -485,5 +540,6 @@ export class BudgetComponent {
     });
     this.targets.run(this.api.targets());
     this.spend.run(this.api.spendVsTarget());
+    this.loadPlan();
   }
 }

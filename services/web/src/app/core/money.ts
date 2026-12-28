@@ -29,6 +29,18 @@ export function sumMoney(amounts: number[]): number {
   return amounts.reduce((sum, amount) => sum + Math.round(amount * 10000), 0) / 10000;
 }
 
+/** Commas are thousands separators or nothing: "84,31" is not 8,431, and "1,2" is not 12. */
+const TYPED = /^(\d+|[1-9]\d{0,2}(,\d{3})+)(\.(\d+))?$/;
+
+/**
+ * An amount as a person types it, "1,200.50", as the server takes it, "1200.50"; null when it is not
+ * one. Text all the way: nothing is rounded here, and more decimals than `places` is refused.
+ */
+export function typedAmount(text: string, places = 2): string | null {
+  const match = TYPED.exec(text.trim());
+  return match && (match[4]?.length ?? 0) <= places ? text.trim().replaceAll(',', '') : null;
+}
+
 /** Class name carrying the sign, paired with the leading "-" rather than replacing it. */
 export function amountClass(value: number | null | undefined): string {
   return `amount ${toneClass(value)}`.trim();

@@ -55,6 +55,7 @@ READ: dict[str, str] = {
     "categorization_stats": "Looking at how categorizing has gone",
     "paid_for_business": "Looking at what the household paid for the business",
     "propose_budget": "Working out what a budget could look like",
+    "budget_plan": "Checking whether the budget adds up",
     "what_to_fetch_next": "Checking which accounts need new files",
     "money_over_time": "Looking at money over time",
     "giving": "Looking at your tithing",

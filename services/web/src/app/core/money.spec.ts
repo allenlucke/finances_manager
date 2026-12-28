@@ -10,6 +10,7 @@ import {
   shortMoment,
   today,
   toneClass,
+  typedAmount,
 } from './money';
 
 describe('money formatting', () => {
@@ -106,6 +107,30 @@ describe('money formatting', () => {
     expect(duration('PT1H')).toBe('1 hour');
     expect(duration('PT1H30M')).toBe('1 hour 30 minutes');
     expect(duration('whenever')).toBe('whenever');
+  });
+
+  it('reads an amount as it is typed, with commas only where thousands go', () => {
+    const read: Record<string, string> = {
+      '250': '250',
+      '250.5': '250.5',
+      '1200.00': '1200.00',
+      '1,200': '1200',
+      '1,200.50': '1200.50',
+      '12,345': '12345',
+      '1,234,567.89': '1234567.89',
+      ' 84.31 ': '84.31',
+      '0': '0',
+      '0.50': '0.50',
+    };
+    for (const [typed, amount] of Object.entries(read)) {
+      expect(typedAmount(typed), typed).toBe(amount);
+    }
+    const refused = ['84,31', '1,2', '1,2000', '1200,000', ',200', '1,', '1,,200', '0,123'];
+    refused.push('1,20,000', '1.2,000', '12.345', '1,200.505', '1.', '.5', '', '-5', '$5', '1 200');
+    for (const typed of refused) {
+      expect(typedAmount(typed), typed).toBeNull();
+    }
+    expect(typedAmount('1,200.5055', 4)).toBe('1200.5055');
   });
 
   it('gives nothing no colour: it is neither good nor bad', () => {

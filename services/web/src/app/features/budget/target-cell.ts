@@ -16,10 +16,8 @@ import { MatButtonModule } from '@angular/material/button';
 import { MatIconModule } from '@angular/material/icon';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { ApiClient } from '../../core/api';
-import { money } from '../../core/money';
-import { cadenceLabel, ChosenCadence, YEARLY_MEANS } from '../../core/targets';
-
-const AMOUNT = /^\d+(\.\d{1,2})?$/;
+import { money, shortDate, typedAmount } from '../../core/money';
+import { cadenceLabel, ChosenCadence, UpcomingTarget, YEARLY_MEANS } from '../../core/targets';
 
 export interface SavedTarget {
   amount: string;
@@ -54,6 +52,8 @@ export class TargetCellComponent {
   /** The figure in effect, by `cadence`, or null when there is none. */
   readonly amount = input.required<number | null>();
   readonly cadence = input<ChosenCadence>('monthly');
+  /** One set to start in a later month, which nothing typed here changes. */
+  readonly upcoming = input<UpcomingTarget | null>(null);
   /** Income is expected; it has no target to stay under. */
   readonly income = input(false);
   /** What a person should know before changing this one: a tooltip, and in words once it is open. */
@@ -69,14 +69,27 @@ export class TargetCellComponent {
   protected readonly problem = signal<string | null>(null);
   protected readonly money = money;
   protected readonly cadenceLabel = cadenceLabel;
+  protected readonly shortDate = shortDate;
   protected readonly yearlyMeans = YEARLY_MEANS;
 
   protected readonly noun = computed(() => (this.income() ? 'expected amount' : 'target'));
-  protected readonly label = computed(() =>
-    this.amount() === null
-      ? `Set the ${this.noun()} for ${this.name()}`
-      : `${money(this.amount())} ${cadenceLabel(this.cadence())}, change the ${this.noun()} for ${this.name()}`,
-  );
+  protected readonly label = computed(() => {
+    const later = this.upcoming();
+    if (this.amount() === null) {
+      return later === null
+        ? `Set the ${this.noun()} for ${this.name()}`
+        : `${this.later(later)}. Set the ${this.noun()} for ${this.name()} until then`;
+    }
+    return `${money(this.amount())} ${cadenceLabel(this.cadence())}, change the ${this.noun()} for ${this.name()}`;
+  });
+  /** What typing here does and does not do, when another figure is already set to start. */
+  protected readonly laterNote = computed(() => {
+    const later = this.upcoming();
+    return later === null
+      ? null
+      : `An amount here runs from this month until ${shortDate(later.from)}. Then ` +
+          `${money(later.amount)} ${cadenceLabel(later.cadence)} starts, and this does not change it.`;
+  });
 
   /** The period was changed and the amount was not, so one of the two is likely wrong. */
   protected readonly unread = computed(
@@ -127,7 +140,8 @@ export class TargetCellComponent {
       this.close();
       return;
     }
-    if (amount !== '' && !AMOUNT.test(amount)) {
+    const read = typedAmount(amount);
+    if (amount !== '' && read === null) {
       this.problem.set('Type an amount in dollars and cents, like 250 or 1200.00.');
       return;
     }
@@ -141,7 +155,7 @@ export class TargetCellComponent {
         }
         this.saving.set(false);
         this.close();
-        this.saved.emit(amount === '' ? null : { amount, cadence });
+        this.saved.emit(read === null ? null : { amount: read, cadence });
       },
       error: (error: { error?: { detail?: string | null } | null }) => {
         this.saving.set(false);
@@ -150,11 +164,16 @@ export class TargetCellComponent {
         );
       },
     };
-    if (amount === '') {
+    if (read === null) {
       this.api.endTargetFromThisMonth(target).subscribe(done);
     } else {
-      this.api.setTargetFromThisMonth({ ...target, amount, cadence }).subscribe(done);
+      this.api.setTargetFromThisMonth({ ...target, amount: read, cadence }).subscribe(done);
     }
+  }
+
+  /** "$450.00 a month from Jan 1, 2027". */
+  private later(target: UpcomingTarget): string {
+    return `${money(target.amount)} ${cadenceLabel(target.cadence)} from ${shortDate(target.from)}`;
   }
 
   private asTyped(): string {

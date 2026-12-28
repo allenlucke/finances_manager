@@ -9,15 +9,22 @@ import jakarta.persistence.Converter;
  */
 public enum Cadence implements CodedEnum {
 
-    WEEKLY("weekly"),
-    MONTHLY("monthly"),
-    QUARTERLY("quarterly"),
-    YEARLY("yearly");
+    WEEKLY("weekly", 52),
+    MONTHLY("monthly", 12),
+    QUARTERLY("quarterly", 4),
+    YEARLY("yearly", 1);
 
     private final String code;
+    private final int timesAYear;
 
-    Cadence(String code) {
+    Cadence(String code, int timesAYear) {
         this.code = code;
+        this.timesAYear = timesAYear;
+    }
+
+    /** How many of these make a year. A year is 52 weeks, as it is in {@code v_spend_vs_target}. */
+    public int timesAYear() {
+        return timesAYear;
     }
 
     /**

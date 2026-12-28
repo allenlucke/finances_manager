@@ -322,6 +322,51 @@ export interface ProposedTarget {
   currentCadence: string | null;
 }
 
+/** Targets of one cadence: `amount` as entered, `perYear` the same money for a year. */
+export interface PlanPart {
+  cadence: string;
+  count: number;
+  amount: number;
+  perYear: number;
+}
+
+/** Whether a set of books' targets add up. The server works out every figure and every sentence. */
+export interface BudgetPlan {
+  ledgerEntityId: number;
+  /** The day whose targets these are: today, or the first day any starts when none is in effect. */
+  on: string;
+  when: string;
+  /** Targets in effect that day, income included. 0 means there is no plan at all. */
+  targetCount: number;
+  /** The last 12 full months, and how many of them there is a record of. */
+  from: string;
+  to: string;
+  monthsOnRecord: number;
+  spending: { count: number; perYear: number; parts: PlanPart[]; sentence: string };
+  income: {
+    /** What the figure is: income targets, what came in, or neither. */
+    basis: 'targets' | 'received' | 'none';
+    perYear: number | null;
+    parts: PlanPart[];
+    received: number;
+    /** With income targets, what came in under income categories that have none. */
+    notCounted: number;
+    sentence: string;
+  };
+  /** Income less planned spending for a year. Null when one of the two is missing. */
+  difference: number | null;
+  verdict: string;
+  notPlanned: {
+    total: number;
+    categories: { categoryId: number; name: string; spent: number }[];
+    uncategorizedOut: number;
+    uncategorizedCount: number;
+    sentence: string;
+  };
+  /** Targets that begin after `on`, and so are not in it. */
+  later: { count: number; first: string; sentence: string } | null;
+}
+
 export interface ReconciliationRow {
   statementId: number;
   accountId: number;

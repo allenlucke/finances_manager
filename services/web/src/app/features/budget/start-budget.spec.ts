@@ -239,6 +239,20 @@ describe('StartBudgetComponent', () => {
     expect(button('Save this budget')!.disabled).toBe(false);
   });
 
+  it('takes a comma between thousands, in the total and in what is sent', () => {
+    begin();
+    for (const wrong of ['84,31', '1,2', '1,2000']) {
+      type('Groceries', wrong);
+      expect(text()).toContain('Groceries needs an amount in dollars and cents');
+    }
+    type('Groceries', '1,200');
+    expect(text()).not.toContain('needs an amount');
+    expect(text()).toMatch(/\$1,[23]\d\d\.\d\d a month in all/);
+    button('Save this budget')!.click();
+    const sent = backend.expectOne('/api/v1/targets/all').request.body.targets;
+    expect(sent.find((t: { categoryId: number }) => t.categoryId === 1).amount).toBe('1200');
+  });
+
   it('reads out a refusal and keeps what was typed', () => {
     begin();
     type('Groceries', '250');

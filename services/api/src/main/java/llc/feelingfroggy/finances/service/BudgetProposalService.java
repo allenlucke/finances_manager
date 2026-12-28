@@ -17,11 +17,8 @@ import llc.feelingfroggy.finances.domain.Cadence;
 import llc.feelingfroggy.finances.domain.Category;
 import llc.feelingfroggy.finances.domain.CategoryKind;
 import llc.feelingfroggy.finances.domain.DomainRuleViolation;
-import llc.feelingfroggy.finances.domain.EntityKind;
-import llc.feelingfroggy.finances.domain.LedgerEntity;
 import llc.feelingfroggy.finances.domain.Target;
 import llc.feelingfroggy.finances.repo.CategoryRepository;
-import llc.feelingfroggy.finances.repo.LedgerEntityRepository;
 import llc.feelingfroggy.finances.repo.TargetRepository;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
@@ -75,15 +72,15 @@ public class BudgetProposalService {
 
     private final JdbcTemplate jdbc;
     private final CategoryRepository categories;
-    private final LedgerEntityRepository entities;
+    private final BudgetBooks whichBooks;
     private final TargetRepository targets;
     private final Clock clock;
 
     public BudgetProposalService(JdbcTemplate jdbc, CategoryRepository categories,
-                                 LedgerEntityRepository entities, TargetRepository targets, Clock clock) {
+                                 BudgetBooks whichBooks, TargetRepository targets, Clock clock) {
         this.jdbc = jdbc;
         this.categories = categories;
-        this.entities = entities;
+        this.whichBooks = whichBooks;
         this.targets = targets;
         this.clock = clock;
     }
@@ -94,14 +91,11 @@ public class BudgetProposalService {
         if (!SPANS.contains(months)) {
             throw new DomainRuleViolation("Choose the last 3, 6 or 12 full months.");
         }
-        Long books = books(userId, ledgerEntityId);
+        Long books = whichBooks.resolve(userId, ledgerEntityId);
         LocalDate thisMonth = LocalDate.now(clock).withDayOfMonth(1);
         LocalDate first = thisMonth.minusMonths(months);
 
-        LocalDate firstRow = jdbc.queryForObject(
-            "SELECT MIN(transaction_date) FROM v_transaction_line WHERE user_id = ? AND ledger_entity_id = ?",
-            LocalDate.class, userId, books);
-        LocalDate recordsFrom = firstRow == null ? thisMonth : firstRow.withDayOfMonth(1);
+        LocalDate recordsFrom = whichBooks.firstMonth(userId, books).orElse(thisMonth);
         var window = new ArrayList<ProposalMonth>();
         var index = new HashMap<LocalDate, Integer>();
         for (int i = 0; i < months; i++) {
@@ -168,16 +162,6 @@ public class BudgetProposalService {
 
         return new Proposal(months, books, List.copyOf(window), counted, List.copyOf(rows),
             (BigDecimal) waiting.get("money_out"), ((Number) waiting.get("n")).intValue(), summary(months, window, counted));
-    }
-
-    private Long books(Long userId, Long ledgerEntityId) {
-        if (ledgerEntityId != null) {
-            return entities.findByIdAndUserId(ledgerEntityId, userId).map(LedgerEntity::getId)
-                .orElseThrow(() -> new DomainRuleViolation("There is no such set of books."));
-        }
-        return entities.findByUserIdOrderByName(userId).stream()
-            .filter(e -> e.getKind() == EntityKind.PERSONAL).findFirst().map(LedgerEntity::getId)
-            .orElseThrow(() -> new DomainRuleViolation("There are no household books to make a budget for."));
     }
 
     private static String summary(int months, List<ProposalMonth> window, int counted) {
