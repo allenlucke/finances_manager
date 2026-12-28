@@ -209,8 +209,9 @@ def spending(date_from: str | None = None, date_to: str | None = None) -> Any:
     A yearly target (``targetCadence`` yearly) is an allowance for the calendar year, for things
     bought now and then. Its row has no ``targetAmount`` or ``remaining``; instead ``yearSpent`` is
     everything since January 1 to the end of that month, against ``yearTarget``, with
-    ``yearRemaining`` left. Never call such a category over or under on one month, and never divide
-    its target by twelve to do so.
+    ``yearRemaining`` left. A ``yearCarriedIn`` that is not null is what earlier years of a target
+    that builds up left, or below zero, and ``yearRemaining`` has it already. Never call such a
+    category over or under on one month, and never divide its target by twelve to do so.
     """
     return _guard(
         lambda: client().get(
@@ -1544,6 +1545,7 @@ def set_target(
     cadence: str | None = None,
     effective_from: str | None = None,
     note: str | None = None,
+    carries_forward: bool | None = None,
 ) -> Any:
     """Set a budget target for a category, from a day forward.
 
@@ -1562,6 +1564,14 @@ def set_target(
             others are held against each month.
         effective_from: ISO date this target starts applying. Defaults to today.
         note: free text. Left out, a replaced target keeps the note it had.
+        carries_forward: true for a fund, a yearly target that builds up: what a year does not use
+            is still there the next, with the new year's amount on top. It suits a thing bought
+            every few years, such as a used car. Only a yearly target for spending can; any other is
+            refused. Its first year is the calendar year it starts in, whole: its full amount, less
+            everything spent since January 1. To count nothing from this year, start it on January 1
+            of the next. Left out, it does what the target it replaces or takes over from does, so a
+            new yearly amount keeps a fund going. False ends the fund, and so does any other cadence
+            (monthly when left out): what has built up is not carried further, so ask first.
     """
     return _guard(
         lambda: client().post(
@@ -1573,6 +1583,7 @@ def set_target(
                 "cadence": cadence,
                 "effectiveFrom": effective_from,
                 "note": note,
+                "carriesForward": carries_forward,
             },
         )
     )
@@ -1581,10 +1592,30 @@ def set_target(
 @mcp.tool(annotations=READS)
 def list_targets() -> Any:
     """Every budget target, the latest start first, ended ones included. Each has its ``id``,
-    ``categoryId``, ``ledgerEntityId``, ``amount``, ``cadence``, ``effectiveFrom`` and
+    ``categoryId``, ``ledgerEntityId``, ``amount``, ``cadence``, ``carriesForward`` (a yearly
+    one that builds up from year to year; ``funds`` says how it stands), ``effectiveFrom`` and
     ``effectiveTo``, the first day it no longer applies, or null while it has no end. One whose
     ``effectiveFrom`` is after today has not begun."""
     return _guard(lambda: client().get("/api/v1/targets"))
+
+
+@mcp.tool(annotations=READS)
+def funds(on: str | None = None) -> Any:
+    """The funds: yearly targets that build up from year to year, and how each stands. Reads only.
+
+    Args:
+        on: ISO date, up to the end of next year. Defaults to today. On a later day the figures are
+            as things stand now, if nothing more is spent before then.
+
+    Each has ``perYear``, ``since``, ``carriedIn`` from earlier years, ``added`` for ``year``,
+    ``spent`` in it and what is ``left``, with a ``sentence`` that says all of it. ``carriedIn`` and
+    ``left`` are below zero when it is overdrawn, and the next year's amount goes to that first. One
+    with ``begun`` false starts after that day. ``books`` is the set of books it is in; those held
+    for someone else are left out. A fund is a plan and not an account: nothing was moved or saved
+    because of it, so never call it a balance or add it to net worth.
+    """
+    params: dict[str, Any] = {} if on is None else {"on": on}
+    return _guard(lambda: client().get("/api/v1/targets/funds", **params))
 
 
 @mcp.tool(annotations=REMOVES)
@@ -1641,7 +1672,9 @@ def budget_plan(ledger_entity_id: int | None = None, on: str | None = None) -> A
     ``difference`` is income less planned spending, and ``verdict`` says it in words. ``notPlanned``
     lists the categories with spending in those months and no target, largest first; mention its
     total whenever you say what the plan leaves. ``later`` is targets that start after that day and
-    are not counted. A ``targetCount`` of 0 means there is no plan, not that all of it is left.
+    are not counted. ``spending.setAside`` is the part of the planned spending in funds that build
+    up, or null; what they carried in is in none of it. A ``targetCount`` of 0 means there is no
+    plan, not that all of it is left.
     """
     params: dict[str, Any] = {}
     if ledger_entity_id is not None:

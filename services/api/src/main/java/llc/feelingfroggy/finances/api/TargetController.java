@@ -16,6 +16,7 @@ import llc.feelingfroggy.finances.repo.LedgerEntityRepository;
 import llc.feelingfroggy.finances.repo.TargetRepository;
 import llc.feelingfroggy.finances.service.BudgetPlanService;
 import llc.feelingfroggy.finances.service.BudgetProposalService;
+import llc.feelingfroggy.finances.service.FundService;
 import llc.feelingfroggy.finances.service.TargetService;
 import org.springframework.http.HttpStatus;
 import org.springframework.transaction.annotation.Transactional;
@@ -51,11 +52,12 @@ public class TargetController {
     private final BudgetProposalService proposals;
     private final TargetService service;
     private final BudgetPlanService plans;
+    private final FundService funds;
 
     public TargetController(TargetRepository targets, CategoryRepository categories,
                             LedgerEntityRepository entities, CurrentUser currentUser,
                             java.time.Clock clock, BudgetProposalService proposals,
-                            TargetService service, BudgetPlanService plans) {
+                            TargetService service, BudgetPlanService plans, FundService funds) {
         this.targets = targets;
         this.categories = categories;
         this.entities = entities;
@@ -64,6 +66,7 @@ public class TargetController {
         this.proposals = proposals;
         this.service = service;
         this.plans = plans;
+        this.funds = funds;
     }
 
     @GetMapping
@@ -92,7 +95,7 @@ public class TargetController {
         LocalDate from = request.effectiveFrom() == null ? LocalDate.now(clock) : request.effectiveFrom();
 
         return TargetView.of(service.setFrom(from, userId, category, entity, request.amount(),
-            request.cadence() == null ? Cadence.MONTHLY : request.cadence(), request.note()));
+            request.cadence() == null ? Cadence.MONTHLY : request.cadence(), request.carriesForward(), request.note()));
     }
 
     /** Takes away a target that has not begun. One that has is history, and is refused in words. */
@@ -115,7 +118,7 @@ public class TargetController {
         var entity = entities.findByIdAndUserId(request.ledgerEntityId(), userId)
             .orElseThrow(() -> new ResponseStatusException(HttpStatus.BAD_REQUEST, "Unknown entity"));
         return TargetView.of(service.setFromThisMonth(userId, category, entity, request.amount(),
-            request.cadence() == null ? Cadence.MONTHLY : request.cadence()));
+            request.cadence() == null ? Cadence.MONTHLY : request.cadence(), request.carriesForward()));
     }
 
     /** No target from the 1st of this month on. The months before keep theirs. */
@@ -144,6 +147,18 @@ public class TargetController {
     }
 
     /**
+     * Yearly targets that build up from year to year, and how each stands. Reads only.
+     *
+     * @param on             today when left out
+     * @param ledgerEntityId every set of books except those held for someone else when left out
+     */
+    @GetMapping("/funds")
+    public FundService.Funds funds(@RequestParam(required = false) LocalDate on,
+                                   @RequestParam(required = false) Long ledgerEntityId) {
+        return funds.funds(currentUser.id(), ledgerEntityId, on);
+    }
+
+    /**
      * Several targets at once, each by the rules of {@link #set}. All of them or none: a budget
      * half saved is one nobody can tell from a finished one. The same one twice is refused, since the
      * second would quietly replace the first.
@@ -164,27 +179,29 @@ public class TargetController {
     }
 
     public record TargetFromThisMonth(@NotNull Long categoryId, @NotNull Long ledgerEntityId,
-                                      @NotNull BigDecimal amount, Cadence cadence) {
+                                      @NotNull BigDecimal amount, Cadence cadence, Boolean carriesForward) {
     }
 
     public record SetTargets(@NotEmpty List<@Valid SetTarget> targets) {
     }
 
     public record TargetView(Long id, Long categoryId, Long ledgerEntityId, BigDecimal amount,
-                             String cadence, LocalDate effectiveFrom, LocalDate effectiveTo,
-                             String note) {
+                             String cadence, boolean carriesForward, LocalDate effectiveFrom,
+                             LocalDate effectiveTo, String note) {
         static TargetView of(Target target) {
             return new TargetView(target.getId(), target.getCategory().getId(),
                 target.getLedgerEntity().getId(), target.getAmount(), target.getCadence().code(),
-                target.getEffectiveFrom(), target.getEffectiveTo(), target.getNote());
+                target.isCarriesForward(), target.getEffectiveFrom(), target.getEffectiveTo(), target.getNote());
         }
     }
 
+    /** @param carriesForward a yearly target that builds up; null keeps what the one before it does */
     public record SetTarget(
         @NotNull Long categoryId,
         @NotNull Long ledgerEntityId,
         @NotNull @PositiveOrZero BigDecimal amount,
         Cadence cadence,
+        Boolean carriesForward,
         LocalDate effectiveFrom,
         String note) {
     }

@@ -8,6 +8,8 @@
 
   <app-budget-plan [plan]="plan" [day]="planDay()" (dayChange)="showPlan($event)" />
 
+  <app-funds-card [funds]="funds" [household]="householdId()" />
+
   <mat-card class="by-month">
     <mat-card-header>
       <mat-card-title><h2 class="card-title">Spending by month</h2></mat-card-title>
@@ -92,7 +94,7 @@
                     {{
                       had.amount === null
                         ? '—'
-                        : money(had.amount) + ' ' + cadenceLabel(had.cadence)
+                        : money(had.amount) + ' ' + cadenceLabel(had.cadence, had.carries)
                     }}
                   } @else {
                     <app-target-cell
@@ -101,6 +103,7 @@
                       [name]="row.categoryName"
                       [amount]="shownTarget(row).amount"
                       [cadence]="shownTarget(row).cadence"
+                      [carries]="shownTarget(row).carries"
                       [income]="false"
                       [upcoming]="upcoming(row.categoryId, row.ledgerEntityId)"
                       [note]="targetNote(row.categoryId, row.ledgerEntityId)"
@@ -337,7 +340,7 @@
                   <th mat-header-cell *matHeaderCellDef class="amount">Amount</th>
                   <td mat-cell *matCellDef="let row" class="amount cell-figure">
                     {{ money(row.amount) }}
-                    <span class="muted"> {{ cadenceLabel(row.cadence) }}</span>
+                    <span class="muted"> {{ cadenceLabel(row.cadence, row.carriesForward) }}</span>
                   </td>
                 </ng-container>
                 <ng-container matColumnDef="from">
@@ -406,7 +409,9 @@
         <summary>
           <h2 class="card-title">A weekly or quarterly target, or a later start</h2>
         </summary>
-        <p class="muted">For a monthly or yearly target, click the figure beside the category</p>
+        <p class="muted">
+          For a monthly or yearly target from this month, click the figure beside the category
+        </p>
         @if (entities.error()) {
           <p class="state-error-inline" role="alert">
             {{ entities.error() }}
@@ -462,6 +467,16 @@
             <mat-datepicker #fromPicker></mat-datepicker>
             <mat-hint>Governs the month it starts in</mat-hint>
           </mat-form-field>
+          @if (canBuild()) {
+            <div class="building">
+              <mat-checkbox formControlName="carriesForward"
+                >Builds up from year to year</mat-checkbox
+              >
+              @if (buildingNote(); as note) {
+                <p [class.over]="!targetForm.controls.carriesForward.value">{{ note }}</p>
+              }
+            </div>
+          }
           <button
             mat-flat-button
             type="submit"
@@ -560,6 +575,7 @@
               [name]="row.name"
               [amount]="householdTarget(row).amount"
               [cadence]="householdTarget(row).cadence"
+              [carries]="householdTarget(row).carries"
               [income]="row.kind === 'income'"
               [upcoming]="upcoming(row.id, books.id)"
               [note]="categoryNote(row)"
@@ -644,7 +660,7 @@
             />
           } @else {
             {{ money(row.amount) }}
-            <span class="muted"> {{ cadenceLabel(row.cadence) }}</span>
+            <span class="muted"> {{ cadenceLabel(row.cadence, row.carriesForward) }}</span>
           }
         </td>
       </ng-container>

@@ -32,6 +32,7 @@ describe('BudgetPlanComponent', () => {
       parts: [],
       sentence:
         '$500.00 a month in 2 monthly targets, and $1,800.00 a year in 2 yearly ones: $7,800.00 a year.',
+      setAside: null,
     },
     income: {
       basis: 'received',
@@ -69,6 +70,15 @@ describe('BudgetPlanComponent', () => {
     state.run(of({ ...plan, ...more }));
     fixture.detectChanges();
   };
+
+  it('says how much of it is set aside in funds, and nothing where there are none', () => {
+    show();
+    expect(text()).not.toContain('set aside');
+    const sentence =
+      'Of that, $1,200.00 a year is set aside in 1 fund that builds up from year to year (Vehicles).';
+    show({ spending: { ...plan.spending, setAside: { count: 1, perYear: 1200, sentence } } });
+    expect(text()).toContain(sentence);
+  });
 
   it('says what is planned, what came in, what is left, and from when', () => {
     show();

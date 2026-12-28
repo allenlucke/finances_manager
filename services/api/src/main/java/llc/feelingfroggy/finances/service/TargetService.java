@@ -6,6 +6,7 @@ import java.time.LocalDate;
 import java.util.Optional;
 import llc.feelingfroggy.finances.domain.Cadence;
 import llc.feelingfroggy.finances.domain.Category;
+import llc.feelingfroggy.finances.domain.CategoryKind;
 import llc.feelingfroggy.finances.domain.Dates;
 import llc.feelingfroggy.finances.domain.DomainRuleViolation;
 import llc.feelingfroggy.finances.domain.LedgerEntity;
@@ -49,11 +50,13 @@ public class TargetService {
      * A target from a day forward. The one before it ends that day and is kept. One that starts on
      * that very day and has not begun is changed where it stands, up to the day it already ended.
      *
-     * @param note null or blank keeps the note of the target it replaces
+     * @param carries null keeps what the target it takes over from does; see {@link #carries}
+     * @param note    null or blank keeps the note of the target it replaces
      */
     @Transactional
     public Target setFrom(LocalDate from, Long userId, Category category, LedgerEntity books, BigDecimal amount,
-                          Cadence cadence, String note) {
+                          Cadence cadence, Boolean carries, String note) {
+        refuseWrongFund(category, cadence, carries);
         if (notBegun(from)) {
             Optional<Target> same = targets.findEffective(userId, category.getId(), books.getId(), from)
                 .filter(target -> target.getEffectiveFrom().equals(from));
@@ -61,13 +64,15 @@ public class TargetService {
                 Target target = same.get();
                 target.setAmount(amount);
                 target.setCadence(cadence);
+                target.setCarriesForward(carries(carries, cadence, target.isCarriesForward()));
                 if (note != null && !note.isBlank()) {
                     target.setNote(note);
                 }
                 return targets.save(target);
             }
         }
-        targets.findOpen(userId, category.getId(), books.getId()).ifPresent(open -> {
+        Optional<Target> standing = targets.findOpen(userId, category.getId(), books.getId());
+        standing.ifPresent(open -> {
             if (!open.getEffectiveFrom().isBefore(from)) {
                 throw new ResponseStatusException(HttpStatus.CONFLICT, notBegun(open.getEffectiveFrom())
                     ? "A target for " + category.getName() + " already starts on "
@@ -84,6 +89,7 @@ public class TargetService {
 
         var target = new Target(userId, category, books, amount, from);
         target.setCadence(cadence);
+        target.setCarriesForward(carries(carries, cadence, standing.map(Target::isCarriesForward).orElse(false)));
         target.setNote(note);
         return targets.save(target);
     }
@@ -112,13 +118,37 @@ public class TargetService {
         before.ifPresent(earlier -> earlier.closeOn(until));
     }
 
+    /**
+     * Whether a target builds up from year to year (V44). Left unsaid, it does what the one it takes over
+     * from did, so a new amount never ends a fund by leaving something out. Only a yearly one can, so one
+     * set by the month ends it.
+     */
+    private static boolean carries(Boolean asked, Cadence cadence, boolean before) {
+        return cadence == Cadence.YEARLY && (asked == null ? before : asked);
+    }
+
+    private static void refuseWrongFund(Category category, Cadence cadence, Boolean carries) {
+        if (!Boolean.TRUE.equals(carries)) {
+            return;
+        }
+        if (category.getKind() != CategoryKind.EXPENSE) {
+            throw new DomainRuleViolation(category.getName() + " is income, and only a target for spending can build "
+                + "up from year to year.");
+        }
+        if (cadence != Cadence.YEARLY) {
+            throw new DomainRuleViolation("Only a yearly target can build up from year to year. Set " + category.getName()
+                + " by the year, or leave out building up.");
+        }
+    }
+
     private boolean notBegun(LocalDate from) {
         return from.isAfter(LocalDate.now(clock));
     }
 
     @Transactional
     public Target setFromThisMonth(Long userId, Category category, LedgerEntity books, BigDecimal amount,
-                                   Cadence cadence) {
+                                   Cadence cadence, Boolean carries) {
+        refuseWrongFund(category, cadence, carries);
         if (amount.signum() < 0 || amount.stripTrailingZeros().scale() > 2 || amount.compareTo(TOO_MUCH) >= 0) {
             throw new DomainRuleViolation("A target is an amount in dollars and cents, like 250 or 250.00.");
         }
@@ -126,6 +156,7 @@ public class TargetService {
         Cleared cleared = clearFrom(month, userId, category.getId(), books.getId());
         var target = new Target(userId, category, books, amount, month);
         target.setCadence(cadence);
+        target.setCarriesForward(carries(carries, cadence, cleared.carried()));
         target.setNote(cleared.note());
         cleared.nextStart().ifPresent(target::closeOn);
         return targets.save(target);
@@ -137,16 +168,23 @@ public class TargetService {
         clearFrom(LocalDate.now(clock).withDayOfMonth(1), userId, categoryId, booksId);
     }
 
-    /** @param note from the target that was replaced, so replacing an amount does not lose the reason for it */
-    private record Cleared(Optional<LocalDate> nextStart, String note) {
+    /**
+     * @param note    from the target that was replaced, so replacing an amount does not lose the reason for it
+     * @param carried whether the one that governed this month builds up from year to year
+     */
+    private record Cleared(Optional<LocalDate> nextStart, String note, boolean carried) {
     }
 
     private Cleared clearFrom(LocalDate month, Long userId, Long categoryId, Long booksId) {
         LocalDate nextMonth = month.plusMonths(1);
         LocalDate nextStart = null;
         String note = null;
+        boolean carried = false;
         for (Target target : targets.findNotEndedBy(userId, categoryId, booksId, month)) {
             LocalDate from = target.getEffectiveFrom();
+            if (from.isBefore(nextMonth)) {
+                carried = target.isCarriesForward(); // In order, so the last to touch the month stands.
+            }
             if (from.isBefore(month)) {
                 target.closeOn(month);
             } else if (from.isBefore(nextMonth)) {
@@ -159,6 +197,6 @@ public class TargetService {
         }
         // Before any insert, or the exclusion constraint sees the old and the new together.
         targets.flush();
-        return new Cleared(Optional.ofNullable(nextStart), note);
+        return new Cleared(Optional.ofNullable(nextStart), note, carried);
     }
 }

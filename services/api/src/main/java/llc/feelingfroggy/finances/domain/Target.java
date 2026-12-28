@@ -46,6 +46,10 @@ public class Target extends UserOwned {
     @Column(name = "cadence", nullable = false, length = 20)
     private Cadence cadence = Cadence.MONTHLY;
 
+    /** A yearly one whose unspent part is there the next year (V44). See {@code v_fund_month}. */
+    @Column(name = "carries_forward", nullable = false)
+    private boolean carriesForward;
+
     @Column(name = "effective_from", nullable = false)
     private LocalDate effectiveFrom;
 
@@ -100,6 +104,14 @@ public class Target extends UserOwned {
 
     public void setCadence(Cadence cadence) {
         this.cadence = cadence;
+    }
+
+    public boolean isCarriesForward() {
+        return carriesForward;
+    }
+
+    public void setCarriesForward(boolean carriesForward) {
+        this.carriesForward = carriesForward;
     }
 
     public LocalDate getEffectiveFrom() {

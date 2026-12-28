@@ -27,7 +27,7 @@ tools say so in a sentence rather than failing obscurely.
 Everything the web app can, which was a deliberate choice — see D-17.
 
 **Reading** — `list_accounts`, `net_worth`, `net_worth_worked_history`, `list_entities`, `list_categories`,
-`list_targets`, `list_transactions`, `review_queue`, `spending`, `reconciliation`, `import_history`,
+`list_targets`, `funds`, `list_transactions`, `review_queue`, `spending`, `reconciliation`, `import_history`,
 `list_deleted_transactions`, `find_statement_files`.
 
 **Writing** — `create_entity`, `rename_entity`, `create_account`, `create_category`, `set_target`,

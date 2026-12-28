@@ -10,7 +10,15 @@ import { firstOfThisMonth } from '../../core/money';
 import { BudgetComponent } from './budget';
 
 /** What a row says when its target is not a yearly one. */
-const noYear = { targetCadence: null, yearTarget: null, yearSpent: null, yearRemaining: null };
+const noYear = {
+  targetCadence: null,
+  yearTarget: null,
+  yearSpent: null,
+  yearRemaining: null,
+  yearCarriedIn: null,
+};
+/** What is said when no target builds up. */
+const noFunds = { on: '2026-12-28', funds: [], sentence: 'No target builds up from year to year.' };
 
 describe('BudgetComponent', () => {
   let backend: HttpTestingController;
@@ -33,8 +41,11 @@ describe('BudgetComponent', () => {
 
   // The plan has its own spec, and here only the tests about it answer for it.
   const plans = () => backend.match((r) => r.url === '/api/v1/targets/plan');
+  // Its card has its own spec too.
+  const funds = () => backend.match((r) => r.url === '/api/v1/targets/funds');
   afterEach(() => {
     plans();
+    funds();
     backend.verify();
   });
 
@@ -240,6 +251,7 @@ describe('BudgetComponent', () => {
       ledgerEntityId: 1,
       amount: '1200',
       cadence: 'yearly',
+      carriesForward: false,
       effectiveFrom: new Date(2026, 7, 15),
     });
     component['setTarget']();
@@ -443,6 +455,7 @@ describe('BudgetComponent', () => {
       ledgerEntityId: 1,
       amount,
       cadence: 'monthly',
+      carriesForward: false,
       effectiveFrom: month,
       effectiveTo: null,
       note: null,
@@ -455,6 +468,7 @@ describe('BudgetComponent', () => {
         .flush([category(1, 'Clothing'), category(2, 'Fuel'), category(3, 'Pay', null, 'income')]);
       backend.expectOne('/api/v1/targets').flush(targets);
       backend.expectOne((r) => r.url.startsWith('/api/v1/reports/spend-vs-target')).flush(spend);
+      funds().forEach((request) => request.flush(noFunds));
       fixture.detectChanges();
     };
     const start = (
@@ -726,6 +740,7 @@ describe('BudgetComponent', () => {
           ledgerEntityId: 1,
           amount: '25',
           cadence: 'weekly',
+          carriesForward: false,
           effectiveFrom: day,
         });
         component['setTarget']();
@@ -893,6 +908,7 @@ describe('BudgetComponent', () => {
         yearTarget: target,
         yearSpent: soFar,
         yearRemaining: target - soFar,
+        yearCarriedIn: null,
         ...more,
       });
       const means = 'It is measured over the calendar year, so one big month is not over budget.';
@@ -972,6 +988,7 @@ describe('BudgetComponent', () => {
           ledgerEntityId: 1,
           amount: '5000',
           cadence: 'yearly',
+          carriesForward: false,
         });
         request.flush(target(1, 5000, { cadence: 'yearly' }));
         answer([], []);
@@ -980,6 +997,169 @@ describe('BudgetComponent', () => {
           undefined,
           { duration: 3500 },
         );
+      });
+
+      const fundMeans = 'What is not spent in a year is still there the next';
+      const fundEnds = 'It stops building up from then on';
+      const tick = (c: HTMLElement) => c.querySelector<HTMLInputElement>('input[type=checkbox]');
+      /** 5,000 for the year and 3,500 carried in, less 6,000. */
+      const fund = yearly(5000, 6000, { yearRemaining: 2500, yearCarriedIn: 3500 });
+
+      it('reads a fund by what is left with what earlier years left, and only a fund', () => {
+        start(
+          [target(1, 5000, { cadence: 'yearly', carriesForward: true }), target(2, 80)],
+          [spent(1, 'Clothing', null, fund), spent(2, 'Fuel', 80)],
+        );
+        const left = cell('Spending by month', 'remaining', 'Clothing');
+        expect(words(left)).toBe(
+          `$2,500.00 left in the fund: $5,000.00 for ${month.slice(0, 4)}, $3,500.00 carried in, $6,000.00 spent`,
+        );
+        expect(left.classList).not.toContain('over');
+        expect(words(cell('Categories', 'target', 'Clothing'))).toMatch(/a year ?builds up/);
+        expect(words(cell('Categories', 'target', 'Fuel'))).not.toContain('builds up');
+        expect(words(cell('Targets in effect', 'amount', 'Clothing'))).toBe(
+          '$5,000.00 a year, building up',
+        );
+      });
+
+      it('says a fund is overdrawn in the colour of a caution', () => {
+        const row = yearly(1000, 900, { yearRemaining: -100, yearCarriedIn: -200 });
+        start([], [spent(1, 'Clothing', null, { ...row, month: '2020-07-01' })]);
+        const over = cell('Spending by month', 'remaining', 'Clothing');
+        expect(words(over)).toBe(
+          'Fund overdrawn by $100.00: $1,000.00 for 2020, $200.00 overdrawn before, $900.00 spent',
+        );
+        expect(over.classList).toContain('over');
+        expect(over.className).not.toContain('negative');
+        expect(words(cell('Spending by month', 'target', 'Clothing'))).toBe(
+          '$1,000.00 a year, building up',
+        );
+      });
+
+      it('offers building up for a year only, and says which year is the first', () => {
+        start();
+        const row = cell('Categories', 'target', 'Clothing');
+        figure(row).click();
+        fixture.detectChanges();
+        expect(tick(row)).toBeNull();
+        choose(row, 'yearly');
+        expect(tick(row)!.checked).toBe(false);
+        expect(words(row)).not.toContain(fundMeans);
+        tick(row)!.click();
+        fixture.detectChanges();
+        expect(words(row)).toContain(fundMeans);
+        expect(words(row)).toContain(
+          `Its first year is ${month.slice(0, 4)}: the whole amount, less everything spent since January 1`,
+        );
+        expect(words(row)).not.toContain(fundEnds);
+        type(row, '5000');
+        press(row, 'Enter');
+        const request = backend.expectOne('/api/v1/targets/this-month');
+        expect(request.request.body).toMatchObject({ cadence: 'yearly', carriesForward: true });
+        request.flush(target(1, 5000, { cadence: 'yearly', carriesForward: true }));
+        answer([], []);
+
+        const pay = cell('Categories', 'target', 'Pay');
+        figure(pay).click();
+        fixture.detectChanges();
+        choose(pay, 'yearly');
+        expect(tick(pay)).toBeNull();
+      });
+
+      it('keeps a fund when its amount is changed, and says what turning it off does', () => {
+        const open = vi.spyOn(TestBed.inject(MatSnackBar), 'open');
+        const targets = [target(1, 5000, { cadence: 'yearly', carriesForward: true })];
+        start(targets, [spent(1, 'Clothing', null, fund)]);
+        const row = cell('Categories', 'target', 'Clothing');
+        type(row, '5500');
+        expect(tick(row)!.checked).toBe(true);
+        expect(words(row)).not.toContain('Its first year is');
+        expect(words(row)).toContain('What has built up ends with it.');
+        press(row, 'Enter');
+        let request = backend.expectOne('/api/v1/targets/this-month');
+        expect(request.request.body).toMatchObject({ amount: '5500', carriesForward: true });
+        request.flush(targets[0]);
+        answer(targets, [spent(1, 'Clothing', null, fund)]);
+        expect(open).toHaveBeenCalledWith(
+          'Clothing: $5,500.00 a year, building up, from this month on.',
+          undefined,
+          { duration: 3500 },
+        );
+
+        // Turned off and nothing else changed, it is still a change.
+        figure(row).click();
+        fixture.detectChanges();
+        expect(words(row)).not.toContain(fundEnds);
+        tick(row)!.click();
+        fixture.detectChanges();
+        expect(words(row)).toContain(fundEnds);
+        press(row, 'Enter');
+        request = backend.expectOne('/api/v1/targets/this-month');
+        expect(request.request.body).toMatchObject({ amount: '5000.00', carriesForward: false });
+        request.flush(targets[0]);
+        answer([], []);
+      });
+
+      it('changes a fund still to start on its own day, and keeps it one', () => {
+        start(
+          [target(2, 5000, { cadence: 'yearly', carriesForward: true, effectiveFrom: next })],
+          [spent(2, 'Fuel', null)],
+        );
+        const row = cell('Categories', 'target', 'Fuel');
+        expect(words(row)).toMatch(/\$5,000\.00 a year ?from Jan 1, 2199 ?builds up/);
+        type(row, '4000');
+        expect(tick(row)!.checked).toBe(true);
+        press(row, 'Enter');
+        const request = backend.expectOne('/api/v1/targets');
+        expect(request.request.body).toMatchObject({
+          amount: '4000',
+          carriesForward: true,
+          effectiveFrom: next,
+        });
+        request.flush(target(2, 4000));
+        answer([], []);
+      });
+
+      it('starts a fund on a later day from the form, and the tick outlives a change of day', () => {
+        start([target(1, 900, { cadence: 'yearly', carriesForward: true })], []);
+        const form = element().querySelector<HTMLElement>('#unusual-target')!;
+        const ticked = () => form.querySelector<HTMLInputElement>('input[type=checkbox]');
+        const fill = (value: object) => {
+          component['targetForm'].patchValue(value);
+          fixture.changeDetectorRef.markForCheck();
+          fixture.detectChanges();
+        };
+        fill({ categoryId: 2, amount: '5000' });
+        expect(ticked()).toBeNull();
+        fill({ cadence: 'yearly' });
+        expect(ticked()!.checked).toBe(false);
+        ticked()!.click();
+        fill({ effectiveFrom: new Date(2199, 0, 1) });
+        expect(ticked()!.checked).toBe(true);
+        expect(words(form)).toContain('Its first year is 2199: the whole amount');
+        expect(words(form)).not.toContain(fundEnds);
+
+        // The one there already builds up, so its box says so before anybody looks.
+        fill({ categoryId: 1 });
+        expect(ticked()!.checked).toBe(true);
+        expect(words(form)).not.toContain('Its first year is');
+        ticked()!.click();
+        fill({});
+        expect(words(form)).toContain(fundEnds);
+
+        fill({ categoryId: 2 });
+        ticked()!.click();
+        component['setTarget']();
+        const request = backend.expectOne('/api/v1/targets');
+        expect(request.request.body).toMatchObject({
+          categoryId: 2,
+          amount: '5000',
+          cadence: 'yearly',
+          carriesForward: true,
+          effectiveFrom: next,
+        });
+        request.flush(target(2, 5000));
+        answer([], []);
       });
 
       it('switches a monthly one to a year, and says the amount was for a month', () => {

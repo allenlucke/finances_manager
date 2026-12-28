@@ -92,7 +92,7 @@ public class ReportController {
         return jdbc.query("""
             SELECT month, category_id, category_name, category_kind, ledger_entity_id,
                    net_amount, target_amount, remaining, transaction_count,
-                   target_cadence, year_target, year_spent, year_remaining
+                   target_cadence, year_target, year_spent, year_remaining, year_carried_in
             FROM v_spend_vs_target
             WHERE user_id = ? AND month >= date_trunc('month', ?::date) AND month <= ?::date
             """ + entityClause + """
@@ -111,7 +111,8 @@ public class ReportController {
                 rs.getString("target_cadence"),
                 rs.getBigDecimal("year_target"),
                 rs.getBigDecimal("year_spent"),
-                rs.getBigDecimal("year_remaining")),
+                rs.getBigDecimal("year_remaining"),
+                rs.getBigDecimal("year_carried_in")),
             args.toArray());
     }
 
@@ -504,12 +505,16 @@ public class ReportController {
      * @param targetAmount  what the month is held against; null with no target, or a yearly one
      * @param yearTarget    a yearly target's amount; null for any other
      * @param yearSpent     since January 1, to the end of {@code month}; null without a yearly target
-     * @param yearRemaining below zero when the year is over; null for income
+     * @param yearRemaining below zero when the year is over; null for income. A fund's counts what it
+     *                      carried in
+     * @param yearCarriedIn what earlier years of a target that builds up left, below zero when they were
+     *                      overdrawn; null for any other target
      */
     public record SpendRow(LocalDate month, Long categoryId, String categoryName, String categoryKind,
                            Long ledgerEntityId, BigDecimal netAmount, BigDecimal targetAmount,
                            BigDecimal remaining, int transactionCount, String targetCadence,
-                           BigDecimal yearTarget, BigDecimal yearSpent, BigDecimal yearRemaining) {
+                           BigDecimal yearTarget, BigDecimal yearSpent, BigDecimal yearRemaining,
+                           BigDecimal yearCarriedIn) {
     }
 
     /**

@@ -43,6 +43,18 @@
         <button mat-button type="button" [disabled]="saving()" (click)="close()">Cancel</button>
       </div>
     </div>
+    @if (canBuild()) {
+      <label class="builds">
+        <input
+          #builds
+          type="checkbox"
+          [checked]="building()"
+          [disabled]="saving()"
+          (change)="building.set(builds.checked)"
+        />
+        Builds up from year to year
+      </label>
+    }
     @if (problem()) {
       <p class="state-error-inline" role="alert">{{ problem() }}</p>
     }
@@ -54,8 +66,19 @@
     @if (per() === 'yearly' && !income()) {
       <p class="muted hint">{{ yearlyMeans }}</p>
     }
+    @if (canBuild() && building()) {
+      <p class="muted hint">{{ fundMeans }} {{ firstYear() }}</p>
+    }
+    @if (ends()) {
+      <p class="hint warn">{{ fundEnds }}</p>
+    }
     @if (amount() !== null && !changing()) {
-      <p class="muted hint">Empty it and save to have no {{ noun() }}.</p>
+      <p class="muted hint">
+        Empty it and save to have no {{ noun() }}.
+        @if (standingCarries()) {
+          What has built up ends with it.
+        }
+      </p>
     }
     @if (laterNote()) {
       <p class="muted hint">{{ laterNote() }}</p>
@@ -86,12 +109,20 @@
           @if (!laterOnly()) {
             <span class="muted from">from {{ shortDate(later.from) }}</span>
           }
+          @if (later.carries) {
+            <span class="muted from">builds up</span>
+          }
         </span>
       } @else {
         Set
       }
     } @else {
-      {{ money(amount()) }} <span class="muted">{{ cadenceLabel(cadence()) }}</span>
+      <span>
+        {{ money(amount()) }} <span class="muted">{{ cadenceLabel(cadence()) }}</span>
+        @if (carries()) {
+          <span class="muted from">builds up</span>
+        }
+      </span>
     }
     <mat-icon aria-hidden="true" fontSet="material-symbols-outlined">edit</mat-icon>
   </button>
@@ -103,7 +134,7 @@
       [attr.aria-label]="laterLabel(later)"
       (click)="open(later)"
     >
-      Then {{ money(later.amount) }} {{ cadenceLabel(later.cadence) }} from
+      Then {{ money(later.amount) }} {{ cadenceLabel(later.cadence, later.carries) }} from
       {{ shortDate(later.from) }}
       <mat-icon aria-hidden="true" fontSet="material-symbols-outlined">edit</mat-icon>
     </button>

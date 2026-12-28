@@ -24,6 +24,9 @@
             <dt>Planned spending</dt>
             <dd class="total">{{ money(p.spending.perYear) }} a year</dd>
             <dd class="muted how">{{ p.spending.sentence }}</dd>
+            @if (p.spending.setAside; as aside) {
+              <dd class="muted how">{{ aside.sentence }}</dd>
+            }
           </div>
           <div>
             <dt>{{ incomeLabel() }}</dt>

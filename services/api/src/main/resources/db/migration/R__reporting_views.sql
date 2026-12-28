@@ -303,6 +303,75 @@ GROUP BY r.user_id, r.ledger_entity_id, r.category_id, c.name, c.kind,
          DATE_TRUNC('month', r.transaction_date);
 
 
+-- How each fund stands at the end of each month it governs. The only place a fund is worked out.
+--
+-- A FUND IS A RUN OF YEARLY TARGETS THAT CARRY FORWARD (V44) for one category in one set of books, each
+-- starting on the day the one before it ended. A day with no such target, or a target that does not
+-- carry, ends it; one that carries after that is another fund, and starts from nothing.
+--
+-- ITS FIRST YEAR IS THE CALENDAR YEAR IT STARTS IN, by the rule every yearly target has (see
+-- v_spend_vs_target): the whole amount, and everything spent since January 1. Nothing earlier counts.
+--
+--   * amount is the yearly amount in effect for the month, by the same rule as there; a finished
+--     year's is the one that governed its December;
+--   * spent is January 1 to the end of the month, from the same lines;
+--   * carried_in is what every earlier year of the fund left, amount less spent, added up. It is below
+--     zero when they were overdrawn, and the new amount goes to that first;
+--   * remaining is carried_in + amount - spent.
+--
+-- It runs to the end of next year, for a plan that asks about January. A year still under way is
+-- carried as it stands.
+CREATE OR REPLACE VIEW v_fund_month AS
+SELECT y.user_id, y.ledger_entity_id, y.category_id, y.fund_from, y.month, y.amount, y.spent,
+       y.carried_in,
+       (y.carried_in + y.amount - y.spent)::NUMERIC(19,4) AS remaining
+FROM (
+  SELECT m.*,
+         -- One December a year, so every row before this year's January adds each finished year once.
+         COALESCE(SUM(CASE WHEN EXTRACT(MONTH FROM m.month) = 12 THEN m.amount - m.spent END) OVER (
+             PARTITION BY m.user_id, m.ledger_entity_id, m.category_id, m.fund_from
+             ORDER BY DATE_TRUNC('year', m.month::TIMESTAMP)
+             RANGE BETWEEN UNBOUNDED PRECEDING AND INTERVAL '1 day' PRECEDING), 0)::NUMERIC(19,4) AS carried_in
+  FROM (
+    SELECT f.user_id, f.ledger_entity_id, f.category_id, f.fund_from, f.amount, g.month::DATE AS month,
+           COALESCE(SUM(s.net_amount), 0)::NUMERIC(19,4) AS spent
+    FROM (
+      SELECT r.*,
+             MAX(r.effective_from) FILTER (WHERE r.starts) OVER (
+                 PARTITION BY r.user_id, r.ledger_entity_id, r.category_id
+                 ORDER BY r.effective_from) AS fund_from
+      FROM (
+        SELECT t.id, t.user_id, t.ledger_entity_id, t.category_id, t.amount, t.effective_from, t.effective_to,
+               LAG(t.effective_to) OVER (
+                   PARTITION BY t.user_id, t.ledger_entity_id, t.category_id
+                   ORDER BY t.effective_from) IS DISTINCT FROM t.effective_from AS starts
+        FROM target t
+        JOIN category c ON c.id = t.category_id AND c.kind = 'expense'
+        WHERE t.carries_forward
+      ) r
+    ) f
+    CROSS JOIN LATERAL generate_series(
+        DATE_TRUNC('month', f.effective_from::TIMESTAMP),
+        COALESCE(f.effective_to - 1,
+                 GREATEST(DATE_TRUNC('year', CURRENT_DATE::TIMESTAMP) + INTERVAL '2 years' - INTERVAL '1 day',
+                          f.effective_from::TIMESTAMP)),
+        INTERVAL '1 month') AS g(month)
+    LEFT JOIN v_monthly_category_spend s
+           ON s.user_id = f.user_id AND s.ledger_entity_id = f.ledger_entity_id
+          AND s.category_id = f.category_id
+          AND s.month BETWEEN DATE_TRUNC('year', g.month) AND g.month
+    -- The latest target to touch a month governs it, whatever kind it is.
+    WHERE NOT EXISTS (
+        SELECT 1 FROM target l
+        WHERE l.user_id = f.user_id AND l.ledger_entity_id = f.ledger_entity_id
+          AND l.category_id = f.category_id
+          AND l.effective_from > f.effective_from
+          AND l.effective_from < g.month + INTERVAL '1 month')
+    GROUP BY f.user_id, f.ledger_entity_id, f.category_id, f.fund_from, f.id, f.amount, g.month
+  ) m
+) y;
+
+
 -- Spend against the target in force for that month.
 --
 -- A WEEKLY OR QUARTERLY TARGET IS NORMALIZED TO A MONTHLY FIGURE: weekly × 52/12, quarterly ÷ 3.
@@ -320,6 +389,10 @@ GROUP BY r.user_id, r.ledger_entity_id, r.category_id, c.name, c.kind,
 --     year's allowance. Nothing is prorated, and an earlier month keeps the one it had;
 --   * a month before the target began has no target, monthly or yearly.
 -- year_remaining is NULL for income, which has nothing to be left of.
+--
+-- A YEARLY TARGET THAT BUILDS UP (V44, a fund) also has what earlier years left: year_carried_in, from
+-- v_fund_month, NULL for any other target, and below zero when they were overdrawn. It is part of
+-- year_remaining, so a reader that asks whether the year is over gets the fund's answer.
 --
 -- WHICH TARGET GOVERNS A MONTH: the most recently started one that had begun before the month
 -- ended and had not ended before the month began. The previous `effective_from <= month` compared
@@ -349,8 +422,9 @@ SELECT s.user_id,
        tg.year_amount    AS year_target,
        CASE WHEN tg.year_amount IS NOT NULL THEN s.year_to_month END AS year_spent,
        CASE WHEN s.category_kind = 'expense'
-            THEN (tg.year_amount - s.year_to_month)::NUMERIC(19,4)
-       END AS year_remaining
+            THEN (COALESCE(fd.carried_in, 0) + tg.year_amount - s.year_to_month)::NUMERIC(19,4)
+       END AS year_remaining,
+       fd.carried_in     AS year_carried_in
 FROM (
   SELECT m.*,
          -- A category has one row a month here, so this is January through the row's own month.
@@ -394,7 +468,10 @@ LEFT JOIN LATERAL (
       AND (t.effective_to IS NULL OR t.effective_to > s.month)
     ORDER BY t.effective_from DESC
     LIMIT 1
-) tg ON TRUE;
+) tg ON TRUE
+LEFT JOIN v_fund_month fd
+       ON fd.user_id = s.user_id AND fd.ledger_entity_id = s.ledger_entity_id
+      AND fd.category_id = s.category_id AND fd.month = s.month;
 
 
 -- What moved in a month, categorized or not.

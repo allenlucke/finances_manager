@@ -1152,6 +1152,7 @@ describe('DashboardComponent', () => {
     yearTarget: null as number | null,
     yearSpent: null as number | null,
     yearRemaining: null as number | null,
+    yearCarriedIn: null as number | null,
   });
 
   it('never calls a yearly target over for one big month, and says how the year stands', () => {

@@ -441,6 +441,162 @@ class SpendingByCategoryTest extends PostgresIntegrationTest {
         assertThat(r.get("yearTarget").isNull()).isTrue();
     }
 
+    private ApiClient.Response set(long category, String amount, String cadence, LocalDate from, Boolean carries) {
+        var body = new HashMap<String, Object>(Map.of("categoryId", category, "ledgerEntityId", personal,
+            "amount", amount, "cadence", cadence, "effectiveFrom", from.toString()));
+        if (carries != null) {
+            body.put("carriesForward", carries);
+        }
+        return api.postJson("/api/v1/targets", body);
+    }
+
+    private ApiClient.Response typed(long category, String amount, String cadence, Boolean carries) {
+        var body = new HashMap<String, Object>(Map.of("categoryId", category, "ledgerEntityId", personal,
+            "amount", amount, "cadence", cadence));
+        if (carries != null) {
+            body.put("carriesForward", carries);
+        }
+        return api.putJson("/api/v1/targets/this-month", body);
+    }
+
+    private static boolean carries(ApiClient.Response set) {
+        assertThat(set.status()).as(set.body()).isIn(200, 201);
+        return set.json().get("carriesForward").asBoolean();
+    }
+
+    private JsonNode funds(String query) {
+        var response = api.get("/api/v1/targets/funds" + query);
+        assertThat(response.status()).as(response.body()).isEqualTo(200);
+        return response.json();
+    }
+
+    @Test
+    @DisplayName("only a yearly target for spending can build up, and anything else is refused in words")
+    void onlyYearlySpendingBuildsUp() {
+        long vehicles = category("Vehicles", "expense");
+        String refusal = "Only a yearly target can build up from year to year. Set Vehicles by the year, or leave out "
+            + "building up.";
+        for (String cadence : List.of("weekly", "monthly", "quarterly")) {
+            for (var refused : List.of(set(vehicles, "50.00", cadence, thisMonth, true),
+                    typed(vehicles, "50.00", cadence, true))) {
+                assertThat(refused.status()).isEqualTo(422);
+                assertThat(refused.json().get("detail").asText()).isEqualTo(refusal);
+            }
+        }
+        long pay = category("Pay", "income");
+        var refused = set(pay, "60000.00", "yearly", thisMonth, true);
+        assertThat(refused.status()).isEqualTo(422);
+        assertThat(refused.json().get("detail").asText())
+            .isEqualTo("Pay is income, and only a target for spending can build up from year to year.");
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM target", Integer.class)).isZero();
+        // Nobody asked, so it does not.
+        assertThat(carries(set(vehicles, "5000.00", "yearly", thisMonth, null))).isFalse();
+    }
+
+    @Test
+    @DisplayName("a new amount keeps a fund going unless somebody says otherwise, whichever way it is set")
+    void aNewAmountKeepsTheFund() {
+        long vehicles = category("Vehicles", "expense");
+        LocalDate next = thisMonth.plusMonths(1);
+        assertThat(carries(set(vehicles, "5000.00", "yearly", last, true))).isTrue();
+        // On the row, twice in one month: the second replaces the first.
+        assertThat(carries(typed(vehicles, "5500.00", "yearly", null))).isTrue();
+        assertThat(carries(typed(vehicles, "5600.00", "yearly", null))).isTrue();
+        assertThat(carries(typed(vehicles, "5600.00", "yearly", false))).isFalse();
+        // Taken back in the same month, it is the same fund: nothing came between.
+        assertThat(carries(typed(vehicles, "5600.00", "yearly", true))).isTrue();
+        assertThat(funds("").get("funds").get(0).get("since").asText()).isEqualTo(last.toString());
+
+        // From a later day, and then again on that same day before it begins.
+        assertThat(carries(set(vehicles, "6000.00", "yearly", next, null))).isTrue();
+        assertThat(carries(set(vehicles, "6100.00", "yearly", next, null))).isTrue();
+        assertThat(carries(set(vehicles, "6100.00", "yearly", next, false))).isFalse();
+        // Left unsaid it now stays off, and by the month it cannot be on.
+        assertThat(carries(set(vehicles, "6200.00", "yearly", next, null))).isFalse();
+        assertThat(carries(set(vehicles, "6200.00", "yearly", next, true))).isTrue();
+        assertThat(carries(set(vehicles, "500.00", "monthly", next, null))).isFalse();
+        // The list says which do.
+        var said = new HashMap<String, Boolean>();
+        api.get("/api/v1/targets").json().forEach(t -> said.put(t.get("effectiveFrom").asText(), t.get("carriesForward").asBoolean()));
+        assertThat(said).isEqualTo(Map.of(last.toString(), true, thisMonth.toString(), true, next.toString(), false));
+        assertThat(named(api.get("/api/v1/targets/proposal").json().get("categories"), "Vehicles")
+            .get("currentBuildsUp").asBoolean()).isFalse();
+    }
+
+    @Test
+    @DisplayName("each fund says how it stands, one to come says when it starts, and other people's are left out")
+    void fundsInWords() {
+        assertThat(funds("").get("funds")).isEmpty();
+        assertThat(funds("").get("sentence").asText()).isEqualTo("No target builds up from year to year.");
+
+        LocalDate january = thisMonth.withDayOfYear(1);
+        int year = january.getYear();
+        long vehicles = category("Vehicles", "expense");
+        long computers = category("Computers", "expense");
+        long roof = category("Roof", "expense");
+        long checking = account(personal, "Checking", "checking");
+        set(vehicles, "5000.00", "yearly", january.minusYears(1), true);
+        set(computers, "1000.00", "yearly", january.minusYears(1), true);
+        set(roof, "800.00", "yearly", january.plusYears(1), true);
+        // Before the fund, in its first year, and this year: only the last two count.
+        row(checking, january.minusYears(1).minusDays(20), "4000.00", "debit", "An older car", vehicles);
+        row(checking, january.minusYears(1).plusDays(40), "1500.00", "debit", "Transmission", vehicles);
+        row(checking, january, "6000.00", "debit", "Used car", vehicles);
+        row(checking, january.minusYears(1).plusDays(50), "1200.00", "debit", "Laptop", computers);
+        row(checking, january, "900.00", "debit", "Tablet", computers);
+        long held = api.postJson("/api/v1/entities", Map.of("name", "Children", "kind", "held")).json().get("id").asLong();
+        assertThat(api.postJson("/api/v1/targets", Map.of("categoryId", vehicles, "ledgerEntityId", held, "amount",
+            "70.00", "cadence", "yearly", "carriesForward", true, "effectiveFrom", january.toString())).status()).isEqualTo(201);
+
+        // Computers: 1,000 - 1,200 = -200, then -200 + 1,000 - 900 = -100.
+        // Vehicles: 5,000 - 1,500 = 3,500, then 3,500 + 5,000 - 6,000 = 2,500.
+        var f = funds("");
+        assertThat(f.get("sentence").asText()).isEqualTo("This is a plan and not an account. The money itself is "
+            + "wherever the household keeps its cash.");
+        var list = f.get("funds");
+        assertThat(list).hasSize(3);
+        String since = Dates.date(january.minusYears(1));
+        assertThat(list.get(0).get("sentence").asText()).isEqualTo("Computers: $1,000.00 a year since " + since
+            + ". It came into " + year + " overdrawn by $200.00, and this year's amount went to that first. $1,000.00 was "
+            + "added for " + year + " and $900.00 was spent, so it is overdrawn by $100.00. Next year's amount goes to "
+            + "that first.");
+        var car = list.get(1);
+        assertThat(money(car, "carriedIn")).isEqualByComparingTo("3500.00");
+        assertThat(money(car, "added")).isEqualByComparingTo("5000.00");
+        assertThat(money(car, "spent")).isEqualByComparingTo("6000.00");
+        assertThat(money(car, "left")).isEqualByComparingTo("2500.00");
+        assertThat(car.get("sentence").asText()).isEqualTo("Vehicles: $5,000.00 a year since " + since
+            + ". $3,500.00 was carried in from earlier years. $5,000.00 was added for " + year
+            + " and $6,000.00 was spent, so $2,500.00 is left.");
+        var toCome = list.get(2);
+        assertThat(toCome.get("begun").asBoolean()).isFalse();
+        assertThat(toCome.get("sentence").asText()).isEqualTo("Roof: $800.00 a year from "
+            + Dates.date(january.plusYears(1)) + ". Its first year is " + (year + 1) + ": the whole amount, less everything "
+            + "spent since January 1, " + (year + 1) + ". Nothing earlier counts.");
+
+        // The row on the Budget screen has the same figures.
+        var r = reportRow(vehicles, thisMonth, "");
+        assertThat(money(r, "yearCarriedIn")).isEqualByComparingTo("3500.00");
+        assertThat(money(r, "yearRemaining")).isEqualByComparingTo("2500.00");
+
+        // Next January, as things stand: 2,500 + 5,000 = 7,500, and the roof has begun.
+        list = funds("?on=" + january.plusYears(1)).get("funds");
+        assertThat(money(named(list, "Vehicles"), "left")).isEqualByComparingTo("7500.00");
+        assertThat(named(list, "Roof").get("sentence").asText()).isEqualTo("Roof: $800.00 a year since "
+            + Dates.date(january.plusYears(1)) + ". " + (year + 1) + " is its first year, so nothing was carried in. "
+            + "$800.00 was added for " + (year + 1) + " and $0.00 was spent, so $800.00 is left. That is as things stand "
+            + "today, if nothing more is spent before then.");
+        var refused = api.get("/api/v1/targets/funds?on=" + january.plusYears(2));
+        assertThat(refused.status()).isEqualTo(422);
+        assertThat(refused.json().get("detail").asText()).isEqualTo("Choose a day up to "
+            + Dates.date(january.plusYears(2).minusDays(1)) + ". What a fund has after that depends on what is spent "
+            + "before then.");
+        // Books held for someone else are there when asked for by name, and only then.
+        list = funds("?ledgerEntityId=" + held).get("funds");
+        assertThat(list).hasSize(1);
+        assertThat(list.get(0).get("books").asText()).isEqualTo("Children");
+    }
+
     @Test
     @DisplayName("a target typed on the row always takes, and only this month's own is replaced")
     void typedOnTheRow() {

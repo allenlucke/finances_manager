@@ -1,6 +1,7 @@
 package llc.feelingfroggy.finances;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -465,6 +466,116 @@ class ReportingViewsTest extends PostgresIntegrationTest {
         // A new year starts from nothing.
         assertThat(standing(equipment, "2025-01-01")).isEqualTo("0 | -, - | 1000, 0, 1000");
         assertThat(standing(equipment, "2025-02-01")).isEqualTo("0 | 90, 90 | -, -, -");
+    }
+
+    private void yearly(long category, long books, String amount, boolean carries, String from, String to) {
+        jdbc.update("""
+            INSERT INTO target (user_id, category_id, ledger_entity_id, amount, cadence, carries_forward,
+                                effective_from, effective_to)
+            VALUES (?, ?, ?, ?::numeric, 'yearly', ?, ?::date, ?::date)
+            """, userId, category, books, amount, carries, from, to);
+    }
+
+    /** One month of a fund: "since | carried in + amount - spent = left", or null when none governs it. */
+    private String fund(long categoryId, long books, String month) {
+        return jdbc.queryForList("""
+            SELECT fund_from || ' | ' || trim_scale(carried_in) || ' + ' || trim_scale(amount) || ' - '
+                   || trim_scale(spent) || ' = ' || trim_scale(remaining)
+            FROM v_fund_month
+            WHERE user_id = ? AND category_id = ? AND ledger_entity_id = ? AND month = ?::date
+            """, String.class, userId, categoryId, books, month).stream().findFirst().orElse(null);
+    }
+
+    @Test
+    @DisplayName("a fund keeps what each year did not use, worked out by hand over four years")
+    void aFundBuildsUp() {
+        long vehicles = insert("INSERT INTO category (user_id, name, kind) VALUES (" + userId
+            + ", 'Vehicles', 'expense') RETURNING id");
+        // $5,000 a year from March 2021, and $6,000 a year from July 2023. The same fund.
+        yearly(vehicles, personalId, "5000.00", true, "2021-03-01", "2023-07-01");
+        yearly(vehicles, personalId, "6000.00", true, "2023-07-01", null);
+        // The business has its own, and its purchases are not the household's.
+        yearly(vehicles, businessId, "900.00", true, "2022-01-01", null);
+
+        // The year before the fund: never counted. January of its first year is, as for any yearly target.
+        txn(checkingId, "2020-11-02", "3000.00", "debit", "An older car", vehicles, "f-0");
+        txn(checkingId, "2021-01-20", "200.00", "debit", "Title and plates", vehicles, "f-1");
+        // 2022: 7,500 spent and 400 back, and 100 of a store run. More than the year's 5,000.
+        txn(checkingId, "2022-04-10", "7500.00", "debit", "Used car", vehicles, "f-2");
+        txn(checkingId, "2022-05-02", "400.00", "credit", "Used car, part refunded", vehicles, "f-3");
+        txn(cardId, "2022-06-03", "160.00", "debit", "Store", groceriesId, "f-4");
+        jdbc.update("""
+            INSERT INTO transaction_split (user_id, transaction_id, category_id, amount)
+            SELECT user_id, id, ?, 100.00 FROM transaction WHERE dedupe_key = 'f-4'
+            """, vehicles);
+        txn(cardId, "2022-06-04", "250.00", "debit", "Van repair", vehicles, "f-5");
+        jdbc.update("UPDATE transaction SET ledger_entity_id = ? WHERE dedupe_key = 'f-5'", businessId);
+        // Moving money about is not spending it.
+        txn(checkingId, "2022-08-01", "2000.00", "debit", "To savings", null, "f-6");
+        jdbc.update("UPDATE transaction SET is_transfer = TRUE WHERE dedupe_key = 'f-6'");
+        // 2023: 9,100.
+        txn(checkingId, "2023-09-15", "9100.00", "debit", "Another used car", vehicles, "f-7");
+
+        assertThat(fund(vehicles, personalId, "2020-12-01")).isNull();
+        assertThat(fund(vehicles, personalId, "2021-02-01")).isNull();
+        // 2021: 5,000 - 200 = 4,800.
+        assertThat(fund(vehicles, personalId, "2021-03-01")).isEqualTo("2021-03-01 | 0 + 5000 - 200 = 4800");
+        // 2022: 4,800 + 5,000 = 9,800 on January 1. 7,500 - 400 + 100 = 7,200 spent leaves 2,600.
+        assertThat(fund(vehicles, personalId, "2022-01-01")).isEqualTo("2021-03-01 | 4800 + 5000 - 0 = 9800");
+        assertThat(fund(vehicles, personalId, "2022-04-01")).isEqualTo("2021-03-01 | 4800 + 5000 - 7500 = 2300");
+        assertThat(fund(vehicles, personalId, "2022-12-01")).isEqualTo("2021-03-01 | 4800 + 5000 - 7200 = 2600");
+        // 2023: 2,600 and 5,000, then 6,000 for the whole year from July. 9,100 is 500 more than 8,600.
+        assertThat(fund(vehicles, personalId, "2023-06-01")).isEqualTo("2021-03-01 | 2600 + 5000 - 0 = 7600");
+        assertThat(fund(vehicles, personalId, "2023-07-01")).isEqualTo("2021-03-01 | 2600 + 6000 - 0 = 8600");
+        assertThat(fund(vehicles, personalId, "2023-12-01")).isEqualTo("2021-03-01 | 2600 + 6000 - 9100 = -500");
+        // 2024: the 500 comes off first.
+        assertThat(fund(vehicles, personalId, "2024-01-01")).isEqualTo("2021-03-01 | -500 + 6000 - 0 = 5500");
+        assertThat(fund(vehicles, personalId, "2025-01-01")).isEqualTo("2021-03-01 | 5500 + 6000 - 0 = 11500");
+        // The business: 900 - 250 = 650.
+        assertThat(fund(vehicles, businessId, "2023-01-01")).isEqualTo("2022-01-01 | 650 + 900 - 0 = 1550");
+
+        // The report says the same, and what is left has what was carried in.
+        assertThat(standing(vehicles, "2022-12-01")).isEqualTo("0 | -, - | 5000, 7200, 2600");
+        assertThat(standing(vehicles, "2023-12-01")).isEqualTo("0 | -, - | 6000, 9100, -500");
+        assertThat(jdbc.queryForObject("""
+            SELECT count(*) FROM v_spend_vs_target v JOIN v_fund_month f USING (user_id, ledger_entity_id, category_id, month)
+            WHERE v.year_target IS DISTINCT FROM f.amount OR v.year_spent IS DISTINCT FROM f.spent
+               OR v.year_remaining IS DISTINCT FROM f.remaining OR v.year_carried_in IS DISTINCT FROM f.carried_in
+            """, Integer.class)).isZero();
+    }
+
+    @Test
+    @DisplayName("a gap, or a year that does not carry, ends a fund, and the next one starts from nothing")
+    void aFundEnds() {
+        long tablets = insert("INSERT INTO category (user_id, name, kind) VALUES (" + userId
+            + ", 'Tablets', 'expense') RETURNING id");
+        yearly(tablets, personalId, "1000.00", true, "2020-01-01", "2021-01-01");
+        // Plain for a year. What 2020 left is gone, and so is what this one leaves.
+        yearly(tablets, personalId, "1000.00", false, "2021-01-01", "2022-01-01");
+        yearly(tablets, personalId, "1000.00", true, "2022-01-01", "2023-01-01");
+        // One month with no target at all.
+        yearly(tablets, personalId, "1000.00", true, "2023-02-01", null);
+        txn(cardId, "2022-05-01", "300.00", "debit", "Tablet", tablets, "t-1");
+
+        assertThat(fund(tablets, personalId, "2020-12-01")).isEqualTo("2020-01-01 | 0 + 1000 - 0 = 1000");
+        assertThat(fund(tablets, personalId, "2021-06-01")).isNull();
+        assertThat(standing(tablets, "2021-06-01")).isEqualTo("0 | -, - | 1000, 0, 1000");
+        assertThat(jdbc.queryForObject("""
+            SELECT year_carried_in FROM v_spend_vs_target WHERE category_id = ? AND month = '2021-06-01'
+            """, BigDecimal.class, tablets)).isNull();
+        assertThat(fund(tablets, personalId, "2022-12-01")).isEqualTo("2022-01-01 | 0 + 1000 - 300 = 700");
+        assertThat(fund(tablets, personalId, "2023-01-01")).isNull();
+        assertThat(fund(tablets, personalId, "2023-02-01")).isEqualTo("2023-02-01 | 0 + 1000 - 0 = 1000");
+        assertThat(fund(tablets, personalId, "2024-02-01")).isEqualTo("2023-02-01 | 1000 + 1000 - 0 = 2000");
+    }
+
+    @Test
+    @DisplayName("the database holds that only a yearly target can build up")
+    void onlyAYearlyTargetCarries() {
+        assertThatThrownBy(() -> jdbc.update("""
+            INSERT INTO target (user_id, category_id, ledger_entity_id, amount, cadence, carries_forward, effective_from)
+            VALUES (?, ?, ?, 100.00, 'monthly', TRUE, '2025-01-01')
+            """, userId, groceriesId, personalId)).hasMessageContaining("ck_target_carries_forward");
     }
 
     @Test

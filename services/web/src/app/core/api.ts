@@ -5,6 +5,7 @@ import {
   Benefit,
   BenefitReport,
   BudgetPlan,
+  Funds,
   Account,
   AccountHistory,
   Category,
@@ -279,6 +280,8 @@ export class ApiClient {
      * and the others with the month.
      */
     cadence?: string;
+    /** For a yearly one. Left out, it does what the target it takes over from does. */
+    carriesForward?: boolean;
     effectiveFrom?: string;
     note?: string | null;
   }): Observable<Target> {
@@ -291,6 +294,7 @@ export class ApiClient {
     ledgerEntityId: number;
     amount: string;
     cadence?: string;
+    carriesForward?: boolean;
   }): Observable<Target> {
     return this.http.put<Target>(`${this.base}/targets/this-month`, body);
   }
@@ -329,6 +333,11 @@ export class ApiClient {
   budgetPlan(on: string | null): Observable<BudgetPlan> {
     const params = on === null ? undefined : new HttpParams().set('on', on);
     return this.http.get<BudgetPlan>(`${this.base}/targets/plan`, { params });
+  }
+
+  /** Yearly targets that build up from year to year, as they stand today. */
+  funds(): Observable<Funds> {
+    return this.http.get<Funds>(`${this.base}/targets/funds`);
   }
 
   // --- transactions ---
