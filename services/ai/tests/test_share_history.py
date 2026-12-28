@@ -283,6 +283,24 @@ def test_a_row_is_held_to_the_decimals_of_rows_near_it(finer_on, left_out):
     assert bool(result.rounded_to_zero) is left_out
 
 
+def test_a_fee_in_shares_too_few_to_show_is_not_a_fee_paid_in_cash():
+    # Three funds each gave up shares for one fee. One gave up too few to show. Were that row taken
+    # as a fee paid in cash, the other two would be read as sales that paid for it, and $7.00 of cash
+    # would be left in the account that the plan in fact took.
+    result = parse_csv(
+        ONE_ORDER + "2025-06-03,Contribution,,,Plan Fund,PLAN01,10.000,10.00,100.00\n"
+        "2025-06-27,Advisory Fee,,,Plan Fund,PLAN01,-0.400,10.00,-4.00\n"
+        "2025-06-27,Advisory Fee,,,Plan Fund Two,PLAN02,-0.150,20.00,-3.00\n"
+        "2025-06-27,Advisory Fee,,,Plan Fund Three,PLAN03,-0,50.00,-0.02\n"
+    )
+    fees = [m for m in result.movements if m.flow == "fee"]
+    assert [(m.kind, m.symbol, m.quantity, m.cash, m.stated_value) for m in fees] == [
+        ("in_kind", "PLAN01", D("-0.400"), D("0"), D("4.00")),
+        ("in_kind", "PLAN02", D("-0.150"), D("0"), D("3.00")),
+    ]
+    assert sum(m.cash for m in result.movements) == 0
+
+
 def test_a_dividend_or_a_fee_of_a_cent_is_still_cash():
     result = parse_csv(
         ONE_ORDER + "2025-06-10,Dividend Payment,,,Plan Fund,PLAN01,,,0.01\n"

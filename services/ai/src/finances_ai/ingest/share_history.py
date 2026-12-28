@@ -107,7 +107,8 @@ class _Row:
 
     @property
     def is_fee_alone(self) -> bool:
-        return self.kind == "fee" and not self.shares and self.wrong is None
+        # A fee taken in shares too few to show still states their price. It was not paid in cash.
+        return self.kind == "fee" and not self.shares and not self.price and self.wrong is None
 
 
 @dataclass
@@ -342,6 +343,9 @@ def _money_alone(row: _Row) -> tuple[_Moved | None, str | None]:
     ):
         return None, _NO_SHARE_COUNT
     amount = row.amount or Decimal(0)
+    if row.kind == "fee" and row.price and row.stated_shares is not None:
+        # Paid in shares, as the price says, and fewer of them than the file shows. No cash moved.
+        return _Moved("in_kind", shares=Decimal(0), stated=abs(amount), flow="fee"), None
     if row.kind == "fee":
         given_back = bool(_GIVEN_BACK.search(row.type))
         return _Moved("cash", cash=abs(amount) if given_back else -abs(amount), flow="fee"), None
