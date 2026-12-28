@@ -356,6 +356,30 @@ class SymbolPageTest extends PostgresIntegrationTest {
         assertThat(number(trades.get(4), "price")).as("as it was that day").isEqualByComparingTo("50");
     }
 
+    @Test
+    @DisplayName("shares its history lists under an earlier ticker are here once that is confirmed, and each says so")
+    void ownedUnderAnEarlierTicker() {
+        long id = account("First", books);
+        held(id, "NEWX", "5", "50", null);
+        moved(id, 50, "trade", "OLDX", null, "3", "-24");
+        moved(id, 30, "trade", "NEWX", null, "2", "-18");
+        jdbc.update("""
+            INSERT INTO security_name_match (user_id, account_id, kind, called, security_id, status, evidence, said_by)
+            VALUES (?, ?, 'ticker', 'OLDX', ?, 'waiting', '', 'person')
+            """, user, id, security("NEWX"));
+        assertThat(read("owned", "NEWX").get("trades")).hasSize(1);
+
+        jdbc.update("UPDATE security_name_match SET status = 'confirmed'");
+
+        var owned = read("owned", "NEWX");
+        assertThat(owned.get("trades")).hasSize(2);
+        assertThat(owned.get("trades").get(0).get("listedAs").isNull()).isTrue();
+        assertThat(owned.get("trades").get(1).get("listedAs").asString()).isEqualTo("OLDX");
+        // 24 + 18 for 3 + 2 shares, which is all it holds.
+        assertThat(number(owned.get("positions").get(0), "paid")).isEqualByComparingTo("42");
+        assertThat(owned.get("positions").get(0).get("historyIsWhole").asBoolean()).isTrue();
+    }
+
     // ---------- what was tested ----------
 
     @Test

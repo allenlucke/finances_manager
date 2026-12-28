@@ -669,6 +669,14 @@ adding up. What disagrees is refused with the figures. What cannot be settled ye
 nothing. Two share classes of one fund are closer together than any fair allowance, so the check
 cannot tell them apart; it states the typical difference, which is about zero for the right one.
 
+*A fund that changes its ticker is the same question (2026-12-28).* The history has the old ticker up to a
+day and the new one after it, and no row that says so. A person says that the one is an earlier ticker of
+the other (`security_name_match.kind` `ticker`, V43), it is checked with the same prices, and the walk then
+takes both as one holding. The rows keep the ticker they came with, so taking it back undoes it. It goes one
+step only. A security has one ticker at a time, so when rows that move shares of the old one go on for more
+than seven days after the first of the new one, they were two holdings and it is refused. Seven and not none,
+because a reinvested dividend can carry the new ticker a few days before the last contribution under the old.
+
 *Crypto comes from Alpaca's own endpoint for it.* It trades every day, so every calendar day is one
 that should have a price. The hour its day ends at is not documented, so it is read from each bar,
 kept, and said under the graph.

@@ -27,6 +27,7 @@ const trade = (over: Partial<OwnedTrade>): OwnedTrade => ({
   cash: -312,
   price: 104,
   heldForOthers: false,
+  listedAs: null,
   ...over,
 });
 

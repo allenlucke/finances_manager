@@ -40,8 +40,8 @@ public class SecurityNameController {
     @PostMapping("/matches")
     @ResponseStatus(HttpStatus.CREATED)
     public Said say(@Valid @RequestBody Say request) {
-        return names.say(currentUser.id(), request.accountId(), request.name(), request.cusip(), request.symbol(),
-            request.saidBy() == null ? "person" : request.saidBy());
+        return names.say(currentUser.id(), request.accountId(), request.name(), request.cusip(),
+            request.earlierTicker(), request.symbol(), request.saidBy() == null ? "person" : request.saidBy());
     }
 
     @DeleteMapping("/matches/{id}")
@@ -50,8 +50,9 @@ public class SecurityNameController {
         names.remove(currentUser.id(), id);
     }
 
-    /** One of {@code name} and {@code cusip}, as the history writes it. */
+    /** One of {@code name}, {@code cusip} and {@code earlierTicker}, as the history writes it. */
     public record Say(@NotNull Long accountId, @Size(max = 255) String name, @Size(max = 9) String cusip,
+                      @Size(max = 32) String earlierTicker,
                       @NotBlank @Size(max = 16) String symbol,
                       @Pattern(regexp = "person|assistant") String saidBy) {
     }

@@ -89,6 +89,8 @@ export interface OwnedTrade {
   /** What each share went for that day. Null when no cash moved. */
   price: number | null;
   heldForOthers: boolean;
+  /** The earlier ticker its file has it under. Null when that is this symbol. */
+  listedAs: string | null;
 }
 
 export interface SymbolOwned {

@@ -330,6 +330,193 @@ class SecurityNameTest extends PostgresIntegrationTest {
         assertThat(count("security")).isEqualTo(1);
     }
 
+    // ---------- a fund that changed its ticker ----------
+
+    /**
+     * The file has only the new ticker, and nothing in the history says that there was an old one.
+     *
+     * <pre>
+     *   Jun 20  the file      35 NEWX at 12.00                             420.00
+     *   Jun 11  contribution   5 NEWX for 56.00, so 11.20 a share
+     *   Jun  9  contribution  20 OLDX for 220.00, so 11.00 a share
+     *   Jun  3  contribution  10 OLDX for 100.00, so 10.00 a share, and the history starts here
+     * </pre>
+     */
+    private long renamed() {
+        long id = account("Example plan", "retirement");
+        held(id, "NEWX", "MADE UP GROWTH FUND", "35", "12.00", "420.00");
+        moved(id, 3, "in_kind", "OLDX", null, "10", "0", "100");
+        moved(id, 9, "in_kind", "OLDX", null, "20", "0", "220");
+        moved(id, 11, "in_kind", "NEWX", null, "5", "0", "56");
+        return id;
+    }
+
+    private void refusedAs(long account, String key, String called, String symbol, String why) {
+        var r = say(account, key, called, symbol);
+        assertThat(r.status()).as(r.body()).isEqualTo(422);
+        assertThat(r.json().get("detail").asText()).isEqualTo(why);
+    }
+
+    @Test
+    @DisplayName("an earlier ticker is said, waits for the new one's closes, and is confirmed by them")
+    void anEarlierTicker() {
+        long id = renamed();
+        closes("NEWX", GROWTH);
+        // A ticker is an answer, so it is on no list of what needs one, and nobody is told it looks like another.
+        assertThat(names().get("unmatched")).isEmpty();
+        assertThat(names().get("matches")).isEmpty();
+
+        var match = said(id, "earlierTicker", "oldx", "newx");
+        assertThat(match.get("kind").asText()).isEqualTo("ticker");
+        assertThat(match.get("called").asText()).isEqualTo("OLDX");
+        assertThat(match.get("symbol").asText()).isEqualTo("NEWX");
+        assertThat(match.get("saidBy").asText()).isEqualTo("assistant");
+        assertThat(match.get("status").asText()).isEqualTo("waiting");
+        assertThat(match.get("evidence").asText()).isEqualTo("Not checked yet. The closing prices of NEWX on those"
+            + " days are still to be filled in, and it is not used until they are.");
+        assertThat(walk().from()).as("not used before it is checked").isEqualTo(june(20));
+        assertThat(walk().because()).isEqualTo("closing prices for NEWX are still to be filled in");
+        assertThat(walk().earlierTickers()).isEmpty();
+
+        refresh();
+
+        assertThat(names().get("matches").get(0).get("status").asText()).isEqualTo("confirmed");
+        assertThat(names().get("matches").get(0).get("evidence").asText()).isEqualTo("All 2 prices in the history are"
+            + " close to the closing price of NEWX that day. The typical difference is 0.00 percent.");
+        assertThat(walk().from()).isEqualTo(june(3));
+        assertThat(walk().emptyBefore()).isTrue();
+        // What the file said is kept as it said it.
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM security_movement m JOIN security s ON s.id = m.security_id"
+            + " WHERE s.symbol = 'OLDX'", Integer.class)).isEqualTo(2);
+    }
+
+    @Test
+    @DisplayName("an earlier ticker the prices contradict is dropped when they arrive, and refused when they are in")
+    void notAnEarlierTicker() {
+        long id = renamed();
+        var wrong = new TreeMap<>(GROWTH);
+        wrong.replaceAll((day, price) -> day <= 9 ? "25.00" : price);
+        closes("NEWX", wrong);
+        said(id, "earlierTicker", "OLDX", "NEWX");
+
+        String why = "This does not look like NEWX. All 2 prices in the history are nowhere near its closing price."
+            + " On Jun 3, 2025 the history has $10.00 a share and NEWX closed at $25.00.";
+        assertThat(texts(refresh().get("warnings"))).contains(
+            "\"OLDX\" in Example plan is no longer taken as an earlier ticker of NEWX. " + why);
+        assertThat(names().get("matches").get(0).get("status").asText()).isEqualTo("dropped");
+        assertThat(names().get("matches").get(0).get("evidence").asText()).isEqualTo(why);
+        assertThat(walk().because()).startsWith("its trade history brings in more shares of OLDX");
+
+        refusedAs(id, "earlierTicker", "OLDX", "NEWX", why);
+    }
+
+    @Test
+    @DisplayName("an earlier ticker is held against the price its rows state, before what their dollars come to")
+    void theRowsOwnPrice() {
+        long id = renamed();
+        closes("NEWX", GROWTH);
+        // Dollars that would be 30.00 a share, beside a price that is right.
+        jdbc.update("UPDATE security_movement SET stated_value = 300, price = 10.10 WHERE trade_date = ?", june(3));
+        said(id, "earlierTicker", "OLDX", "NEWX");
+        refresh();
+        assertThat(names().get("matches").get(0).get("status").asText()).isEqualTo("confirmed");
+        // 0.10 on 10.00 and nothing on 11.00: the later of the two in the middle.
+        assertThat(names().get("matches").get(0).get("evidence").asText()).endsWith("is 1.00 percent.");
+    }
+
+    @Test
+    @DisplayName("an earlier ticker nothing can check waits, unused, and the account says so")
+    void anEarlierTickerNobodyCanCheck() {
+        long id = renamed();
+        closes("NEWX", GROWTH);
+        refresh();
+        jdbc.update("UPDATE security_movement SET stated_value = NULL");
+        var unpriced = said(id, "earlierTicker", "OLDX", "NEWX");
+        assertThat(unpriced.get("status").asText()).isEqualTo("waiting");
+        assertThat(unpriced.get("evidence").asText()).isEqualTo("No row has a price to check, so it is not used.");
+        assertThat(texts(history().get("investmentNotes"))).containsExactly("Example plan is not known before"
+            + " Jun 9, 2025: \"OLDX\" in its trade history was said to be an earlier ticker of NEWX, and that could"
+            + " not be checked.");
+        api.delete("/api/v1/security-names/matches/" + unpriced.get("id").asLong());
+
+        jdbc.update("UPDATE security_movement SET price = 10 WHERE trade_date = ?", june(3));
+        answers("ZZNONE", new ClosesResponse("ZZNONE", List.of(), "not_carried", List.of(), true, null));
+        said(id, "earlierTicker", "OLDX", "ZZNONE");
+        refresh();
+        assertThat(names().get("matches").get(0).get("evidence").asText())
+            .isEqualTo("No price source carries ZZNONE, so this cannot be checked and is not used.");
+        assertThat(walk().from()).isEqualTo(june(9));
+    }
+
+    @Test
+    @DisplayName("two tickers that moved side by side are two holdings; a row labelled a week early is not")
+    void twoHoldings() {
+        long id = renamed();
+        closes("NEWX", GROWTH);
+        refresh();
+        String both = "OLDX and NEWX look like two holdings, not one with a new ticker. ";
+
+        // A dividend in cash under the new ticker is no holding, however early.
+        moved(id, 2, "cash", "NEWX", null, "0", "1", null);
+        // One that was reinvested moves shares: Jun 3 to Jun 10 is seven days, and Jun 11 is eight.
+        moved(id, 3, "in_kind", "NEWX", null, "0.1", "0", "1");
+        moved(id, 10, "in_kind", "OLDX", null, "1", "0", "11.10");
+        long match = said(id, "earlierTicker", "OLDX", "NEWX").get("id").asLong();
+        refresh();
+        assertThat(names().get("matches").get(0).get("status").asText()).isEqualTo("confirmed");
+
+        // Rows that come later can still show it.
+        moved(id, 11, "in_kind", "OLDX", null, "1", "0", "11.20");
+        String why = both + "The history moves shares of NEWX on Jun 3, 2025 and still moves OLDX on Jun 11, 2025,"
+            + " more than 7 days later.";
+        assertThat(texts(refresh().get("warnings"))).contains(
+            "\"OLDX\" in Example plan is no longer taken as an earlier ticker of NEWX. " + why);
+        api.delete("/api/v1/security-names/matches/" + match);
+        refusedAs(id, "earlierTicker", "OLDX", "NEWX", why);
+
+        jdbc.update("DELETE FROM security_movement WHERE trade_date = ?", june(11));
+        held(id, "OLDX", "MADE UP GROWTH FUND", "3", "12.00", "36.00");
+        refusedAs(id, "earlierTicker", "OLDX", "NEWX", both + "The first positions file, of Jun 20, 2025, still lists OLDX.");
+        assertThat(names().get("matches")).isEmpty();
+    }
+
+    @Test
+    @DisplayName("an earlier ticker goes one step, once, and is not itself")
+    void oneStep() {
+        long id = renamed();
+        moved(id, 2, "in_kind", "ZZOLDER", null, "1", "0", "9.90");
+        moved(id, 2, "in_kind", null, "MU GROWTH FD", "1", "0", "9.90");
+
+        refusedAs(id, "earlierTicker", "NEWX", "newx", "The two tickers are the same, NEWX.");
+        refusedAs(id, "earlierTicker", "ZZNOPE", "NEWX",
+            "No row of this account's history before its first positions file moves shares of ZZNOPE.");
+        assertThat(api.postJson("/api/v1/security-names/matches", Map.of("accountId", id, "symbol", "NEWX", "name",
+            "MU GROWTH FD", "earlierTicker", "OLDX")).json().get("detail").asText())
+            .isEqualTo("Say one of the name, the CUSIP and the earlier ticker, exactly as the history has it.");
+
+        long match = said(id, "earlierTicker", "OLDX", "NEWX").get("id").asLong();
+        var twice = say(id, "earlierTicker", "OLDX", "ZZOTHER");
+        assertThat(twice.status()).isEqualTo(409);
+        assertThat(twice.json().get("detail").asText())
+            .isEqualTo("\"OLDX\" is already said to be an earlier ticker of NEWX. Remove that match first.");
+        String onward = "OLDX is itself said to be an earlier ticker of NEWX in this account, and a match goes one step"
+            + " only. Say NEWX here, or remove that match first.";
+        refusedAs(id, "earlierTicker", "ZZOLDER", "OLDX", onward);
+        refusedAs(id, "earlierTicker", "NEWX", "OLDX", onward);
+        refusedAs(id, "name", "MU GROWTH FD", "OLDX", onward);
+        refusedAs(id, "earlierTicker", "NEWX", "ZZOTHER", "\"OLDX\" is said to be an earlier ticker of NEWX in this"
+            + " account, and a match goes one step only. Remove that match first.");
+        // Two old tickers of one symbol are one step each.
+        api.delete("/api/v1/security-names/matches/" + said(id, "earlierTicker", "ZZOLDER", "NEWX").get("id").asLong());
+        api.delete("/api/v1/security-names/matches/" + match);
+
+        said(id, "name", "MU GROWTH FD", "OLDX");
+        refusedAs(id, "earlierTicker", "OLDX", "NEWX", "\"MU GROWTH FD\" is said to be OLDX in this account, and a match"
+            + " goes one step only. Remove that match first.");
+        assertThat(names().get("matches")).hasSize(1);
+        assertThat(count("security")).as("NEWX, OLDX and ZZOLDER, and nothing made for a refusal").isEqualTo(3);
+    }
+
     // ---------- a fund sold before the first file ----------
 
     /**

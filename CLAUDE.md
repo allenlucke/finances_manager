@@ -246,6 +246,10 @@ either: it runs on the Mac with `make assistant`, and only `services/api` calls 
   each day, or, for an exchange with no price in it, against the shares the account held. Prices
   that disagree refuse it; prices not in yet leave it `waiting`, and a waiting match moves no figure.
   Every price refresh checks again, and a dropped one says why. `SecurityNameTest`.
+  A fund's earlier ticker is said and checked the same way (V43), one step only: the walk takes both as one
+  holding, a note says so, and the rows keep the ticker their file gave. Share-moving rows for the old one
+  more than 7 days after the first for the new one are two holdings, and refuse it.
+  `SecurityNameTest.twoHoldings`, `HoldingsHistoryTest.anEarlierTicker`.
 - **Crypto closes every day, at the hour its source says.** Its days are calendar days and never the
   exchange's. Alpaca does not document when its daily bar begins, so the hour is read from the bar,
   kept in `daily_close.closes_at`, and said under the graph.

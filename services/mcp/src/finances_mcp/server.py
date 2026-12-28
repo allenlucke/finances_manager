@@ -412,7 +412,8 @@ def symbol_detail(symbol: str) -> Any:
     ``liveValue`` and ``latest`` are a moment, so give their time and source. ``points`` is only
     the last month of closes; the changes in ``ranges`` are worked out from all of them, and one
     that is not ``whole`` starts at the first close there is. ``heldForOthers`` is not the
-    household's: never add it in.
+    household's: never add it in. A trade's ``listedAs`` is the earlier ticker its file has it
+    under.
 
     Each tested rule comes with ``holdReturnPct``. Never give its return without that beside it.
 
@@ -1104,19 +1105,32 @@ def unmatched_security_names() -> Any:
     Only accounts with a positions file are here.
 
     Each of ``matches`` has its ``status``: ``waiting`` (not checked, so not used yet),
-    ``confirmed`` or ``dropped``, with the check itself in ``evidence``.
+    ``confirmed`` or ``dropped``, with the check itself in ``evidence``. One of ``kind`` ``ticker``
+    says that ``called`` is an earlier ticker of ``symbol``. Nothing here points one out: a history
+    that uses an old ticker names it, so it is not ``unmatched``.
     """
     return _guard(lambda: client().get("/api/v1/security-names"))
 
 
 @mcp.tool(annotations=WRITES)
 def match_security_name(
-    account_id: int, symbol: str, name: str | None = None, cusip: str | None = None
+    account_id: int,
+    symbol: str,
+    name: str | None = None,
+    cusip: str | None = None,
+    earlier_ticker: str | None = None,
 ) -> Any:
-    """Say that in this account's history, this name (or this CUSIP) is this symbol.
+    """Say that in this account's history, this name (or this CUSIP) is this symbol, or that
+    ``earlier_ticker`` is what the same security was called before it became ``symbol``.
 
-    Give one of ``name`` and ``cusip``, copied from ``unmatched_security_names``. Prefer the CUSIP
-    when there is one. Never guess the symbol from the name alone: find out what the fund or company
+    Give one of the three. ``earlier_ticker`` is for a fund that changed its ticker: the history
+    has the old one up to a day and the new one after it, and ``net_worth_worked_history`` stops at
+    more shares of the old one than it can account for. Say it only when the fund company or the
+    broker says the ticker changed, or the user does; never because names or prices look alike. It
+    is for one account, goes one step only, and is refused when the two moved side by side.
+
+    Copy ``name`` or ``cusip`` from ``unmatched_security_names``. Prefer the CUSIP when there is
+    one. Never guess the symbol from the name alone: find out what the fund or company
     is, and look at the entry's ``prices``. A fund's share classes trade within a percent of one
     another, so the check cannot tell them apart; read the typical difference in ``evidence``, which
     is about zero for the right one.
@@ -1130,6 +1144,7 @@ def match_security_name(
         "accountId": account_id,
         "name": name,
         "cusip": cusip,
+        "earlierTicker": earlier_ticker,
         "symbol": symbol,
         "saidBy": "assistant",
     }
@@ -1138,8 +1153,9 @@ def match_security_name(
 
 @mcp.tool(annotations=REMOVES)
 def remove_security_name_match(match_id: int) -> Any:
-    """Take back a match, by its ``id`` in ``unmatched_security_names``. The name is unmatched again
-    and the account's history stops there again. Nothing in the ledger changes."""
+    """Take back a match, by its ``id`` in ``unmatched_security_names``. The name is unmatched
+    again, or the earlier ticker is a security of its own again, and the account's history stops
+    there again. Nothing in the ledger changes."""
     result = _guard(lambda: client().delete(f"/api/v1/security-names/matches/{match_id}"))
     if isinstance(result, dict) and "error" in result:
         return result

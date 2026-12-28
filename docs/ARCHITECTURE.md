@@ -207,7 +207,8 @@ from `security_movement` (what a brokerage history says moved, written by the im
 `daily_close` (filled in by `CloseHistoryService` with each quote refresh, never by the graph). A row
 that names its security in words or by a CUSIP is resolved by `security_name_match`, which
 `SecurityNameService` writes when told (`/api/v1/security-names`, and the MCP `match_security_name`
-tool) and checks against those closes before the walk may use it.
+tool) and checks against those closes before the walk may use it. An earlier ticker of a security is a
+match there too (kind `ticker`, V43), and the walk then takes the rows under both as one holding.
 
 A history with the fund, shares and price of every row (`share_history.py` in the parser, recognised by
 its header) can be imported with `sharesOnly=true` on `POST /api/v1/imports`, by the "Shares only" box on

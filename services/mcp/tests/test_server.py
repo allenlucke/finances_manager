@@ -728,6 +728,20 @@ def test_a_name_is_matched_by_what_the_history_calls_it(api):
     }
 
 
+def test_an_earlier_ticker_is_said_the_same_way(api):
+    server.match_security_name(7, "NEWX", earlier_ticker="OLDX")
+    assert (api.last.method, api.last.url.path) == ("POST", "/api/v1/security-names/matches")
+    assert json.loads(api.last.read()) == {
+        "accountId": 7,
+        "earlierTicker": "OLDX",
+        "symbol": "NEWX",
+        "saidBy": "assistant",
+    }
+    tools = {t.name: t for t in server.mcp._tool_manager.list_tools()}
+    described = " ".join(tools["match_security_name"].description.split())
+    assert "never because names or prices look alike" in described
+
+
 def test_a_match_the_prices_contradict_comes_back_as_its_sentence(api):
     why = "This does not look like ZZWRG."
     api.reply("POST", "/api/v1/security-names/matches", 422, {"detail": why})

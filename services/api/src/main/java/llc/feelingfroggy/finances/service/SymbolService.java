@@ -390,9 +390,10 @@ public class SymbolService {
      * @param kind {@code buy}, {@code sell}, {@code in}, {@code out} or {@code split}
      * @param price what each share went for; null when no cash moved
      * @param heldForOthers in books kept for someone else
+     * @param listedAs the earlier ticker the file has it under; null when that is this symbol
      */
     public record Trade(LocalDate date, Long accountId, String accountName, String kind, BigDecimal quantity,
-                        BigDecimal cash, BigDecimal price, boolean heldForOthers) {
+                        BigDecimal cash, BigDecimal price, boolean heldForOthers, String listedAs) {
     }
 
     /**
@@ -405,7 +406,7 @@ public class SymbolService {
                         int unreadable) {
     }
 
-    private record Row(long accountId, String accountName, boolean others, Move move) {
+    private record Row(long accountId, String accountName, boolean others, Move move, String listedAs) {
     }
 
     private record Snapshot(long accountId, boolean others, Position position) {
@@ -469,7 +470,8 @@ public class SymbolService {
         };
         boolean paid = m.cash().signum() != 0 && !"split".equals(kind);
         return new Trade(m.day(), row.accountId(), row.accountName(), kind, m.quantity(), m.cash(),
-            paid ? m.cash().abs().divide(m.quantity().abs(), 4, RoundingMode.HALF_UP) : null, row.others());
+            paid ? m.cash().abs().divide(m.quantity().abs(), 4, RoundingMode.HALF_UP) : null, row.others(),
+            row.listedAs());
     }
 
     private List<Snapshot> snapshots(Long userId, Long securityId) {
@@ -495,15 +497,16 @@ public class SymbolService {
     /**
      * Every row about this security, oldest first. A row says which one it is by its symbol, by the name
      * of the one holding in its account called that, or because somebody matched what it is called and
-     * its prices agreed (V27). A match still waiting moves no figure, here as everywhere.
+     * its prices agreed (V27), an earlier ticker of it included (V43). A match still waiting moves no figure, here as everywhere.
      */
     private List<Row> movements(Long userId, Security security) {
         Map<Long, List<Match>> said = jdbc.query("""
-            SELECT id, account_id, kind, called, evidence FROM security_name_match
+            SELECT id, account_id, kind, called, evidence, created_at FROM security_name_match
             WHERE user_id = ? AND security_id = ? AND status = 'confirmed'
             """, (rs, i) -> new Match(rs.getLong("id"), rs.getLong("account_id"),
-                "cusip".equals(rs.getString("kind")), rs.getString("called"), security.getId(),
-                security.getSymbol(), security.isCash(), "confirmed", rs.getString("evidence")),
+                rs.getString("kind"), rs.getString("called"), security.getId(),
+                security.getSymbol(), security.isCash(), "confirmed", rs.getString("evidence"),
+                rs.getObject("created_at", OffsetDateTime.class).atZoneSameInstant(clock.getZone()).toLocalDate()),
             userId, security.getId()).stream().collect(Collectors.groupingBy(Match::accountId));
         return jdbc.query("""
             SELECT m.account_id, a.name AS account_name, e.kind = 'held' AS others, m.trade_date, m.security_id,
@@ -529,10 +532,11 @@ public class SymbolService {
                     rs.getObject("security_id", Long.class), rs.getString("symbol"), rs.getString("security_name"),
                     rs.getString("kind"), rs.getBigDecimal("quantity"), rs.getBigDecimal("cash"),
                     rs.getBigDecimal("stated_value"), rs.getBigDecimal("price"), rs.getBoolean("readable"), rs.getString("description"));
-                boolean about = security.getId().equals(move.securityId()) || rs.getBoolean("by_name")
-                    || said.getOrDefault(rs.getLong("account_id"), List.of()).stream().anyMatch(x -> x.is(move));
-                return about ? new Row(rs.getLong("account_id"), rs.getString("account_name"),
-                    rs.getBoolean("others"), move) : null;
+                boolean itself = security.getId().equals(move.securityId()) || rs.getBoolean("by_name");
+                Match match = itself ? null : said.getOrDefault(rs.getLong("account_id"), List.of()).stream()
+                    .filter(x -> x.is(move)).findFirst().orElse(null);
+                return itself || match != null ? new Row(rs.getLong("account_id"), rs.getString("account_name"),
+                    rs.getBoolean("others"), move, match != null && match.ofTicker() ? match.called() : null) : null;
             }, security.getId(), userId, security.getId(), security.getId())
             .stream().filter(Objects::nonNull).toList();
     }

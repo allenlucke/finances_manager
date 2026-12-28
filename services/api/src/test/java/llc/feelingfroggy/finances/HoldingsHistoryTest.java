@@ -702,6 +702,103 @@ class HoldingsHistoryTest extends PostgresIntegrationTest {
             + " WHERE s.symbol = 'PLAN01'", Integer.class)).isZero();
     }
 
+    /**
+     * A fund that changed its ticker between the 9th and the 11th. Its history has no row that says so.
+     *
+     * <pre>
+     *   Jun  3  contribution   10 OLDX at 10.00
+     *   Jun  9  contribution   10 OLDX at 10.40
+     *   Jun 11  contribution    5 NEWX at 10.60
+     *   Jun 20  the file       25 NEWX at 12.00                                            300.00
+     * </pre>
+     */
+    private long renamed() {
+        long id = account("Example plan", "retirement", books);
+        held(id, "NEWX", "25", "12.00", "300.00");
+        shares(id, 3, "in_kind", "OLDX", "10", "0", "10.00");
+        shares(id, 9, "in_kind", "OLDX", "10", "0", "10.40");
+        shares(id, 11, "in_kind", "NEWX", "5", "0", "10.60");
+        return id;
+    }
+
+    private long saidToBeEarlier(long account, String old, String now) {
+        var r = api.postJson("/api/v1/security-names/matches",
+            Map.of("accountId", account, "earlierTicker", old, "symbol", now));
+        assertThat(r.status()).as(r.body()).isEqualTo(201);
+        return r.json().get("id").asLong();
+    }
+
+    @Test
+    @DisplayName("an earlier ticker and the present one are walked as one holding, across the day it changed")
+    void anEarlierTicker() {
+        long id = renamed();
+        answers("NEWX", found("NEWX", ZZTEST, null));
+        refresh();
+        String stopped = "2025-06-09 its trade history brings in more shares of OLDX on Jun 9, 2025 than it can account"
+            + " for after that";
+        assertThat(stops()).isEqualTo(stopped);
+
+        long match = saidToBeEarlier(id, "OLDX", "NEWX");
+        refresh();
+        jdbc.update("UPDATE security_name_match SET created_at = '2026-12-28T18:00:00Z'");
+
+        assertThat(stops()).isEqualTo("2025-06-03 its trade history on record starts that day");
+        assertThat(walk().emptyBefore()).isTrue();
+        assertThat(walk().worthOn(june(3))).isEqualByComparingTo("100.00");    // 10 x 10.00
+        assertThat(walk().worthOn(june(6))).isEqualByComparingTo("103.00");    // 10 x 10.30
+        assertThat(walk().worthOn(june(9))).isEqualByComparingTo("208.00");    // 20 x 10.40, all bought as OLDX
+        assertThat(walk().worthOn(june(10))).isEqualByComparingTo("210.00");   // 20 x 10.50
+        assertThat(walk().worthOn(june(11))).isEqualByComparingTo("265.00");   // 25 x 10.60, the first under NEWX
+        assertThat(walk().worthOn(june(18))).isEqualByComparingTo("295.00");   // 25 x 11.80
+        // One security is priced, and the old ticker is asked for by nobody.
+        assertThat(walk().needs()).extracting(HoldingsWalkService.Need::symbol).containsExactly("NEWX");
+        assertThat(texts(history().get("investmentNotes"))).containsExactly(
+            "In Example plan, OLDX is taken as an earlier ticker of NEWX, as somebody said on Dec 28, 2026.");
+
+        assertThat(api.delete("/api/v1/security-names/matches/" + match).status()).isEqualTo(204);
+        assertThat(stops()).isEqualTo(stopped);
+        assertThat(texts(history().get("investmentNotes"))).noneMatch(n -> n.contains("earlier ticker"));
+    }
+
+    @Test
+    @DisplayName("an earlier ticker still being checked moves no figure, on a day a source skipped either")
+    void anEarlierTickerNotCheckedYet() {
+        long id = renamed();
+        // Before the days that are priced for the shares alone, so the check has to ask for more.
+        jdbc.update("UPDATE security_movement SET trade_date = '2025-05-30' WHERE trade_date = ?", june(3));
+        answers("NEWX", found("NEWX", ZZTEST, null, 17));
+        refresh();
+        assertThat(walk().from()).isEqualTo(june(9));
+        assertThat(walk().worthOn(june(17))).isEqualByComparingTo("290.00");   // 25 x 11.60, the 16th's
+
+        saidToBeEarlier(id, "OLDX", "NEWX");
+
+        assertThat(stops()).isEqualTo("2025-06-09 closing prices for NEWX are still to be filled in");
+        assertThat(walk().worthOn(june(9))).isEqualByComparingTo("208.00");
+        assertThat(walk().worthOn(june(17))).isEqualByComparingTo("290.00");
+        assertThat(texts(history().get("investmentNotes"))).noneMatch(n -> n.contains("earlier ticker"));
+        assertThat(history().get("fillingIn").asText()).contains("for Example plan: 0 of 1 symbol is in.");
+    }
+
+    @Test
+    @DisplayName("an old ticker the account had sold is not in the way, whatever is said of it and not yet checked")
+    void aWaitingEarlierTickerThatStopsNothing() {
+        long id = brokerage();
+        split(id);
+        moved(id, 5, "trade", "OLDX", "1", "-10");
+        moved(id, 6, "trade", "OLDX", "-1", "10");
+        bothPriced();
+        answers("OLDX", found("OLDX", ZZTEST, null));
+        refresh();
+        assertThat(walk().from()).isEqualTo(june(2));
+        assertThat(walk().worthOn(june(5))).isEqualByComparingTo("1067.20");   // 355 + 510 + 192 + 1 x 10.20
+
+        saidToBeEarlier(id, "OLDX", "ZZNEVER");
+
+        assertThat(walk().from()).isEqualTo(june(2));
+        assertThat(walk().worthOn(june(5))).isEqualByComparingTo("1067.20");
+    }
+
     @Test
     @DisplayName("a history's own price is for what no source carries, never for one that could not be asked or had nothing")
     void itsOwnPricesAreForWhatNobodyCarries() {

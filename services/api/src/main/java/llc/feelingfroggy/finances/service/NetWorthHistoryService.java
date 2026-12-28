@@ -960,6 +960,9 @@ public class NetWorthHistoryService {
         gaps.forEach(gap -> notes.add(gap.note()));
         all.stream().filter(k -> k.goesBack() && !k.walk().byItsOwn().isEmpty()).forEach(k -> notes.add(ownPrices(k)));
         all.stream().filter(k -> k.goesBack() && !k.walk().skipped().isEmpty()).forEach(k -> notes.add(skipped(k)));
+        all.stream().filter(k -> k.goesBack() && !k.walk().earlierTickers().isEmpty()).forEach(k -> notes.add("In " + k.name()
+            + ", " + k.walk().earlierTickers().stream().map(t -> t.ticker() + " is taken as an earlier ticker of "
+                + t.symbol() + ", as somebody said on " + Dates.date(t.saidOn())).collect(Collectors.joining("; ")) + "."));
         notes.addAll(statedOtherwise(userId, all));
         // What trades around the clock has no closing bell, so its day ends when its source says.
         Set<Long> inLine = all.stream().filter(Known::goesBack).flatMap(k -> k.walk().needs().stream())

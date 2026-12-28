@@ -255,7 +255,8 @@
                       >{{ tradeWords(t) }}{{ t.price === null ? '' : ' at ' + priceOf(t.price) }}
                       <span class="muted small"
                         >{{ shortDate(t.date) }}, {{ t.accountName
-                        }}{{ t.heldForOthers ? ', held for others' : '' }}</span
+                        }}{{ t.heldForOthers ? ', held for others' : ''
+                        }}{{ t.listedAs ? ', listed as ' + t.listedAs : '' }}</span
                       ></span
                     >
                     <span class="amount">{{
