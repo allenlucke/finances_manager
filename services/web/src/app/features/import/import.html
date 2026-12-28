@@ -56,6 +56,16 @@
             differently, so a month brought in both ways is counted twice. A scan cannot be read.
           </p>
 
+          <div class="shares-only">
+            <mat-checkbox formControlName="sharesOnly" aria-describedby="shares-only-hint"
+              >Shares only</mat-checkbox
+            >
+            <p class="muted" id="shares-only-hint">
+              For a history that lists shares, when this account's money is already here from
+              another file: its shares and prices are kept, and no transactions are added.
+            </p>
+          </div>
+
           <div class="submit">
             <button
               mat-flat-button
@@ -125,6 +135,9 @@
               {{ counted(result.rowCount, 'position') }} read:
               <strong>{{ result.appliedCount }}</strong> new,
               <strong>{{ result.duplicateCount }}</strong> updated.
+            } @else if (result.sharesOnly) {
+              {{ counted(result.rowCount, 'row') }} read for shares and prices. No transactions were
+              added.
             } @else {
               {{ counted(result.rowCount, 'row') }} read:
               <strong>{{ result.appliedCount }}</strong> added,
@@ -147,8 +160,8 @@
             <mat-icon aria-hidden="true" fontSet="material-symbols-outlined">warning</mat-icon>
             <div>
               <div>
-                {{ counted(result.warnings.length, 'note') }} from reading the file. Rows named here
-                were not imported.
+                {{ counted(result.warnings.length, 'note') }} from reading the file. Any row named
+                here was not imported.
               </div>
               <ul class="warnings">
                 @for (warning of result.warnings; track $index) {

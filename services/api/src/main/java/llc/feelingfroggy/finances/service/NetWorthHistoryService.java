@@ -30,6 +30,7 @@ import llc.feelingfroggy.finances.domain.AccountType;
 import llc.feelingfroggy.finances.domain.Dates;
 import llc.feelingfroggy.finances.service.HistoryCoverageService.NamedGap;
 import llc.feelingfroggy.finances.service.HoldingsWalkService.Need;
+import llc.feelingfroggy.finances.service.HoldingsWalkService.OwnPrices;
 import llc.feelingfroggy.finances.service.HoldingsWalkService.Stop;
 import llc.feelingfroggy.finances.service.HoldingsWalkService.Walk;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -956,6 +957,8 @@ public class NetWorthHistoryService {
     private List<String> investmentNotes(Long userId, List<Known> all, List<NamedGap> gaps) {
         var notes = leftOut(all);
         gaps.forEach(gap -> notes.add(gap.note()));
+        all.stream().filter(k -> k.goesBack() && !k.walk().byItsOwn().isEmpty()).forEach(k -> notes.add(ownPrices(k)));
+        notes.addAll(statedOtherwise(userId, all));
         // What trades around the clock has no closing bell, so its day ends when its source says.
         Set<Long> inLine = all.stream().filter(Known::goesBack).flatMap(k -> k.walk().needs().stream())
             .map(Need::securityId).collect(Collectors.toSet());
@@ -971,6 +974,50 @@ public class NetWorthHistoryService {
                     notes.add("A day's price of " + rs.getString("symbol") + " is its last one before "
                         + ends.format(HOUR) + " New York time" + (sameDay ? "." : " the next day."));
                 }, userId, array(inLine));
+        }
+        return notes;
+    }
+
+    /** What no source carries, and so is not known between the days its own history has a price for. */
+    private static String ownPrices(Known account) {
+        List<OwnPrices> own = account.walk().byItsOwn();
+        String in = "In " + account.name() + ", ";
+        if (own.size() == 1) {
+            return in + own.getFirst().symbol() + " is priced only on days its own history traded: "
+                + days(own.getFirst()) + ". Between them it is drawn at the last of those prices.";
+        }
+        return in + listed(own.stream().map(o -> o.symbol() + " (" + days(o) + ")").toList())
+            + " are priced only on days their own history traded. Between them each is drawn at the last of those prices.";
+    }
+
+    private static String days(OwnPrices own) {
+        return own.days() + (own.days() == 1 ? " day" : " days");
+    }
+
+    /**
+     * What a statement, or a person, said an account held on a day the walk has a figure for, where the
+     * two are more than a dollar apart. The line is drawn from the walk and this does not move it.
+     */
+    private List<String> statedOtherwise(Long userId, List<Known> all) {
+        var notes = new ArrayList<String>();
+        for (Known k : all) {
+            if (!k.goesBack()) {
+                continue;
+            }
+            var stated = jdbc.query("""
+                SELECT period_end, closing_balance FROM statement
+                WHERE user_id = ? AND account_id = ? AND period_end >= ? AND period_end < ? ORDER BY period_end
+                """, (rs, i) -> new Point(rs.getObject("period_end", LocalDate.class), rs.getBigDecimal("closing_balance")),
+                userId, k.accountId(), k.walk().from(), k.walk().fileDay());
+            List<String> apart = stated.stream()
+                .filter(s -> s.amount().subtract(k.walk().worthOn(s.asOf())).abs().compareTo(BigDecimal.ONE) > 0)
+                .map(s -> "on " + Dates.date(s.asOf()) + " it was stated as " + signed(s.amount())
+                    + " and what it held comes to " + signed(k.walk().worthOn(s.asOf()))).toList();
+            if (!apart.isEmpty()) {
+                notes.add(k.name() + " differs from " + (stated.size() == 1 ? "its one stated balance"
+                    : apart.size() + " of its " + stated.size() + " stated balances") + ": " + String.join("; ", apart)
+                    + ". The line is what it held, and a stated balance does not move it.");
+            }
         }
         return notes;
     }

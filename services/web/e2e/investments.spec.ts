@@ -190,4 +190,95 @@ Z99990002,Example exchange,SPAXX**,MONEY MARKET,,,$890.00,,Cash
     );
     await expect(panel).not.toContainText('99ZZ99108');
   });
+
+  /** A plan whose money is already in the ledger, and whose one fund no price source carries. */
+  const PLAN = `Date,Type,Pay Date,Source,Fund,Ticker,Shares,Price,Amount
+06/01/2026,Contribution,05/29/2026,Employee,Made Up Trust,PLANTRUST,20,10.00,200.00
+07/01/2026,Contribution,06/30/2026,Employee,Made Up Trust,PLANTRUST,10,11.00,110.00
+`;
+  const PLAN_HELD = `Account number,Account name,Symbol,Description,Quantity,Last price,Current value,Cost basis total,Type
+Z99990003,Example plan,PLANTRUST,MADE UP TRUST,30,$11.00,$330.00,$310.00,Cash
+
+"Date downloaded Aug-14-2026 2:14 p.m ET"
+`;
+
+  test('a history of shares is imported beside the money, and takes the plan back', async ({
+    page,
+  }) => {
+    await resetDatabase();
+    await signIn(page);
+    const call = async (method: 'post' | 'get', path: string, options: object = {}) => {
+      const token = (await page.context().cookies()).find((c) => c.name === 'XSRF-TOKEN')?.value;
+      const headers = { 'X-XSRF-TOKEN': token ?? '' };
+      const r = await page.request[method](`/api/v1${path}`, { ...options, headers });
+      expect(r.ok(), `${path}: ${await r.text()}`).toBe(true);
+      return r.json();
+    };
+    const positions = () =>
+      call('post', '/imports/positions', {
+        multipart: {
+          file: { name: 'held.csv', mimeType: 'text/csv', buffer: Buffer.from(PLAN_HELD) },
+        },
+      });
+
+    const books = (await call('get', '/entities')).find(
+      (e: { kind: string }) => e.kind === 'personal',
+    ).id;
+    const missing = (await positions()).unlinkedAccounts[0];
+    const account = (
+      await call('post', '/accounts', {
+        data: {
+          name: missing.name,
+          accountType: 'brokerage',
+          ledgerEntityId: books,
+          mask: missing.mask,
+          externalId: missing.key,
+        },
+      })
+    ).id;
+    await positions();
+    const paid = (transactionDate: string, amount: number) =>
+      call('post', '/transactions', {
+        data: {
+          accountId: account,
+          transactionDate,
+          amount,
+          direction: 'credit',
+          description: 'Contribution',
+        },
+      });
+    await paid('2026-06-01', 200);
+    await paid('2026-07-01', 100);
+
+    await page.goto('/import');
+    await page.getByRole('combobox', { name: 'Account' }).click();
+    await page.getByRole('option', { name: /^Example plan/ }).click();
+    await page.getByLabel('Statement file').setInputFiles({
+      name: 'plan.csv',
+      mimeType: 'text/csv',
+      buffer: Buffer.from(PLAN),
+    });
+    await page.getByRole('checkbox', { name: 'Shares only' }).check();
+    await page.getByRole('button', { name: 'Import', exact: true }).click();
+    await expect(page.getByText('2 rows read for shares and prices.')).toBeVisible();
+    // Said with the result, and again in the import's own record.
+    await expect(
+      page.getByText('Jul 2026: this file has $110.00 and the ledger has $100.00.'),
+    ).toHaveCount(2);
+    await expect(page.getByRole('checkbox', { name: 'Shares only' })).not.toBeChecked();
+
+    await call('post', '/market/quotes/refresh', { data: {} });
+    await call('post', '/market/quotes/refresh', { data: {} });
+    const { investments } = await call('get', '/reports/net-worth/worked-history');
+    const on = (day: string) =>
+      investments.points.find((p: { asOf: string }) => p.asOf === day)?.amount;
+    // Twenty shares at 10, held at 10 until the next row, then thirty at 11.
+    expect(investments.startsOn).toBe('2026-06-01');
+    expect([on('2026-06-01'), on('2026-06-30'), on('2026-07-31')]).toEqual([200, 200, 330]);
+
+    await page.goto('/');
+    await expect(page.locator('[data-line="investments"]')).toContainText(
+      'PLANTRUST is priced only on days its own history traded: 2 days.',
+    );
+  });
 });

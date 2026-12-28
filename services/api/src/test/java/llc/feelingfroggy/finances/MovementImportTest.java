@@ -189,6 +189,183 @@ class MovementImportTest extends PostgresIntegrationTest {
         assertThat(body.get("unlinkedAccounts").get(0).get("key").asText()).isEqualTo("key-2");
     }
 
+    // ---------- a share-level history beside a ledger that has the money (V42) ----------
+
+    /** As the parser sends one: no account on any row, a price, and what the dollars were. */
+    private static ParsedMovement share(String day, String paid, String kind, String symbol, String quantity,
+                                        String cash, String stated, String price, String flow, String what) {
+        return new ParsedMovement(LocalDate.parse(day), what, symbol, null, new BigDecimal(quantity),
+            new BigDecimal(cash), kind, true, null, null, null, null, stated == null ? null : new BigDecimal(stated),
+            price == null ? null : new BigDecimal(price), paid == null ? null : LocalDate.parse(paid), flow);
+    }
+
+    /**
+     * June: 100.00 in two funds, bought June 3. July: 100.00 paid June 30 and bought July 2, a 4.00
+     * dividend put back in, and a 2.00 fee with the sale that paid it. August: 50.00.
+     */
+    private static final List<ParsedMovement> SHARES = List.of(
+        share("2025-06-03", "2025-06-01", "in_kind", "PLAN01", "6", "0", "60.00", "10.00", "put_in", "Contribution PLAN01"),
+        share("2025-06-03", "2025-06-01", "in_kind", "VTI", "0.200", "0", "40.00", "200.00", "put_in", "Contribution VTI"),
+        share("2025-07-02", "2025-06-30", "in_kind", "PLAN01", "10", "0", "100.00", "10.00", "put_in", "Contribution PLAN01"),
+        share("2025-07-10", null, "cash", null, "0", "4.00", null, null, "income", "Dividend Payment VTI"),
+        share("2025-07-10", null, "trade", "VTI", "0.020", "-4.00", null, "200.00", null, "Dividend Reinvestment VTI"),
+        share("2025-07-15", null, "trade", "VTI", "-0.010", "2.00", null, "200.00", null, "Sale VTI"),
+        share("2025-07-15", null, "cash", null, "0", "-2.00", null, null, "fee", "Fee"),
+        share("2025-08-04", "2025-08-01", "in_kind", "PLAN01", "5", "0", "50.00", "10.00", "put_in", "Contribution PLAN01"));
+
+    private static ParsedTransaction plain(String day, String amount, String direction, String what) {
+        return new ParsedTransaction(LocalDate.parse(day), null, what, what, new BigDecimal(amount), direction, null,
+            "unread", false, false, null, null, null);
+    }
+
+    /** What the file's rows would be in the ledger, worded as it words them. */
+    private static final List<ParsedTransaction> ITS_MONEY = List.of(
+        plain("2025-06-03", "60.00", "credit", "Contribution PLAN01"),
+        plain("2025-08-04", "50.00", "credit", "Contribution PLAN01"));
+
+    private ApiClient.Response send(List<ParsedTransaction> rows, List<ParsedMovement> moved, long account,
+                                    boolean sharesOnly) {
+        when(aiService.parseCsv(any(), any(), any())).thenReturn(new ParseResult("share_history", rows, List.of(), null,
+            List.of(), moved, null, moved.isEmpty() ? null
+                : new ParseResult.Coverage(moved.getFirst().tradeDate(), moved.getLast().tradeDate(), false)));
+        return api.postFile("/api/v1/imports?accountId=" + account + "&sharesOnly=" + sharesOnly, "file", "plan.csv",
+            "x".getBytes(StandardCharsets.UTF_8), Map.of());
+    }
+
+    private List<String> said(ApiClient.Response r) {
+        assertThat(r.status()).as(r.body()).isEqualTo(201);
+        return java.util.stream.StreamSupport.stream(r.json().get("warnings").spliterator(), false)
+            .map(JsonNode::asText).toList();
+    }
+
+    private long plan() {
+        return api.postJson("/api/v1/accounts", Map.of("name", "Example plan", "accountType", "RETIREMENT",
+            "ledgerEntityId", books)).id();
+    }
+
+    /** The provider's own export: dollars by the day of the pay, worded its own way. */
+    private void ledger(long account, String... dayAndAmount) {
+        for (int i = 0; i < dayAndAmount.length; i += 2) {
+            jdbc.update("""
+                INSERT INTO transaction (user_id, account_id, transaction_date, amount, direction, description,
+                                         dedupe_key, source, is_transfer)
+                SELECT user_id, id, ?::date, ?::numeric, 'credit', 'Pay period', gen_random_uuid()::text,
+                       'file_import', TRUE FROM account WHERE id = ?
+                """, dayAndAmount[i], dayAndAmount[i + 1], account);
+        }
+    }
+
+    @Test
+    @DisplayName("shares only keeps shares and prices, adds no transaction, and says the dollars are the ledger's")
+    void sharesOnly() {
+        long plan = plan();
+        // By the pay and with no dividend or fee: two contributions in June, though one was bought in July.
+        ledger(plan, "2025-06-01", "100.00", "2025-06-30", "100.00", "2025-08-01", "50.00");
+        var before = everything("transaction");
+        String balances = api.get("/api/v1/accounts").body();
+
+        var first = send(ITS_MONEY, SHARES, plan, true);
+
+        assertThat(said(first)).containsExactly("Shares and prices were recorded. No transactions were added, because"
+            + " this account's money is already here from another file.",
+            "Its dollars are the ledger's in each of the 2 months it has money for.",
+            "The ledger does not seem to list dividends or fees for Example plan, so this file's were left out of that"
+                + " comparison.",
+            "Kept 8 movements of shares and cash, to work out what these accounts held on past days.");
+        assertThat(first.json().get("sharesOnly").asBoolean()).isTrue();
+        assertThat(first.json().get("rowCount").asInt()).isEqualTo(8);
+        assertThat(first.json().get("appliedCount").asInt()).isZero();
+        assertThat(everything("transaction")).isEqualTo(before);
+        assertThat(api.get("/api/v1/accounts").body()).isEqualTo(balances);
+        assertThat(jdbc.queryForObject("SELECT price FROM security_movement WHERE quantity = 0.2", BigDecimal.class))
+            .isEqualByComparingTo("200");
+        assertThat(count("daily_close")).as("a history's price is never put with the sources' closes").isZero();
+        var moved = everything("security_movement");
+
+        var again = said(send(ITS_MONEY, SHARES, plan, true));
+
+        assertThat(again.getFirst()).isEqualTo("Every share movement in this file was here already. No transactions were"
+            + " added, because this account's money is already here from another file.");
+        assertThat(again).noneMatch(n -> n.startsWith("Kept"));
+        assertThat(everything("security_movement")).isEqualTo(moved);
+        assertThat(everything("transaction")).isEqualTo(before);
+    }
+
+    @Test
+    @DisplayName("a month whose dollars differ is named with both figures, and nothing is refused or changed")
+    void aMonthThatDiffers() {
+        long plan = plan();
+        // By the day of the purchase, dividends and fees counted: 100, 100 + 4 - 2 = 102, and 50.
+        ledger(plan, "2025-06-03", "100.60", "2025-07-02", "90.00", "2025-08-04", "50.00");
+
+        assertThat(said(send(ITS_MONEY, SHARES, plan, true)).subList(1, 3)).containsExactly(
+            "Example plan, Jul 2025: this file has $102.00 and the ledger has $90.00. Nothing was changed.",
+            "In the other 2 months its dollars are the ledger's.");
+        assertThat(count("security_movement")).isEqualTo(8);
+        assertThat(count("transaction")).isEqualTo(3);
+    }
+
+    @Test
+    @DisplayName("with no money on record there is nothing to compare, and the result does not claim there is")
+    void sharesOnlyWithAnEmptyLedger() {
+        assertThat(said(send(ITS_MONEY, SHARES, plan(), true)).subList(0, 2)).containsExactly(
+            "Shares and prices were recorded. No transactions were added.",
+            "The ledger has no money for Example plan in the months this file covers, so there was nothing to compare its"
+                + " dollars with.");
+    }
+
+    @Test
+    @DisplayName("without that choice its money is added once, and refused where it would be counted twice")
+    void withItsMoney() {
+        long empty = plan();
+        assertThat(send(ITS_MONEY, SHARES, empty, false).json().get("appliedCount").asInt()).isEqualTo(2);
+        var again = send(ITS_MONEY, SHARES, empty, false);
+        assertThat(again.status()).as(again.body()).isEqualTo(201);
+        assertThat(again.json().get("duplicateCount").asInt()).isEqualTo(2);
+        assertThat(again.json().get("sharesOnly").asBoolean()).isFalse();
+
+        ledger(empty, "2025-07-01", "100.00");
+        var refused = send(ITS_MONEY, SHARES, empty, false);
+        assertThat(refused.status()).isEqualTo(422);
+        assertThat(refused.json().get("detail").asText()).isEqualTo("Example plan already has money on record for the"
+            + " days in this file, from somewhere else. Adding this file's would count it twice, so nothing was"
+            + " imported. Import it as shares only: its shares and prices are kept, and no transactions are added.");
+        assertThat(count("transaction")).isEqualTo(3);
+    }
+
+    @Test
+    @DisplayName("a file with no shares cannot be shares only, and a share-level history needs an account chosen")
+    void whatIsRefused() {
+        var none = send(ITS_MONEY, List.of(), plan(), true);
+        assertThat(none.status()).isEqualTo(422);
+        assertThat(none.json().get("detail").asText()).isEqualTo("This file lists no shares, so there is nothing in it to"
+            + " import as shares only. Nothing was imported.");
+
+        when(aiService.parseCsv(any(), any(), any())).thenReturn(
+            new ParseResult("share_history", ITS_MONEY, List.of(), null, List.of(), SHARES));
+        var nobodys = api.postFile("/api/v1/imports?sharesOnly=true", "file", "plan.csv",
+            "x".getBytes(StandardCharsets.UTF_8), Map.of());
+        assertThat(nobodys.status()).isEqualTo(422);
+        assertThat(nobodys.json().get("detail").asText()).isEqualTo(
+            "This file does not name an account, so one must be chosen.");
+        assertThat(count("security_movement") + count("transaction")).isZero();
+    }
+
+    @Test
+    @DisplayName("a brokerage history can be shares only too, and goes to the account each row names")
+    void aBrokerageHistory() {
+        importFile(LEDGER, List.of());
+        when(aiService.parseCsv(any(), any(), any())).thenReturn(
+            new ParseResult("fidelity_history", LEDGER, List.of(), null, List.of(), MOVED));
+        var r = api.postFile("/api/v1/imports?sharesOnly=true", "file", "history.csv",
+            "x".getBytes(StandardCharsets.UTF_8), Map.of());
+        assertThat(said(r).subList(0, 2)).containsExactly("Shares and prices were recorded. No transactions were added,"
+            + " because this account's money is already here from another file.",
+            "Its dollars are the ledger's in the 1 month it has money for.");
+        assertThat(count("transaction")).isEqualTo(5);
+        assertThat(count("security_movement")).isEqualTo(6);
+    }
+
     // ---------- days no file covers (V30) ----------
 
     private List<String> importCovering(String first, String last, boolean stated, String... moveDays) {

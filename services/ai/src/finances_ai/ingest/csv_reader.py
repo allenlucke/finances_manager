@@ -31,12 +31,14 @@ import csv
 import io
 import re
 from dataclasses import dataclass
-from datetime import date, datetime
+from datetime import date
 from decimal import Decimal, InvalidOperation
 from itertools import pairwise
 
+from finances_ai.ingest import share_history
 from finances_ai.ingest.common import (
     CASH_SYMBOLS,
+    MONEY_FUND,
     account_hash,
     clean_symbol,
     decode_text,
@@ -47,6 +49,7 @@ from finances_ai.ingest.common import (
     parse_money,
     parse_optional_money,
 )
+from finances_ai.ingest.csv_dates import parse_date, resolve_date_formats, try_date
 from finances_ai.models import (
     Coverage,
     ParsedMovement,
@@ -77,12 +80,6 @@ _PREAMBLE_NAME_LABELS = ("Account Name", "Account name")
 # How far to look for a header before giving up. Metadata preambles are a few lines, never dozens.
 _MAX_PREAMBLE_ROWS = 12
 
-_DATE_FORMAT_NAMES = {
-    "%m/%d/%Y": "month/day/year",
-    "%d/%m/%Y": "day/month/year",
-    "%Y-%m-%d": "year-month-day",
-}
-
 
 class ParserNotFoundError(ValueError):
     """Raised when no registered format matches the uploaded file's header row."""
@@ -96,7 +93,7 @@ class CsvFormat:
     description_column: str
     # Tried in order. When more than one fits every date in a file and they disagree about what
     # those dates are, the first wins and the file gets a warning saying so — see
-    # _resolve_date_formats.
+    # resolve_date_formats.
     date_formats: tuple[str, ...]
     # One signed amount column, OR a separate debit/credit pair — banks do both. Exactly one of
     # these arrangements must be configured.
@@ -235,7 +232,7 @@ _FORMATS: tuple[CsvFormat, ...] = (
 
 
 def registered_formats() -> list[str]:
-    return [fmt.name for fmt in _FORMATS]
+    return [fmt.name for fmt in _FORMATS] + [share_history.NAME]
 
 
 def find_header(rows: list[list[str]]) -> tuple[int, CsvFormat, dict[str, str]]:
@@ -285,6 +282,11 @@ def parse_csv(content: str | bytes, account_ref: str = "unknown") -> ParseResult
     if not rows:
         raise ParserNotFoundError("File is empty")
 
+    shares_at = share_history.find_header(rows[:_MAX_PREAMBLE_ROWS])
+    if shares_at is not None:
+        # Its own reader: the type decides what a row did there, and no column names an account.
+        return share_history.read(rows, shares_at, account_ref, warnings)
+
     header_index, fmt, preamble = find_header(rows)
 
     # Some exports name their account once, in the metadata above the header, rather than on every
@@ -304,7 +306,7 @@ def parse_csv(content: str | bytes, account_ref: str = "unknown") -> ParseResult
 
     # Decided once for the file, not once per row: a row-by-row first-fit reads 03/04 as March 4
     # and 25/04 as April 25 in the same file without noticing that it just changed its mind.
-    date_formats, date_note = _resolve_date_formats(
+    date_formats, date_note = resolve_date_formats(
         [values[date_index] for _, values in body if len(values) > date_index],
         fmt.date_formats,
     )
@@ -325,7 +327,7 @@ def parse_csv(content: str | bytes, account_ref: str = "unknown") -> ParseResult
         row = dict(zip(header, values, strict=False))
         if (
             len(values) < len(header)
-            and _try_any(row.get(fmt.date_column, ""), fmt.date_formats) is None
+            and try_date(row.get(fmt.date_column, ""), fmt.date_formats) is None
         ):
             # Narrower than the header and no date: footer prose, a download stamp, a note.
             continue
@@ -427,7 +429,7 @@ def _coverage(
 
     Every row with a date counts, one that could not be read too: the file still had that day.
     """
-    days = [day for value in values if (day := _try_any(value, formats)) is not None]
+    days = [day for value in values if (day := try_date(value, formats)) is not None]
     start, end = _stated_range(preamble)
     if start and end and start <= end:
         return Coverage(first_day=min([start, *days]), last_day=max([end, *days]), stated=True)
@@ -454,76 +456,6 @@ def _sign_convention_note(transactions: list[ParsedTransaction]) -> str | None:
         "writes charges as positive, every direction is inverted. Check one purchase in the "
         "ledger before trusting the import."
     )
-
-
-def _resolve_date_formats(
-    values: list[str], formats: tuple[str, ...]
-) -> tuple[tuple[str, ...], str | None]:
-    """Pick the one date format that fits the whole file, and say when that choice was a guess.
-
-    ``03/04/2026`` is March 4th in one country and April 3rd in another, and a format list that
-    offers both — ``generic`` does — used to pick per row, first fit wins, with no warning. Now the
-    candidates are the formats that parse *every* date in the file. One candidate: use it, and only
-    it, so a stray row cannot be read differently from its neighbours. Several that agree on every
-    value: no ambiguity, use the first. Several that disagree: the first still wins, because a
-    month-first default is right for every bank registered here, but the file is flagged so the
-    person can check one date against the bank's site. None: the file mixes formats or is broken;
-    fall back to per-row first-fit and say so.
-
-    Only values that at least one format can read take part, so footer prose does not vote.
-    """
-    if len(formats) < 2:
-        return formats, None
-
-    readable = [value for value in values if _try_any(value, formats) is not None]
-    if not readable:
-        return formats, None
-
-    candidates = [
-        fmt for fmt in formats if all(_try_strptime(value, fmt) is not None for value in readable)
-    ]
-    if not candidates:
-        return formats, (
-            "Dates in this file do not all fit one format; each row was read with the first format "
-            "that fits it. Check the dates before trusting the import."
-        )
-
-    chosen = candidates[0]
-    if len(candidates) > 1:
-        differing = [
-            value
-            for value in readable
-            if len({_try_strptime(value, fmt) for fmt in candidates}) > 1
-        ]
-        if differing:
-            return (chosen,), (
-                f"{len(differing)} dates such as {differing[0].strip()!r} could be read as either "
-                f"month/day or day/month; read as {_DATE_FORMAT_NAMES.get(chosen, chosen)}. "
-                "Check one against the bank's site."
-            )
-    return (chosen,), None
-
-
-def _try_strptime(value: str, fmt: str) -> date | None:
-    try:
-        return datetime.strptime(value.strip(), fmt).date()
-    except ValueError:
-        return None
-
-
-def _try_any(value: str, formats: tuple[str, ...]) -> date | None:
-    for fmt in formats:
-        parsed = _try_strptime(value, fmt)
-        if parsed is not None:
-            return parsed
-    return None
-
-
-def _parse_date(value: str, formats: tuple[str, ...]) -> date:
-    parsed = _try_any(value, formats)
-    if parsed is None:
-        raise ValueError(f"Unrecognized date {value!r} (tried {', '.join(formats)})")
-    return parsed
 
 
 def _statement_summary(
@@ -639,7 +571,7 @@ def _checkpoint_balances(
 
 
 def _try_date(value: str) -> date | None:
-    return _try_any(value, ("%m/%d/%Y", "%Y-%m-%d", "%m/%d/%y"))
+    return try_date(value, ("%m/%d/%Y", "%Y-%m-%d", "%m/%d/%y"))
 
 
 def _account_from_preamble(
@@ -674,7 +606,7 @@ def _map_row(
     date_formats: tuple[str, ...],
 ) -> ParsedTransaction:
     raw_amount = _row_amount(row, fmt)
-    txn_date = _parse_date(row.get(fmt.date_column) or "", date_formats)
+    txn_date = parse_date(row.get(fmt.date_column) or "", date_formats)
     description = (row.get(fmt.description_column) or "").strip()
     if not description and fmt.memo_column:
         # Some rows carry only a memo. An empty description would make the row unidentifiable in
@@ -697,7 +629,7 @@ def _map_row(
     if fmt.posted_date_column and row.get(fmt.posted_date_column):
         # Lenient on purpose: the posted date is informational, and the same file-level format
         # applies to it as to the transaction date.
-        posted = _try_any(row[fmt.posted_date_column], date_formats)
+        posted = try_date(row[fmt.posted_date_column], date_formats)
 
     is_outflow = raw_amount < 0 if fmt.negative_is_debit else raw_amount > 0
     direction = TransactionDirection.DEBIT if is_outflow else TransactionDirection.CREDIT
@@ -801,7 +733,6 @@ def _moves_shares_and_no_cash(row: dict[str, str], fmt: CsvFormat) -> bool:
     return bool(shares) and (no_amount or _says(row, fmt, fmt.paid_in_shares_patterns))
 
 
-_MONEY_FUND = re.compile(r"^[A-Z]{3}XX$")
 _SPLIT = re.compile(r"\bSPLIT\b", re.IGNORECASE)
 _BOUGHT = re.compile(r"^YOU\s+BOUGHT\b", re.IGNORECASE)
 _SOLD = re.compile(r"^YOU\s+SOLD\b", re.IGNORECASE)
@@ -820,7 +751,7 @@ def _map_movement(
     A row that moved something nobody can read is still returned, marked unreadable, because what
     was held before it is then unknown. None when nothing moved. Raises when there is no date.
     """
-    trade_date = _parse_date(row.get(fmt.date_column) or "", date_formats)
+    trade_date = parse_date(row.get(fmt.date_column) or "", date_formats)
     number = (row.get(fmt.account_number_column or "") or "").strip()
     if not number:
         return None, None
@@ -864,7 +795,7 @@ def _map_movement(
         if not traded:
             stated = abs(cash) if cash and kind == "in_kind" and readable else None
             cash = Decimal(0)
-    if symbol in CASH_SYMBOLS or _MONEY_FUND.match(symbol):
+    if symbol in CASH_SYMBOLS or MONEY_FUND.match(symbol):
         # A money market share is a dollar. Buying one with cash changes nothing.
         cash, shares, kind = cash + shares, Decimal(0), "cash"
     if not shares and not cash and readable:

@@ -223,6 +223,21 @@ def test_importing_reads_the_file_and_posts_it(api, tmp_path, monkeypatch):
     assert b"cacu.csv" in api.last.read()
 
 
+def test_shares_only_is_asked_for_only_when_it_is_said(api, tmp_path, monkeypatch):
+    monkeypatch.setenv("FINANCES_IMPORT_ROOTS", str(tmp_path))
+    history = tmp_path / "plan.csv"
+    history.write_text("Date,Fund,Shares,Price,Amount\n2026-08-14,PLAN01,1.000,10.00,10.00\n")
+    said = "Shares and prices were recorded. No transactions were added."
+    api.reply("POST", "/api/v1/imports", 201, {"id": 1, "warnings": [said]})
+
+    result = server.import_statement(str(history), account_id=7, shares_only=True)
+
+    assert result["warnings"] == [said]
+    assert dict(api.last.url.params) == {"accountId": "7", "sharesOnly": "true"}
+    server.import_statement(str(history), account_id=7)
+    assert dict(api.last.url.params) == {"accountId": "7"}
+
+
 def test_importing_a_pdf_posts_its_bytes_untouched(api, tmp_path, monkeypatch):
     monkeypatch.setenv("FINANCES_IMPORT_ROOTS", str(tmp_path))
     statement = tmp_path / "january.pdf"

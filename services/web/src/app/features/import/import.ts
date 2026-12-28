@@ -3,6 +3,7 @@ import { toSignal } from '@angular/core/rxjs-interop';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
 import { MatCardModule } from '@angular/material/card';
+import { MatCheckboxModule } from '@angular/material/checkbox';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatIconModule } from '@angular/material/icon';
 import { MatProgressBarModule } from '@angular/material/progress-bar';
@@ -46,6 +47,7 @@ const BATCHES_FIRST = 5;
     ReactiveFormsModule,
     RouterLink,
     MatCardModule,
+    MatCheckboxModule,
     MatTableModule,
     MatFormFieldModule,
     MatSelectModule,
@@ -150,6 +152,8 @@ export class ImportComponent {
    */
   protected readonly form = this.forms.nonNullable.group({
     accountId: [null as number | 'file' | null],
+    // Never left on for the next file: it is an answer about this one.
+    sharesOnly: false,
   });
   private readonly chosenAccount = toSignal(this.form.controls.accountId.valueChanges, {
     initialValue: null,
@@ -208,8 +212,8 @@ export class ImportComponent {
     }
     this.busy.set(true);
 
-    const account = this.form.getRawValue().accountId;
-    this.api.importStatement(account === 'file' ? null : account, chosen).subscribe({
+    const { accountId: account, sharesOnly } = this.form.getRawValue();
+    this.api.importStatement(account === 'file' ? null : account, chosen, sharesOnly).subscribe({
       next: (result) => {
         this.busy.set(false);
         this.lastKind.set('statement');
@@ -217,13 +221,16 @@ export class ImportComponent {
         // The file is kept when accounts still need creating, so the retry can reuse it.
         if (!result.unlinkedAccounts.length) {
           this.file.set(null);
+          this.form.controls.sharesOnly.setValue(false);
           if (this.statementInput) this.statementInput.value = '';
         }
         this.reload();
         this.snackBar.open(
-          result.appliedCount === 0
-            ? `Nothing new. ${result.duplicateCount === 1 ? 'The 1 row was' : `All ${result.duplicateCount} rows were`} already here.`
-            : `Added ${counted(result.appliedCount, 'transaction')}, skipped ${counted(result.duplicateCount, 'duplicate')}.`,
+          result.sharesOnly
+            ? 'Read for shares and prices. No transactions were added.'
+            : result.appliedCount === 0
+              ? `Nothing new. ${result.duplicateCount === 1 ? 'The 1 row was' : `All ${result.duplicateCount} rows were`} already here.`
+              : `Added ${counted(result.appliedCount, 'transaction')}, skipped ${counted(result.duplicateCount, 'duplicate')}.`,
           undefined,
           { duration: 6000 },
         );

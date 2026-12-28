@@ -674,7 +674,8 @@ that should have a price. The hour its day ends at is not documented, so it is r
 kept, and said under the graph.
 
 *A file that lists contributions and no shares* can never be walked, and the account says that instead
-of "no trade history".
+of "no trade history". A second file that does list the shares can be added beside it: see the addendum
+on a history of shares, below.
 
 **Addendum: a debt joins with what it is secured by (2026-12-25).** The line of what is known took each
 account from its own first day. A mortgage known three weeks before its house drew a fall and a rise the
@@ -734,6 +735,30 @@ anything is on record.
 *A card replaced as lost kept its history under its old number,* and the import refused those files, as it
 should have with nothing to say they were for the same account. `account_former_mask` (V41) is where a person
 says it. The refusal names that way out. Nothing suggests it, because other digits usually mean another account.
+
+**Addendum: a history of shares beside the money, and a fund nobody prices (2026-12-28).** A plan's own
+download can list contributions in dollars and no shares, so its account began at its first positions file.
+A second file with the fund, shares and price of every row can now be added as shares only. It writes
+`security_movement` and no transactions, because the money is already in the ledger under other words.
+
+*The dollars are still compared.* Month by month, what the file says went in is held against the ledger. A
+history may date a contribution by its pay date or its trade date, and a ledger may leave out dividends and
+fees, so the comparison uses the way that fits best and says what it left out. A month that differs is a
+warning with both figures. Refusing the file would lose good shares over a few dollars.
+
+*A plan's own fund may be in no market.* Its history is then the only record of what a share cost. Those
+prices are used only when every source has said it does not carry the fund. Between two of them the last one
+holds, with no limit, and a note names the fund and says so. That is an exception to "a missing day is never
+filled from its neighbour". It is made because the choice there is this or nothing, and it is never made for
+a security a source does carry. The prices stay on the movement (`security_movement.price`, V42) and out of
+`daily_close`, so nobody can take one for a market close.
+
+*A fee paid by a sale* is often two rows: the fee, and the sale that raised the money. The fee is cash out
+and the sale is shares out and cash in, so together they cost the account once. A fee row that lists shares
+with no other fee row near it is shares leaving and no cash.
+
+*A stated balance checks the walk.* A quarter's statement can be stated as a balance. When what the account
+held that day is more than a dollar away, a note says both figures. The line stays what was held.
 
 ### D-22 — Categorization, wired: history first, rules second, every decision kept
 *Decided 2026-09-26 with Allen. D-15 named the tiers; this is how the first two run.*

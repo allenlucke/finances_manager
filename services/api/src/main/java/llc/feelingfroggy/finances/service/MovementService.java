@@ -60,18 +60,20 @@ public class MovementService {
             int inserted = jdbc.update("""
                 INSERT INTO security_movement (user_id, account_id, security_id, security_name, trade_date, kind,
                                                quantity, cash, readable, description, import_batch_id, dedupe_key,
-                                               stated_value)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                                               stated_value, price)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT (account_id, dedupe_key) DO NOTHING
                 """, userId, accountId, security(row), cut(row.securityName()), row.tradeDate(), row.kind(),
-                row.quantity(), row.cash(), row.readable(), row.description(), batchId, key, row.statedValue());
+                row.quantity(), row.cash(), row.readable(), row.description(), batchId, key, row.statedValue(),
+                row.price());
             added += inserted;
-            if (inserted == 0 && row.statedValue() != null) {
-                // Kept before this figure was. It is no part of the identity, so the row is the same row.
+            if (inserted == 0 && (row.statedValue() != null || row.price() != null)) {
+                // Kept before these figures were. They are no part of the identity, so the row is the same row.
                 valued += jdbc.update("""
-                    UPDATE security_movement SET stated_value = ?
-                    WHERE account_id = ? AND dedupe_key = ? AND stated_value IS NULL
-                    """, row.statedValue(), accountId, key);
+                    UPDATE security_movement SET stated_value = COALESCE(stated_value, ?), price = COALESCE(price, ?)
+                    WHERE account_id = ? AND dedupe_key = ?
+                      AND (stated_value IS NULL AND ?::numeric IS NOT NULL OR price IS NULL AND ?::numeric IS NOT NULL)
+                    """, row.statedValue(), row.price(), accountId, key, row.statedValue(), row.price());
             }
             if (inserted > 0 && row.readable()) {
                 readNow.add(new Object[] {accountId, row.tradeDate(), row.description()});

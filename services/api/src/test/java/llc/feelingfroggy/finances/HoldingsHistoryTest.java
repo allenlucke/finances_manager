@@ -532,6 +532,192 @@ class HoldingsHistoryTest extends PostgresIntegrationTest {
         assertThat(history().toString()).doesNotContain("Theirs");
     }
 
+    // ---------- a plan whose history lists every share (V42) ----------
+
+    private void shares(long account, int day, String kind, String symbol, String quantity, String cash, String price) {
+        moved(account, day, kind, symbol, quantity, cash);
+        jdbc.update("UPDATE security_movement SET price = ?::numeric WHERE id = (SELECT max(id) FROM security_movement)",
+            price);
+    }
+
+    /**
+     * A plan with two funds: ZZTEST, which a source prices, and PLAN01, which none does.
+     *
+     * <pre>
+     *   Jun  3  contribution   20 ZZTEST at 10.00, 10 PLAN01 at 20.00          200.00 + 200.00 = 400.00
+     *   Jun  9  contribution   10 PLAN01 at 22.00
+     *   Jun 11  dividend       5.30 paid, and 0.500 ZZTEST bought with it at 10.60
+     *   Jun 13  fee            2.30, paid by selling 0.200 ZZTEST at 11.50
+     *   Jun 20  the file       20.300 ZZTEST at 12.00, 20 PLAN01 at 23.00      243.60 + 460.00 = 703.60
+     * </pre>
+     */
+    private long plan() {
+        long id = account("Example plan", "retirement", books);
+        held(id, "ZZTEST", "20.300", "12.00", "243.60");
+        held(id, "PLAN01", "20", "23.00", "460.00");
+        shares(id, 3, "in_kind", "ZZTEST", "20", "0", "10.00");
+        shares(id, 3, "in_kind", "PLAN01", "10", "0", "20.00");
+        shares(id, 9, "in_kind", "PLAN01", "10", "0", "22.00");
+        moved(id, 11, "cash", null, "0", "5.30");
+        shares(id, 11, "trade", "ZZTEST", "0.500", "-5.30", "10.60");
+        shares(id, 13, "trade", "ZZTEST", "-0.200", "2.30", "11.50");
+        moved(id, 13, "cash", null, "0", "-2.30");
+        return id;
+    }
+
+    private void planPriced() {
+        answers("ZZTEST", found("ZZTEST", ZZTEST, null));
+        answers("PLAN01", nothing("PLAN01", "not_carried", true, null));
+        refresh();
+    }
+
+    @Test
+    @DisplayName("a plan with a share-level history is walked to nothing, with the fund nobody carries at its own prices")
+    void aPlanWalkedToNothing() {
+        plan();
+        planPriced();
+
+        var walk = walk();
+
+        assertThat(walk.from() + " " + walk.because()).isEqualTo("2025-06-03 its trade history on record starts that day");
+        assertThat(walk.emptyBefore()).isTrue();
+        assertThat(walk.worthOn(june(3))).isEqualByComparingTo("400.00");    // 20 x 10.00 + 10 x 20.00
+        // Days the market was open and the history has no price: the last of its own, and the source's new one.
+        assertThat(walk.worthOn(june(6))).isEqualByComparingTo("406.00");    // 20 x 10.30 + 10 x 20.00
+        assertThat(walk.worthOn(june(9))).isEqualByComparingTo("648.00");    // 20 x 10.40 + 20 x 22.00
+        assertThat(walk.worthOn(june(10))).isEqualByComparingTo("650.00");   // 20 x 10.50 + 440
+        assertThat(walk.worthOn(june(11))).isEqualByComparingTo("657.30");   // 20.5 x 10.60 + 440, and no cash
+        assertThat(walk.worthOn(june(13))).isEqualByComparingTo("673.45");   // 20.3 x 11.50 + 440
+        assertThat(walk.worthOn(june(18))).isEqualByComparingTo("679.54");   // 20.3 x 11.80 + 440
+
+        var history = history();
+        assertThat(history.get("investments").get("startsOn").asText()).isEqualTo("2025-06-03");
+        assertThat(on(history.get("investments"), june(30))).isEqualByComparingTo("703.60");
+        assertThat(texts(history.get("investmentNotes"))).containsExactly("In Example plan, PLAN01 is priced only on days"
+            + " its own history traded: 2 days. Between them it is drawn at the last of those prices.");
+        assertThat(history.get("fillingIn").isNull()).isTrue();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM daily_close c JOIN security s ON s.id = c.security_id"
+            + " WHERE s.symbol = 'PLAN01'", Integer.class)).isZero();
+    }
+
+    @Test
+    @DisplayName("a history's own price never stands in for a source that carries the security, or that could not be asked")
+    void itsOwnPricesAreForWhatNobodyCarries() {
+        plan();
+        // The history traded ZZTEST on the 11th, and the source has no price for that day.
+        answers("ZZTEST", found("ZZTEST", ZZTEST, null, 11));
+        answers("PLAN01", nothing("PLAN01", "could_not_ask", true, "busy"));
+        refresh();
+        assertThat(walk().stop()).isEqualTo(HoldingsWalkService.Stop.PRICES_TO_COME);
+        assertThat(walk().because()).isEqualTo("closing prices for PLAN01 are still to be filled in");
+
+        jdbc.update("UPDATE close_backfill SET outcome = 'none' WHERE outcome = 'failed'");
+        assertThat(walk().from() + " " + walk().because()).isEqualTo(
+            "2025-06-12 there is no closing price for ZZTEST on Jun 11, 2025");
+
+        // Known to a source, with nothing in those dates: not the same as nobody carrying it.
+        jdbc.update("UPDATE close_backfill SET outcome = 'empty' WHERE outcome = 'none'");
+        assertThat(walk().goesBack()).isFalse();
+        assertThat(walk().because()).isEqualTo("no price source has closing prices for PLAN01 that far back");
+    }
+
+    @Test
+    @DisplayName("before its first own price, or with one nowhere near the file's, a fund nobody carries stops the walk")
+    void whereItsOwnPricesEnd() {
+        plan();
+        planPriced();
+        jdbc.update("UPDATE security_movement SET price = NULL WHERE trade_date = ? AND price = 20", june(3));
+        assertThat(walk().from() + " " + walk().because()).isEqualTo("2025-06-09 no price source carries PLAN01, and its own"
+            + " history has no price for it before that day");
+
+        jdbc.update("UPDATE security_movement SET price = 60 WHERE trade_date = ?", june(9));
+        assertThat(walk().from() + " " + walk().because()).isEqualTo("2025-06-20 the last price its own history has for"
+            + " PLAN01 is nowhere near the price in its first positions file");
+    }
+
+    @Test
+    @DisplayName("a thousandth of a share for each rounded row is rounding, and a whole share left over is said")
+    void roundingOverManyRows() {
+        long id = account("Example plan", "retirement", books);
+        // Sixteen rows of 1.250 rounded up from 1.2495 are 20.000, and the file has 19.992.
+        held(id, "ZZTEST", "19.992", "12.00", "239.90");
+        for (int i = 0; i < 16; i++) {
+            shares(id, 3 + i / 4, "in_kind", "ZZTEST", "1.250", "0", "10.00");
+        }
+        planPriced();
+        assertThat(walk().emptyBefore()).isTrue();
+        assertThat(walk().from()).isEqualTo(june(3));
+
+        jdbc.update("UPDATE holding SET quantity = 18.9");
+        assertThat(walk().because()).isEqualTo("its trade history brings in more shares of ZZTEST on Jun 3, 2025 than it can"
+            + " account for after that");
+        jdbc.update("UPDATE holding SET quantity = 21.1");
+        assertThat(walk().emptyBefore()).isFalse();
+    }
+
+    @Test
+    @DisplayName("a stated balance more than a dollar from what it held is said with both figures, and moves nothing")
+    void aStatedBalance() {
+        long id = plan();
+        planPriced();
+        var before = history();
+        BigDecimal headline = headline();
+        String account = api.get("/api/v1/accounts/" + id).body();
+
+        // 648.00 that day. A dollar off is let pass.
+        state(id, "647.00", june(9));
+        assertThat(history().get("investmentNotes")).isEqualTo(before.get("investmentNotes"));
+
+        state(id, "600.00", june(9));
+        var one = history();
+        assertThat(texts(one.get("investmentNotes"))).contains("Example plan differs from its one stated balance: on Jun 9,"
+            + " 2025 it was stated as $600.00 and what it held comes to $648.00. The line is what it held, and a stated"
+            + " balance does not move it.");
+        // One that agrees, one on the day of the file, which has the last word there, and one more that does not.
+        state(id, "400.00", june(3));
+        state(id, "1.00", june(20));
+        state(id, "700.00", june(13));
+        var history = history();
+        assertThat(texts(history.get("investmentNotes"))).contains("Example plan differs from 2 of its 3 stated balances: on"
+            + " Jun 9, 2025 it was stated as $600.00 and what it held comes to $648.00; on Jun 13, 2025 it was stated as"
+            + " $700.00 and what it held comes to $673.45. The line is what it held, and a stated balance does not move it.");
+
+        for (String line : List.of("investments", "netWorth", "known")) {
+            assertThat(history.get(line).get("points")).as(line).isEqualTo(before.get(line).get("points"));
+        }
+        assertThat(headline()).isEqualByComparingTo(headline).isEqualByComparingTo("703.60");
+        assertThat(api.get("/api/v1/accounts/" + id).body()).isEqualTo(account);
+    }
+
+    private void state(long account, String balance, LocalDate day) {
+        var r = api.postJson("/api/v1/accounts/" + account + "/balance", Map.of("balance", balance, "asOf", day.toString()));
+        assertThat(r.status()).as(r.body()).isEqualTo(200);
+    }
+
+    @Test
+    @DisplayName("an account whose ledger lists money alone stops saying so once a history lists its shares")
+    void noLongerMoneyOnly() {
+        long id = account("Example plan", "retirement", books);
+        held(id, "ZZTEST", "20", "12.00", "240.00");
+        jdbc.update("""
+            INSERT INTO transaction (user_id, account_id, transaction_date, amount, direction, description, dedupe_key,
+                                     source, is_transfer)
+            VALUES (?, ?, ?, 200, 'credit', 'Pay period', 'k', 'file_import', TRUE)
+            """, user, id, june(1));
+        planPriced();
+        assertThat(texts(history().get("investmentNotes")).getFirst()).contains("lists contributions and no shares");
+
+        // Even when all of it is from after the first positions file, and so takes it back no further.
+        shares(id, 25, "in_kind", "ZZTEST", "1", "0", "12.00");
+        assertThat(texts(history().get("investmentNotes"))).containsExactly("Example plan is not in this line. It has no"
+            + " trade history on record, so it is known only from its first positions file.");
+
+        shares(id, 3, "in_kind", "ZZTEST", "20", "0", "10.00");
+        refresh();
+        assertThat(history().get("investmentNotes")).isEmpty();
+        assertThat(history().get("investments").get("startsOn").asText()).isEqualTo("2025-06-03");
+    }
+
     // ---------- days no file covers ----------
 
     private void covered(long account, LocalDate first, LocalDate last) {

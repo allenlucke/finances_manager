@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import llc.feelingfroggy.finances.ai.AiServiceClient;
+import llc.feelingfroggy.finances.ai.ParsedMovement;
 import llc.feelingfroggy.finances.ai.ParsedPosition;
 import llc.feelingfroggy.finances.ai.ParsedTransaction;
 import llc.feelingfroggy.finances.ai.ParseResult;
@@ -54,9 +55,13 @@ public class ImportService {
     /** Where a PDF's marker may be, the same distance the parser looks. */
     private static final int PDF_SNIFF_BYTES = 1024;
 
+    /** The parser's name for a history somebody put together from statements, worded as they chose. */
+    private static final String SHARE_HISTORY = "share_history";
+
     private final CategorizationService categorizations;
     private final TransferMatcher transferMatcher;
     private final MovementService movements;
+    private final LedgerDollarsService ledgerDollars;
     private final HistoryCoverageService coverage;
     private final FormerMaskService formerMasks;
     private final AiServiceClient aiService;
@@ -74,7 +79,8 @@ public class ImportService {
                          SecurityRepository securities, HoldingRepository holdings,
                          CategorizationService categorizations, TransferMatcher transferMatcher,
                          MovementService movements, HistoryCoverageService coverage,
-                         FormerMaskService formerMasks) {
+                         FormerMaskService formerMasks, LedgerDollarsService ledgerDollars) {
+        this.ledgerDollars = ledgerDollars;
         this.formerMasks = formerMasks;
         this.movements = movements;
         this.coverage = coverage;
@@ -240,6 +246,16 @@ public class ImportService {
     @Transactional
     public ImportOutcome importStatement(Long userId, Account account, byte[] content,
                                          String filename) {
+        return importStatement(userId, account, content, filename, false);
+    }
+
+    /**
+     * @param sharesOnly keep what the file says moved, and add none of its money to the ledger: the
+     *     account's money is here already from another file, which words the same rows differently
+     */
+    @Transactional
+    public ImportOutcome importStatement(Long userId, Account account, byte[] content,
+                                         String filename, boolean sharesOnly) {
         ImportFormat format = formatFor(filename, content);
 
         // Committed in its own transaction so the record survives whatever happens next.
@@ -262,7 +278,7 @@ public class ImportService {
             throw e;
         }
 
-        if (account == null && parsed.safeMovements().isEmpty()
+        if (account == null && parsed.safeMovements().stream().noneMatch(ParsedMovement::carriesAccount)
                 && parsed.transactions().stream().noneMatch(ParsedTransaction::carriesAccount)) {
             // Nothing in the file says where these belong and the caller did not say either.
             // Failing is the only honest option; picking an account would be a guess about money.
@@ -275,6 +291,20 @@ public class ImportService {
                 + account.getName() + " ends in " + account.getMask() + ". Nothing was imported. Choose the account"
                 + " it belongs to, correct the last four on the Accounts screen, or, if this account used to end in "
                 + parsed.accountMask() + ", add that as an earlier number on the Accounts screen.";
+            recorder.fail(batchId, reason);
+            throw new DomainRuleViolation(reason);
+        }
+
+        if (sharesOnly && parsed.safeMovements().isEmpty()) {
+            String reason = "This file lists no shares, so there is nothing in it to import as shares only."
+                + " Nothing was imported.";
+            recorder.fail(batchId, reason);
+            throw new DomainRuleViolation(reason);
+        }
+        if (!sharesOnly && SHARE_HISTORY.equals(parsed.sourceFormat()) && countsAgain(account, parsed)) {
+            String reason = account.getName() + " already has money on record for the days in this file, from"
+                + " somewhere else. Adding this file's would count it twice, so nothing was imported. Import it as"
+                + " shares only: its shares and prices are kept, and no transactions are added.";
             recorder.fail(batchId, reason);
             throw new DomainRuleViolation(reason);
         }
@@ -350,7 +380,7 @@ public class ImportService {
         var seen = new java.util.HashMap<String, Integer>();
         // The accounts this file has something to say about, by id.
         var spokenFor = new java.util.TreeMap<Long, Account>();
-        for (var row : parsed.transactions()) {
+        for (var row : sharesOnly ? List.<ParsedTransaction>of() : parsed.transactions()) {
             // A row that names its own account wins over whatever the caller nominated: a brokerage
             // history spans accounts, and applying all of it to one would be silently wrong.
             Account target = account;
@@ -446,7 +476,9 @@ public class ImportService {
         // did not keep.
         var keeper = movements.keeper(userId, batchId);
         for (var row : parsed.safeMovements()) {
-            var owner = owners.of(row.accountKey(), row.legacyAccountKey(), row.accountMask());
+            var owner = row.carriesAccount()
+                ? owners.of(row.accountKey(), row.legacyAccountKey(), row.accountMask())
+                : Optional.ofNullable(account);
             if (owner.isPresent()) {
                 keeper.keep(owner.get().getId(), row);
                 spokenFor.put(owner.get().getId(), owner.get());
@@ -474,6 +506,12 @@ public class ImportService {
                     + " covers " + gap.days() + ". " + gap.advice()))));
             // First, so a file with many notes of its own cannot push it past the limit.
             notes.addAll(0, named.stream().map(NamedGap::note).toList());
+        }
+
+        if (sharesOnly) {
+            // First of what is said: it is the answer to what was asked for.
+            notes.addAll(0, sharesOnly(account, owners, parsed, spokenFor,
+                moved + keeper.valued() > 0));
         }
 
         for (String old : earlierNamed) {
@@ -512,11 +550,11 @@ public class ImportService {
         // nominated account; a multi-statement file names each summary's account by the same key
         // its rows carry, and it is recorded against whichever account those rows resolved to —
         // an account the file named but this system lacks gets no checkpoint, as it got no rows.
-        if (checkpointOwner != null && parsed.statement() != null
+        if (!sharesOnly && checkpointOwner != null && parsed.statement() != null
                 && parsed.statement().closingBalance() != null) {
             recordStatement(userId, checkpointOwner, batch, parsed.statement(), notes);
         }
-        for (var summary : parsed.perAccountStatements()) {
+        for (var summary : sharesOnly ? List.<ParseResult.StatementSummary>of() : parsed.perAccountStatements()) {
             if (summary.closingBalance() == null || summary.accountKey() == null) {
                 continue;
             }
@@ -546,15 +584,76 @@ public class ImportService {
         // Completed in THIS transaction, so the APPLIED status and its counts commit with the
         // rows they describe — or roll back with them. The recorder's REQUIRES_NEW completion
         // committed first, so a commit failure left a batch claiming rows that did not exist.
-        var completed = markApplied(batch, parsed.transactions().size(), applied, duplicates);
+        int rows = sharesOnly ? parsed.safeMovements().size() : parsed.transactions().size();
+        var completed = markApplied(batch, rows, applied, duplicates);
 
         // Counts only. docs/SECURITY.md keeps descriptions, amounts and account identifiers out of
         // the log.
         log.info("import batch={} rows={} applied={} duplicates={} warnings={}",
-            batch.getId(), parsed.transactions().size(), applied, duplicates,
+            batch.getId(), rows, applied, duplicates,
             parsed.warnings() == null ? 0 : parsed.warnings().size());
 
-        return new ImportOutcome(completed, List.copyOf(unlinked.values()), named);
+        return new ImportOutcome(completed, List.copyOf(unlinked.values()), named, sharesOnly);
+    }
+
+    /** Whether the account has money in the file's days that is not the file's own rows from before. */
+    private boolean countsAgain(Account account, ParseResult parsed) {
+        if (parsed.transactions().isEmpty()) {
+            return false;
+        }
+        var seen = new java.util.HashMap<String, Integer>();
+        var keys = parsed.transactions().stream().map(row -> {
+            String key = TransactionService.dedupeKey(account.getId(), row.transactionDate(), row.amount(),
+                row.description(), row.externalId());
+            int occurrence = seen.merge(key, 1, Integer::sum);
+            return occurrence == 1 ? key : TransactionService.dedupeKey(account.getId(), row.transactionDate(),
+                row.amount(), row.description(), null, occurrence);
+        }).toList();
+        var days = parsed.transactions().stream().map(ParsedTransaction::transactionDate).sorted().toList();
+        return ledgerDollars.hasOther(account.getId(), days.getFirst(), days.getLast(), keys);
+    }
+
+    /** What an import of shares only did, and whether the money it left alone is the same money. */
+    private List<String> sharesOnly(Account chosen, Resolver owners, ParseResult parsed,
+                                    java.util.Map<Long, Account> spokenFor, boolean anythingNew) {
+        var dollars = new java.util.HashMap<Long, List<LedgerDollarsService.Dollars>>();
+        if (parsed.safeMovements().stream().anyMatch(m -> m.flow() != null)) {
+            parsed.safeMovements().forEach(m -> ownerOf(chosen, owners, m.carriesAccount(), m.accountKey(),
+                m.legacyAccountKey(), m.accountMask()).ifPresent(owner -> dollars.computeIfAbsent(owner.getId(),
+                    k -> new ArrayList<>()).add(LedgerDollarsService.Dollars.of(m))));
+        } else {
+            parsed.transactions().forEach(t -> ownerOf(chosen, owners, t.carriesAccount(), t.accountKey(),
+                t.legacyAccountKey(), t.accountMask()).ifPresent(owner -> dollars.computeIfAbsent(owner.getId(),
+                    k -> new ArrayList<>()).add(LedgerDollarsService.Dollars.of(t))));
+        }
+        var here = new ArrayList<String>();
+        var notHere = new ArrayList<String>();
+        var compared = new ArrayList<String>();
+        spokenFor.values().forEach(owner -> {
+            var result = ledgerDollars.compare(owner.getId(), owner.getName(),
+                dollars.getOrDefault(owner.getId(), List.of()));
+            (result.known() ? here : notHere).add(owner.getName());
+            compared.addAll(result.notes());
+        });
+        var said = new ArrayList<String>();
+        if (!spokenFor.isEmpty()) {
+            said.add((anythingNew ? "Shares and prices were recorded."
+                : "Every share movement in this file was here already.") + " No transactions were added"
+                + (here.isEmpty() ? "." : notHere.isEmpty() && here.size() == 1
+                    ? ", because this account's money is already here from another file."
+                    : ", because the money is already here from another file for " + String.join(", ", here) + "."));
+        }
+        if (!notHere.isEmpty()) {
+            said.add("The ledger has no money for " + String.join(", ", notHere) + " in the months this file covers,"
+                + " so there was nothing to compare its dollars with.");
+        }
+        said.addAll(compared);
+        return said;
+    }
+
+    private static Optional<Account> ownerOf(Account chosen, Resolver owners, boolean carries, String key,
+                                             String legacyKey, String mask) {
+        return carries ? owners.of(key, legacyKey, mask) : Optional.ofNullable(chosen);
     }
 
     /**
@@ -648,7 +747,7 @@ public class ImportService {
         log.info("positions batch={} rows={} new={} updated={} asOf={}",
             batch.getId(), parsed.positions().size(), applied, updated, parsed.asOf());
 
-        return new ImportOutcome(completed, List.copyOf(unlinked.values()), List.of());
+        return new ImportOutcome(completed, List.copyOf(unlinked.values()), List.of(), false);
     }
 
     /** The parser's notes, cut to what a person can read and a row can hold. */
@@ -826,8 +925,10 @@ public class ImportService {
      * @param batch the completed batch row
      * @param unlinked accounts the file names that do not exist here; empty when everything landed
      * @param gaps days no history file covers for an account in this file, each with the warning that names it
+     * @param sharesOnly the file's money was left alone, as asked, and its rows are its movements
      */
-    public record ImportOutcome(ImportBatch batch, List<UnlinkedAccount> unlinked, List<NamedGap> gaps) {
+    public record ImportOutcome(ImportBatch batch, List<UnlinkedAccount> unlinked, List<NamedGap> gaps,
+                                boolean sharesOnly) {
     }
 
     /**

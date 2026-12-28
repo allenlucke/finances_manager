@@ -132,8 +132,19 @@ class ParsedMovement(BaseModel):
     # False when the row moved something and the file's figures for it make no sense. Kept, because
     # a history with a hole in it must not be mistaken for a whole one.
     readable: bool = True
-    account_mask: str
-    account_key: str
+    # What a share changed hands at, from a file that lists it on the day of the trade. Only a
+    # share-level history sends it: a brokerage's price column has bonds per hundred in it.
+    price: Decimal | None = Field(
+        default=None, gt=0, max_digits=19, decimal_places=6, allow_inf_nan=False
+    )
+    # The day the pay was, when shares were bought with it some days later.
+    pay_date: date | None = None
+    # What the row's dollars are to the account: put in or taken out, earned by it, or a cost. None
+    # for a trade inside it, and for a file whose rows do not say.
+    flow: Literal["put_in", "income", "fee"] | None = None
+    # None when the file names no account. The rows are then the account's that somebody chose.
+    account_mask: str | None = None
+    account_key: str | None = None
     legacy_account_key: str | None = None
     account_name: str | None = None
 
