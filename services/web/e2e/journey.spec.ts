@@ -96,8 +96,8 @@ test.describe('Journey', () => {
 
     await goTo(page, 'Transactions', 'Add a transaction');
     await page.getByRole('button', { name: 'Add a transaction' }).click();
-    // Role-scoped: getByLabel('Account') also matches the toolbar's "Account menu for ..." button.
-    await page.getByRole('combobox', { name: 'Account' }).click();
+    // In the form being filled: the ledger's filter under it has an Account of its own.
+    await page.locator('.entry-form').getByRole('combobox', { name: 'Account' }).click();
     await page.getByRole('option', { name: account, exact: true }).click();
     await page.getByLabel('Amount').fill('84.31');
     await page.getByLabel('Description').fill('KROGER');
