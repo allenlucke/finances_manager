@@ -1,49 +1,156 @@
-.grid {
-  display: grid;
-  grid-template-columns: minmax(0, 2fr) minmax(320px, 1fr);
-  // The holdings run on under the balances, beside the forms: below both, they left a hole as tall
-  // as whichever form was open.
-  grid-template-areas:
-    'balances side'
-    'holdings side';
-  grid-template-rows: auto 1fr;
-  gap: 16px;
-  align-items: start;
+@use '../../shared/strip';
+
+.strip {
+  grid-template-columns: 1fr 1fr 1fr;
+
+  // Blue is money held and orange is money that goes to someone else, on every screen.
+  .worth {
+    background: color-mix(in srgb, var(--series-in) 22%, var(--mat-sys-surface));
+  }
+  .owned {
+    background: color-mix(in srgb, var(--series-in) 10%, var(--mat-sys-surface));
+  }
+  .owed {
+    background: color-mix(in srgb, var(--series-out) 20%, var(--mat-sys-surface));
+  }
 }
+
+@include strip.strip;
 
 .balances {
-  grid-area: balances;
+  margin-bottom: 16px;
 }
 
-.holdings-column {
-  grid-area: holdings;
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-  min-width: 0;
+.group {
+  --tone: var(--series-in);
+  margin-top: 24px;
 
-  &:empty {
-    display: none;
+  &:first-of-type {
+    margin-top: 0;
+  }
+
+  &.owed {
+    --tone: var(--series-out);
+  }
+
+  // Not the household's, so in the grey that is no series.
+  &.held {
+    --tone: var(--series-due);
   }
 }
 
-@media (max-width: 900px) {
-  .grid {
-    // minmax(0, …): a bare 1fr grows to its widest table and pushed the page sideways on a phone.
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-areas: 'balances' 'side' 'holdings';
-    grid-template-rows: none;
+.group-head {
+  display: flex;
+  gap: 12px;
+  align-items: baseline;
+  justify-content: space-between;
+
+  h3 {
+    margin: 0;
+    font: var(--mat-sys-title-medium);
+  }
+
+  .total {
+    font: var(--mat-sys-title-medium);
+    // In line with the balances, which have a menu to their right.
+    margin-right: 60px;
   }
 }
 
-// The forms are one column of their own. As cards in the grid, opening the editor pushed "Add an
-// account" under the balances and left a hole the height of the editor beside it.
-.side {
-  grid-area: side;
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-  min-width: 0;
+.track {
+  height: 6px;
+  margin: 6px 0 4px;
+
+  i {
+    display: block;
+    min-width: 2px;
+    height: 100%;
+    border-radius: 0 3px 3px 0;
+    background: var(--tone);
+  }
+}
+
+.group table {
+  // Said, because a table as wide as its contents ignores a fixed layout.
+  width: 100%;
+  background: transparent;
+}
+
+// One set of widths, so the columns of one group stand over those of the next.
+@media (min-width: 701px) {
+  .group table {
+    table-layout: fixed;
+
+    .name {
+      width: 20%;
+    }
+    .type {
+      width: 22%;
+    }
+    .books {
+      width: 17%;
+    }
+    .balance {
+      width: 130px;
+    }
+    .menu {
+      width: 60px;
+    }
+
+    .mat-column-actions {
+      padding: 0 0 0 12px;
+    }
+    .mat-column-balance {
+      padding-right: 0;
+    }
+  }
+}
+
+.caution {
+  color: var(--app-warn);
+}
+
+.small {
+  margin: 0 0 4px;
+  font: var(--mat-sys-body-small);
+}
+
+.below > * {
+  display: block;
+  margin-bottom: 8px;
+}
+
+.held-in {
+  margin-top: 16px;
+
+  h3 {
+    margin: 0;
+    font: var(--mat-sys-title-small);
+  }
+}
+
+@media (max-width: 700px) {
+  .group-head .total {
+    margin-right: 56px;
+  }
+
+  // The name, its balance and the menu on the first line; the rest, quieter, under them.
+  .group .mat-mdc-row {
+    grid-template-columns: minmax(0, 1fr) auto 48px;
+    column-gap: 8px;
+
+    .more-cell {
+      order: 1;
+      grid-row: 1;
+      grid-column: 3;
+      margin-top: -8px;
+    }
+
+    .cell-left,
+    .cell-line {
+      grid-column: 1 / -1;
+    }
+  }
 }
 
 form {
@@ -52,8 +159,27 @@ form {
   gap: 16px;
 }
 
-.inactive {
-  opacity: 0.55;
+.edit-card {
+  margin-bottom: 16px;
+  scroll-margin-top: 80px;
+}
+
+.add-account form {
+  max-width: 480px;
+  padding-top: 8px;
+}
+
+// The balance beside the rest: two forms, and each has its own button.
+.edit-card .mat-mdc-card-content {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(360px, 100%), 1fr));
+  gap: 8px 32px;
+  align-items: start;
+
+  > [role='alert'] {
+    grid-column: 1 / -1;
+    margin: 0;
+  }
 }
 
 .edit-block {

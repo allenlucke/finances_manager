@@ -1,3 +1,32 @@
+@use '../../shared/strip';
+
+.strip {
+  @media (min-width: 701px) {
+    grid-template-columns: 2fr 1fr 1fr;
+
+    &.pair {
+      grid-template-columns: 2fr 1fr;
+    }
+    &.alone {
+      grid-template-columns: 1fr;
+    }
+  }
+
+  .balance {
+    background: color-mix(in srgb, var(--series-in) 22%, var(--mat-sys-surface));
+  }
+  // Owed rather than held, as on the list of accounts.
+  .balance.owed {
+    background: color-mix(in srgb, var(--series-out) 20%, var(--mat-sys-surface));
+  }
+  .cost {
+    background: var(--mat-sys-surface-container-highest);
+  }
+}
+
+@include strip.strip;
+@include strip.flows;
+
 .back {
   margin: 0 0 8px;
 }
@@ -19,45 +48,67 @@
   }
 }
 
-.headline {
-  font: var(--mat-sys-display-small);
-  font-variant-numeric: tabular-nums;
-  text-align: left;
-  margin: 4px 0 8px;
-}
-
-.basis {
-  max-width: 70ch;
-  margin: 0 0 4px;
-}
-
 .small {
   font: var(--mat-sys-body-small);
 }
 
 .last-file {
-  margin: 0;
   overflow-wrap: anywhere;
+}
+
+.basis {
+  max-width: 70ch;
+}
+
+.caution {
+  color: var(--app-warn);
 }
 
 .columns {
   display: grid;
-  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  grid-template-columns: repeat(auto-fit, minmax(min(420px, 100%), 1fr));
   gap: 16px;
   align-items: start;
-  margin-top: 16px;
+
+  &:empty {
+    display: none;
+  }
 }
 
-.stack {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-  min-width: 0;
+.holdings,
+.over-time,
+.columns {
+  margin-bottom: 16px;
 }
 
-@media (max-width: 960px) {
-  .columns {
-    grid-template-columns: minmax(0, 1fr);
+// What it is made of beside what each part is.
+@media (min-width: 961px) {
+  .held {
+    display: grid;
+    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+    gap: 32px;
+  }
+}
+
+.below {
+  > .fold-card {
+    margin-bottom: 8px;
+  }
+
+  ul {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  li {
+    padding: 8px 0;
+    border-bottom: 1px solid var(--mat-sys-outline-variant);
+    overflow-wrap: anywhere;
+
+    &:last-child {
+      border-bottom: 0;
+    }
   }
 }
 
@@ -89,10 +140,6 @@ table {
 
 .inside {
   margin: 12px 0 0;
-}
-
-.over-time {
-  margin-top: 16px;
 }
 
 .only {

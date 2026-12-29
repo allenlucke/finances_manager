@@ -28,6 +28,7 @@
 
 .add {
   display: flex;
+  max-width: 480px;
   flex-direction: column;
   gap: 16px;
 }

@@ -1,38 +1,226 @@
 <div class="page">
   <h1 class="page-title">Accounts</h1>
 
-  <div class="grid">
-    <mat-card class="balances">
+  @if (accounts.loading()) {
+    <mat-progress-bar mode="indeterminate" aria-label="Loading accounts"></mat-progress-bar>
+  }
+
+  <dl class="strip">
+    <div class="worth">
+      <dt>Net worth</dt>
+      <dd class="figure">{{ money(netWorth.error() ? null : combined()) }}</dd>
+      @if (netWorth.error()) {
+        <dd class="state-error-inline" role="alert">{{ netWorth.error() }}</dd>
+      } @else if (heldForOthers(); as held) {
+        <dd>{{ money(held) }} held for someone else is kept apart from it.</dd>
+      }
+    </div>
+    <div class="owned">
+      <dt>Owned</dt>
+      <dd class="figure">{{ money(owned()) }}</dd>
+    </div>
+    <div class="owed">
+      <dt>Owed</dt>
+      <dd class="figure">{{ money(owed()) }}</dd>
+    </div>
+  </dl>
+
+  @if (editing(); as account) {
+    <mat-card #editCard class="edit-card">
       <mat-card-header>
-        <mat-card-title><h2 class="card-title">Balances</h2></mat-card-title>
-        <mat-card-subtitle>
-          @if (netWorth.error()) {
-            <span class="state-error-inline" role="alert">{{ netWorth.error() }}</span>
-          } @else {
-            Net worth:
-            <span [class]="amountClass(combined())">{{ money(combined()) }}</span>
-          }
-        </mat-card-subtitle>
+        <mat-card-title
+          ><h2 class="card-title">Edit {{ account.name }}</h2></mat-card-title
+        >
       </mat-card-header>
       <mat-card-content>
-        @if (accounts.loading()) {
-          <mat-progress-bar mode="indeterminate" aria-label="Loading accounts"></mat-progress-bar>
+        @if (notice(); as notice) {
+          <p class="state-error-inline" role="alert">{{ notice }}</p>
         }
-        @if (accounts.error()) {
-          <p class="state-error-inline" role="alert">{{ accounts.error() }}</p>
-        } @else if (accounts.isEmpty()) {
+        <form [formGroup]="balanceForm" (ngSubmit)="saveBalance()" class="edit-block">
           <p class="muted">
-            No accounts yet. Add your first with the form on this page; its balance and your net
-            worth show here.
+            Set the balance when no file gives one: a card, a 401(k), a house. Transactions after
+            that day are added to it.
           </p>
-        } @else if (accounts.value()) {
-          <div class="table-scroll">
-            <table mat-table class="phone-list" [dataSource]="accounts.value()!">
-              <tr mat-header-row *matHeaderRowDef="columns"></tr>
+          <mat-form-field appearance="outline">
+            <mat-label>{{ owes(account) ? 'Amount owed' : 'Balance or value' }}</mat-label>
+            <input matInput formControlName="amount" inputmode="decimal" placeholder="0.00" />
+          </mat-form-field>
+          <mat-form-field appearance="outline">
+            <mat-label>At the end of</mat-label>
+            <input matInput type="date" formControlName="asOf" />
+          </mat-form-field>
+          <button mat-flat-button type="submit" [disabled]="balanceForm.invalid || saving()">
+            Set balance
+          </button>
+        </form>
+        <form [formGroup]="editForm" (ngSubmit)="saveEdit()" class="details">
+          <mat-form-field appearance="outline">
+            <mat-label>Account name</mat-label>
+            <input matInput formControlName="name" />
+          </mat-form-field>
+          <mat-form-field appearance="outline">
+            <mat-label>Kind of account</mat-label>
+            <mat-select formControlName="accountType">
+              @for (type of accountTypes; track type.value) {
+                <mat-option [value]="type.value">{{ type.label }}</mat-option>
+              }
+            </mat-select>
+          </mat-form-field>
+          <mat-form-field appearance="outline">
+            <mat-label>Set of books</mat-label>
+            <mat-select formControlName="ledgerEntityId">
+              @for (entity of entities.value() ?? []; track entity.id) {
+                <mat-option [value]="entity.id">{{ booksLabel(entity) }}</mat-option>
+              }
+            </mat-select>
+          </mat-form-field>
+          <mat-form-field appearance="outline">
+            <mat-label>Whose account</mat-label>
+            <input matInput formControlName="owner" />
+          </mat-form-field>
+          <mat-form-field appearance="outline">
+            <mat-label>Last four</mat-label>
+            <input matInput formControlName="mask" inputmode="numeric" maxlength="4" />
+          </mat-form-field>
+          <fieldset class="earlier">
+            <legend>Earlier numbers this account had</legend>
+            <p class="muted">
+              A card that was replaced keeps its history under its old number. A file that names a
+              number listed here is taken as this account's.
+            </p>
+            @if (keptNumbers().length) {
+              <ul>
+                @for (f of keptNumbers(); track f.mask) {
+                  <li>
+                    <div class="number">
+                      <span class="nowrap">••••{{ f.mask }}</span
+                      >{{ f.note ? ' ' + f.note : '' }}
+                      <div class="muted as-of">
+                        Said by {{ f.saidBy === 'person' ? 'you' : 'the assistant' }} on
+                        {{ shortMoment(f.saidAt) }}
+                      </div>
+                    </div>
+                    <button
+                      mat-button
+                      type="button"
+                      (click)="takeOff(f.mask)"
+                      [attr.aria-label]="'Remove earlier number ' + f.mask"
+                    >
+                      Remove
+                    </button>
+                  </li>
+                }
+              </ul>
+            }
+            @if (takingOff().length) {
+              <p class="taking-off" role="status">
+                {{ takingOff().join(', ') }} will be taken off when you save.
+              </p>
+            }
+            <mat-form-field appearance="outline" class="former-mask">
+              <mat-label>Add an earlier last four</mat-label>
+              <input matInput formControlName="formerMask" inputmode="numeric" maxlength="4" />
+              <mat-error>Only digits, up to four.</mat-error>
+            </mat-form-field>
+            @if (editForm.controls.formerMask.value) {
+              <mat-form-field appearance="outline" class="former-note">
+                <mat-label>Why it changed, if you like</mat-label>
+                <input
+                  matInput
+                  formControlName="formerNote"
+                  maxlength="300"
+                  placeholder="Replaced as lost in 2019"
+                />
+              </mat-form-field>
+            }
+          </fieldset>
+          @if (owedType(editForm.controls.accountType.value)) {
+            <mat-form-field appearance="outline" class="secured-by">
+              <mat-label>{{
+                editForm.controls.accountType.value === 'loan'
+                  ? 'This loan is secured by'
+                  : 'This card is secured by'
+              }}</mat-label>
+              <mat-select formControlName="securedByAccountId">
+                <mat-option [value]="null">Nothing, or not said</mat-option>
+                @for (asset of securities(account); track asset.id) {
+                  <mat-option [value]="asset.id">{{ asset.name }}</mat-option>
+                }
+              </mat-select>
+              <mat-hint>
+                For example, the house a mortgage is on. The graph of net worth over time then keeps
+                the two together, both in its line or both out of it.
+              </mat-hint>
+            </mat-form-field>
+          }
+          <mat-form-field appearance="outline" class="opened-on" subscriptSizing="dynamic">
+            <mat-label>Opened on, if you know it</mat-label>
+            <input matInput type="date" formControlName="openedOn" />
+            <mat-hint>
+              Before this day the account is counted as nothing, which is different from not known.
+              Leave it empty if you do not know.
+            </mat-hint>
+          </mat-form-field>
+          <mat-checkbox formControlName="active">Still open</mat-checkbox>
+          <button mat-stroked-button type="submit" [disabled]="editForm.invalid || saving()">
+            Save changes
+          </button>
+          <button mat-button type="button" (click)="closeEdit()">Cancel</button>
+        </form>
+      </mat-card-content>
+    </mat-card>
+  }
+
+  <mat-card class="balances">
+    <mat-card-header>
+      <mat-card-title><h2 class="card-title">Balances</h2></mat-card-title>
+      <mat-card-subtitle>Negative means owed. Open one to see how it got there.</mat-card-subtitle>
+    </mat-card-header>
+    <mat-card-content>
+      @if (accounts.error()) {
+        <p class="state-error-inline" role="alert">{{ accounts.error() }}</p>
+      } @else if (accounts.isEmpty()) {
+        <p class="muted">
+          No accounts yet. Add your first with the form on this page; its balance and your net worth
+          show here.
+        </p>
+      } @else {
+        @if (entities.error() && accounts.value()) {
+          <!-- Whose an account is comes from its books. A total without them could mix the two. -->
+          <p class="state-error-inline" role="alert">
+            The sets of books did not load, so what is held for someone else cannot be told apart
+            and there are no totals.
+          </p>
+        }
+        @for (group of groups(); track group.key) {
+          <section class="group" [class.owed]="group.owed" [class.held]="group.held">
+            <div class="group-head">
+              <h3>{{ group.name }}</h3>
+              @if (group.total !== null) {
+                <span class="amount total">{{ money(group.total) }}</span>
+              }
+            </div>
+            <!-- Every bar is on one scale, so the lengths can be compared. -->
+            <div class="track" aria-hidden="true"><i [style.width.%]="reach(group)"></i></div>
+            @if (group.held) {
+              <p class="muted small">In none of the figures above.</p>
+            }
+            <table mat-table class="phone-list" [dataSource]="group.accounts" [trackBy]="byId">
+              <!-- The header row is out of the layout, so the widths are said here. -->
+              <colgroup>
+                <col class="name" />
+                <col class="type" />
+                <col class="books" />
+                <col class="from" />
+                <col class="balance" />
+                <col class="menu" />
+              </colgroup>
+              <tr mat-header-row *matHeaderRowDef="columns" class="visually-hidden"></tr>
               <tr
                 mat-row
                 *matRowDef="let row; columns: columns"
                 [class.inactive]="!row.active"
+                [attr.data-account]="row.id"
               ></tr>
 
               <ng-container matColumnDef="name">
@@ -41,6 +229,9 @@
                   <a class="name-link" [routerLink]="['/accounts', account.id]">{{
                     account.name
                   }}</a>
+                  @if (!account.active) {
+                    <span class="muted"> · closed</span>
+                  }
                 </td>
               </ng-container>
 
@@ -57,10 +248,8 @@
               <ng-container matColumnDef="entity">
                 <th mat-header-cell *matHeaderCellDef>Books</th>
                 <td mat-cell *matCellDef="let account" class="muted cell-wide">
-                  {{ entityName(account.ledgerEntityId) }}
-                  @if (account.owner) {
-                    <div class="as-of">{{ account.owner }}</div>
-                  }
+                  {{ entityName(account.ledgerEntityId)
+                  }}{{ account.owner ? ' · ' + account.owner : '' }}
                 </td>
               </ng-container>
 
@@ -73,193 +262,95 @@
                   [class]="amountClass(account.balance)"
                 >
                   {{ money(account.balance) }}
+                </td>
+              </ng-container>
+
+              <ng-container matColumnDef="from">
+                <th mat-header-cell *matHeaderCellDef>Where it is from</th>
+                <td mat-cell *matCellDef="let account" class="muted as-of cell-line">
                   @if (account.balanceSource === 'holdings') {
                     <!-- A market value is only as current as the last positions file. Shown,
                          not hidden: a stale figure with a date beats a fresh-looking wrong one. -->
-                    <div class="muted as-of">as of {{ shortDate(account.balanceAsOf) }}</div>
+                    as of {{ shortDate(account.balanceAsOf) }}
                   } @else if (account.balanceSource === 'checkpoint') {
-                    <div class="muted as-of">
-                      from the {{ shortDate(account.balanceAsOf) }} balance
-                    </div>
+                    from the {{ shortDate(account.balanceAsOf) }} balance
                   } @else if (account.transactionCount > 0) {
                     <!-- Rows with nothing to start from. Right only if the first one is the day the
                          account opened, and nobody can see that from the figure. -->
-                    <div class="as-of state-error-inline">no starting balance</div>
+                    <span class="caution">no starting balance</span>
                   }
                 </td>
               </ng-container>
 
               <ng-container matColumnDef="actions">
-                <th mat-header-cell *matHeaderCellDef></th>
-                <td mat-cell *matCellDef="let account" class="cell-side">
+                <th mat-header-cell *matHeaderCellDef>More</th>
+                <td mat-cell *matCellDef="let account" class="more-cell">
                   <button
-                    mat-button
+                    mat-icon-button
+                    class="more"
                     type="button"
-                    (click)="edit(account)"
-                    [attr.aria-label]="'Edit ' + account.name"
+                    [matMenuTriggerFor]="more"
+                    [matMenuTriggerData]="{ account }"
+                    [attr.aria-label]="'More for ' + account.name"
                   >
-                    Edit
+                    <mat-icon aria-hidden="true" fontSet="material-symbols-outlined"
+                      >more_vert</mat-icon
+                    >
                   </button>
                 </td>
               </ng-container>
             </table>
-          </div>
+          </section>
         }
-      </mat-card-content>
-    </mat-card>
-
-    <div class="side">
-      @if (editing(); as account) {
-        <mat-card #editCard class="edit-card">
-          <mat-card-header>
-            <mat-card-title
-              ><h2 class="card-title">Edit {{ account.name }}</h2></mat-card-title
-            >
-          </mat-card-header>
-          <mat-card-content>
-            @if (notice(); as notice) {
-              <p class="state-error-inline" role="alert">{{ notice }}</p>
-            }
-            <form [formGroup]="balanceForm" (ngSubmit)="saveBalance()" class="edit-block">
-              <p class="muted">
-                Set the balance when no file gives one: a card, a 401(k), a house. Transactions
-                after that day are added to it.
-              </p>
-              <mat-form-field appearance="outline">
-                <mat-label>{{ owes(account) ? 'Amount owed' : 'Balance or value' }}</mat-label>
-                <input matInput formControlName="amount" inputmode="decimal" placeholder="0.00" />
-              </mat-form-field>
-              <mat-form-field appearance="outline">
-                <mat-label>At the end of</mat-label>
-                <input matInput type="date" formControlName="asOf" />
-              </mat-form-field>
-              <button mat-flat-button type="submit" [disabled]="balanceForm.invalid || saving()">
-                Set balance
-              </button>
-            </form>
-            <form [formGroup]="editForm" (ngSubmit)="saveEdit()">
-              <mat-form-field appearance="outline">
-                <mat-label>Account name</mat-label>
-                <input matInput formControlName="name" />
-              </mat-form-field>
-              <mat-form-field appearance="outline">
-                <mat-label>Kind of account</mat-label>
-                <mat-select formControlName="accountType">
-                  @for (type of accountTypes; track type.value) {
-                    <mat-option [value]="type.value">{{ type.label }}</mat-option>
-                  }
-                </mat-select>
-              </mat-form-field>
-              <mat-form-field appearance="outline">
-                <mat-label>Set of books</mat-label>
-                <mat-select formControlName="ledgerEntityId">
-                  @for (entity of entities.value() ?? []; track entity.id) {
-                    <mat-option [value]="entity.id">{{ booksLabel(entity) }}</mat-option>
-                  }
-                </mat-select>
-              </mat-form-field>
-              <mat-form-field appearance="outline">
-                <mat-label>Whose account</mat-label>
-                <input matInput formControlName="owner" />
-              </mat-form-field>
-              <mat-form-field appearance="outline">
-                <mat-label>Last four</mat-label>
-                <input matInput formControlName="mask" inputmode="numeric" maxlength="4" />
-              </mat-form-field>
-              <fieldset class="earlier">
-                <legend>Earlier numbers this account had</legend>
-                <p class="muted">
-                  A card that was replaced keeps its history under its old number. A file that names
-                  a number listed here is taken as this account's.
-                </p>
-                @if (keptNumbers().length) {
-                  <ul>
-                    @for (f of keptNumbers(); track f.mask) {
-                      <li>
-                        <div class="number">
-                          <span class="nowrap">••••{{ f.mask }}</span
-                          >{{ f.note ? ' ' + f.note : '' }}
-                          <div class="muted as-of">
-                            Said by {{ f.saidBy === 'person' ? 'you' : 'the assistant' }} on
-                            {{ shortMoment(f.saidAt) }}
-                          </div>
-                        </div>
-                        <button
-                          mat-button
-                          type="button"
-                          (click)="takeOff(f.mask)"
-                          [attr.aria-label]="'Remove earlier number ' + f.mask"
-                        >
-                          Remove
-                        </button>
-                      </li>
-                    }
-                  </ul>
-                }
-                @if (takingOff().length) {
-                  <p class="taking-off" role="status">
-                    {{ takingOff().join(', ') }} will be taken off when you save.
-                  </p>
-                }
-                <mat-form-field appearance="outline" class="former-mask">
-                  <mat-label>Add an earlier last four</mat-label>
-                  <input matInput formControlName="formerMask" inputmode="numeric" maxlength="4" />
-                  <mat-error>Only digits, up to four.</mat-error>
-                </mat-form-field>
-                @if (editForm.controls.formerMask.value) {
-                  <mat-form-field appearance="outline" class="former-note">
-                    <mat-label>Why it changed, if you like</mat-label>
-                    <input
-                      matInput
-                      formControlName="formerNote"
-                      maxlength="300"
-                      placeholder="Replaced as lost in 2019"
-                    />
-                  </mat-form-field>
-                }
-              </fieldset>
-              @if (owedType(editForm.controls.accountType.value)) {
-                <mat-form-field appearance="outline" class="secured-by">
-                  <mat-label>{{
-                    editForm.controls.accountType.value === 'loan'
-                      ? 'This loan is secured by'
-                      : 'This card is secured by'
-                  }}</mat-label>
-                  <mat-select formControlName="securedByAccountId">
-                    <mat-option [value]="null">Nothing, or not said</mat-option>
-                    @for (asset of securities(account); track asset.id) {
-                      <mat-option [value]="asset.id">{{ asset.name }}</mat-option>
-                    }
-                  </mat-select>
-                  <mat-hint>
-                    For example, the house a mortgage is on. The graph of net worth over time then
-                    keeps the two together, both in its line or both out of it.
-                  </mat-hint>
-                </mat-form-field>
-              }
-              <mat-form-field appearance="outline" class="opened-on" subscriptSizing="dynamic">
-                <mat-label>Opened on, if you know it</mat-label>
-                <input matInput type="date" formControlName="openedOn" />
-                <mat-hint>
-                  Before this day the account is counted as nothing, which is different from not
-                  known. Leave it empty if you do not know.
-                </mat-hint>
-              </mat-form-field>
-              <mat-checkbox formControlName="active">Still open</mat-checkbox>
-              <button mat-stroked-button type="submit" [disabled]="editForm.invalid || saving()">
-                Save changes
-              </button>
-              <button mat-button type="button" (click)="editing.set(null)">Cancel</button>
-            </form>
-          </mat-card-content>
-        </mat-card>
       }
+    </mat-card-content>
+  </mat-card>
 
-      <mat-card>
-        <mat-card-header>
-          <mat-card-title><h2 class="card-title">Add an account</h2></mat-card-title>
-        </mat-card-header>
+  <section class="below" aria-label="More">
+    @if (holdings.error() || holdingsByAccount().length) {
+      <mat-card class="holdings fold-card">
         <mat-card-content>
+          <!-- Open when it has a failure to say, which nobody would unfold it to find. -->
+          <details
+            [open]="holdingsOpen() || holdings.error() !== null"
+            (toggle)="holdingsOpen.set($any($event.target).open)"
+          >
+            <summary><h2 class="card-title">What each investment account holds</h2></summary>
+            @if (holdings.error()) {
+              <p class="state-error-inline" role="alert">{{ holdings.error() }}</p>
+            }
+            @for (group of holdingsByAccount(); track group.account.id) {
+              <section class="held-in">
+                <h3>
+                  <a class="name-link" [routerLink]="['/accounts', group.account.id]">{{
+                    group.account.name
+                  }}</a>
+                </h3>
+                <p class="muted small">
+                  As of {{ shortDate(group.asOf) }} ·
+                  @if (group.account.costBasis !== null) {
+                    cost {{ money(group.account.costBasis) }}
+                  } @else {
+                    <!-- Text, not a tooltip on a plain span: a tooltip needs a mouse and a focusable host. -->
+                    cost not fully known, because not every position reported a basis
+                  }
+                </p>
+                <app-holdings-table [rows]="group.rows" />
+              </section>
+            }
+          </details>
+        </mat-card-content>
+      </mat-card>
+    }
+
+    <mat-card class="add-account fold-card">
+      <mat-card-content>
+        <!-- With no account yet, adding one is the thing to do. -->
+        <details
+          [open]="addOpen() || accounts.isEmpty()"
+          (toggle)="addOpen.set($any($event.target).open)"
+        >
+          <summary><h2 class="card-title">Add an account</h2></summary>
           <form #addForm="ngForm" [formGroup]="form" (ngSubmit)="submit(addForm)">
             <mat-form-field appearance="outline">
               <mat-label>Name</mat-label>
@@ -300,46 +391,27 @@
               Add account
             </button>
           </form>
-        </mat-card-content>
-      </mat-card>
+        </details>
+      </mat-card-content>
+    </mat-card>
 
-      <app-books-card [books]="entities" [accounts]="accounts" (changed)="loadBooks()" />
-    </div>
-
-    <div class="holdings-column">
-      @if (holdings.error()) {
-        <p class="state-error-inline" role="alert">{{ holdings.error() }}</p>
-      }
-      @for (group of holdingsByAccount(); track group.account.id) {
-        <mat-card class="holdings">
-          <mat-card-header>
-            <mat-card-title>
-              <h2 class="card-title">
-                <a class="name-link" [routerLink]="['/accounts', group.account.id]">{{
-                  group.account.name
-                }}</a>
-              </h2>
-            </mat-card-title>
-            <mat-card-subtitle>
-              Holdings as of {{ shortDate(group.asOf) }} · market value
-              <span [class]="amountClass(group.account.balance)">{{
-                money(group.account.balance)
-              }}</span>
-              @if (group.account.costBasis !== null) {
-                <span class="muted"> · cost {{ money(group.account.costBasis) }}</span>
-              } @else {
-                <!-- Text, not a tooltip on a plain span: a tooltip needs a mouse and a focusable host. -->
-                <span class="muted">
-                  · cost not fully known, because not every position reported a basis</span
-                >
-              }
-            </mat-card-subtitle>
-          </mat-card-header>
-          <mat-card-content>
-            <app-holdings-table [rows]="group.rows" />
-          </mat-card-content>
-        </mat-card>
-      }
-    </div>
-  </div>
+    <app-books-card [books]="entities" [accounts]="accounts" (changed)="loadBooks()" />
+  </section>
 </div>
+
+<mat-menu #more="matMenu">
+  <ng-template matMenuContent let-account="account">
+    <button mat-menu-item type="button" (click)="edit(account)">
+      <mat-icon aria-hidden="true" fontSet="material-symbols-outlined">edit</mat-icon>
+      Edit it, or set its balance
+    </button>
+    <a mat-menu-item routerLink="/transactions" [queryParams]="{ accountId: account.id }">
+      <mat-icon aria-hidden="true" fontSet="material-symbols-outlined">receipt_long</mat-icon>
+      See its transactions
+    </a>
+    <a mat-menu-item routerLink="/import">
+      <mat-icon aria-hidden="true" fontSet="material-symbols-outlined">upload_file</mat-icon>
+      Bring in a file
+    </a>
+  </ng-template>
+</mat-menu>

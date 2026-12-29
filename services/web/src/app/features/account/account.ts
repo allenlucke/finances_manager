@@ -1,3 +1,4 @@
+import { NgTemplateOutlet } from '@angular/common';
 import { Component, computed, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { MatButtonModule } from '@angular/material/button';
@@ -8,7 +9,7 @@ import { MatSelectModule } from '@angular/material/select';
 import { MatTableModule } from '@angular/material/table';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { catchError, of, throwError } from 'rxjs';
-import { accountTypeLabel } from '../../core/account-types';
+import { accountTypeLabel, owedType } from '../../core/account-types';
 import { ApiClient } from '../../core/api';
 import { booksLabel } from '../../core/books';
 import { LoadState } from '../../core/load-state';
@@ -30,12 +31,14 @@ import {
   LedgerEntity,
   Page,
   QuietStretch,
+  SecurityNames,
   SpendingByCategory,
   Transaction,
   WorkedLine,
 } from '../../core/models';
 import { counted } from '../../core/words';
 import { CategoryBar, CategoryBarsComponent } from '../../shared/category-bars';
+import { ColumnChartComponent, ColumnMonth, ColumnSeries } from '../../shared/column-chart';
 import { PickedCategory } from '../../shared/donut';
 import { SpendingDonutComponent } from '../../shared/spending-donut';
 import { TimeChartComponent } from '../../shared/time-chart';
@@ -51,7 +54,8 @@ const FEW_ROWS = 12;
 const NAMED = 8;
 
 /**
- * One account: what it is worth and why, what went through it, and where its records came from.
+ * One account: what it is worth and why, then what it is for (where its money went and its rows, what
+ * it holds, or what a house was worth), and folded under that where its records came from.
  *
  * <p>Read-only. Changing an account stays on the Accounts screen, where every other one is. Each
  * request has its own state, so a list that could not be loaded never hides the balance, and an
@@ -60,6 +64,7 @@ const NAMED = 8;
 @Component({
   selector: 'app-account',
   imports: [
+    NgTemplateOutlet,
     RouterLink,
     MatButtonModule,
     MatCardModule,
@@ -69,6 +74,7 @@ const NAMED = 8;
     MatTableModule,
     HoldingsTableComponent,
     CategoryBarsComponent,
+    ColumnChartComponent,
     SpendingDonutComponent,
     TimeChartComponent,
     QuietStretchesComponent,
@@ -93,6 +99,12 @@ export class AccountComponent {
   protected readonly quiet = new LoadState<QuietStretch[]>(
     'Could not load the stretches you said were quiet.',
   );
+  /** Asked for only of an investment account: nothing else has a history with names in it. */
+  protected readonly names = new LoadState<SecurityNames>(
+    'Could not load what its history calls things.',
+  );
+  protected readonly quietOpen = signal(false);
+  protected readonly namesOpen = signal(false);
   /** The category a slice was picked for; the recent rows are then only its own. */
   protected readonly picked = signal<PickedCategory | null>(null);
 
@@ -108,6 +120,7 @@ export class AccountComponent {
   protected readonly shortMoment = shortMoment;
   protected readonly monthLabel = monthLabel;
   protected readonly typeLabel = accountTypeLabel;
+  protected readonly owedType = owedType;
   protected readonly counted = counted;
 
   protected readonly monthColumns = ['month', 'in', 'out'];
@@ -134,14 +147,44 @@ export class AccountComponent {
     );
   });
 
+  /** Money is spent from it, so its ledger is what its page is for. */
+  protected readonly spends = computed(() => {
+    const type = this.found()?.accountType;
+    return !this.invests() && type !== 'property' && type !== 'loan';
+  });
+  /** The month under way, once something has gone through the account. */
+  protected readonly thisMonth = computed(() => {
+    const newest = this.history.value()?.months[0];
+    return newest && !newest.complete ? newest : null;
+  });
+  protected readonly tiles = computed(() => (this.invests() ? 2 : this.thisMonth() ? 3 : 1));
+  protected readonly monthSeries: ColumnSeries[] = [
+    { name: 'Came in', tone: 'in' },
+    { name: 'Went out', tone: 'out' },
+  ];
+  protected readonly monthBars = computed<ColumnMonth[]>(() =>
+    [...(this.history.value()?.months ?? [])]
+      .reverse()
+      .map((m) => ({ month: m.month, values: [m.moneyIn, m.moneyOut], partial: !m.complete })),
+  );
+  protected readonly anyMoved = computed(() =>
+    this.monthBars().some((m) => m.values.some((v) => v !== 0)),
+  );
+  protected readonly matches = computed(() =>
+    (this.names.value()?.matches ?? []).filter((m) => m.accountId === this.found()?.id),
+  );
+  protected readonly unmatched = computed(() =>
+    (this.names.value()?.unmatched ?? []).filter((u) => u.accountId === this.found()?.id),
+  );
+
   protected readonly spendingLabel = computed(() => {
     const month = this.spendingMonth();
     return `Spending by category, ${month ? monthLabel(month) : 'the last 12 months'}`;
   });
-  /** An investment account mostly buys and sells. It has this card only when it was spent from. */
+  /** A brokerage mostly buys and sells, and a house does nothing. They have this only when spent from. */
   protected readonly showsSpending = computed(
     () =>
-      !this.invests() ||
+      this.spends() ||
       this.spendingMonth() !== null ||
       this.spending.error() !== null ||
       (this.spending.value()?.categories.length ?? 0) > 0,
@@ -176,6 +219,15 @@ export class AccountComponent {
     }));
   });
 
+  /** A house with no rows needs no card to say so. A list narrowed to nothing still has to say it. */
+  protected readonly listsRows = computed(
+    () =>
+      this.spends() ||
+      this.invests() ||
+      this.recent.error() !== null ||
+      this.picked() !== null ||
+      this.rows().length > 0,
+  );
   protected readonly rows = computed(() => this.recent.value()?.content ?? []);
   protected readonly allRecent = signal(false);
   /** A dozen: with all of them the column ran far past the one beside it. */
@@ -287,8 +339,9 @@ export class AccountComponent {
       this.spending,
       this.worked,
       this.quiet,
+      this.names,
     ]) {
-      state.value.set(null);
+      state.clear();
     }
     this.picked.set(null);
     this.allCheckpoints.set(false);
@@ -314,6 +367,7 @@ export class AccountComponent {
       this.loadSpending(id);
       if (this.invests()) {
         this.holdings.run(this.api.accountHoldings(id));
+        this.names.run(this.api.securityNames());
       }
     });
   }

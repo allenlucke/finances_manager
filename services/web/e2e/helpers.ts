@@ -66,7 +66,13 @@ export async function goTo(page: Page, link: string, anchor: string): Promise<vo
 
 export async function addAccount(page: Page, name: string, type: string): Promise<void> {
   await goTo(page, 'Accounts', 'Add an account');
-  await page.getByLabel('Name').fill(name);
+  // Folded once there is an account; with none it is open already.
+  const form = page.locator('.add-account');
+  await expect(page.getByRole('progressbar')).toHaveCount(0);
+  if (!(await form.getByLabel('Name').isVisible())) {
+    await form.getByRole('heading', { name: 'Add an account' }).click();
+  }
+  await form.getByLabel('Name').fill(name);
   await page.getByRole('combobox', { name: 'Type' }).click();
   await page.getByRole('option', { name: type, exact: true }).click();
   await page.getByRole('button', { name: 'Add account' }).click();

@@ -38,127 +38,119 @@
       <p class="state-error-inline" role="alert">{{ entities.error() }}</p>
     }
 
-    <mat-card class="balance">
-      <mat-card-content>
-        <div class="muted">Balance</div>
-        <div class="headline" [class]="amountClass(a.balance)">{{ money(a.balance) }}</div>
+    <dl class="strip" [class.alone]="tiles() === 1" [class.pair]="tiles() === 2">
+      <div class="balance" [class.owed]="owedType(a.accountType)">
+        <dt>Balance</dt>
+        <dd class="figure">{{ money(a.balance) }}</dd>
         @if (history.error()) {
-          <p class="state-error-inline" role="alert">{{ history.error() }}</p>
+          <dd class="state-error-inline" role="alert">{{ history.error() }}</dd>
         } @else if (history.value(); as h) {
-          <p class="basis">{{ h.basis }}</p>
-          @if (h.files.length) {
-            <p class="muted small last-file">
+          <dd class="basis">{{ h.basis }}</dd>
+          <dd class="last-file">
+            @if (h.files.length) {
               Last brought in {{ shortDate(h.files[0].at) }}, from
               {{ h.files[0].filename ?? 'a file with no name' }}.
-            </p>
-          } @else {
-            <p class="muted small last-file">
+            } @else {
               No file has been brought in for this account.
               <a routerLink="/import">Import one</a>.
-            </p>
-          }
+            }
+          </dd>
         }
-      </mat-card-content>
-    </mat-card>
+      </div>
+      @if (invests()) {
+        <div class="cost">
+          <dt>Paid for what it holds</dt>
+          <dd class="figure">{{ money(a.costBasis) }}</dd>
+          @if (a.costBasis === null) {
+            <dd>Not known: not every holding has what it cost.</dd>
+          }
+        </div>
+      } @else if (thisMonth(); as m) {
+        <div class="in">
+          <dt>Came in, {{ monthLabel(m.month) }} so far</dt>
+          <dd class="figure">{{ money(m.moneyIn) }}</dd>
+          <dd>Transfers included.</dd>
+        </div>
+        <div class="out">
+          <dt>Went out, {{ monthLabel(m.month) }} so far</dt>
+          <dd class="figure">{{ money(m.moneyOut) }}</dd>
+          <dd>Transfers included.</dd>
+        </div>
+      }
+    </dl>
 
-    <mat-card class="over-time">
-      <mat-card-header>
-        <mat-card-title><h2 class="card-title">Balance over time</h2></mat-card-title>
-      </mat-card-header>
-      <mat-card-content>
-        @if (worked.loading()) {
-          <mat-progress-bar
-            mode="indeterminate"
-            aria-label="Loading the balance over time"
-          ></mat-progress-bar>
-        }
-        @if (worked.error()) {
-          <p class="state-error-inline" role="alert">{{ worked.error() }}</p>
-        } @else if (worked.value(); as line) {
-          @if (line.points.length) {
-            <app-time-chart [label]="a.name + ' over time'" [points]="line.points" />
-            <p class="muted small">{{ line.span }}</p>
+    @if (invests()) {
+      <mat-card class="holdings">
+        <mat-card-header>
+          <mat-card-title><h2 class="card-title">Holdings</h2></mat-card-title>
+          @if (holdings.value()?.length) {
+            <mat-card-subtitle>
+              As of {{ shortDate(holdings.value()![0].asOf) }}, at the value the positions file gave
+            </mat-card-subtitle>
           }
-          <p class="muted small">{{ line.startReason }}</p>
-        }
-        @if (quiet.error()) {
-          <p class="state-error-inline" role="alert">{{ quiet.error() }}</p>
-        } @else if (quiet.value(); as stretches) {
-          <app-quiet-stretches [stretches]="stretches" (changed)="reloadQuiet(a.id)" />
-        }
-      </mat-card-content>
-    </mat-card>
+        </mat-card-header>
+        <mat-card-content>
+          @if (holdings.error()) {
+            <p class="state-error-inline" role="alert">{{ holdings.error() }}</p>
+          } @else if (holdings.isEmpty()) {
+            <p class="muted">
+              No positions file has been brought in for this account.
+              <a routerLink="/import">Import one</a> to see what it holds.
+            </p>
+          } @else if (holdings.value(); as list) {
+            <div class="held">
+              <app-category-bars
+                [label]="'What ' + a.name + ' holds, by value'"
+                [bars]="allocation()"
+                tone="in"
+                [table]="false"
+              />
+              <app-holdings-table [rows]="list" />
+            </div>
+          }
+        </mat-card-content>
+      </mat-card>
+    }
+
+    <!-- A house has no ledger to read, so its value over time is the first thing on its page. -->
+    @if (!spends()) {
+      <ng-container [ngTemplateOutlet]="overTime" [ngTemplateOutletContext]="{ $implicit: a }" />
+    }
 
     <div class="columns">
-      <div class="stack">
-        @if (invests()) {
-          <mat-card class="holdings">
-            <mat-card-header>
-              <mat-card-title><h2 class="card-title">Holdings</h2></mat-card-title>
-              @if (holdings.value()?.length) {
-                <mat-card-subtitle>
-                  As of {{ shortDate(holdings.value()![0].asOf) }}, at the value the positions file
-                  gave
-                  @if (a.costBasis !== null) {
-                    · cost {{ money(a.costBasis) }}
-                  }
-                </mat-card-subtitle>
-              }
-            </mat-card-header>
-            <mat-card-content>
-              @if (holdings.error()) {
-                <p class="state-error-inline" role="alert">{{ holdings.error() }}</p>
-              } @else if (holdings.isEmpty()) {
-                <p class="muted">
-                  No positions file has been brought in for this account.
-                  <a routerLink="/import">Import one</a> to see what it holds.
-                </p>
-              } @else if (holdings.value(); as list) {
-                <app-category-bars
-                  [label]="'What ' + a.name + ' holds, by value'"
-                  [bars]="allocation()"
-                  tone="in"
-                  [table]="false"
-                />
-                <app-holdings-table [rows]="list" />
-              }
-            </mat-card-content>
-          </mat-card>
-        }
-
-        @if (showsSpending()) {
-          <mat-card class="spending">
-            <mat-card-header>
-              <mat-card-title><h2 class="card-title">Where it went</h2></mat-card-title>
-            </mat-card-header>
-            <mat-card-content>
-              <mat-form-field appearance="outline" floatLabel="always" class="month-pick">
-                <mat-label>Show spending in</mat-label>
-                <mat-select
-                  [value]="spendingMonth()"
-                  (valueChange)="pickSpending($event)"
-                  placeholder="The last 12 months"
-                >
-                  <mat-option [value]="null">The last 12 months</mat-option>
-                  @for (m of history.value()?.months ?? []; track m.month) {
-                    <mat-option [value]="m.month"
-                      >{{ monthLabel(m.month) }}{{ m.complete ? '' : ' so far' }}</mat-option
-                    >
-                  }
-                </mat-select>
-              </mat-form-field>
-              <app-spending-donut
-                [state]="spending"
-                [label]="spendingLabel()"
-                empty="Nothing was spent from this account in that time."
-                [pickable]="true"
-                (picked)="pick($event)"
-                >Pick a category to list only its transactions.</app-spending-donut
+      @if (showsSpending()) {
+        <mat-card class="spending">
+          <mat-card-header>
+            <mat-card-title><h2 class="card-title">Where it went</h2></mat-card-title>
+          </mat-card-header>
+          <mat-card-content>
+            <mat-form-field appearance="outline" floatLabel="always" class="month-pick">
+              <mat-label>Show spending in</mat-label>
+              <mat-select
+                [value]="spendingMonth()"
+                (valueChange)="pickSpending($event)"
+                placeholder="The last 12 months"
               >
-            </mat-card-content>
-          </mat-card>
-        }
-
+                <mat-option [value]="null">The last 12 months</mat-option>
+                @for (m of history.value()?.months ?? []; track m.month) {
+                  <mat-option [value]="m.month"
+                    >{{ monthLabel(m.month) }}{{ m.complete ? '' : ' so far' }}</mat-option
+                  >
+                }
+              </mat-select>
+            </mat-form-field>
+            <app-spending-donut
+              [state]="spending"
+              [label]="spendingLabel()"
+              empty="Nothing was spent from this account in that time."
+              [pickable]="true"
+              (picked)="pick($event)"
+              >Pick a category to list only its transactions.</app-spending-donut
+            >
+          </mat-card-content>
+        </mat-card>
+      }
+      @if (listsRows()) {
         <mat-card class="recent">
           <mat-card-header>
             <mat-card-title><h2 class="card-title">Recent transactions</h2></mat-card-title>
@@ -239,19 +231,31 @@
             }
           </mat-card-content>
         </mat-card>
-      </div>
+      }
+    </div>
 
+    @if (spends()) {
+      <ng-container [ngTemplateOutlet]="overTime" [ngTemplateOutletContext]="{ $implicit: a }" />
+    }
+
+    <section class="below" aria-label="More">
       @if (history.value(); as h) {
-        <div class="stack">
-          <mat-card class="months">
-            <mat-card-header>
-              <mat-card-title><h2 class="card-title">Month by month</h2></mat-card-title>
-              <mat-card-subtitle>Everything in and out, transfers included</mat-card-subtitle>
-            </mat-card-header>
-            <mat-card-content>
+        <mat-card class="months fold-card">
+          <mat-card-content>
+            <details>
+              <summary><h2 class="card-title">Month by month</h2></summary>
+              <p class="muted">Everything in and out, transfers included.</p>
               @if (h.months.length === 0) {
                 <p class="muted">Nothing has gone through this account yet.</p>
               } @else {
+                @if (anyMoved()) {
+                  <app-column-chart
+                    [label]="'Money in and out of ' + a.name + ', each month'"
+                    [series]="monthSeries"
+                    [months]="monthBars()"
+                    [table]="false"
+                  />
+                }
                 <table mat-table [dataSource]="h.months">
                   <tr mat-header-row *matHeaderRowDef="monthColumns"></tr>
                   <tr
@@ -291,15 +295,17 @@
                   </p>
                 }
               }
-            </mat-card-content>
-          </mat-card>
-
-          <mat-card class="checkpoints">
-            <mat-card-header>
-              <mat-card-title><h2 class="card-title">Balances on record</h2></mat-card-title>
-              <mat-card-subtitle>What a statement or a person said it was</mat-card-subtitle>
-            </mat-card-header>
-            <mat-card-content>
+            </details>
+          </mat-card-content>
+        </mat-card>
+        <mat-card class="checkpoints fold-card">
+          <mat-card-content>
+            <details>
+              <summary>
+                <h2 class="card-title">Balances on record</h2>
+                &ngsp;<span class="muted">{{ h.checkpoints.length || 'none' }}</span>
+              </summary>
+              <p class="muted">What a statement or a person said it was.</p>
               @if (h.checkpoints.length === 0) {
                 @if (found()?.balanceSource === 'holdings') {
                   <p class="muted">
@@ -307,8 +313,8 @@
                   </p>
                 } @else {
                   <p class="muted">
-                    None yet. A statement that carries a balance adds one, or set it yourself with
-                    Edit on the <a routerLink="/accounts">Accounts</a> screen.
+                    None yet. A statement that carries a balance adds one, or set it yourself from
+                    its menu on the <a routerLink="/accounts">Accounts</a> screen.
                   </p>
                 }
               } @else {
@@ -345,14 +351,16 @@
                   </button>
                 }
               }
-            </mat-card-content>
-          </mat-card>
-
-          <mat-card class="files">
-            <mat-card-header>
-              <mat-card-title><h2 class="card-title">Files brought in</h2></mat-card-title>
-            </mat-card-header>
-            <mat-card-content>
+            </details>
+          </mat-card-content>
+        </mat-card>
+        <mat-card class="files fold-card">
+          <mat-card-content>
+            <details>
+              <summary>
+                <h2 class="card-title">Files brought in</h2>
+                &ngsp;<span class="muted">{{ h.files.length || 'none' }}</span>
+              </summary>
               @if (h.files.length === 0) {
                 <p class="muted">None yet. Files are brought in on the Import screen.</p>
               } @else {
@@ -384,10 +392,137 @@
                   </button>
                 }
               }
-            </mat-card-content>
-          </mat-card>
-        </div>
+            </details>
+          </mat-card-content>
+        </mat-card>
       }
-    </div>
+      @if (a.formerMasks.length) {
+        <mat-card class="earlier fold-card">
+          <mat-card-content>
+            <details>
+              <summary>
+                <h2 class="card-title">Earlier numbers</h2>
+                &ngsp;<span class="muted">{{ a.formerMasks.length }}</span>
+              </summary>
+              <p class="muted">
+                A file that names one of these is taken as this account's. Change them from its menu
+                on the <a routerLink="/accounts">Accounts</a> screen.
+              </p>
+              <ul>
+                @for (f of a.formerMasks; track f.mask) {
+                  <li>
+                    <span class="nowrap">••••{{ f.mask }}</span
+                    >{{ f.note ? ' ' + f.note : '' }}
+                    <div class="muted small">
+                      Said by {{ f.saidBy === 'person' ? 'you' : 'the assistant' }} on
+                      {{ shortMoment(f.saidAt) }}
+                    </div>
+                  </li>
+                }
+              </ul>
+            </details>
+          </mat-card-content>
+        </mat-card>
+      }
+      @if (quiet.error() || quiet.value()?.length) {
+        <mat-card class="quiet fold-card">
+          <mat-card-content>
+            <!-- Open when it has a failure to say, which nobody would unfold it to find. -->
+            <details
+              [open]="quietOpen() || quiet.error() !== null"
+              (toggle)="quietOpen.set($any($event.target).open)"
+            >
+              <summary>
+                <h2 class="card-title">Stretches you said were quiet</h2>
+                &ngsp;<span class="muted">{{ quiet.value()?.length }}</span>
+              </summary>
+              @if (quiet.error()) {
+                <p class="state-error-inline" role="alert">{{ quiet.error() }}</p>
+              } @else {
+                <app-quiet-stretches
+                  [stretches]="quiet.value() ?? []"
+                  (changed)="reloadQuiet(a.id)"
+                />
+              }
+            </details>
+          </mat-card-content>
+        </mat-card>
+      }
+      @if (names.error() || matches().length || unmatched().length) {
+        <mat-card class="names fold-card">
+          <mat-card-content>
+            <!-- Open when it has a failure to say, which nobody would unfold it to find. -->
+            <details
+              [open]="namesOpen() || names.error() !== null"
+              (toggle)="namesOpen.set($any($event.target).open)"
+            >
+              <summary>
+                <h2 class="card-title">What its history calls things</h2>
+                @if (unmatched().length) {
+                  &ngsp;<span class="caution">{{ unmatched().length }} not matched</span>
+                }
+              </summary>
+              @if (names.error()) {
+                <p class="state-error-inline" role="alert">{{ names.error() }}</p>
+              } @else {
+                @if (matches().length) {
+                  <ul>
+                    @for (m of matches(); track m.id) {
+                      <li>
+                        <strong>{{ m.called }}</strong>
+                        {{ m.kind === 'ticker' ? 'is an earlier ticker of' : 'is' }}
+                        <strong>{{ m.symbol }}</strong
+                        >: {{ m.status === 'confirmed' ? 'checked' : m.status + ', so not used' }}
+                        <div class="muted small">
+                          {{ m.evidence }} Said by
+                          {{ m.saidBy === 'person' ? 'you' : 'the assistant' }} on
+                          {{ shortMoment(m.saidAt) }}.
+                        </div>
+                      </li>
+                    }
+                  </ul>
+                }
+                @if (unmatched().length) {
+                  <p>Nobody has said what these are, so their shares are not followed back:</p>
+                  <ul>
+                    @for (u of unmatched(); track $index) {
+                      <li>
+                        {{ u.name ?? 'CUSIP ' + u.cusip }}
+                        <span class="muted">{{ counted(u.rows, 'row') }}</span>
+                      </li>
+                    }
+                  </ul>
+                }
+              }
+            </details>
+          </mat-card-content>
+        </mat-card>
+      }
+    </section>
   }
 </div>
+
+<ng-template #overTime let-a>
+  <mat-card class="over-time">
+    <mat-card-header>
+      <mat-card-title><h2 class="card-title">Balance over time</h2></mat-card-title>
+    </mat-card-header>
+    <mat-card-content>
+      @if (worked.loading()) {
+        <mat-progress-bar
+          mode="indeterminate"
+          aria-label="Loading the balance over time"
+        ></mat-progress-bar>
+      }
+      @if (worked.error()) {
+        <p class="state-error-inline" role="alert">{{ worked.error() }}</p>
+      } @else if (worked.value(); as line) {
+        @if (line.points.length) {
+          <app-time-chart [label]="a.name + ' over time'" [points]="line.points" />
+          <p class="muted small">{{ line.span }}</p>
+        }
+        <p class="muted small">{{ line.startReason }}</p>
+      }
+    </mat-card-content>
+  </mat-card>
+</ng-template>

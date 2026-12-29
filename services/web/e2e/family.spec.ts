@@ -75,7 +75,8 @@ test.describe('A family with known totals', () => {
 
     await goTo(page, 'Accounts', 'Add an account');
     await expect(page.getByText('$25,094.06').first()).toBeVisible();
-    await page.getByRole('button', { name: 'Edit Family card' }).click();
+    await page.getByRole('button', { name: 'More for Family card' }).click();
+    await page.getByRole('menuitem', { name: 'Edit it, or set its balance' }).click();
     await expect(page.getByLabel('Amount owed')).toBeVisible();
 
     // The card's own page: 600.00 owed at the start and 10.99 more since is the 610.99 above.

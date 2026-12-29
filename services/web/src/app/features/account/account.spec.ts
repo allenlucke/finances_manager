@@ -111,6 +111,7 @@ describe('AccountComponent', () => {
     backend.match((r) => r.url === '/api/v1/reports/spending-by-category');
     backend.match((r) => r.url.endsWith('/worked-history'));
     backend.match((r) => r.url === '/api/v1/quiet-stretches');
+    backend.match((r) => r.url === '/api/v1/security-names');
     backend.verify();
   });
 
@@ -131,6 +132,12 @@ describe('AccountComponent', () => {
     expect(textOf('.balance')).toContain('$949.50');
     expect(textOf('.balance')).toContain('It was $1,200.00 at the end of Dec 10, 2026');
     expect(textOf('.balance')).toContain('Last brought in Dec 11, 2026, from december.csv.');
+
+    // The month under way, as the months below have it, and every record folded.
+    expect(textOf('.strip .in')).toBe('Came in, December 2026 so far$100.00Transfers included.');
+    expect(textOf('.strip .out')).toBe('Went out, December 2026 so far$350.50Transfers included.');
+    expect(root().querySelectorAll('.fold-card details[open]')).toHaveLength(0);
+    expect(root().querySelector('.balance.owed')).toBeNull();
 
     const months = [...root().querySelectorAll('.months tr.mat-mdc-row')];
     expect(
@@ -191,6 +198,12 @@ describe('AccountComponent', () => {
     ]);
     fixture.detectChanges();
 
+    // What it holds comes first, then the line, then the rows.
+    const order = [...root().querySelectorAll('.holdings, .over-time, .recent')];
+    expect(order.map((c) => c.classList[c.classList.length - 1])).toHaveLength(3);
+    expect(order[0].classList.contains('holdings')).toBe(true);
+    expect(textOf('.cost')).toContain('Not known: not every holding has what it cost.');
+    expect(root().querySelector('.strip .in, .strip .out')).toBeNull();
     expect(textOf('.holdings')).toContain('As of Dec 5, 2026');
     expect(textOf('.holdings')).toContain('FUNDA');
     expect(textOf('.holdings app-category-bars li')).toBe('FUNDA · 100.0% $950.00');
@@ -412,7 +425,9 @@ describe('AccountComponent', () => {
     workedRequest().flush(line);
     backend.expectOne((r) => r.url === '/api/v1/quiet-stretches').flush(null, error);
     fixture.detectChanges();
-    expect(textOf('.over-time [role="alert"]')).toContain(
+    // Open, because nobody unfolds a part to find that it failed.
+    expect(root().querySelector<HTMLDetailsElement>('.quiet details')?.open).toBe(true);
+    expect(textOf('.quiet [role="alert"]')).toContain(
       'Could not load the stretches you said were quiet.',
     );
   });
@@ -496,5 +511,101 @@ describe('AccountComponent', () => {
     fixture.detectChanges();
     expect(root().querySelector('.only')).toBeNull();
     expect(textOf('.recent')).toContain('Card payment');
+  });
+
+  it('money out and money owed are in no colour of failure', () => {
+    open();
+    backend
+      .expectOne('/api/v1/accounts/7')
+      .flush({ ...checking, accountType: 'credit_card', balance: -250 });
+    backend.expectOne('/api/v1/accounts/7/history').flush(history);
+    recentRequest().flush(transactions);
+    fixture.detectChanges();
+    expect(root().querySelector('.balance.owed .figure')?.textContent).toBe('-$250.00');
+    expect(textOf('.recent')).toContain('-$350.50');
+    expect(root().querySelector('.amount--negative, .state-error-inline')).toBeNull();
+  });
+
+  it('lists the earlier numbers it had, only when it had one', () => {
+    load();
+    fixture.detectChanges();
+    expect(root().querySelector('.earlier')).toBeNull();
+
+    TestBed.resetTestingModule();
+    open();
+    backend.expectOne('/api/v1/accounts/7').flush({
+      ...checking,
+      formerMasks: [
+        {
+          mask: '5678',
+          note: 'replaced as lost',
+          saidBy: 'person',
+          saidAt: '2026-12-28T18:00:00Z',
+        },
+      ],
+    });
+    backend.expectOne('/api/v1/accounts/7/history').flush(history);
+    recentRequest().flush(transactions);
+    fixture.detectChanges();
+    expect(textOf('.earlier')).toContain('••••5678 replaced as lost');
+    expect(textOf('.earlier')).toContain('Said by you on Dec 28, 2026');
+  });
+
+  describe('what its history calls things', () => {
+    const invests = () => {
+      open('9');
+      backend
+        .expectOne('/api/v1/accounts/9')
+        .flush({ ...checking, id: 9, accountType: 'retirement', balanceSource: 'holdings' });
+      backend.expectOne('/api/v1/accounts/9/history').flush(history);
+      recentRequest().flush(transactions);
+      backend.expectOne('/api/v1/holdings/account/9').flush([]);
+      return backend.expectOne('/api/v1/security-names');
+    };
+    const match = {
+      id: 1,
+      accountId: 9,
+      kind: 'name',
+      called: 'Example Growth Fund',
+      symbol: 'ZZFUND',
+      status: 'waiting',
+      evidence: 'Its prices are not in yet.',
+      saidBy: 'person',
+      saidAt: '2026-12-28T18:00:00Z',
+    };
+
+    it('says each match, whether it is used and why, and what nobody has said', () => {
+      invests().flush({
+        matches: [match, { ...match, id: 2, accountId: 8, called: 'Another account’s' }],
+        unmatched: [
+          { accountId: 9, name: 'Example Bond Fund', cusip: null, rows: 3 },
+          { accountId: 8, name: 'Not this one', cusip: null, rows: 1 },
+        ],
+      });
+      fixture.detectChanges();
+      expect(textOf('.names')).toContain('1 not matched');
+      expect(textOf('.names')).toContain('Example Growth Fund is ZZFUND: waiting, so not used');
+      expect(textOf('.names')).toContain('Its prices are not in yet. Said by you on Dec 28, 2026');
+      expect(textOf('.names')).toContain('Example Bond Fund 3 rows');
+      expect(textOf('.names')).not.toContain('Another account');
+      expect(textOf('.names')).not.toContain('Not this one');
+    });
+
+    it('is not there with nothing to say, and is open with a failure', () => {
+      invests().flush({ matches: [], unmatched: [] });
+      fixture.detectChanges();
+      expect(root().querySelector('.names')).toBeNull();
+
+      TestBed.resetTestingModule();
+      invests().flush(null, error);
+      fixture.detectChanges();
+      expect(root().querySelector<HTMLDetailsElement>('.names details')?.open).toBe(true);
+      expect(root().querySelector('.names [role="alert"]')).not.toBeNull();
+    });
+
+    it('is not asked for an account that holds no shares', () => {
+      load();
+      backend.expectNone('/api/v1/security-names');
+    });
   });
 });

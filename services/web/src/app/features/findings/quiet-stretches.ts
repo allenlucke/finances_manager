@@ -10,7 +10,6 @@ import { shortDate, shortMoment } from '../../core/money';
   imports: [MatButtonModule],
   template: `
     @if (stretches().length) {
-      <h3>Stretches you said were quiet</h3>
       @if (error(); as message) {
         <p class="state-error-inline" role="alert">{{ message }}</p>
       }
@@ -41,10 +40,6 @@ import { shortDate, shortMoment } from '../../core/money';
     }
   `,
   styles: `
-    h3 {
-      margin: 16px 0 4px;
-      font: var(--mat-sys-title-small);
-    }
     ul {
       list-style: none;
       margin: 0;
