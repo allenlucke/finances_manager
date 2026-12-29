@@ -144,25 +144,25 @@
     <mat-card-content>
       <div class="filters">
         <form [formGroup]="range" class="range">
-          <mat-form-field appearance="outline">
+          <mat-form-field appearance="outline" subscriptSizing="dynamic">
             <mat-label>From</mat-label>
             <input matInput [matDatepicker]="fromPicker" formControlName="from" />
             <mat-datepicker-toggle matIconSuffix [for]="fromPicker"></mat-datepicker-toggle>
             <mat-datepicker #fromPicker></mat-datepicker>
           </mat-form-field>
-          <mat-form-field appearance="outline">
+          <mat-form-field appearance="outline" subscriptSizing="dynamic">
             <mat-label>To</mat-label>
             <input matInput [matDatepicker]="toPicker" formControlName="to" />
             <mat-datepicker-toggle matIconSuffix [for]="toPicker"></mat-datepicker-toggle>
             <mat-datepicker #toPicker></mat-datepicker>
           </mat-form-field>
           @if (rangeError()) {
-            <span class="state-error-inline" role="alert">{{ rangeError() }}</span>
+            <span class="state-error-inline range-problem" role="alert">{{ rangeError() }}</span>
           }
         </form>
         <form [formGroup]="filter" class="range">
-          <mat-form-field appearance="outline" floatLabel="always">
-            <mat-label>Show</mat-label>
+          <mat-form-field appearance="outline" subscriptSizing="dynamic" floatLabel="always">
+            <mat-label>Account</mat-label>
             <mat-select formControlName="accountId" placeholder="Every account">
               <mat-option [value]="null">Every account</mat-option>
               @for (account of accountList(); track account.id) {
@@ -170,11 +170,7 @@
               }
             </mat-select>
           </mat-form-field>
-          <mat-form-field appearance="outline">
-            <mat-label>Search</mat-label>
-            <input matInput formControlName="q" />
-          </mat-form-field>
-          <mat-form-field appearance="outline" floatLabel="always">
+          <mat-form-field appearance="outline" subscriptSizing="dynamic" floatLabel="always">
             <mat-label>In category</mat-label>
             <mat-select formControlName="category" placeholder="Every category">
               <mat-option [value]="null">Every category</mat-option>
@@ -183,6 +179,10 @@
                 <mat-option [value]="category.id">{{ category.name }}</mat-option>
               }
             </mat-select>
+          </mat-form-field>
+          <mat-form-field appearance="outline" subscriptSizing="dynamic" class="search">
+            <mat-label>Search</mat-label>
+            <input matInput formControlName="q" />
           </mat-form-field>
         </form>
       </div>
@@ -244,9 +244,9 @@
         }
       } @else if (ledger.value()) {
         <div class="table-scroll">
-          <table mat-table class="ledger phone-list" [dataSource]="rows()">
+          <table mat-table class="ledger phone-list" [dataSource]="rows()" [trackBy]="byId">
             <tr mat-header-row *matHeaderRowDef="columns"></tr>
-            <tr mat-row *matRowDef="let row; columns: columns"></tr>
+            <tr mat-row *matRowDef="let row; columns: columns" [attr.data-row]="row.id"></tr>
 
             <ng-container matColumnDef="date">
               <th mat-header-cell *matHeaderCellDef>Date</th>
@@ -387,7 +387,9 @@
                       >
                         Save split
                       </button>
-                      <button mat-button type="button" (click)="splitRow.set(null)">Cancel</button>
+                      <button mat-button type="button" (click)="splitRow.set(null); toRow(row.id)">
+                        Cancel
+                      </button>
                     </div>
                   </div>
                 }
@@ -427,7 +429,9 @@
                     >
                       Save correction
                     </button>
-                    <button mat-button type="button" (click)="correctRow.set(null)">Cancel</button>
+                    <button mat-button type="button" (click)="correctRow.set(null); toRow(row.id)">
+                      Cancel
+                    </button>
                   </div>
                 }
                 @if (noteRow() === row.id) {
@@ -454,7 +458,9 @@
                     <button mat-stroked-button type="button" (click)="saveNote(row)">
                       Save note
                     </button>
-                    <button mat-button type="button" (click)="noteRow.set(null)">Cancel</button>
+                    <button mat-button type="button" (click)="noteRow.set(null); toRow(row.id)">
+                      Cancel
+                    </button>
                   </div>
                 }
               </td>
@@ -471,22 +477,9 @@
 
             <ng-container matColumnDef="category">
               <th mat-header-cell *matHeaderCellDef>Category</th>
-              <td mat-cell *matCellDef="let row" [class.cell-line]="row.transfer">
+              <td mat-cell *matCellDef="let row">
                 @if (row.transfer) {
                   <span class="muted">not spending</span>
-                  @if (!row.transferGroupId) {
-                    <!-- Only a single-sided row: a manual transfer has a second leg, and
-                         un-marking one side would leave money arriving from nowhere. -->
-                    <button
-                      mat-button
-                      type="button"
-                      class="unmark"
-                      (click)="unmarkTransfer(row)"
-                      [attr.aria-label]="'Not a transfer: ' + row.description"
-                    >
-                      Not a transfer
-                    </button>
-                  }
                 } @else {
                   <mat-select
                     class="inline-select"
@@ -524,107 +517,28 @@
                 mat-cell
                 *matCellDef="let row"
                 class="cell-figure"
-                [class]="amountClass(row.signedAmount)"
+                [class]="ledgerClass(row.signedAmount)"
               >
                 {{ money(row.signedAmount) }}
               </td>
             </ng-container>
 
             <ng-container matColumnDef="actions">
-              <th mat-header-cell *matHeaderCellDef></th>
-              <td
-                mat-cell
-                *matCellDef="let row"
-                class="nowrap cell-actions"
-                [class.beside]="row.transfer"
-              >
+              <th mat-header-cell *matHeaderCellDef><span class="visually-hidden">More</span></th>
+              <td mat-cell *matCellDef="let row" class="more-cell">
                 <!-- Here, not beside the description: a button inside that cell becomes part of
                      the cell's name, and "KROGER" stops being findable as "KROGER". -->
-                <!-- The ones a row may lack come first, so the rest stand in columns. -->
-                @if (!row.transfer && row.categoryId !== null) {
-                  <button
-                    mat-icon-button
-                    type="button"
-                    (click)="editSplit(row)"
-                    [attr.aria-label]="
-                      (row.splits?.length ? 'Change the split of ' : 'Split ') +
-                      row.description +
-                      (row.splits?.length ? '' : ' across categories')
-                    "
-                    matTooltip="Split across categories"
-                  >
-                    <mat-icon aria-hidden="true" fontSet="material-symbols-outlined"
-                      >call_split</mat-icon
-                    >
-                  </button>
-                }
-                @if (!row.transfer) {
-                  <button
-                    mat-icon-button
-                    type="button"
-                    (click)="markTransfer(row)"
-                    [attr.aria-label]="'It is a transfer: ' + row.description"
-                    matTooltip="It's a transfer, not spending"
-                  >
-                    <mat-icon aria-hidden="true" fontSet="material-symbols-outlined"
-                      >swap_horiz</mat-icon
-                    >
-                  </button>
-                  @if (entityList().length > 1 && !showsBooks(row)) {
-                    <button
-                      mat-icon-button
-                      type="button"
-                      (click)="booksRow.set(row.id)"
-                      [attr.aria-label]="'Count in other books: ' + row.description"
-                      matTooltip="Count it in another set of books"
-                    >
-                      <mat-icon aria-hidden="true" fontSet="material-symbols-outlined"
-                        >menu_book</mat-icon
-                      >
-                    </button>
-                  }
-                }
-                <app-ask-about
-                  class="in-ledger"
-                  kind="transaction"
-                  [id]="row.id"
-                  [what]="askedAbout(row)"
-                />
                 <button
                   mat-icon-button
+                  class="more"
                   type="button"
-                  (click)="editNote(row)"
-                  [attr.aria-label]="
-                    (row.note ? 'Edit the note on ' : 'Add a note to ') + row.description
-                  "
-                  [matTooltip]="row.note ? 'Edit the note' : 'Add a note, or set aside for later'"
+                  [matMenuTriggerFor]="more"
+                  [matMenuTriggerData]="{ row }"
+                  [attr.aria-label]="'More for ' + row.description"
                 >
                   <mat-icon aria-hidden="true" fontSet="material-symbols-outlined"
-                    >edit_note</mat-icon
+                    >more_vert</mat-icon
                   >
-                </button>
-                @if (canCorrect(row)) {
-                  <button
-                    mat-icon-button
-                    type="button"
-                    (click)="editCorrection(row)"
-                    [attr.aria-label]="'Correct ' + row.description"
-                    matTooltip="Correct the date, amount or description"
-                  >
-                    <mat-icon aria-hidden="true" fontSet="material-symbols-outlined">edit</mat-icon>
-                  </button>
-                }
-                <button
-                  mat-icon-button
-                  (click)="remove(row)"
-                  [attr.aria-label]="'Remove ' + row.description"
-                  [matTooltip]="
-                    row.transferGroupId
-                      ? 'Removes both sides. You can undo it'
-                      : 'Remove. You can undo it'
-                  "
-                >
-                  <mat-icon aria-hidden="true" fontSet="material-symbols-outlined">delete</mat-icon>
                 </button>
               </td>
             </ng-container>
@@ -634,19 +548,13 @@
     </mat-card-content>
   </mat-card>
 
-  <mat-card class="deleted">
-    <mat-card-header>
-      <mat-card-title><h2 class="card-title">Deleted</h2></mat-card-title>
-      <mat-card-subtitle
-        >Nothing is gone for good. Anything here can be put back.</mat-card-subtitle
-      >
-    </mat-card-header>
+  <mat-card class="deleted fold-card">
     <mat-card-content>
-      <button mat-stroked-button type="button" (click)="toggleDeleted()">
-        {{ showDeleted() ? 'Hide deleted transactions' : 'Show deleted transactions' }}
-      </button>
-
-      @if (showDeleted()) {
+      <details [open]="showDeleted()" (toggle)="setDeletedOpen($any($event.target).open)">
+        <summary>
+          <h2 class="card-title">Deleted</h2>
+          &ngsp;<span class="muted">Nothing is gone for good. Anything here can be put back.</span>
+        </summary>
         @if (deleted.loading()) {
           <mat-progress-bar
             mode="indeterminate"
@@ -684,7 +592,7 @@
                 <td
                   mat-cell
                   *matCellDef="let row"
-                  [class]="amountClass(row.signedAmount)"
+                  [class]="ledgerClass(row.signedAmount)"
                   class="cell-figure"
                 >
                   {{ money(row.signedAmount) }}
@@ -702,7 +610,60 @@
             </table>
           </div>
         }
-      }
+      </details>
     </mat-card-content>
   </mat-card>
 </div>
+
+<!-- What a row can have done to it, but for its category, which is changed on the row itself. -->
+<mat-menu #more="matMenu">
+  <ng-template matMenuContent let-row="row">
+    @if (!row.transfer && row.categoryId !== null) {
+      <button mat-menu-item type="button" (click)="editSplit(row)">
+        <mat-icon aria-hidden="true" fontSet="material-symbols-outlined">call_split</mat-icon>
+        {{ row.splits?.length ? 'Change the split' : 'Split across categories' }}
+      </button>
+    }
+    <button mat-menu-item type="button" (click)="editNote(row)">
+      <mat-icon aria-hidden="true" fontSet="material-symbols-outlined">edit_note</mat-icon>
+      {{ noteWords(row) }}
+    </button>
+    @if (!row.transfer) {
+      <button mat-menu-item type="button" (click)="markTransfer(row)">
+        <mat-icon aria-hidden="true" fontSet="material-symbols-outlined">swap_horiz</mat-icon>
+        It's a transfer, not spending
+      </button>
+      @if (entityList().length > 1 && !showsBooks(row)) {
+        <button mat-menu-item type="button" (click)="askBooks(row)">
+          <mat-icon aria-hidden="true" fontSet="material-symbols-outlined">menu_book</mat-icon>
+          Count it in another set of books
+        </button>
+      }
+    } @else if (!row.transferGroupId) {
+      <!-- Only a single-sided row: a manual transfer has a second leg, and un-marking one side
+           would leave money arriving from nowhere. -->
+      <button mat-menu-item type="button" (click)="unmarkTransfer(row)">
+        <mat-icon aria-hidden="true" fontSet="material-symbols-outlined">undo</mat-icon>
+        Not a transfer
+      </button>
+    }
+    @if (canCorrect(row)) {
+      <button mat-menu-item type="button" (click)="editCorrection(row)">
+        <mat-icon aria-hidden="true" fontSet="material-symbols-outlined">edit</mat-icon>
+        Correct the date, amount or description
+      </button>
+    }
+    <button
+      mat-menu-item
+      type="button"
+      (click)="assistant.askAbout('transaction', row.id, askedAbout(row))"
+    >
+      <mat-icon aria-hidden="true" fontSet="material-symbols-outlined">chat</mat-icon>
+      Ask about this
+    </button>
+    <button mat-menu-item type="button" (click)="remove(row)">
+      <mat-icon aria-hidden="true" fontSet="material-symbols-outlined">delete</mat-icon>
+      {{ row.transferGroupId ? 'Remove both sides' : 'Remove' }}
+    </button>
+  </ng-template>
+</mat-menu>
