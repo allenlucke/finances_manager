@@ -1,0 +1,84 @@
+@use '../../shared/chart';
+
+:host {
+  display: block;
+  min-width: 0;
+}
+
+@include chart.axes;
+@include chart.legend;
+
+h4 {
+  font: var(--mat-sys-title-small);
+  margin: 16px 0 8px;
+}
+
+.plot {
+  position: relative;
+}
+
+svg {
+  display: block;
+  max-width: 100%;
+  touch-action: pan-y;
+  outline: none;
+
+  &:focus-visible {
+    border-radius: 4px;
+    outline: 2px solid var(--mat-sys-primary);
+  }
+}
+
+.points {
+  text-anchor: end;
+}
+
+.name {
+  text-anchor: middle;
+}
+
+.bar {
+  pointer-events: none;
+
+  &.ahead {
+    fill: var(--series-in);
+  }
+  &.behind {
+    fill: var(--series-due);
+  }
+}
+
+.swatch {
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+
+  &.ahead {
+    background: var(--series-in);
+  }
+  &.behind {
+    background: var(--series-due);
+  }
+}
+
+.hit {
+  fill: transparent;
+
+  &.active {
+    fill: color-mix(in srgb, var(--mat-sys-on-surface) 8%, transparent);
+  }
+}
+
+.tip {
+  @include chart.tip(110px);
+  bottom: calc(100% + 4px);
+
+  strong,
+  span {
+    display: block;
+  }
+}
+
+.small {
+  font: var(--mat-sys-body-small);
+}

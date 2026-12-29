@@ -490,6 +490,9 @@ either: it runs on the Mac with `make assistant`, and only `services/api` calls 
   to more than one symbol or run as one portfolio. N is those whose rule returned more than holding on at
   least half their symbols, or whose portfolio returned more than its whole list held equally: the whole
   period, after costs. No number expected by luck is given, because the tests share symbols and years.
+  One that beat holding is "a lead worth testing further", never a win, and leads that are one rule with
+  other settings over the same days are said to be closer to one finding. Blue is the rule and grey is
+  holding, and a return is never green.
   What a word means is in `strategy-words.ts`, for the tooltip and the fold alike.
 - **The Dashboard's donut can cover another period, and nothing beside it does.** The headline tile and
   "Against the budget" are about the month under way, so the budget is taken away, with a link to it, when

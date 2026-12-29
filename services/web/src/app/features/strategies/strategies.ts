@@ -1,3 +1,4 @@
+import { NgTemplateOutlet } from '@angular/common';
 import { Component, ElementRef, computed, effect, inject, signal, viewChild } from '@angular/core';
 import {
   FormBuilder,
@@ -26,9 +27,11 @@ import { sizeOfList } from '../../core/study-models';
 import { AskFirst } from '../../shared/ask-first';
 import { StudiesCardComponent } from './studies-card';
 import { BacktestResultComponent } from './backtest-result';
-import { barsIn, pct, pctClass } from './figures';
+import { barsIn, pct } from './figures';
+import { ReturnBar, ReturnBarsComponent, rangeOf } from './return-bars';
+import { LEADS_FROM, SymbolLeadsComponent, SymbolReturns, points } from './symbol-leads';
 import { StudyComparisonComponent } from './study-comparison';
-import { WORDS, Word, WordsComponent, ruleInWords } from './strategy-words';
+import { WORDS, Word, WordsComponent, leadWords, ruleInWords } from './strategy-words';
 import {
   BacktestQuestion,
   BacktestRun,
@@ -68,6 +71,9 @@ type Detail = { status?: number; error?: { detail?: string | null } | null };
     MatProgressBarModule,
     MatMenuModule,
     MatSlideToggleModule,
+    NgTemplateOutlet,
+    ReturnBarsComponent,
+    SymbolLeadsComponent,
     StudiesCardComponent,
     StudyComparisonComponent,
     WordsComponent,
@@ -114,7 +120,8 @@ export class StrategiesComponent {
   protected readonly studiesCard = viewChild(StudiesCardComponent);
 
   protected readonly pct = pct;
-  protected readonly pctClass = pctClass;
+  protected readonly points = points;
+  protected readonly leadsFrom = LEADS_FROM;
   protected readonly barsIn = barsIn;
   protected readonly counted = counted;
   protected readonly sizeOfList = sizeOfList;
@@ -123,7 +130,7 @@ export class StrategiesComponent {
   protected readonly shortDate = shortDate;
   protected readonly timeframes = TIMEFRAMES;
   protected readonly strategyColumns = ['name', 'rule', 'shares', 'active', 'last', 'actions'];
-  protected readonly symbolColumns = ['symbol', 'return', 'oos', 'trades', 'actions'];
+  protected readonly symbolColumns = ['symbol', 'return', 'lead', 'oos', 'trades', 'actions'];
 
   protected readonly form = this.forms.nonNullable.group({
     kind: ['sma_cross', Validators.required],
@@ -165,13 +172,54 @@ export class StrategiesComponent {
     const asked = this.questions.value() ?? [];
     const many = asked.filter((q) => q.symbols > 1);
     const together = asked.map((q) => this.portfolioVerdict(q)).filter((said) => said !== null);
-    const symbols = this.symbolVerdict(many);
-    return symbols || together.length ? { symbols, portfolios: together } : null;
+    const judged = this.judged();
+    if (!judged) return null;
+    const { beat, of } = judged;
+    return {
+      lead: beat
+        ? `${beat} of ${of} beat buying and holding over the same prices. ${leadWords(beat)}`
+        : many.length
+          ? 'Nothing tested so far beat buying and holding on most symbols.'
+          : null,
+      sameRule: this.sameRule(asked.filter((q) => this.judgeable(q) && this.beatHolding(q))),
+      symbols: this.symbolVerdict(many),
+      portfolios: together,
+    };
   });
+
+  /**
+   * Tests that beat holding and are one rule on one list over the same days, tried with other
+   * settings. They stand or fall together, so they are counted and said to be close to one finding.
+   */
+  private sameRule(good: BacktestQuestion[]): string[] {
+    const groups = new Map<string, BacktestQuestion[]>();
+    for (const q of good) {
+      const key = [q.kind, q.start, q.end, q.provider, q.params['universe'] ?? ''].join('|');
+      groups.set(key, [...(groups.get(key) ?? []), q]);
+    }
+    return [...groups.values()]
+      .filter((group) => group.length > 1)
+      .map((group) => {
+        const [{ kind, start, end }] = group;
+        const n = group.length;
+        const long = Date.parse(end) - Date.parse(start) > 366 * 86_400_000;
+        return (
+          `${n === good.length ? `All ${n}` : n} of them are one rule, ${this.labelOf(kind)}, with ` +
+          `different settings over the same ${long ? 'years' : 'days'}, which is closer to one ` +
+          `finding than to ${n}.`
+        );
+      });
+  }
+
+  private judgeable(q: BacktestQuestion): boolean {
+    return q.symbols > 1 || !!q.portfolio;
+  }
+
+  protected readonly leadWords = leadWords;
 
   /** How many of the tests that can be judged beat holding, by the same rule as the sentence. */
   protected readonly judged = computed(() => {
-    const asked = (this.questions.value() ?? []).filter((q) => q.symbols > 1 || q.portfolio);
+    const asked = (this.questions.value() ?? []).filter((q) => this.judgeable(q));
     return asked.length
       ? {
           beat: asked.filter((q) => this.beatHolding(q)).length,
@@ -226,34 +274,37 @@ export class StrategiesComponent {
     return q.portfolio ? q.beatHold > 0 : q.beatHold * 2 >= q.symbols;
   }
 
-  /** One scale for every pair of bars, with zero always on it. */
-  private readonly range = computed(() => {
-    const all = (this.questions.value() ?? [])
-      .flatMap((q) => [q.medianReturnPct, q.medianBenchmarkReturnPct])
-      .map(Number);
-    const low = Math.min(0, ...all);
-    return { low, span: Math.max(0, ...all) - low || 1 };
-  });
-  protected readonly zeroAt = computed(() => (-this.range().low / this.range().span) * 100);
+  /** One scale for every pair of bars. */
+  protected readonly range = computed(() =>
+    rangeOf(
+      (this.questions.value() ?? [])
+        .flatMap((q) => [q.medianReturnPct, q.medianBenchmarkReturnPct])
+        .map(Number),
+    ),
+  );
 
-  /** The rule's return and holding's, each a bar from zero. */
-  protected barsOf(q: BacktestQuestion): { of: string; left: number; width: number }[] {
-    const { low, span } = this.range();
+  protected barsOf(q: BacktestQuestion): ReturnBar[] {
     return [
       { of: 'rule', value: Number(q.medianReturnPct) },
       { of: 'holding', value: Number(q.medianBenchmarkReturnPct) },
-    ].map(({ of, value }) => ({
-      of,
-      left: ((Math.min(0, value) - low) / span) * 100,
-      width: (Math.abs(value) / span) * 100,
+    ];
+  }
+
+  protected returnsOf(runs: BacktestRun[]): SymbolReturns[] {
+    return runs.map((run) => ({
+      symbol: run.symbol,
+      rule: Number(run.totalReturnPct),
+      holding: Number(run.benchmarkReturnPct),
     }));
   }
 
   private symbolVerdict(many: BacktestQuestion[]): string | null {
-    if (!many.length) return null;
     const good = many.filter((q) => this.beatHolding(q));
     if (!good.length) {
-      return 'Nothing tested so far beat buying and holding on most symbols.';
+      // With a portfolio that beat its list, the first sentence no longer says this.
+      return many.length && this.judged()?.beat
+        ? 'Nothing tested so far beat buying and holding on most symbols.'
+        : null;
     }
     const named = good.map(
       (q) =>

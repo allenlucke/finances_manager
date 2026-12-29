@@ -12,10 +12,13 @@ import { BacktestRun, StrategyInfo } from '../../core/models';
 import { barTime, marketDay, money, shortDate } from '../../core/money';
 import { sizeOfList } from '../../core/study-models';
 import { counted } from '../../core/words';
-import { WORDS, WordsComponent, ruleInWords } from './strategy-words';
+import { WORDS, WordsComponent, leadWords, ruleInWords } from './strategy-words';
 import { barsIn, drawdown, pct, pctClass } from './figures';
+import { ReturnBar, ReturnBarsComponent, rangeOf } from './return-bars';
 import { StudyReportComponent } from './study-report';
 import { TimeChartComponent, TimePoint } from '../../shared/time-chart';
+
+type Part = { total_return_pct: string | number; benchmark_return_pct: string | number };
 
 /** A rule can trade every day for ten years, and the list is the last thing anybody reads. */
 const TRADES_FIRST = 10;
@@ -34,6 +37,7 @@ const TRADES_FIRST = 10;
     MatInputModule,
     MatTableModule,
     MatTooltipModule,
+    ReturnBarsComponent,
     StudyReportComponent,
     TimeChartComponent,
     WordsComponent,
@@ -106,8 +110,29 @@ export class BacktestResultComponent {
   protected readonly verdict = computed(() => {
     const size = this.size();
     const held = size ? `holding all ${size} equally` : 'buy and hold';
-    const did = this.run().totalReturnPct > this.run().benchmarkReturnPct ? 'beat' : 'did not beat';
-    return `${did} ${held} on these bars`;
+    return this.run().totalReturnPct > this.run().benchmarkReturnPct
+      ? `beat ${held} on these bars. ${leadWords(1)}`
+      : `did not beat ${held} on these bars`;
+  });
+  protected readonly ruleBar = computed<ReturnBar>(() => ({
+    of: 'rule',
+    value: Number(this.run().totalReturnPct),
+  }));
+  protected readonly holdingBar = computed<ReturnBar>(() => ({
+    of: 'holding',
+    value: Number(this.run().benchmarkReturnPct),
+  }));
+  protected readonly range = computed(() =>
+    rangeOf([this.ruleBar().value, this.holdingBar().value]),
+  );
+  /** Only for the mark at the end of the graph; the figure said is the percent. */
+  protected readonly holdingEnd = computed(
+    () => Number(this.run().initialCash) * (1 + this.holdingBar().value / 100),
+  );
+  protected readonly partsRange = computed(() => {
+    const body = this.run().result;
+    const parts = [body?.in_sample, body?.out_of_sample].filter((p) => p != null);
+    return rangeOf(parts.flatMap((p) => this.barsOf(p)).map((bar) => bar.value));
   });
   private readonly trades = computed(() => this.run().result?.trades ?? []);
   protected readonly shownTrades = computed(() =>
@@ -165,6 +190,13 @@ export class BacktestResultComponent {
           this.notice.set(error?.error?.detail || 'Could not save the strategy.');
         },
       });
+  }
+
+  protected barsOf(part: Part): ReturnBar[] {
+    return [
+      { of: 'rule', value: Number(part.total_return_pct) },
+      { of: 'holding', value: Number(part.benchmark_return_pct) },
+    ];
   }
 
   /** Decimals arrive from the service as strings; money() wants a number. */

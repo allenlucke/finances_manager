@@ -342,6 +342,47 @@ summary {
   }
 }
 
+// The colour of a section: a square before its name, and a line under it once it is open. What each
+// colour means is the screen's own, and the name beside it always says it in words.
+.accent-blue {
+  --accent: var(--series-in);
+}
+.accent-orange {
+  --accent: var(--series-out);
+}
+.accent-green {
+  --accent: var(--series-kept);
+}
+.accent-purple {
+  --accent: var(--budget-monthly);
+}
+.accent-teal {
+  --accent: var(--budget-yearly);
+}
+.accent-magenta {
+  --accent: var(--budget-funds);
+}
+.accent-amber {
+  --accent: var(--app-warn);
+}
+
+[class*='accent-'] {
+  .card-title::before {
+    content: '';
+    display: inline-block;
+    width: 10px;
+    height: 10px;
+    margin-right: 8px;
+    border-radius: 2px;
+    background: var(--accent);
+  }
+
+  details[open] > summary:has(> .card-title) {
+    margin-bottom: 12px;
+    border-bottom: 2px solid var(--accent);
+  }
+}
+
 // A heading inside a card title inherits the card's typography rather than imposing its own.
 .card-title {
   font: inherit;

@@ -15,23 +15,27 @@
   @if (questions.value()?.length || strategies.value()?.length) {
     <dl class="strip">
       @if (questions.value()?.length; as tested) {
-        <div class="in">
+        <div class="tests">
           <dt>Tests kept</dt>
           <dd class="figure">{{ tested }}</dd>
           <dd>each a rule and its settings over one stretch of days</dd>
         </div>
         @if (judged(); as j) {
-          <div class="looks">
+          <div class="in">
             <dt>Beat buying and holding</dt>
             <dd class="figure">{{ j.beat }} of {{ j.of }}</dd>
-            <dd>
-              {{ j.counts }}
+            <dd class="share" aria-hidden="true">
+              <i [style.width.%]="(100 * j.beat) / j.of"></i>
             </dd>
+            <dd>{{ j.counts }}</dd>
+            @if (j.beat) {
+              <dd>{{ leadWords(j.beat) }}</dd>
+            }
           </div>
         }
       }
       @if (strategies.value()?.length; as kept) {
-        <div class="looks">
+        <div class="saved">
           <dt>Saved strategies</dt>
           <dd class="figure">{{ kept }}</dd>
           <dd>{{ activeCount() }} on, proposing drafts</dd>
@@ -40,7 +44,7 @@
     </dl>
   }
 
-  <mat-card class="answer">
+  <mat-card class="answer accent-blue">
     <mat-card-header>
       <mat-card-title><h2 class="card-title">What has been tested</h2></mat-card-title>
       <mat-card-subtitle
@@ -62,8 +66,14 @@
       } @else if (questions.value()?.length) {
         @if (scoreVerdict(); as said) {
           <div class="verdict" role="status" aria-label="Verdict">
+            @if (said.lead) {
+              <p class="lead">{{ said.lead }}</p>
+            }
+            @for (line of said.sameRule; track $index) {
+              <p>{{ line }}</p>
+            }
             @if (said.symbols) {
-              <p class="lead">{{ said.symbols }}</p>
+              <p>{{ said.symbols }}</p>
             }
             @for (line of said.portfolios; track $index) {
               <p>{{ line }}</p>
@@ -121,7 +131,9 @@
                     }
                     @if (row.warnings?.length) {
                       ·
-                      <span class="caution"
+                      <span class="doubts"
+                        ><mat-icon aria-hidden="true" fontSet="material-symbols-outlined"
+                          >fact_check</mat-icon
                         >{{ counted(row.warnings!.length, 'thing') }} to doubt</span
                       >
                     }
@@ -157,18 +169,7 @@
                   }
                 </td>
                 <td class="drawn" aria-hidden="true">
-                  <span class="pair">
-                    @for (bar of barsOf(row); track bar.of) {
-                      <span class="bar"
-                        ><i
-                          [class]="bar.of"
-                          [style.left.%]="bar.left"
-                          [style.width.%]="bar.width"
-                        ></i
-                      ></span>
-                    }
-                    <b [style.left.%]="zeroAt()"></b>
-                  </span>
+                  <app-return-bars [bars]="barsOf(row)" [range]="range()" />
                 </td>
                 <td class="pick">
                   <button
@@ -285,87 +286,110 @@
                         } @else if (questionRuns.isEmpty()) {
                           <p class="muted">No symbols are kept for it.</p>
                         } @else if (questionRuns.value(); as symbolRuns) {
-                          <div class="table-scroll">
-                            <table mat-table class="phone-list symbols" [dataSource]="symbolRuns">
-                              <tr mat-header-row *matHeaderRowDef="symbolColumns"></tr>
-                              <tr mat-row *matRowDef="let run; columns: symbolColumns"></tr>
-                              <ng-container matColumnDef="symbol">
-                                <th mat-header-cell *matHeaderCellDef>Symbol</th>
-                                <td mat-cell *matCellDef="let run" class="cell-main">
-                                  <a class="name-link" [routerLink]="['/markets', run.symbol]"
-                                    ><strong>{{ run.symbol }}</strong></a
-                                  >
-                                </td>
-                              </ng-container>
-                              <ng-container matColumnDef="return">
-                                <th mat-header-cell *matHeaderCellDef class="amount">
-                                  Strategy / hold
-                                </th>
-                                <td
-                                  mat-cell
-                                  *matCellDef="let run"
-                                  class="amount nowrap cell-figure"
-                                >
-                                  <span [class]="pctClass(run.totalReturnPct)">{{
-                                    pct(run.totalReturnPct)
-                                  }}</span>
-                                  <span class="muted"> / {{ pct(run.benchmarkReturnPct) }}</span>
-                                </td>
-                              </ng-container>
-                              <ng-container matColumnDef="oos">
-                                <th mat-header-cell *matHeaderCellDef class="amount">Held out</th>
-                                <td
-                                  mat-cell
-                                  *matCellDef="let run"
-                                  class="amount cell-side"
-                                  [class]="pctClass(run.outOfSampleReturnPct)"
-                                  data-label="Held out"
-                                >
-                                  {{ pct(run.outOfSampleReturnPct) }}
-                                </td>
-                              </ng-container>
-                              <ng-container matColumnDef="trades">
-                                <th mat-header-cell *matHeaderCellDef class="amount">Trades</th>
-                                <td
-                                  mat-cell
-                                  *matCellDef="let run"
-                                  class="amount cell-left"
-                                  data-label="Trades"
-                                >
-                                  {{ run.trades }}
-                                </td>
-                              </ng-container>
-                              <ng-container matColumnDef="actions">
-                                <th mat-header-cell *matHeaderCellDef></th>
-                                <td
-                                  mat-cell
-                                  *matCellDef="let run"
-                                  class="row-actions cell-actions beside"
-                                >
-                                  <button
-                                    mat-button
-                                    type="button"
-                                    (click)="showSymbol(run)"
-                                    [attr.aria-label]="'Show backtest of ' + run.symbol"
-                                  >
-                                    Show
-                                  </button>
-                                  <button
-                                    mat-icon-button
-                                    class="row-menu"
-                                    type="button"
-                                    [matMenuTriggerFor]="runMenu"
-                                    [matMenuTriggerData]="{ run }"
-                                    [attr.aria-label]="'More for the backtest of ' + run.symbol"
-                                  >
-                                    <mat-icon aria-hidden="true" fontSet="material-symbols-outlined"
-                                      >more_vert</mat-icon
+                          <ng-template #symbolTable>
+                            <div class="table-scroll">
+                              <table mat-table class="phone-list symbols" [dataSource]="symbolRuns">
+                                <tr mat-header-row *matHeaderRowDef="symbolColumns"></tr>
+                                <tr mat-row *matRowDef="let run; columns: symbolColumns"></tr>
+                                <ng-container matColumnDef="symbol">
+                                  <th mat-header-cell *matHeaderCellDef>Symbol</th>
+                                  <td mat-cell *matCellDef="let run" class="cell-main">
+                                    <a class="name-link" [routerLink]="['/markets', run.symbol]"
+                                      ><strong>{{ run.symbol }}</strong></a
                                     >
-                                  </button>
-                                </td>
-                              </ng-container>
-                            </table>
-                          </div>
+                                  </td>
+                                </ng-container>
+                                <ng-container matColumnDef="return">
+                                  <th mat-header-cell *matHeaderCellDef class="amount">
+                                    Strategy / hold
+                                  </th>
+                                  <td
+                                    mat-cell
+                                    *matCellDef="let run"
+                                    class="amount nowrap cell-figure"
+                                  >
+                                    {{ pct(run.totalReturnPct) }}
+                                    <span class="muted"> / {{ pct(run.benchmarkReturnPct) }}</span>
+                                  </td>
+                                </ng-container>
+                                <ng-container matColumnDef="lead">
+                                  <th mat-header-cell *matHeaderCellDef class="amount">
+                                    Difference
+                                  </th>
+                                  <td
+                                    mat-cell
+                                    *matCellDef="let run"
+                                    class="amount cell-line"
+                                    data-label="Difference:"
+                                  >
+                                    {{ points(run.totalReturnPct - run.benchmarkReturnPct) }}
+                                  </td>
+                                </ng-container>
+                                <ng-container matColumnDef="oos">
+                                  <th mat-header-cell *matHeaderCellDef class="amount">Held out</th>
+                                  <td
+                                    mat-cell
+                                    *matCellDef="let run"
+                                    class="amount cell-side"
+                                    data-label="Held out"
+                                  >
+                                    {{ pct(run.outOfSampleReturnPct) }}
+                                  </td>
+                                </ng-container>
+                                <ng-container matColumnDef="trades">
+                                  <th mat-header-cell *matHeaderCellDef class="amount">Trades</th>
+                                  <td
+                                    mat-cell
+                                    *matCellDef="let run"
+                                    class="amount cell-left"
+                                    data-label="Trades"
+                                  >
+                                    {{ run.trades }}
+                                  </td>
+                                </ng-container>
+                                <ng-container matColumnDef="actions">
+                                  <th mat-header-cell *matHeaderCellDef></th>
+                                  <td
+                                    mat-cell
+                                    *matCellDef="let run"
+                                    class="row-actions cell-actions beside"
+                                  >
+                                    <button
+                                      mat-button
+                                      type="button"
+                                      (click)="showSymbol(run)"
+                                      [attr.aria-label]="'Show backtest of ' + run.symbol"
+                                    >
+                                      Show
+                                    </button>
+                                    <button
+                                      mat-icon-button
+                                      class="row-menu"
+                                      type="button"
+                                      [matMenuTriggerFor]="runMenu"
+                                      [matMenuTriggerData]="{ run }"
+                                      [attr.aria-label]="'More for the backtest of ' + run.symbol"
+                                    >
+                                      <mat-icon
+                                        aria-hidden="true"
+                                        fontSet="material-symbols-outlined"
+                                        >more_vert</mat-icon
+                                      >
+                                    </button>
+                                  </td>
+                                </ng-container>
+                              </table>
+                            </div>
+                          </ng-template>
+                          @if (symbolRuns.length >= leadsFrom) {
+                            <app-symbol-leads [rows]="returnsOf(symbolRuns)" />
+                            <details>
+                              <summary>Every symbol's figures</summary>
+                              <ng-container [ngTemplateOutlet]="symbolTable" />
+                            </details>
+                          } @else {
+                            <ng-container [ngTemplateOutlet]="symbolTable" />
+                          }
                         } @else {
                           <p class="muted">Loading its symbols.</p>
                         }
@@ -417,7 +441,7 @@
     </mat-card-content>
   </mat-card>
 
-  <mat-card class="fold-card tool">
+  <mat-card class="fold-card tool accent-purple">
     <mat-card-content>
       <!-- Kept while closed, so what was typed and a study under way are still there. -->
       <details #tools [open]="testing()" (toggle)="testing.set($any($event.target).open)">
@@ -560,7 +584,7 @@
       orders for you to confirm, and never sends one itself.
     </p>
   } @else if (strategies.value()?.length) {
-    <mat-card class="fold-card tool">
+    <mat-card class="fold-card tool accent-teal">
       <mat-card-content>
         <details
           [open]="savedOpen() || savedNotice() !== null"

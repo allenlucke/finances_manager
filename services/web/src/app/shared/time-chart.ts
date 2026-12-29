@@ -80,6 +80,8 @@ export class TimeChartComponent {
   readonly to = input<string | null>(null);
   /** More to say of a day, a sentence a line. */
   readonly details = input<(asOf: string) => string[]>(() => []);
+  /** Where something it is held against ended, a grey mark at the right. Its path is not known. */
+  readonly endOf = input<number | null>(null);
   /** Off where the screen has a table of the same figures already. */
   readonly table = input(true);
 
@@ -91,7 +93,7 @@ export class TimeChartComponent {
 
   private readonly axis = computed(() =>
     scale(
-      this.points().map((p) => p.amount),
+      [...this.points().map((p) => p.amount), this.endOf()].filter((n) => n !== null),
       false,
     ),
   );
@@ -171,6 +173,10 @@ export class TimeChartComponent {
     const at = this.active();
     const dot = at === null ? undefined : this.dots()[at];
     return dot ? { ...dot, details: this.details()(dot.asOf) } : null;
+  });
+  protected readonly otherEnd = computed(() => {
+    const amount = this.endOf();
+    return amount === null ? null : { x: this.x(this.ends()), y: this.y(amount) };
   });
   protected readonly newestFirst = computed(() => [...this.points()].reverse());
 

@@ -1,3 +1,4 @@
+import { NgTemplateOutlet } from '@angular/common';
 import { Component, computed, effect, inject, input, output } from '@angular/core';
 import { MatButtonModule } from '@angular/material/button';
 import { MatIconModule } from '@angular/material/icon';
@@ -8,6 +9,7 @@ import { StudyPooled, StudySummary, sizeOfList } from '../../core/study-models';
 import { counted } from '../../core/words';
 import { Side, SidesTableComponent } from './sides-table';
 import { WORDS, WordsComponent } from './strategy-words';
+import { LEADS_FROM, SymbolLeadsComponent, points } from './symbol-leads';
 import { SliceRow, SliceTableComponent, finePct } from './slice-table';
 
 const pooledRow = (p: StudyPooled): SliceRow => ({
@@ -27,8 +29,10 @@ const pooledRow = (p: StudyPooled): SliceRow => ({
     MatButtonModule,
     MatIconModule,
     MatTooltipModule,
+    NgTemplateOutlet,
     SidesTableComponent,
     SliceTableComponent,
+    SymbolLeadsComponent,
     WordsComponent,
   ],
   templateUrl: './study-comparison.html',
@@ -79,6 +83,15 @@ export class StudyComparisonComponent {
   });
   protected readonly years = computed(() => this.summary.value()?.years.map(pooledRow) ?? []);
   protected readonly readings = computed(() => this.summary.value()?.readings.map(pooledRow) ?? []);
+  protected readonly returns = computed(() =>
+    (this.summary.value()?.symbols ?? []).map((row) => ({
+      symbol: row.symbol,
+      rule: row.totalReturnPct,
+      holding: row.benchmarkReturnPct,
+    })),
+  );
+  protected readonly points = points;
+  protected readonly leadsFrom = LEADS_FROM;
   protected readonly finePct = finePct;
   protected readonly sizeOfList = sizeOfList;
   protected readonly counted = counted;

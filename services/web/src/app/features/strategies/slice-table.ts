@@ -1,7 +1,6 @@
 import { Component, computed, input } from '@angular/core';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { WORDS } from './strategy-words';
-import { toneClass } from '../../core/money';
 
 /** One line of a study table: average move per trade, what it cost, and what was left. */
 export interface SliceRow {
@@ -26,10 +25,6 @@ export function finePct(value: number | string | null | undefined): string {
 function wholePct(value: number | string): string {
   const n = Number(value);
   return `${n > 0 ? '+' : ''}${n.toFixed(2)}%`;
-}
-
-function tone(value: number | string | null): string {
-  return value === null ? '' : toneClass(Number(value));
 }
 
 @Component({
@@ -64,7 +59,7 @@ function tone(value: number | string | null): string {
               <td class="amount">{{ row.trades }}</td>
               <td class="amount">{{ finePct(row.gross) }}</td>
               <td class="amount">{{ row.cost === null ? '—' : finePct(-row.cost) }}</td>
-              <td class="amount" [class]="tone(row.net)">{{ finePct(row.net) }}</td>
+              <td class="amount">{{ finePct(row.net) }}</td>
               @if (hasEveryDay()) {
                 <td class="amount">{{ finePct(row.everyDay) }}</td>
               }
@@ -124,5 +119,4 @@ export class SliceTableComponent {
   );
   protected readonly finePct = finePct;
   protected readonly wholePct = wholePct;
-  protected readonly tone = tone;
 }

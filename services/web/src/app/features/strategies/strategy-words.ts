@@ -40,6 +40,11 @@ export function ruleInWords(kind: string, info?: StrategyInfo): string {
   return RULES[kind] ?? info?.description ?? '';
 }
 
+/** What a test that beat holding is worth: something to look into, never a win. */
+export function leadWords(beat: number): string {
+  return `${beat === 1 ? 'It' : 'Each'} is a lead worth testing further, not a result.`;
+}
+
 export const WORDS = {
   tested: {
     term: 'Tested on',
