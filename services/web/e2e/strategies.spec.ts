@@ -12,7 +12,7 @@ test.describe('Backtests and studies', () => {
     await page.goto('/strategies');
     // The forms are put away until wanted.
     await expect(page.getByRole('button', { name: 'Run backtest' })).toBeHidden();
-    await page.getByRole('button', { name: 'Show the test forms' }).click();
+    await page.getByRole('heading', { name: 'Test something new' }).click();
     await page.getByLabel('Symbol', { exact: true }).fill('T');
     await page.getByLabel('From').first().fill('2026-09-21');
     await page.getByLabel('To', { exact: true }).first().fill('2026-09-25');

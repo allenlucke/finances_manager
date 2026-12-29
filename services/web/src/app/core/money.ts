@@ -142,6 +142,11 @@ export function barTime(iso: string | null | undefined, timeframe: string): stri
   return timeframe === '1Day' ? shortDate(iso, 'America/New_York') : shortMoment(iso);
 }
 
+/** The day in New York that a price or a figure off one belongs to, as "2026-09-25". */
+export function marketDay(iso: string): string {
+  return new Date(iso).toLocaleDateString('en-CA', { timeZone: 'America/New_York' });
+}
+
 function written(iso: string | null | undefined, how: Intl.DateTimeFormatOptions): string {
   if (!iso) {
     return '—';

@@ -12,6 +12,37 @@
     </div>
   }
 
+  @if (questions.value()?.length || strategies.value()?.length) {
+    <dl class="strip">
+      @if (questions.value()?.length; as tested) {
+        <div class="in">
+          <dt>Tests kept</dt>
+          <dd class="figure">{{ tested }}</dd>
+          <dd>each a rule and its settings over one stretch of days</dd>
+        </div>
+        @if (judged(); as j) {
+          <div class="looks">
+            <dt>Beat buying and holding</dt>
+            <dd class="figure">{{ j.beat }} of {{ j.of }}</dd>
+            <dd>
+              of the tests on more than one symbol. On half the symbols or more counts as beating it
+              @if (j.portfolios) {
+                , and a portfolio has to beat its whole list
+              }
+            </dd>
+          </div>
+        }
+      }
+      @if (strategies.value()?.length; as kept) {
+        <div class="looks">
+          <dt>Saved strategies</dt>
+          <dd class="figure">{{ kept }}</dd>
+          <dd>{{ activeCount() }} on, proposing drafts</dd>
+        </div>
+      }
+    </dl>
+  }
+
   <mat-card class="answer">
     <mat-card-header>
       <mat-card-title><h2 class="card-title">What has been tested</h2></mat-card-title>
@@ -52,6 +83,9 @@
               <th scope="col" class="amount">Did it beat holding?</th>
               <th scope="col" class="amount">Rule returned</th>
               <th scope="col" class="amount">Holding returned</th>
+              <th scope="col">
+                <span class="visually-hidden">The two returns drawn</span>
+              </th>
               <th scope="col"><span class="visually-hidden">Results</span></th>
             </tr>
           </thead>
@@ -70,7 +104,10 @@
                       · fake bars
                     }
                     @if (row.warnings?.length) {
-                      · {{ counted(row.warnings!.length, 'thing') }} to doubt
+                      ·
+                      <span class="caution"
+                        >{{ counted(row.warnings!.length, 'thing') }} to doubt</span
+                      >
                     }
                   </div>
                 </td>
@@ -89,9 +126,7 @@
                   }
                 </td>
                 <td class="amount returned" data-label="Rule">
-                  <span [class]="pctClass(row.medianReturnPct)">{{
-                    pct(row.medianReturnPct)
-                  }}</span>
+                  {{ pct(row.medianReturnPct) }}
                   @if (row.symbols > 1) {
                     <span class="muted small note">typical</span>
                   }
@@ -104,6 +139,20 @@
                   } @else if (row.symbols > 1) {
                     <span class="muted small note">typical</span>
                   }
+                </td>
+                <td class="drawn" aria-hidden="true">
+                  <span class="pair">
+                    @for (bar of barsOf(row); track bar.of) {
+                      <span class="bar"
+                        ><i
+                          [class]="bar.of"
+                          [style.left.%]="bar.left"
+                          [style.width.%]="bar.width"
+                        ></i
+                      ></span>
+                    }
+                    <b [style.left.%]="zeroAt()"></b>
+                  </span>
                 </td>
                 <td class="pick">
                   <button
@@ -125,7 +174,7 @@
               </tr>
               @if (opened() === row) {
                 <tr class="evidence">
-                  <td colspan="6">
+                  <td colspan="7">
                     <div #evidence role="region" aria-label="Results of one test" tabindex="-1">
                       <div class="tools">
                         <span class="muted small facts">
@@ -248,7 +297,7 @@
                           <p class="muted">No symbols are kept for it.</p>
                         } @else if (questionRuns.value(); as symbolRuns) {
                           <div class="table-scroll">
-                            <table mat-table class="phone-list" [dataSource]="symbolRuns">
+                            <table mat-table class="phone-list symbols" [dataSource]="symbolRuns">
                               <tr mat-header-row *matHeaderRowDef="symbolColumns"></tr>
                               <tr mat-row *matRowDef="let run; columns: symbolColumns"></tr>
                               <ng-container matColumnDef="symbol">
@@ -314,13 +363,14 @@
                                   </button>
                                   <button
                                     mat-icon-button
+                                    class="row-menu"
                                     type="button"
-                                    (click)="deleteRun(run.id)"
-                                    [attr.aria-label]="'Remove backtest of ' + run.symbol"
-                                    matTooltip="Remove this backtest"
+                                    [matMenuTriggerFor]="runMenu"
+                                    [matMenuTriggerData]="{ run }"
+                                    [attr.aria-label]="'More for the backtest of ' + run.symbol"
                                   >
                                     <mat-icon aria-hidden="true" fontSet="material-symbols-outlined"
-                                      >delete</mat-icon
+                                      >more_vert</mat-icon
                                     >
                                   </button>
                                 </td>
@@ -338,6 +388,10 @@
             }
           </tbody>
         </table>
+        <p class="muted small key">
+          <span><i class="rule" aria-hidden="true"></i> The rule</span>
+          <span><i class="holding" aria-hidden="true"></i> Holding, over the same prices</span>
+        </p>
         @if (anyTypical()) {
           <p class="muted small">
             Typical is the middle symbol: half did better and half did worse.
@@ -369,47 +423,14 @@
     </mat-card-content>
   </mat-card>
 
-  <mat-card class="tool">
-    <mat-card-header>
-      <mat-card-title><h2 class="card-title">Test something new</h2></mat-card-title>
-      <mat-card-subtitle>Try a rule on past prices. Nothing here trades</mat-card-subtitle>
-    </mat-card-header>
+  <mat-card class="fold-card tool">
     <mat-card-content>
-      @if (market.error()) {
-        <p class="state-error-inline" role="alert">{{ market.error() }}</p>
-      } @else if (off()) {
-        <div class="state-error" role="status">
-          <mat-icon aria-hidden="true" fontSet="material-symbols-outlined">cloud_off</mat-icon>
-          <div>
-            <strong>Market data is off.</strong>
-            {{ market.value()?.detail || 'No provider is configured.' }} A test needs prices, so
-            nothing new can be run. What was already tested is still above.
-          </div>
-        </div>
-      }
-      @if (!testing()) {
-        @if (studiesCard()?.statusLine(); as line) {
-          <p role="status">{{ line }}</p>
-        }
-        @if (studiesCard()?.progress?.error(); as problem) {
-          <p class="state-error-inline" role="alert">{{ problem }}</p>
-        }
-      }
-      <button
-        mat-button
-        class="more"
-        type="button"
-        (click)="testing.set(!testing())"
-        [attr.aria-expanded]="testing()"
-        aria-controls="test-forms"
-      >
-        <mat-icon aria-hidden="true" fontSet="material-symbols-outlined">{{
-          testing() ? 'expand_less' : 'expand_more'
-        }}</mat-icon>
-        {{ testing() ? 'Hide the test forms' : 'Show the test forms' }}
-      </button>
-      <!-- Kept while hidden, so what was typed and a study under way are still there. -->
-      <div id="test-forms" [hidden]="!testing()">
+      <!-- Kept while closed, so what was typed and a study under way are still there. -->
+      <details [open]="testing()" (toggle)="testing.set($any($event.target).open)">
+        <summary>
+          <h2 class="card-title">Test something new</h2>
+          &ngsp;<span class="muted">try a rule on past prices; nothing here trades</span>
+        </summary>
         <h3 class="sub">Run a backtest</h3>
         <p class="muted small">
           One rule on one symbol, answered at once. It buys on the next bar, in whole shares, and
@@ -511,7 +532,28 @@
             (ended)="reloadRuns()"
           />
         }
-      </div>
+      </details>
+      <!-- What stands in the way is said whether or not the forms are open. -->
+      @if (market.error()) {
+        <p class="state-error-inline" role="alert">{{ market.error() }}</p>
+      } @else if (off()) {
+        <div class="state-error" role="status">
+          <mat-icon aria-hidden="true" fontSet="material-symbols-outlined">cloud_off</mat-icon>
+          <div>
+            <strong>Market data is off.</strong>
+            {{ market.value()?.detail || 'No provider is configured.' }} A test needs prices, so
+            nothing new can be run. What was already tested is still above.
+          </div>
+        </div>
+      }
+      @if (!testing()) {
+        @if (studiesCard()?.statusLine(); as line) {
+          <p role="status">{{ line }}</p>
+        }
+        @if (studiesCard()?.progress?.error(); as problem) {
+          <p class="state-error-inline" role="alert">{{ problem }}</p>
+        }
+      }
     </mat-card-content>
   </mat-card>
 
@@ -523,34 +565,24 @@
       orders for you to confirm, and never sends one itself.
     </p>
   } @else if (strategies.value()?.length) {
-    <mat-card class="tool">
-      <mat-card-header>
-        <mat-card-title><h2 class="card-title">Saved strategies</h2></mat-card-title>
-        <mat-card-subtitle
-          >One that is on proposes draft orders for you to confirm. It never sends
-          one</mat-card-subtitle
-        >
-      </mat-card-header>
+    <mat-card class="fold-card tool">
       <mat-card-content>
-        <button
-          mat-button
-          class="more"
-          type="button"
-          (click)="savedOpen.set(!savedOpen())"
-          [attr.aria-expanded]="savedOpen()"
-          aria-controls="saved-strategies"
+        <details
+          [open]="savedOpen() || savedNotice() !== null"
+          (toggle)="savedOpen.set($any($event.target).open)"
         >
-          <mat-icon aria-hidden="true" fontSet="material-symbols-outlined">{{
-            savedOpen() ? 'expand_less' : 'expand_more'
-          }}</mat-icon>
-          {{ savedOpen() ? 'Hide' : 'Show' }}
-          {{ counted(strategies.value()!.length, 'saved strategy', 'saved strategies') }},
-          {{ activeCount() }} on
-        </button>
-        @if (savedNotice(); as notice) {
-          <p class="state-error-inline" role="alert">{{ notice }}</p>
-        }
-        <div id="saved-strategies" [hidden]="!savedOpen()">
+          <summary>
+            <h2 class="card-title">Saved strategies</h2>
+            &ngsp;<span class="muted"
+              >{{ strategies.value()!.length }}, {{ activeCount() }} on</span
+            >
+          </summary>
+          <p class="muted">
+            One that is on proposes draft orders for you to confirm. It never sends one.
+          </p>
+          @if (savedNotice(); as notice) {
+            <p class="state-error-inline" role="alert">{{ notice }}</p>
+          }
           <button
             mat-stroked-button
             type="button"
@@ -575,7 +607,7 @@
             </div>
           }
           <div class="table-scroll">
-            <table mat-table class="phone-list" [dataSource]="strategies.value()!">
+            <table mat-table class="phone-list with-menu" [dataSource]="strategies.value()!">
               <tr mat-header-row *matHeaderRowDef="strategyColumns"></tr>
               <tr mat-row *matRowDef="let row; columns: strategyColumns"></tr>
 
@@ -633,26 +665,40 @@
               </ng-container>
               <ng-container matColumnDef="actions">
                 <th mat-header-cell *matHeaderCellDef></th>
-                <td mat-cell *matCellDef="let row" class="cell-actions beside">
+                <td mat-cell *matCellDef="let row" class="menu-cell">
                   <button
                     mat-icon-button
+                    class="row-menu"
                     type="button"
-                    (click)="remove(row)"
-                    [attr.aria-label]="'Remove ' + row.name"
-                    matTooltip="Remove this strategy. Its past backtests stay."
+                    [matMenuTriggerFor]="savedMenu"
+                    [matMenuTriggerData]="{ row }"
+                    [attr.aria-label]="'More for ' + row.name"
                   >
                     <mat-icon aria-hidden="true" fontSet="material-symbols-outlined"
-                      >delete</mat-icon
+                      >more_vert</mat-icon
                     >
                   </button>
                 </td>
               </ng-container>
             </table>
           </div>
-        </div>
+        </details>
       </mat-card-content>
     </mat-card>
   } @else {
     <p class="muted">Loading saved strategies.</p>
   }
+
+  <mat-menu #runMenu="matMenu">
+    <ng-template matMenuContent let-run="run">
+      <button mat-menu-item type="button" (click)="deleteRun(run.id)">Remove this backtest</button>
+    </ng-template>
+  </mat-menu>
+  <mat-menu #savedMenu="matMenu">
+    <ng-template matMenuContent let-row="row">
+      <button mat-menu-item type="button" (click)="remove(row)">
+        Remove this strategy. Its past backtests stay
+      </button>
+    </ng-template>
+  </mat-menu>
 </div>
