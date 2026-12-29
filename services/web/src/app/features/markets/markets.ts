@@ -17,7 +17,8 @@ import { ApiClient } from '../../core/api';
 import { counted } from '../../core/words';
 import { LoadState } from '../../core/load-state';
 import { amountClass, duration, money, shortDate, shortMoment } from '../../core/money';
-import { ALERT_RULES, describeAlert, pct, quoted, since } from './price-words';
+import { ALERT_RULES, describeAlert, pct, quoted, removeAlertQuestion, since } from './price-words';
+import { AskFirst } from '../../shared/ask-first';
 import { OrdersCardComponent } from './orders-card';
 import {
   AlertEvent,
@@ -62,6 +63,7 @@ const WATCHABLE = /^([A-Za-z][A-Za-z0-9.\-]{0,15}|[A-Za-z0-9]{2,10}\/[A-Za-z]{3,
 })
 export class MarketsComponent {
   private readonly api = inject(ApiClient);
+  private readonly askFirst = inject(AskFirst);
   private readonly forms = inject(FormBuilder);
   private readonly snackBar = inject(MatSnackBar);
 
@@ -212,9 +214,28 @@ export class MarketsComponent {
     });
   }
 
-  protected unwatch(row: QuoteRow): void {
+  protected askToUnwatch(row: QuoteRow): void {
     const entry = (this.watchlist.value() ?? []).find((w) => w.securityId === row.securityId);
     if (!entry) return;
+    this.askFirst.ask(
+      {
+        title: `Stop watching ${entry.symbol}?`,
+        says: [
+          `On your list since ${shortDate(entry.createdAt)}.` +
+            (entry.note ? ` Your note goes with it: ${entry.note}` : ''),
+          row.held
+            ? 'You hold it, so its price stays on this screen.'
+            : 'Its price leaves this list. The prices already fetched are kept.',
+          'Any alert on it stays set. You can add it again by typing its symbol.',
+        ],
+        verb: 'Stop watching',
+        keep: 'Keep watching',
+      },
+      () => this.unwatch(entry),
+    );
+  }
+
+  private unwatch(entry: WatchlistEntry): void {
     this.api.unwatch(entry.id).subscribe({
       next: () => this.reload(),
       error: () =>
@@ -270,7 +291,11 @@ export class MarketsComponent {
     });
   }
 
-  protected deleteAlert(alert: PriceAlert): void {
+  protected askToDeleteAlert(alert: PriceAlert): void {
+    this.askFirst.ask(removeAlertQuestion(alert), () => this.deleteAlert(alert));
+  }
+
+  private deleteAlert(alert: PriceAlert): void {
     this.api.deletePriceAlert(alert.id).subscribe({
       next: () => this.reload(),
       error: () =>

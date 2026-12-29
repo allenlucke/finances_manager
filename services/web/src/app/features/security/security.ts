@@ -14,6 +14,7 @@ import { ApiClient } from '../../core/api';
 import { RELOAD } from '../../core/load-state';
 import { shortDate } from '../../core/money';
 import { Passkeys, RegisteredPasskey, passkeyFailureMessage } from '../../core/passkeys';
+import { AskFirst } from '../../shared/ask-first';
 import { NotificationSettingsComponent } from './notification-settings';
 import { SystemStatusComponent } from './system-status';
 
@@ -46,6 +47,7 @@ import { SystemStatusComponent } from './system-status';
 export class SecurityComponent {
   private readonly passkeys = inject(Passkeys);
   private readonly api = inject(ApiClient);
+  private readonly askFirst = inject(AskFirst);
   private readonly forms = inject(FormBuilder);
   private readonly snackBar = inject(MatSnackBar);
 
@@ -141,17 +143,26 @@ export class SecurityComponent {
     }
   }
 
-  protected async remove(passkey: RegisteredPasskey): Promise<void> {
-    const last = this.registered().length === 1;
-    if (
-      last &&
-      !confirm(
-        'This is your only passkey. Removing it returns the account to passphrase-only sign-in. Continue?',
-      )
-    ) {
-      return;
-    }
+  protected askToRemove(passkey: RegisteredPasskey): void {
+    const others = this.registered().length - 1;
+    this.askFirst.ask(
+      {
+        title: `Remove the passkey "${passkey.label}"?`,
+        says: [
+          `Added ${shortDate(passkey.created)}, ${passkey.lastUsed ? `last used ${shortDate(passkey.lastUsed)}` : 'never used'}.`,
+          others === 0
+            ? 'This is your only passkey. Without it this account signs in with the passphrase alone.'
+            : `You can still sign in with the other ${others === 1 ? 'one' : others}, and your passphrase does not change.`,
+          'This cannot be undone. The device may go on listing it, but it will not open this account. You can add the device again.',
+        ],
+        verb: 'Remove the passkey',
+      },
+      () => void this.remove(passkey),
+    );
+  }
 
+  private async remove(passkey: RegisteredPasskey): Promise<void> {
+    const last = this.registered().length === 1;
     this.busy.set(true);
     try {
       await this.passkeys.remove(passkey.credentialId);

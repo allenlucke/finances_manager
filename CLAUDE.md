@@ -119,6 +119,14 @@ either: it runs on the Mac with `make assistant`, and only `services/api` calls 
   The parser reports them as two flags (`is_probable_transfer`, `is_probable_refund`) and the API
   only ever marks the first as a transfer. Folding them together made every refund uncategorizable
   forever and left the category overcharged.
+- **Nothing is deleted on one click.** What cannot be put back asks first, through `AskFirst` in
+  `shared/ask-first.ts` and nothing else: never the browser's own box, never a panel in the row. The
+  question says what it is with its figures, what goes, what stays, and "this cannot be undone" only when
+  that is so. The keyboard starts on the button that changes nothing, and the other one is labelled with
+  its verb. What has an Undo or a list to come back from does not ask. A new delete needs a test that a no
+  sends nothing. `ask-first.spec.ts`, `screens.spec.ts`.
+- **An order is one thing.** A limit order has a limit price and a market order has none; `TradeOrder`
+  refuses either the other way round. `TradingTest.anOrderIsOneThing`.
 - **A failed request is never an empty state.** Four screens used to render "No accounts yet.
   Add one" when the accounts request failed, and the dashboard turned a missing net worth into
   `$0.00`. For someone with years of statements that is the worst possible message. Every request
@@ -474,6 +482,15 @@ either: it runs on the Mac with `make assistant`, and only `services/api` calls 
   thing found while building: an intraday exit signalled on a session's last bar filled the next
   morning under the next-open rule, so the opening-range breakout exits on the second-to-last bar.
   `test_backtest.py`, `test_strategies.py` and `StrategyTest` pin it.
+- **"N of M beat buying and holding" counts questions, and is said to be a claim.** M is the questions put
+  to more than one symbol or run as one portfolio. N is those whose rule returned more than holding on at
+  least half their symbols, or whose portfolio returned more than its whole list held equally: the whole
+  period, after costs. No number expected by luck is given, because the tests share symbols and years.
+  What a word means is in `strategy-words.ts`, for the tooltip and the fold alike.
+- **The Dashboard's donut can cover another period, and nothing beside it does.** The headline tile and
+  "Against the budget" are about the month under way, so the budget is taken away, with a link to it, when
+  another period is shown. An empty past period is "no spending is on record", never "nothing was spent".
+  The choice is kept in the tab only. `spending-period.ts`.
 - **What has been tested is counted over every run, never read from a page of them.** (D-19) One
   question put to fifty symbols is fifty runs, so a list capped at 50 can hold a single question: with
   151 runs kept, two thirds of what had been tried was missing from it and nothing said so.
@@ -505,8 +522,8 @@ either: it runs on the Mac with `make assistant`, and only `services/api` calls 
   carried", "nothing in those dates" and "could not ask" as an answer of its own, and what the free
   plan never gives is a sentence on the page. Closes are drawn in today's shares; a trade keeps the
   shares and price of its day. `SymbolPageTest`.
-- **What the parser says reaches the person.** Row warnings ("line 3: unrecognized date …") and
-  the 422 verdicts ("No parser matches this file …") were counted into a log line and replaced
+- **What the parser says reaches the person.** Row warnings ("line 3: 'nope' cannot be read as a
+  date …") and the 422 verdicts ("The columns of this CSV are not ones that can be read here …") were counted into a log line and replaced
   with one fixed sentence, so an import that lost rows looked identical to one that did not, and
   the one HTTP test claiming otherwise mocked the sentence it asserted. Warnings live on
   `import_batch.warnings` and on `ImportResult`; a parser's 422 `detail` is the

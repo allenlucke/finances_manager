@@ -99,7 +99,9 @@ test.describe('What each screen opens on', () => {
           .setInputFiles({ name, mimeType: 'text/csv', buffer: Buffer.from(text) });
       await choose('hello.csv', 'hello\nworld\n');
       await page.getByRole('button', { name: 'Import', exact: true }).click();
-      await expect(page.locator('.refused')).toContainText('No parser matches this file');
+      await expect(page.locator('.refused')).toContainText(
+        'The columns of this CSV are not ones that can be read here',
+      );
 
       await choose('test.csv', `Date,Description,Amount\n${day(0, 1)},ZQX HARBOR,-41.17\n`);
       await page.getByRole('button', { name: 'Import', exact: true }).click();
@@ -147,6 +149,14 @@ test.describe('What each screen opens on', () => {
       await page.goto('/strategies');
       await expect(page.locator('.page > .strip')).toContainText('Tests kept1');
       await expect(page.locator('.drawn .bar')).toHaveCount(2);
+      // A heading says what it means to the keyboard, and the fold says the same to a phone.
+      const meaning = 'On how many of its symbols the rule returned more';
+      await page.getByRole('columnheader', { name: 'Rule returned' }).focus();
+      await page.keyboard.press('Shift+Tab');
+      await expect(page.locator('.mat-mdc-tooltip')).toContainText(meaning);
+      const words = page.locator('app-words').filter({ hasText: 'What the rules and the columns' });
+      await words.locator('summary').click();
+      await expect(words.getByText(meaning)).toBeVisible();
       await page.getByRole('button', { name: /^Show the results of Moving-average/ }).click();
       const result = page.locator('app-backtest-result');
       await expect(result.locator('.strip')).toContainText('Buy and hold, same bars');
@@ -172,13 +182,25 @@ test.describe('What each screen opens on', () => {
       await expect(strip).toContainText('1 of them has no cost on record and is not in that.');
       await expect(strip).toContainText('In effect today3');
       await expect(strip).toContainText('Starting later1');
-      // The keyboard goes to the question and, when it is put away, back to the menu it came from.
+      // The keyboard goes to the button that changes nothing and, when it is pressed, back to the
+      // menu it came from. Nothing is gone until the other one is.
       const more = page.getByRole('button', { name: 'More for Test dental' });
       await more.click();
       await page.getByRole('menuitem', { name: 'Remove it' }).click();
-      await expect(page.getByRole('region', { name: 'Confirm removing' })).toBeFocused();
-      await page.getByRole('button', { name: 'Keep it' }).click();
+      const question = page.getByRole('alertdialog', { name: 'Remove Test dental?' });
+      await expect(question).toContainText('$60.00 a year');
+      await expect(question).toContainText('This cannot be undone.');
+      await expect(question.getByRole('button', { name: 'Keep it' })).toBeFocused();
+      expect(await tooWide(page)).toEqual([]);
+      await page.keyboard.press('Enter');
+      await expect(question).toHaveCount(0);
       await expect(more).toBeFocused();
+      await expect(strip).toContainText('In effect today3');
+      await more.click();
+      await page.getByRole('menuitem', { name: 'Remove it' }).click();
+      await question.getByRole('button', { name: 'Remove it' }).click();
+      await expect(more).toHaveCount(0);
+      await expect(strip).toContainText('In effect today2');
       expect(await tooWide(page)).toEqual([]);
     });
 

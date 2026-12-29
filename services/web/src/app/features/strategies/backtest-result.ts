@@ -6,11 +6,13 @@ import { MatIconModule } from '@angular/material/icon';
 import { MatInputModule } from '@angular/material/input';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { MatTableModule } from '@angular/material/table';
+import { MatTooltipModule } from '@angular/material/tooltip';
 import { ApiClient } from '../../core/api';
 import { BacktestRun, StrategyInfo } from '../../core/models';
 import { barTime, marketDay, money, shortDate } from '../../core/money';
 import { sizeOfList } from '../../core/study-models';
 import { counted } from '../../core/words';
+import { WORDS, WordsComponent, ruleInWords } from './strategy-words';
 import { barsIn, drawdown, pct, pctClass } from './figures';
 import { StudyReportComponent } from './study-report';
 import { TimeChartComponent, TimePoint } from '../../shared/time-chart';
@@ -31,8 +33,10 @@ const TRADES_FIRST = 10;
     MatIconModule,
     MatInputModule,
     MatTableModule,
+    MatTooltipModule,
     StudyReportComponent,
     TimeChartComponent,
+    WordsComponent,
   ],
   templateUrl: './backtest-result.html',
   styleUrl: './backtest-result.scss',
@@ -49,6 +53,24 @@ export class BacktestResultComponent {
   readonly saved = output<void>();
 
   protected readonly notice = signal<string | null>(null);
+  protected readonly drawdownMeans = WORDS.drawdown.means;
+  protected readonly does = computed(() => ruleInWords(this.run().kind, this.info()));
+  /** The words this result uses, and no others. */
+  protected readonly words = computed<(keyof typeof WORDS)[]>(() => {
+    const { result, dayTrades } = this.run();
+    return [
+      'fill',
+      'slippage',
+      'commission',
+      'drawdown',
+      'sharpe',
+      ...(result?.in_sample ? (['inSample', 'outOfSample'] as const) : []),
+      ...(result?.study ? (['move', 'cost', 'afterCosts'] as const) : []),
+      ...(dayTrades || this.run().warnings.some((w) => w.includes('day trader'))
+        ? (['dayTrader'] as const)
+        : []),
+    ];
+  });
   protected readonly saving = signal(false);
   protected readonly allTrades = signal(false);
 

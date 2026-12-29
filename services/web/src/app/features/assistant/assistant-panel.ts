@@ -20,6 +20,7 @@ import { Assistant } from '../../core/assistant';
 import { AssistantConversation } from '../../core/assistant-models';
 import { shortMoment } from '../../core/money';
 import { ScreenContext } from '../../core/screen-context';
+import { AskFirst } from '../../shared/ask-first';
 import { AnswerTextComponent } from './answer-text';
 import { startersFor } from './starters';
 
@@ -42,6 +43,7 @@ import { startersFor } from './starters';
 })
 export class AssistantPanelComponent {
   private readonly api = inject(ApiClient);
+  private readonly askFirst = inject(AskFirst);
   private readonly screen = inject(ScreenContext);
   protected readonly assistant = inject(Assistant);
 
@@ -57,7 +59,6 @@ export class AssistantPanelComponent {
   protected readonly shortMoment = shortMoment;
   protected readonly showingPast = signal(false);
   /** The conversation being asked about before it is deleted. */
-  protected readonly deleting = signal<number | null>(null);
   protected readonly deleteError = signal<string | null>(null);
 
   protected readonly starters = computed(() => {
@@ -112,7 +113,6 @@ export class AssistantPanelComponent {
 
   protected togglePast(): void {
     this.showingPast.update((showing) => !showing);
-    this.deleting.set(null);
     this.deleteError.set(null);
     if (this.showingPast()) this.assistant.loadPast();
   }
@@ -121,10 +121,24 @@ export class AssistantPanelComponent {
     this.assistant.openPast(conversation.id);
   }
 
-  protected remove(conversation: AssistantConversation): void {
+  protected askToDelete(conversation: AssistantConversation): void {
+    this.askFirst.ask(
+      {
+        title: 'Delete this conversation?',
+        says: [
+          `"${conversation.title}", last written in ${shortMoment(conversation.updatedAt)}. ` +
+            'Its questions and answers go from this app, and this cannot be undone.',
+          'Claude Code keeps its own copy on this Mac until it clears out old ones. Nothing else in the app changes.',
+        ],
+        verb: 'Delete it',
+      },
+      () => this.remove(conversation),
+    );
+  }
+
+  private remove(conversation: AssistantConversation): void {
     this.api.deleteAssistantConversation(conversation.id).subscribe({
       next: () => {
-        this.deleting.set(null);
         this.deleteError.set(null);
         if (this.assistant.conversationId() === conversation.id) {
           this.assistant.leaveConversation();

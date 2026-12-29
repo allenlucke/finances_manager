@@ -261,7 +261,7 @@ def test_a_row_whose_figures_make_no_sense_is_kept_as_unreadable_and_said():
     assert [(k[2], k[3], k[4]) for k in kept] == [(0, 0, False)] * 3
     assert result.warnings == [
         "line 2: shares not kept: 10 at 12.50 does not come to 900",
-        "line 3: shares not kept: unreadable quantity 'ten'",
+        "line 3: shares not kept: the quantity 'ten' cannot be read as a number",
         "line 4: shares not kept: the shares and the cash move the same way",
     ]
     assert len(result.transactions) == 3

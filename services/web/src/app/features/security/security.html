@@ -192,7 +192,7 @@
 
   <mat-menu #passkeyMenu="matMenu">
     <ng-template matMenuContent let-row="row">
-      <button mat-menu-item type="button" (click)="remove(row)">Remove this passkey</button>
+      <button mat-menu-item type="button" (click)="askToRemove(row)">Remove this passkey</button>
     </ng-template>
   </mat-menu>
 </div>

@@ -6,6 +6,9 @@
     {{ money(run.initialCash) }} · {{ run.slippageBps }} bps slippage ·
     {{ money(run.commission) }} per order
   </p>
+  @if (does(); as does) {
+    <p>{{ does }}</p>
+  }
   @if (run.warnings.length) {
     <div class="state-error doubt" role="status" aria-label="What to doubt">
       <mat-icon aria-hidden="true" fontSet="material-symbols-outlined">fact_check</mat-icon>
@@ -55,6 +58,8 @@
     </div>
   </dl>
 
+  <app-words [of]="words()" />
+
   @if (run.result; as body) {
     @if (curve().length > 1) {
       <h4 class="sub">What the strategy's account was worth</h4>
@@ -85,7 +90,7 @@
               <th class="amount">
                 {{ size() ? 'All ' + size() + ' equally' : 'Buy and hold' }}
               </th>
-              <th class="amount">Largest drop</th>
+              <th class="amount" tabindex="0" [matTooltip]="drawdownMeans">Largest drop</th>
               <th class="amount">Trades</th>
             </tr>
           </thead>

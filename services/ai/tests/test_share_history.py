@@ -170,9 +170,10 @@ def test_what_cannot_be_read_is_said_with_its_line_and_kept_as_a_hole():
     )
 
     assert result.warnings == [
-        "line 6: Unrecognized date 'someday' (tried %Y-%m-%d)",
-        "line 3: not kept: unreadable shares 'ten'",
-        "line 4: not kept: unreadable amount '84,31'",
+        "line 6: 'someday' cannot be read as a date. Dates here are year-month-day, "
+        "like 2026-03-25. This row was left out.",
+        "line 3: not kept: the shares 'ten' cannot be read as a number",
+        "line 4: not kept: the amount '84,31' cannot be read as a number",
         "line 5: not kept: 10 at 99.00 does not come to 100.00",
         "line 7: not kept: it should move shares and has no share count",
         "line 8: not kept: it moves shares and names no fund",

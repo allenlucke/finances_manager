@@ -73,19 +73,33 @@
       <mat-card-header>
         <mat-card-title><h2 class="card-title">Where the money went</h2></mat-card-title>
         <mat-card-subtitle
-          >{{ currentMonthLabel() }} so far. Pick a category to see its
-          transactions.</mat-card-subtitle
+          >{{ stretch().words }}. Pick a category to see its transactions.</mat-card-subtitle
         >
       </mat-card-header>
       <mat-card-content>
+        <mat-form-field appearance="outline" subscriptSizing="dynamic" class="period">
+          <mat-label>Show</mat-label>
+          <mat-select [value]="period()" (valueChange)="choosePeriod($event)">
+            @for (p of periods; track p.value) {
+              <mat-option [value]="p.value">{{ p.name }}</mat-option>
+            }
+          </mat-select>
+        </mat-form-field>
         <app-spending-donut
-          [state]="spending"
-          [label]="'Spending by category, ' + currentMonthLabel() + ' so far'"
-          empty="Nothing has been spent this month yet."
+          [state]="wentWhere()"
+          [label]="'Spending by category, ' + stretch().words"
+          [empty]="stretch().empty"
           [pickable]="true"
           (picked)="openCategory($event)"
         />
-        <app-budget-watch [spend]="spend" [entities]="entities" [month]="monthStart()" />
+        @if (period() === 'this-month') {
+          <app-budget-watch [spend]="spend" [entities]="entities" [month]="monthStart()" />
+        } @else {
+          <p class="no-budget">
+            Targets are held against the month under way, so they are not beside these figures.
+            <a routerLink="/budget">Open the budget</a>
+          </p>
+        }
       </mat-card-content>
     </mat-card>
   </div>
@@ -172,7 +186,7 @@
                   <button
                     mat-button
                     type="button"
-                    (click)="removeCheckpoint(row)"
+                    (click)="askToRemoveCheckpoint(row)"
                     [attr.aria-label]="
                       'Remove the checkpoint for ' +
                       accountName(row.accountId) +

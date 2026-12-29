@@ -1,4 +1,5 @@
 import { AlertRule, PriceAlert } from '../../core/models';
+import { FirstQuestion } from '../../shared/ask-first';
 import { money, shortDate, shortMoment } from '../../core/money';
 
 /** How a price, a move and an alert are worded, the same on Markets and on a symbol's own page. */
@@ -13,6 +14,21 @@ export function describeAlert(alert: PriceAlert): string {
   const rule = ALERT_RULES.find((r) => r.value === alert.rule);
   const threshold = alert.rule === 'pct_move' ? `${alert.threshold}%` : money(alert.threshold);
   return `${rule?.label ?? alert.rule} ${threshold}`;
+}
+
+/** Asked before an alert goes. Its firings hang off it in the database, so they go as well. */
+export function removeAlertQuestion(alert: PriceAlert): FirstQuestion {
+  return {
+    title: `Remove the alert on ${alert.symbol}?`,
+    says: [
+      `It tells you when ${alert.symbol} ${describeAlert(alert)}.${alert.note ? ` Your note: ${alert.note}` : ''}`,
+      (alert.lastFiredAt
+        ? `It last fired ${shortMoment(alert.lastFiredAt)}. Its record of every time it fired goes with it. `
+        : 'It has never fired. ') + 'This cannot be undone.',
+      `To stop it for a while${alert.lastFiredAt ? ' and keep that record' : ''}, keep it and choose "Pause it".`,
+    ],
+    verb: 'Remove the alert',
+  };
 }
 
 export function alertState(alert: PriceAlert): string {

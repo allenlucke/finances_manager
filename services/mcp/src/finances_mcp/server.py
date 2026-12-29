@@ -522,7 +522,8 @@ def propose_order(
         side: ``buy`` or ``sell``.
         quantity: shares, as a string — never a float.
         order_type: ``market`` or ``limit``.
-        limit_price: required for a limit order, as a string.
+        limit_price: required for a limit order, as a string. Leave it out of a market order:
+            one that carries a limit is refused.
         venue: ``paper`` sends to the paper broker on confirmation; ``manual`` is a ticket the
             person places at Fidelity by hand and marks placed afterwards.
         rationale: why. It is recorded on the order and read by the person before confirming.

@@ -242,12 +242,12 @@ class ImportHttpTest extends PostgresIntegrationTest {
     @DisplayName("a parser rejection is a 422 with the parser's sentence, and a failed batch")
     void parserRejectionIsAnOutcomeNotAFault() {
         when(aiService.parseCsv(any(), any(), any()))
-            .thenThrow(new AiServiceClient.AiServiceException("No parser matches this file."));
+            .thenThrow(new AiServiceClient.AiServiceException("The columns of this CSV are not ones that can be read here."));
 
         var response = upload(Map.of("accountId", String.valueOf(cardId)));
 
         assertThat(response.status()).isEqualTo(422);
-        assertThat(response.body()).contains("No parser matches this file.");
+        assertThat(response.body()).contains("The columns of this CSV are not ones that can be read here.");
         var batch = api.get("/api/v1/imports").json().get(0);
         assertThat(batch.get("status").asText()).isEqualTo("failed");
     }
@@ -259,7 +259,7 @@ class ImportHttpTest extends PostgresIntegrationTest {
         // lost rows to a bad date looked exactly like one that did not.
         when(aiService.parseCsv(any(), any(), any())).thenReturn(new ParseResult("generic",
             List.of(row("2026-08-14", "84.31", "KROGER")),
-            List.of("line 3: Unrecognized date 'nope' (tried %m/%d/%Y, %Y-%m-%d)"), null));
+            List.of("line 3: 'nope' cannot be read as a date. Dates here are month/day/year, like 03/25/2026. This row was left out."), null));
 
         var response = upload(Map.of("accountId", String.valueOf(cardId)));
 

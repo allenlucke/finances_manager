@@ -202,7 +202,7 @@ def test_a_parse_failure_names_the_error_class_not_the_bytes():
     """The API now shows a parser's reason to the person; a library's message can quote the file."""
     with pytest.raises(OfxParseError) as refused:
         parse_ofx(b"OFXHEADER:100\n\n<OFX><BROKEN>", account_ref="1")
-    assert "Not a readable OFX file (" in str(refused.value)
+    assert "could not be read as an OFX or QFX file (" in str(refused.value)
     assert "BROKEN" not in str(refused.value)
 
 

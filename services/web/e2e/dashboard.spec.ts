@@ -107,6 +107,40 @@ test.describe('Dashboard', () => {
     await expect(page.getByText('$30.00 over')).toHaveCount(1);
     await expect(page.locator('app-dashboard')).not.toContainText('Test pets');
 
+    // Another period: the donut and its transactions follow, the headline and the budget do not.
+    const show = async (period: string) => {
+      await page.getByRole('combobox', { name: 'Show' }).click();
+      await page.getByRole('option', { name: period }).click();
+    };
+    const before = new Date(now.getFullYear(), now.getMonth() - 1, 10);
+    const lastMonth = `${before.getFullYear()}-${String(before.getMonth() + 1).padStart(2, '0')}`;
+    await post('/transactions', {
+      accountId: checking.id,
+      transactionDate: `${lastMonth}-10`,
+      amount: '80.00',
+      direction: 'debit',
+      description: 'Store before',
+    });
+    await show('Last month');
+    await expect(donut.locator('tbody tr')).toHaveText([/Uncategorized\s*\$80\.00\s*100/]);
+    await expect(budget).toHaveCount(0);
+    await expect(page.locator('.no-budget')).toContainText('held against the month under way');
+    await expect(strip.locator('.month .figure')).toHaveText('$600.00');
+    await show('Last 3 full months');
+    await expect(donut.locator('tbody tr')).toHaveText([/Uncategorized\s*\$80\.00\s*100/]);
+    // It is still chosen after leaving the screen and coming back.
+    await page.reload();
+    await expect(page.locator('.no-budget')).toBeVisible();
+    await show('Last year');
+    if (before.getFullYear() === now.getFullYear()) {
+      await expect(page.locator('.this-month')).toContainText(
+        `No spending is on record for ${now.getFullYear() - 1}.`,
+      );
+    }
+    await show('This month so far');
+    await expect(donut.locator('tbody tr')).toHaveCount(4);
+    await expect(budget).toBeVisible();
+
     // Reminders are folded until the item about one leads there.
     const renewal = page.locator('app-reminders').getByText('Test renewal', { exact: true });
     await expect(renewal).toBeHidden();

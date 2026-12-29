@@ -1,0 +1,154 @@
+import { Component, computed, input } from '@angular/core';
+import { StrategyInfo } from '../../core/models';
+
+/** A word on these screens and what it means here, in a sentence or two. */
+export interface Word {
+  term: string;
+  means: string;
+}
+
+/** What each rule does, without the words a trader would use for it. */
+const RULES: Record<string, string> = {
+  buy_and_hold:
+    'Buys once at the start and never sells. It is what every other rule has to do better than.',
+  sma_cross:
+    'Holds while the average price of the last few days is above the average of a longer stretch, and sells when it falls below.',
+  rsi_reversion:
+    'Buys when a price that fell hard begins to recover, and sells once it has risen a lot or a set number of bars has passed.',
+  opening_range_breakout:
+    'Buys when the price rises above the highest it reached in the first minutes of the day, and is out again before the close.',
+  close_overnight_agree:
+    'Buys at the open after a stock rose into the close and rose again after hours, and sells at 9:45 am.',
+  ibs_dip:
+    "Buys at 3:45 pm when the price is near the bottom of its day's range, and sells at 3:45 pm on the next trading day.",
+  dip_in_uptrend:
+    'The same trade as Buy the dip, but only when the price is above its average of the last 200 days.',
+  rsi2_reversion:
+    'Buys a stock that is above its 200-day average after it falls hard for a day or two, and sells once it closes above its 5-day average.',
+  overnight_hold:
+    'Buys at every close and sells at the next open, so it is never in during the day.',
+  turn_of_month:
+    "Holds from the close of a month's last trading day to the close of the third trading day of the next, and is in cash the rest of the time.",
+  trend_200:
+    "Looks once at each month's end. Holds for the next month if the price is above its 200-day average, and is in cash if not.",
+  momentum_rotation:
+    'Each month, holds the few symbols of a list that rose most over the past year, leaving out the latest month.',
+};
+
+/** What a rule does. One this file has not met is described in the list of rules' own words. */
+export function ruleInWords(kind: string, info?: StrategyInfo): string {
+  return RULES[kind] ?? info?.description ?? '';
+}
+
+export const WORDS = {
+  tested: {
+    term: 'Tested on',
+    means:
+      'The symbol, or how many symbols, the rule was tried on. Each symbol counts once, by its newest test.',
+  },
+  beat: {
+    term: 'Did it beat holding?',
+    means:
+      'On how many of its symbols the rule returned more than buying the symbol at the start and keeping it, over the whole period and after the same costs. A portfolio is compared with its whole list held equally.',
+  },
+  rule: {
+    term: 'Rule returned',
+    means:
+      'What the rule made or lost over the whole period, after slippage and commission. For several symbols it is the middle one.',
+  },
+  holding: {
+    term: 'Holding returned',
+    means:
+      'What buying at the start and keeping it made over the same days, after the same costs. For several symbols it is the middle one.',
+  },
+  inSample: {
+    term: 'In sample',
+    means: 'The first part of the period, the one a rule may have been chosen or adjusted to fit.',
+  },
+  outOfSample: {
+    term: 'Out of sample, or held out',
+    means:
+      'The last part of the period, scored apart. A rule that did well in the first part and not here probably fitted the past and nothing more.',
+  },
+  fill: {
+    term: 'Next-bar fill',
+    means:
+      'A bar is one stretch of prices, such as a day. A backtest decides once a bar has ended and trades at the opening price of the next one, because the price it decided on is gone by then. A study says its own times to buy and sell.',
+  },
+  slippage: {
+    term: 'Slippage',
+    means:
+      'How much worse than the quoted price a real order does, taken off every buy and every sale. 100 bps is 1%.',
+  },
+  commission: {
+    term: 'Commission',
+    means: 'What the broker charges for each order, in dollars, bought or sold.',
+  },
+  drawdown: {
+    term: 'Largest drop',
+    means:
+      'Also called drawdown: the furthest the account fell from a high before it reached a new one. It is what would have had to be sat through.',
+  },
+  sharpe: {
+    term: 'Sharpe',
+    means:
+      'The return for each unit of ups and downs, over a year. Higher is steadier. It says little when there are few trades.',
+  },
+  move: { term: 'Move', means: 'What the average trade gained or lost, before costs.' },
+  cost: { term: 'Cost', means: 'What slippage and commission took from the average trade.' },
+  afterCosts: { term: 'After costs', means: 'The average trade once its costs are taken off.' },
+  dayTrader: {
+    term: 'Pattern day trader rule',
+    means:
+      'It limited a margin account under $25,000 to three trades opened and closed the same day in any five business days. FINRA replaced it on June 4, 2026, and brokers have until October 20, 2027 to change over, so ask the broker which rule it follows. The warning on a test still names the old one.',
+  },
+} satisfies Record<string, Word>;
+
+/**
+ * What the words around it mean, folded away. The tooltips on the headings say the same, and a
+ * phone has no pointer to rest on one.
+ */
+@Component({
+  selector: 'app-words',
+  template: `
+    <details>
+      <summary>{{ label() }}</summary>
+      <dl>
+        @for (word of words(); track word.term) {
+          <div>
+            <dt>{{ word.term }}</dt>
+            <dd>{{ word.means }}</dd>
+          </div>
+        }
+      </dl>
+    </details>
+  `,
+  styles: `
+    summary {
+      color: var(--mat-sys-primary);
+    }
+    dl {
+      margin: 0 0 12px;
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
+      gap: 12px 24px;
+    }
+    dt {
+      font-weight: 500;
+    }
+    dd {
+      margin: 0;
+      color: var(--mat-sys-on-surface-variant);
+    }
+  `,
+})
+export class WordsComponent {
+  readonly label = input('What these words mean');
+  readonly of = input.required<(keyof typeof WORDS)[]>();
+  /** Said before the others. */
+  readonly first = input<Word[]>([]);
+  protected readonly words = computed<Word[]>(() => [
+    ...this.first(),
+    ...this.of().map((key) => WORDS[key]),
+  ]);
+}

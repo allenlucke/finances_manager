@@ -668,7 +668,7 @@ class MarketTest extends PostgresIntegrationTest {
         assertThat(dashed.json().get("detail").asText()).isEqualTo("Write a crypto pair with a slash: BTC/USD");
 
         var order = api.postJson("/api/v1/orders", Map.of("symbol", "BTC/USD", "side", "buy", "quantity", "1",
-            "orderType", "market", "limitPrice", "1"));
+            "orderType", "limit", "limitPrice", "1"));
         assertThat(order.status()).isIn(400, 422);
         assertThat(jdbc.queryForObject("SELECT count(*) FROM trade_order", Integer.class)).isZero();
     }

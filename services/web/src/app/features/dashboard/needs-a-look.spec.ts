@@ -10,6 +10,7 @@ import { Assistant } from '../../core/assistant';
 import { LookState } from './look-state';
 import { DashboardPart, NeedsALookComponent } from './needs-a-look';
 import { RemindersComponent } from './reminders';
+import { answerAsked, asked as question } from '../../shared/ask-first.testing';
 
 /** The card and the reminders that feed it, sharing one list as they do on the dashboard. */
 @Component({
@@ -200,6 +201,45 @@ describe('NeedsALookComponent', () => {
     expect(fold().open).toBe(true);
     expect(summary()).toBe('Reminders');
     expect(text()).toContain('Could not load reminders.');
+  });
+
+  it('a reminder is asked about before it is removed, and a kept one posts nothing', () => {
+    const r = {
+      id: 1,
+      title: 'Estimated taxes',
+      notes: null,
+      cadence: 'quarterly',
+      dueOn: '2199-01-06',
+      leadDays: 3,
+      amount: 120.5,
+      active: true,
+      lastDoneOn: null,
+    };
+    answerAll({
+      '/api/v1/reminders': {
+        body: [r, { ...r, id: 2, title: 'Old one', active: false, lastDoneOn: '2020-01-02' }],
+      },
+    });
+    fixture.detectChanges();
+    const bin = (title: string) =>
+      element().querySelector<HTMLButtonElement>(
+        `button[aria-label*="${title}"][aria-label*="emove"]`,
+      )!;
+
+    bin('Estimated taxes').click();
+    expect(question()).toContain('Remove the reminder "Estimated taxes"?');
+    expect(question()).toContain('for $120.50, next due Jan 6, 2199.');
+    expect(question()).toContain('To answer for this time only, keep it and press Done.');
+    answerAsked('keep');
+    backend.expectNone((q) => q.method === 'DELETE');
+
+    bin('Old one').click();
+    expect(question()).toContain('It was done on Jan 2, 2020 for $120.50.');
+    expect(question()).toContain('Only the record that it was done goes.');
+    expect(question()).not.toContain('press Done');
+    answerAsked('yes');
+    backend.expectOne({ method: 'DELETE', url: '/api/v1/reminders/2' }).flush(null);
+    answerAll();
   });
 
   it('says so when nothing needs a look, and a failed request is a sentence instead', () => {

@@ -1,4 +1,6 @@
 import { Component, input } from '@angular/core';
+import { MatTooltipModule } from '@angular/material/tooltip';
+import { WORDS } from './strategy-words';
 
 /** One side of a comparison: the rule, or what it has to beat. */
 export interface Side {
@@ -16,13 +18,14 @@ export interface Side {
  */
 @Component({
   selector: 'app-sides-table',
+  imports: [MatTooltipModule],
   template: `
     <table class="plain">
       <thead>
         <tr>
           <th>Side</th>
           <th class="amount">Return</th>
-          <th class="amount">Largest drop</th>
+          <th class="amount" tabindex="0" [matTooltip]="words.drawdown.means">Largest drop</th>
           <th class="amount">Days in</th>
         </tr>
       </thead>
@@ -67,6 +70,7 @@ export interface Side {
   `,
 })
 export class SidesTableComponent {
+  protected readonly words = WORDS;
   readonly sides = input.required<Side[]>();
 
   protected signed(value: number | string | null): string {

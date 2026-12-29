@@ -10,14 +10,17 @@ import {
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { MatButtonModule } from '@angular/material/button';
 import { MatCardModule } from '@angular/material/card';
+import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatIconModule } from '@angular/material/icon';
 import { MatProgressBarModule } from '@angular/material/progress-bar';
+import { MatSelectModule } from '@angular/material/select';
 import { MatTableModule } from '@angular/material/table';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { ApiClient } from '../../core/api';
 import { LoadState } from '../../core/load-state';
 import { counted } from '../../core/words';
+import { AskFirst } from '../../shared/ask-first';
 import { PickedCategory } from '../../shared/donut';
 import { SpendingDonutComponent } from '../../shared/spending-donut';
 import { BudgetBarComponent } from '../budget/budget-bar';
@@ -27,6 +30,7 @@ import { LookState } from './look-state';
 import { DashboardPart, NeedsALookComponent } from './needs-a-look';
 import { NetWorthHistoryComponent } from './net-worth-history';
 import { RemindersComponent } from './reminders';
+import { PERIODS, Period, rememberPeriod, rememberedPeriod, stretchOf } from './spending-period';
 import {
   amountClass,
   firstOfThisMonth,
@@ -67,7 +71,9 @@ import {
     SpendingDonutComponent,
     MatCardModule,
     MatTableModule,
+    MatFormFieldModule,
     MatIconModule,
+    MatSelectModule,
     MatProgressBarModule,
     MatButtonModule,
     MatTooltipModule,
@@ -80,6 +86,7 @@ import {
 export class DashboardComponent {
   private readonly api = inject(ApiClient);
   private readonly snackBar = inject(MatSnackBar);
+  private readonly askFirst = inject(AskFirst);
   private readonly router = inject(Router);
   private readonly injector = inject(Injector);
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
@@ -104,6 +111,13 @@ export class DashboardComponent {
   protected readonly spending = new LoadState<SpendingByCategory>(
     'Could not load where the money went.',
   );
+  protected readonly periods = PERIODS;
+  protected readonly period = signal(rememberedPeriod());
+  protected readonly stretch = computed(() => stretchOf(this.period(), this.now()));
+  /** The period chosen, when it is not this month. A new one each time: never the last one's figures. */
+  private readonly earlier = signal<LoadState<SpendingByCategory> | null>(null);
+  /** This month's figures are the headline's own, and are asked for once. */
+  protected readonly wentWhere = computed(() => this.earlier() ?? this.spending);
   protected readonly reconciliation = new LoadState<ReconciliationRow[]>(
     'Could not check statements.',
   );
@@ -216,9 +230,14 @@ export class DashboardComponent {
   );
 
   protected readonly loading = computed(() =>
-    [this.accounts, this.netWorth, this.spend, this.spending, this.look.items].some((state) =>
-      state.loading(),
-    ),
+    [
+      this.accounts,
+      this.netWorth,
+      this.spend,
+      this.spending,
+      this.wentWhere(),
+      this.look.items,
+    ].some((state) => state.loading()),
   );
 
   /** The parts that are folded away, and whether each is open. */
@@ -247,13 +266,30 @@ export class DashboardComponent {
     );
   }
 
-  /** A slice or its row: the month's transactions in that category. */
+  protected choosePeriod(period: Period): void {
+    this.period.set(period);
+    rememberPeriod(period);
+    this.loadEarlier();
+  }
+
+  private loadEarlier(): void {
+    if (this.period() === 'this-month') {
+      this.earlier.set(null);
+      return;
+    }
+    const { from, to } = this.stretch();
+    const state = new LoadState<SpendingByCategory>('Could not load where the money went.');
+    this.earlier.set(state);
+    state.run(this.api.spendingByCategory(from, to));
+  }
+
+  /** A slice or its row: the transactions in that category over the days shown. */
   protected openCategory({ category }: PickedCategory): void {
     void this.router.navigate(['/transactions'], {
       queryParams: {
         ...(category === 'none' ? { uncategorized: true } : { categoryId: category }),
-        from: this.monthStart(),
-        to: this.monthEnd(),
+        from: this.stretch().from,
+        to: this.stretch().to,
       },
     });
   }
@@ -274,7 +310,26 @@ export class DashboardComponent {
     this.reconciliation.run(this.api.reconciliation());
     this.spend.run(this.api.spendVsTarget(this.monthStart(), today(this.now())));
     this.spending.run(this.api.spendingByCategory(this.monthStart(), this.monthEnd()));
+    this.loadEarlier();
     this.accounts.run(this.api.accounts());
+  }
+
+  protected askToRemoveCheckpoint(row: ReconciliationRow): void {
+    this.askFirst.ask(
+      {
+        title: 'Remove this checkpoint?',
+        says: [
+          `${this.accountName(row.accountId)}: the statement for ${shortDate(row.periodStart)} to ` +
+            `${shortDate(row.periodEnd)} closed at ${money(row.closingBalance)}. The ledger comes to ` +
+            `${money(row.computedBalance)}, a difference of ${money(row.difference)}.`,
+          "The bank's figure for that day goes, and the account's balance is worked out without it. " +
+            'It can only come back by importing that statement again.',
+          'No transaction is touched.',
+        ],
+        verb: 'Remove the checkpoint',
+      },
+      () => this.removeCheckpoint(row),
+    );
   }
 
   /**
@@ -282,7 +337,7 @@ export class DashboardComponent {
    * its own; this is for the figure that came from a file read the wrong way round and has no
    * corrected twin. Importing the statement again recreates it.
    */
-  protected removeCheckpoint(row: ReconciliationRow): void {
+  private removeCheckpoint(row: ReconciliationRow): void {
     this.api.deleteStatement(row.statementId).subscribe({
       next: () => {
         this.reconciliation.run(this.api.reconciliation());

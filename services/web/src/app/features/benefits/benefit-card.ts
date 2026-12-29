@@ -6,6 +6,8 @@ import { ApiClient } from '../../core/api';
 import { Assistant } from '../../core/assistant';
 import { Benefit } from '../../core/models';
 import { money } from '../../core/money';
+import { counted } from '../../core/words';
+import { AskFirst } from '../../shared/ask-first';
 import { focusOnce } from '../../shared/focus';
 import { BenefitFormComponent } from './benefit-form';
 import { costWords, kindLabel, refusal, whenWords } from './benefit-words';
@@ -21,6 +23,7 @@ export class BenefitCardComponent {
   private readonly api = inject(ApiClient);
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
   private readonly injector = inject(Injector);
+  private readonly askFirst = inject(AskFirst);
   protected readonly assistant = inject(Assistant);
 
   readonly benefit = input.required<Benefit>();
@@ -30,7 +33,6 @@ export class BenefitCardComponent {
   readonly changed = output<string>();
 
   protected readonly editing = signal(false);
-  protected readonly removing = signal(false);
   protected readonly busy = signal(false);
   protected readonly problem = signal<string | null>(null);
 
@@ -45,10 +47,9 @@ export class BenefitCardComponent {
     this.focus('app-benefit-form input');
   }
 
-  /** Nothing was changed, or nothing is to be removed: back to the button that began it. */
+  /** Nothing was changed: back to the button that began it. */
   protected keepIt(): void {
     this.editing.set(false);
-    this.removing.set(false);
     this.focus('.row-menu');
   }
 
@@ -62,19 +63,33 @@ export class BenefitCardComponent {
   }
 
   protected askToRemove(): void {
+    const b = this.benefit();
     this.problem.set(null);
-    this.removing.set(true);
-    this.focus('.panel');
+    const goes = [
+      ...(b.figures.length ? [`${counted(b.figures.length, 'figure')}`] : []),
+      ...(b.notes ? ['its notes'] : []),
+    ].join(' and ');
+    this.askFirst.ask(
+      {
+        title: `Remove ${b.name}?`,
+        says: [
+          `${kindLabel(b.kind)}. ${costWords(b)}. ${whenWords(b)}.`,
+          (goes ? `This also removes ${goes}. ` : '') + 'This cannot be undone.',
+          'If it has only ended, keep it, choose "Change it" and give it a last day. It then stays on record.',
+        ],
+        verb: 'Remove it',
+      },
+      () => this.remove(),
+    );
   }
 
-  protected remove(): void {
+  private remove(): void {
     if (this.busy()) return;
     this.busy.set(true);
     this.problem.set(null);
     this.api.removeBenefit(this.benefit().id).subscribe({
       next: () => {
         this.busy.set(false);
-        this.removing.set(false);
         this.changed.emit(`Removed ${this.benefit().name}.`);
       },
       error: (error: unknown) => {

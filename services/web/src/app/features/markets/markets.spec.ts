@@ -4,6 +4,7 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { provideZonelessChangeDetection } from '@angular/core';
 import { provideRouter } from '@angular/router';
 import { MarketsComponent } from './markets';
+import { answerAsked, asked as question } from '../../shared/ask-first.testing';
 
 /**
  * A price is not money, and a fake price is not a price. Every claim this screen makes about
@@ -162,6 +163,56 @@ describe('MarketsComponent', () => {
       ['warn', 'Alerts on1 1 fired, and still past its line'],
       ['looks', 'Draft orders0nothing waiting for you'],
     ]);
+  });
+
+  it('asks before it removes an alert or stops watching, and a no changes nothing', () => {
+    answerAll({
+      '/api/v1/market/quotes': { body: [aapl] },
+      '/api/v1/market/watchlist': {
+        body: [
+          {
+            id: 4,
+            securityId: 1,
+            symbol: 'AAPL',
+            name: 'Apple',
+            note: 'Wait for spring',
+            createdAt: '2026-08-31T15:00:00Z',
+          },
+        ],
+      },
+      '/api/v1/market/alerts': { body: [firedAlert] },
+    });
+    fixture.detectChanges();
+    const choose = (trigger: string, item: string) => {
+      (fixture.nativeElement as HTMLElement).querySelector<HTMLButtonElement>(trigger)!.click();
+      fixture.detectChanges();
+      [...document.querySelectorAll<HTMLButtonElement>('.mat-mdc-menu-panel button')]
+        .find((b) => b.textContent!.includes(item))!
+        .click();
+      fixture.detectChanges();
+    };
+
+    const watched = 'button[aria-label="More for AAPL"]';
+    choose(watched, 'Stop watching');
+    expect(question()).toContain('Stop watching AAPL? On your list since Aug 31, 2026.');
+    expect(question()).toContain('Your note goes with it: Wait for spring');
+    expect(question()).toContain('Any alert on it stays set.');
+    expect(question()).not.toContain('You hold it');
+    answerAsked('keep');
+    backend.expectNone((r) => r.method === 'DELETE');
+
+    const alert = '.alerts button[aria-label^="More for"]';
+    choose(alert, 'Remove this alert');
+    expect(question()).toContain('Remove the alert on AAPL?');
+    expect(question()).toContain('Its record of every time it fired goes with it.');
+    expect(question()).not.toContain('It has never fired');
+    answerAsked('keep');
+    backend.expectNone((r) => r.method === 'DELETE');
+
+    choose(alert, 'Remove this alert');
+    answerAsked('yes');
+    backend.expectOne({ method: 'DELETE', url: '/api/v1/market/alerts/1' }).flush(null);
+    answerAll();
   });
 
   it('a figure that could not be loaded is left out, never nought', () => {

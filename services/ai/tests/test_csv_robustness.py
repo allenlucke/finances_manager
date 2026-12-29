@@ -11,7 +11,10 @@ from decimal import Decimal
 
 import pytest
 
-from finances_ai.ingest import ParserNotFoundError, parse_csv
+from finances_ai.ingest import ParserNotFoundError, parse_csv, registered_formats
+from finances_ai.ingest.csv_dates import parse_date
+from finances_ai.ingest.csv_reader import _FORMATS
+from finances_ai.ingest.share_history import _DATE_FORMATS as SHARE_DATES
 from finances_ai.models import TransactionDirection
 
 CACU_HEADER = (
@@ -31,8 +34,9 @@ def test_a_short_row_that_carries_a_date_is_attempted_and_its_failure_reported()
 
     assert len(result.transactions) == 1
     assert len(result.warnings) == 1
-    assert "line 3" in result.warnings[0]
-    assert "neither a debit nor a credit" in result.warnings[0]
+    assert result.warnings == [
+        "line 3: it has neither a debit nor a credit amount. This row was left out."
+    ]
 
 
 def test_footer_prose_without_a_date_is_skipped_without_comment():
@@ -54,9 +58,11 @@ def test_a_full_width_row_with_an_unreadable_date_is_a_broken_row_and_is_reporte
     result = parse_csv(content, account_ref="acct")
 
     assert len(result.transactions) == 1
-    assert len(result.warnings) == 1
-    assert "line 3" in result.warnings[0]
-    assert "Unrecognized date" in result.warnings[0]
+    # No strftime code: the sentence reaches the person as it is.
+    assert result.warnings == [
+        "line 3: 'nope' cannot be read as a date. Dates here are month/day/year, like 03/25/2026. "
+        "This row was left out."
+    ]
 
 
 def test_extra_fields_beyond_the_header_are_ignored():
@@ -85,7 +91,7 @@ def test_a_header_line_repeated_mid_file_is_reported_and_the_rest_survives():
 def test_an_oversized_field_is_refused_as_unreadable_rather_than_crashing():
     """csv.Error is not a row problem: the reader cannot tell where the next row begins."""
     content = "Date,Description,Amount\n08/14/2026," + "x" * 200_000 + ",-1.00\n"
-    with pytest.raises(ParserNotFoundError, match="Not readable as CSV"):
+    with pytest.raises(ParserNotFoundError, match="line 2 has a value far too long"):
         parse_csv(content, account_ref="acct")
 
 
@@ -94,7 +100,7 @@ def test_an_unterminated_quote_is_refused_as_unreadable():
     broken row silently ate the five real rows after it and was reported as "Empty amount". The
     reader runs strict now: a quote that never closes is a refusal with a sentence."""
     content = 'Date,Description,Amount\n08/14/2026,"KROGER,-1.00\n' + "08/15/2026,X,-2.00\n" * 5
-    with pytest.raises(ParserNotFoundError, match="Not readable as CSV"):
+    with pytest.raises(ParserNotFoundError, match="a quotation mark is opened and never closed"):
         parse_csv(content, account_ref="acct")
 
 
@@ -172,8 +178,54 @@ def test_ambiguous_dates_are_read_month_first_and_the_file_is_flagged():
         date(2026, 5, 6),
     ]
     assert len(result.warnings) == 1
-    assert "month/day" in result.warnings[0]
-    assert "03/04/2026" in result.warnings[0]
+    assert result.warnings[0] == (
+        "2 dates such as '03/04/2026' could be read as either month/day or day/month. This file "
+        "was read as month/day/year, so '03/04/2026' is March 4, 2026. "
+        "Check one against the bank's site."
+    )
+
+
+def test_dates_written_two_ways_name_each_way_with_an_example():
+    content = "Date,Description,Amount\n03/14/2026,X,-1.00\n2026-03-15,Y,-2.00\n"
+    result = parse_csv(content, account_ref="acct")
+
+    assert len(result.transactions) == 2
+    assert result.warnings == [
+        "The dates in this file are not all written the same way, so each row was read in the "
+        "first of these that fits it: month/day/year, like 03/25/2026; or year-month-day, like "
+        "2026-03-25; or day/month/year, like 25/03/2026. "
+        "Check the dates before trusting the import."
+    ]
+
+
+def test_an_empty_date_and_a_long_one_are_said_shortly():
+    long = "word " * 40
+    content = f"Date,Description,Amount\n03/14/2026,X,-1.00\n,Y,-2.00\n{long},Z,-3.00\n"
+    empty, cut = parse_csv(content, account_ref="acct").warnings
+
+    assert empty.startswith("line 3: it has no date. Dates here are month/day/year")
+    assert cut.startswith("line 4: 'word word") and "…' cannot be read as a date" in cut
+    assert len(cut) < 200
+
+
+def test_a_file_with_other_columns_is_told_what_can_be_read_by_the_names_people_use():
+    with pytest.raises(ParserNotFoundError) as refused:
+        parse_csv("Name,Phone\nA Person,555-0100\n", account_ref="acct")
+
+    said = str(refused.value)
+    assert "a CSV from any other bank with columns named Date, Description and Amount" in said
+    assert "an OFX or QFX file, or a PDF statement" in said
+    assert "retirement plan" in said
+    # The reader's own names for its formats mean nothing to a person.
+    assert not [name for name in registered_formats() if name in said]
+
+
+def test_no_sentence_shows_a_code_for_a_date():
+    formats = {code for fmt in _FORMATS for code in fmt.date_formats} | set(SHARE_DATES)
+    for code in formats:
+        with pytest.raises(ValueError) as refused:
+            parse_date("nope", (code,))
+        assert "%" not in str(refused.value) and "like " in str(refused.value)
 
 
 def test_a_day_first_file_is_read_day_first_throughout():

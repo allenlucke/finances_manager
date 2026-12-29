@@ -535,7 +535,7 @@
     <button
       mat-menu-item
       type="button"
-      (click)="unwatch(row)"
+      (click)="askToUnwatch(row)"
       [disabled]="watchlist.error() !== null"
     >
       <mat-icon aria-hidden="true" fontSet="material-symbols-outlined">visibility_off</mat-icon>
@@ -552,7 +552,7 @@
       }}</mat-icon>
       {{ row.active ? 'Pause it' : 'Watch for it again' }}
     </button>
-    <button mat-menu-item type="button" (click)="deleteAlert(row)">
+    <button mat-menu-item type="button" (click)="askToDeleteAlert(row)">
       <mat-icon aria-hidden="true" fontSet="material-symbols-outlined">delete</mat-icon>
       Remove this alert
     </button>

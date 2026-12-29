@@ -35,8 +35,10 @@ from finances_ai.ingest.common import (
     account_hash,
     clean_symbol,
     decode_text,
+    left_out,
     legacy_account_hash,
     parse_optional_money,
+    unreadable_csv,
 )
 from finances_ai.models import ParsedPosition, PositionsResult
 
@@ -65,16 +67,17 @@ def parse_positions(content: str | bytes, source: str = "fidelity_positions") ->
         reader = csv.DictReader(io.StringIO(content))
         fieldnames = reader.fieldnames
     except csv.Error as exc:
-        raise PositionsParseError(f"Not readable as CSV: {exc}") from exc
+        raise PositionsParseError(unreadable_csv(exc, reader.reader.line_num)) from exc
     if not fieldnames:
-        raise PositionsParseError("File has no header row")
+        raise PositionsParseError("This file is empty, so there is nothing to import.")
 
     columns = {name.strip().lstrip("﻿") for name in fieldnames if name}
     missing = _REQUIRED_COLUMNS - columns
     if missing:
         raise PositionsParseError(
-            f"Not a positions export: missing {', '.join(sorted(missing))}. "
-            "A transaction history export has different columns."
+            "This is not a list of what an account holds (a positions file): it has no column "
+            f"named {' or '.join(sorted(missing))}. A transaction history has different columns, "
+            "and is imported as a statement."
         )
 
     positions: list[ParsedPosition] = []
@@ -99,15 +102,15 @@ def parse_positions(content: str | bytes, source: str = "fidelity_positions") ->
             try:
                 positions.append(_map_position(cleaned))
             except (ValueError, InvalidOperation) as exc:
-                warnings.append(f"line {line_number}: {exc}")
+                warnings.append(left_out(line_number, exc))
     except csv.Error as exc:
         # Raised lazily, from inside the loop, for a field over the reader's limit or a quote
         # that never closes. The guard above the loop caught it only for the header row, so a
         # broken row mid-file was a 500 while the same file in the statement reader was a 422.
-        raise PositionsParseError(f"Not readable as CSV: {exc}") from exc
+        raise PositionsParseError(unreadable_csv(exc, reader.reader.line_num)) from exc
 
     if not positions:
-        raise PositionsParseError("No positions found in the file")
+        raise PositionsParseError("No holdings were found in this file, so nothing was imported.")
 
     return PositionsResult(
         source_format=source, as_of=as_of, positions=positions, warnings=warnings
@@ -117,15 +120,15 @@ def parse_positions(content: str | bytes, source: str = "fidelity_positions") ->
 def _map_position(row: dict[str, str]) -> ParsedPosition:
     account_number = row.get("Account number", "")
     if not account_number:
-        raise ValueError("Row has no account number")
+        raise ValueError("it has no account number")
 
     symbol = clean_symbol(row.get("Symbol"))
     if not symbol:
-        raise ValueError("Row has no symbol")
+        raise ValueError("it has no symbol")
 
     current_value = parse_optional_money(row.get("Current value"))
     if current_value is None:
-        raise ValueError("Row has no current value")
+        raise ValueError("it has no current value")
 
     return ParsedPosition(
         account_mask=account_number[-4:],

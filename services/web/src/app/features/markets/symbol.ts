@@ -30,6 +30,7 @@ import {
   Told,
 } from '../../core/symbol-models';
 import { counted } from '../../core/words';
+import { AskFirst } from '../../shared/ask-first';
 import {
   ALERT_RULES,
   alertState,
@@ -37,6 +38,7 @@ import {
   pct,
   priceOf,
   quoted,
+  removeAlertQuestion,
   since,
   sourceName,
 } from './price-words';
@@ -82,6 +84,7 @@ type Refusal = { status?: number; error?: { detail?: string | null } | null };
 })
 export class SymbolComponent {
   private readonly api = inject(ApiClient);
+  private readonly askFirst = inject(AskFirst);
   private readonly forms = inject(FormBuilder);
   private readonly snackBar = inject(MatSnackBar);
 
@@ -293,7 +296,11 @@ export class SymbolComponent {
     });
   }
 
-  protected deleteAlert(alert: PriceAlert): void {
+  protected askToDeleteAlert(alert: PriceAlert): void {
+    this.askFirst.ask(removeAlertQuestion(alert), () => this.deleteAlert(alert));
+  }
+
+  private deleteAlert(alert: PriceAlert): void {
     this.api.deletePriceAlert(alert.id).subscribe({
       next: () => this.loadAlerts(),
       error: () => this.say('Could not remove that alert.'),

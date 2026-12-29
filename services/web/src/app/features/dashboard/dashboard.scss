@@ -31,6 +31,16 @@
   margin-bottom: 16px;
 }
 
+.period {
+  width: min(100%, 240px);
+  margin: 4px 0 12px;
+}
+
+.no-budget {
+  margin: 16px 0 0;
+  color: var(--mat-sys-on-surface-variant);
+}
+
 .entity-split {
   margin: 12px 0 0;
   color: var(--mat-sys-on-surface-variant);

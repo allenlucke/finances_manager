@@ -130,6 +130,11 @@ public class TradeOrder extends UserOwned {
         if ("limit".equals(orderType) && (limitPrice == null || limitPrice.signum() <= 0)) {
             throw new DomainRuleViolation("A limit order needs a positive limit price");
         }
+        if ("market".equals(orderType) && limitPrice != null) {
+            // Kept, it would be a limit nobody honours: the broker is sent a market order.
+            throw new DomainRuleViolation("A market order has no limit price. Leave the limit empty, "
+                + "or make it a limit order.");
+        }
         if (!Set.of("day", "gtc").contains(timeInForce)) {
             throw new DomainRuleViolation("Time in force is day or gtc");
         }
@@ -139,7 +144,7 @@ public class TradeOrder extends UserOwned {
         BigDecimal priceForSizing = "limit".equals(orderType) ? limitPrice : referencePrice;
         if (priceForSizing == null) {
             throw new DomainRuleViolation("No quote for " + security.getSymbol()
-                + " yet, so the order cannot be sized. Refresh quotes first, or give a limit price.");
+                + " yet, so the order cannot be sized. Refresh quotes first, or make it a limit order.");
         }
         this.security = security;
         this.venue = venue;

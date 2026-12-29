@@ -4,11 +4,21 @@ from __future__ import annotations
 
 from datetime import date, datetime
 
-_DATE_FORMAT_NAMES = {
-    "%m/%d/%Y": "month/day/year",
-    "%d/%m/%Y": "day/month/year",
-    "%Y-%m-%d": "year-month-day",
+from finances_ai.ingest.common import quoted
+
+# How a person would say each format, and one date that can only be read that way. The codes
+# themselves are never shown: these sentences go to the person as they are.
+_IN_WORDS = {
+    "%m/%d/%Y": "month/day/year, like 03/25/2026",
+    "%d/%m/%Y": "day/month/year, like 25/03/2026",
+    "%Y-%m-%d": "year-month-day, like 2026-03-25",
+    "%m/%d/%y": "month/day/year with two digits for the year, like 03/25/26",
 }
+
+
+def in_words(formats: tuple[str, ...]) -> str:
+    """The date styles as a person would name them, each with an example."""
+    return "; or ".join(_IN_WORDS[fmt] for fmt in formats)
 
 
 def resolve_date_formats(
@@ -39,8 +49,9 @@ def resolve_date_formats(
     ]
     if not candidates:
         return formats, (
-            "Dates in this file do not all fit one format; each row was read with the first format "
-            "that fits it. Check the dates before trusting the import."
+            "The dates in this file are not all written the same way, so each row was read in the "
+            f"first of these that fits it: {in_words(formats)}. "
+            "Check the dates before trusting the import."
         )
 
     chosen = candidates[0]
@@ -49,10 +60,18 @@ def resolve_date_formats(
             value for value in readable if len({_try_one(value, fmt) for fmt in candidates}) > 1
         ]
         if differing:
+            example = differing[0].strip()
+            read = _try_one(example, chosen)
+            assert read is not None  # every candidate reads every one of these
+            some = (
+                f"The date {quoted(example)}"
+                if len(differing) == 1
+                else f"{len(differing)} dates such as {quoted(example)}"
+            )
             return (chosen,), (
-                f"{len(differing)} dates such as {differing[0].strip()!r} could be read as either "
-                f"month/day or day/month; read as {_DATE_FORMAT_NAMES.get(chosen, chosen)}. "
-                "Check one against the bank's site."
+                f"{some} could be read as either month/day or day/month. This file was read as "
+                f"{_IN_WORDS[chosen].partition(',')[0]}, so {quoted(example)} is "
+                f"{read:%B} {read.day}, {read.year}. Check one against the bank's site."
             )
     return (chosen,), None
 
@@ -75,5 +94,6 @@ def try_date(value: str, formats: tuple[str, ...]) -> date | None:
 def parse_date(value: str, formats: tuple[str, ...]) -> date:
     parsed = try_date(value, formats)
     if parsed is None:
-        raise ValueError(f"Unrecognized date {value!r} (tried {', '.join(formats)})")
+        wrong = f"{quoted(value)} cannot be read as a date" if value.strip() else "it has no date"
+        raise ValueError(f"{wrong}. Dates here are {in_words(formats)}")
     return parsed

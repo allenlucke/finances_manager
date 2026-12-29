@@ -18,8 +18,10 @@ import {
   monthLabel,
   shortDate,
   sumMoney,
+  today,
 } from '../../core/money';
 import { Category, GivingReport, OverTime } from '../../core/models';
+import { AskFirst } from '../../shared/ask-first';
 import { ColumnChartComponent, ColumnMonth, ColumnSeries } from '../../shared/column-chart';
 
 /** The name offered when nothing in the list is where tithes go. */
@@ -69,6 +71,7 @@ function listed(names: string[]): string {
 })
 export class GivingComponent {
   private readonly api = inject(ApiClient);
+  private readonly askFirst = inject(AskFirst);
 
   protected readonly report = new LoadState<GivingReport>('Could not load the tithing plan.');
   protected readonly categories = new LoadState<Category[]>('Could not load categories.');
@@ -335,7 +338,33 @@ export class GivingComponent {
       });
   }
 
-  protected remove(): void {
+  /** The plan as it is saved, not as the form stands. */
+  protected askToRemove(): void {
+    const plan = this.report.value()?.plan;
+    if (!plan || this.saving()) return;
+    const counts = plan.incomeCategories.map((c) => c.name);
+    if (plan.countWithdrawals) counts.push('money taken out of investments');
+    const out = plan.exceptions.length;
+    const since = plan.startsOn > today() ? 'from' : 'since';
+    this.askFirst.ask(
+      {
+        title: 'Remove the tithing plan?',
+        says: [
+          `It is ${Number(plan.percent)}% of ${listed(counts)}, ${since} ${shortDate(plan.startsOn)}.`,
+          out
+            ? `The plan goes, and with it the ${counted(out, 'category', 'categories')} left out on purpose and ` +
+              `why. This cannot be undone: to have it back you would answer the three steps again.`
+            : 'This cannot be undone: to have it back you would answer the three steps again.',
+          `Every payment filed under ${plan.givingCategory.name} stays in the ledger, and so do your categories.`,
+        ],
+        verb: 'Remove the plan',
+        keep: 'Keep the plan',
+      },
+      () => this.remove(),
+    );
+  }
+
+  private remove(): void {
     this.saving.set(true);
     this.saveError.set(null);
     this.api.removeGivingPlan().subscribe({

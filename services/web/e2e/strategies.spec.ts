@@ -68,9 +68,9 @@ test.describe('Backtests and studies', () => {
     const trash = page.getByRole('button', { name: /^Remove the study of/ });
     await expect(trash).toHaveCount(1);
     await trash.click();
-    const question = page.getByRole('region', { name: 'Confirm removing a study' });
-    await expect(question).toContainText('Remove the study of Buy the dip');
-    await expect(question).toContainText('on 2 symbols?');
+    const question = page.getByRole('alertdialog', { name: /^Remove the study of Buy the dip/ });
+    await expect(question).toContainText('on 2 symbols, Aug 3, 2026 to Oct 30, 2026');
+    expect(await question.evaluate((d) => d.scrollWidth <= d.clientWidth)).toBe(true);
     await expect(question).toBeInViewport();
     await question.getByRole('button', { name: 'Remove the study' }).click();
     await expect(question).toHaveCount(0);

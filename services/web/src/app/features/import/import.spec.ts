@@ -20,9 +20,9 @@ describe('failureMessage', () => {
     expect(
       failureMessage({
         status: 422,
-        error: { detail: 'No parser matches this file. Known formats: chase_card, cacu' },
+        error: { detail: 'The columns of this CSV are not ones that can be read here.' },
       }),
-    ).toContain('No parser matches this file');
+    ).toContain('The columns of this CSV are not ones');
   });
 
   it('never claims nothing was saved for a status it cannot interpret', () => {
@@ -122,13 +122,16 @@ describe('ImportComponent', () => {
   it('renders every note the parser wrote about the file, as text', () => {
     component['lastResult'].set({
       ...applied,
-      warnings: ["line 3: Unrecognized date 'nope'", 'File was not UTF-8; read as Windows-1252.'],
+      warnings: [
+        "line 3: 'nope' cannot be read as a date.",
+        'File was not UTF-8; read as Windows-1252.',
+      ],
     });
     fixture.detectChanges();
 
     const text = (fixture.nativeElement as HTMLElement).textContent ?? '';
     expect(text).toContain('2 notes from reading the file');
-    expect(text).toContain("line 3: Unrecognized date 'nope'");
+    expect(text).toContain("line 3: 'nope' cannot be read as a date.");
     expect(text).toContain('Windows-1252');
     expect(tiles()[2]).toBe('Notes2');
     expect(
@@ -308,12 +311,21 @@ describe('ImportComponent', () => {
     component['upload']();
     backend
       .expectOne('/api/v1/imports')
-      .flush({ detail: 'No parser matches this file.' }, { status: 422, statusText: 'No' });
+      .flush(
+        { detail: 'The columns of this CSV are not ones that can be read here.' },
+        { status: 422, statusText: 'No' },
+      );
     backend.match(() => true).forEach((r) => r.flush([]));
     fixture.detectChanges();
-    expect(alert()?.textContent).toContain('No parser matches this file.');
+    expect(alert()?.textContent).toContain(
+      'The columns of this CSV are not ones that can be read here.',
+    );
     // Once, and with nothing beside it that looks like a result.
-    expect(document.body.textContent?.match(/No parser matches this file\./g)).toHaveLength(1);
+    expect(
+      document.body.textContent?.match(
+        /The columns of this CSV are not ones that can be read here\./g,
+      ),
+    ).toHaveLength(1);
     expect((fixture.nativeElement as HTMLElement).querySelector('.outcome')).toBeNull();
     expect(past().open).toBe(false);
 
@@ -463,12 +475,14 @@ describe('ImportComponent', () => {
   });
 
   it('keeps the notes with the import in the history', () => {
-    component['batches'].value.set([{ ...applied, warnings: ['line 9: Empty amount'] }]);
+    component['batches'].value.set([
+      { ...applied, warnings: ['line 9: the amount is empty. This row was left out.'] },
+    ]);
     fixture.detectChanges();
 
     const text = (fixture.nativeElement as HTMLElement).textContent ?? '';
     expect(text).toContain('1 note from the parser');
-    expect(text).toContain('line 9: Empty amount');
+    expect(text).toContain('line 9: the amount is empty. This row was left out.');
   });
 
   const page = (rows: unknown[]) => ({

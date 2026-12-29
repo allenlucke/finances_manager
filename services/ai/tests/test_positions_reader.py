@@ -148,7 +148,7 @@ def test_rejects_a_transaction_export_rather_than_half_reading_it():
     transactions = "Transaction Date,Post Date,Description,Type,Amount\n08/14/2026,08/15/2026,KROGER,Sale,-84.31\n"
 
     # The two Fidelity exports are both CSV. Failing clearly beats importing holdings as nothing.
-    with pytest.raises(PositionsParseError, match="transaction history"):
+    with pytest.raises(PositionsParseError, match="no column named Current value or Symbol.*transaction history"):
         parse_positions(transactions)
 
 
@@ -169,5 +169,5 @@ def test_an_oversized_field_mid_file_is_a_refusal_not_a_crash():
         "Z11111111,Brokerage,AAPL,APPLE INC,10,220.00,$2200.00\n"
         "Z11111111,Brokerage," + "x" * 200_000 + ",BROKEN,1,1.00,$1.00\n"
     )
-    with pytest.raises(PositionsParseError, match="Not readable as CSV"):
+    with pytest.raises(PositionsParseError, match="could not be read as a CSV: line 3 has a value far too long"):
         parse_positions(content)

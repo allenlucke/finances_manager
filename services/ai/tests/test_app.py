@@ -65,7 +65,7 @@ def test_parse_csv_refuses_an_unreadable_file_with_a_422_not_a_500():
     )
 
     assert response.status_code == 422
-    assert "Not readable as CSV" in response.json()["detail"]
+    assert "could not be read as a CSV" in response.json()["detail"]
 
 
 def _row(description: str) -> dict:

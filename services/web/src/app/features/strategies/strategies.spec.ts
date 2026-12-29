@@ -4,6 +4,7 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { provideZonelessChangeDetection } from '@angular/core';
 import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/router';
 import { StrategiesComponent } from './strategies';
+import { answerAsked, asked as question } from '../../shared/ask-first.testing';
 
 /**
  * A backtest is a claim: the screen must show its doubts before its numbers and buy-and-hold
@@ -344,9 +345,90 @@ describe('StrategiesComponent', () => {
       expect(tiles()).toEqual([
         'Tests kept|2|each a rule and its settings over one stretch of days',
         `Beat buying and holding|${onFifty.beatHold * 2 >= onFifty.symbols ? 1 : 0} of 1|` +
-          'of the tests on more than one symbol. On half the symbols or more counts as beating it',
+          'of the tests on more than one symbol. One counts when its rule returned more than holding ' +
+          'on at least half its symbols, over the whole period and after costs',
         'Saved strategies|1|0 on, proposing drafts',
       ]);
+    });
+
+    it('says what is counted when a portfolio or fake bars are among them, and that it is no promise', () => {
+      const claim = 'A rule that beat holding here is a claim about past prices, not a promise.';
+      const portfolio = { top: 5, held: 5, of: 50, marketReturnPct: 1 };
+      answerAll({
+        '/api/v1/backtests/questions': {
+          body: [
+            { ...onFifty, provider: 'fake' },
+            { ...onFifty, runId: 72, symbols: 1, beatHold: 1, portfolio },
+            asked,
+          ],
+        },
+      });
+      fixture.detectChanges();
+      expect(tiles()[1]).toContain(
+        'of 2|of the tests on more than one symbol or run as one portfolio.',
+      );
+      expect(tiles()[1]).toContain(
+        'or, for a portfolio, when it returned more than its whole list',
+      );
+      expect(tiles()[1]).toContain('1 of them used fake bars');
+      expect(text()).toContain(claim);
+      expect(text()).toContain(
+        'some beat holding by chance. How many would is not worked out here',
+      );
+
+      fixture = TestBed.createComponent(StrategiesComponent);
+      fixture.detectChanges();
+      answerAll({ '/api/v1/backtests/questions': { body: [asked] } });
+      fixture.detectChanges();
+      // With nothing counted there is no claim to doubt.
+      expect(text()).not.toContain(claim);
+    });
+
+    it('explains the rules tested and every column, by keyboard, by pointer and in a fold', () => {
+      answerAll({ '/api/v1/backtests/questions': { body: [onFifty, asked] } });
+      fixture.detectChanges();
+      const headings = [...element().querySelectorAll('.score > thead th[tabindex="0"]')];
+      expect(headings.map((h) => h.textContent?.trim())).toEqual([
+        'Tested on',
+        'Did it beat holding?',
+        'Rule returned',
+        'Holding returned',
+      ]);
+      const words = element().querySelector('app-words')!;
+      expect(words.querySelector('summary')!.textContent).toBe(
+        'What the rules and the columns mean',
+      );
+      const terms = [...words.querySelectorAll('dt')].map((d) => d.textContent);
+      // The rule once, though it was asked about twice.
+      expect(terms).toEqual([
+        'Moving-average crossover',
+        ...headings.map((h) => h.textContent?.trim()),
+      ]);
+      expect(words.textContent).toContain(
+        'Holds while the average price of the last few days is above the average of a longer stretch',
+      );
+      expect(words.textContent).not.toContain('Buys at every close');
+    });
+
+    it('the empty screen says what to do first and what it will show, and takes you there', () => {
+      answerAll();
+      fixture.detectChanges();
+      expect(text()).toContain('Start with one rule on one symbol you know, such as SPY');
+      expect(text()).toContain('The first result shows what the rule made beside what buying and');
+      const form = element().querySelector<HTMLDetailsElement>('.tool details')!;
+      expect(form.open).toBe(false);
+      button('Set up a first test')!.click();
+      fixture.detectChanges();
+      expect(form.open).toBe(true);
+      expect(form.querySelector('app-words')!.textContent).toContain('100 bps is 1%');
+      expect(form.contains(document.activeElement)).toBe(true);
+
+      fixture = TestBed.createComponent(StrategiesComponent);
+      fixture.detectChanges();
+      answerAll({ '/api/v1/backtests/questions': { body: [asked] } });
+      fixture.detectChanges();
+      expect(text()).not.toContain('Start with one rule on one symbol');
+      expect(button('Set up a first test')).toBeUndefined();
     });
 
     it('a part that could not be asked has no figure at the top, and one symbol is no verdict', () => {
@@ -593,6 +675,17 @@ describe('StrategiesComponent', () => {
     fixture.detectChanges();
     expect(fold('Saved strategies')!.open).toBe(false);
     pick('More for Fast cross', 'Remove this strategy');
+    expect(question()).toContain(
+      'Remove the strategy "Fast cross"? Moving-average crossover (fast average 5, slow average 20) ' +
+        'on AAPL, daily bars, 3 shares a signal. It is off.',
+    );
+    expect(question()).toContain('Its past backtests stay, and so do the orders it proposed.');
+    answerAsked('keep');
+    backend.expectNone('/api/v1/strategies/4');
+    expect(question()).toBeNull();
+
+    pick('More for Fast cross', 'Remove this strategy');
+    answerAsked('yes');
     const gone = backend.expectOne('/api/v1/strategies/4');
     expect(gone.request.method).toBe('DELETE');
     gone.flush(null, { status: 500, statusText: 'down' });
@@ -945,12 +1038,66 @@ describe('StrategiesComponent', () => {
       expect(rows()).toHaveLength(1);
     });
 
+    it('a result explains the words it uses, and the day trader rule only when it is about one', () => {
+      const words = () =>
+        [...element().querySelectorAll('app-backtest-result app-words dt')].map((d) =>
+          d.textContent!.trim(),
+        );
+      const showRun = (body: object) => {
+        showing(asked);
+        open('Moving-average crossover');
+        backend.expectOne('/api/v1/backtests/3').flush(body);
+        fixture.detectChanges();
+      };
+      showRun({ ...run, dayTrades: 0, warnings: [] });
+      expect(words()).toEqual(
+        expect.arrayContaining(['Next-bar fill', 'Slippage', 'Largest drop']),
+      );
+      expect(words()).not.toContain('Pattern day trader rule');
+
+      fixture = TestBed.createComponent(StrategiesComponent);
+      fixture.detectChanges();
+      showRun({ ...run, dayTrades: 2, warnings: [] });
+      expect(words()).toContain('Pattern day trader rule');
+      expect(text()).toContain('FINRA replaced it on June 4, 2026');
+    });
+
+    it('a single backtest is asked about before it goes', () => {
+      showing(asked);
+      open('Moving-average crossover');
+      backend.expectOne('/api/v1/backtests/3').flush(run);
+      fixture.detectChanges();
+      const bin = () =>
+        element().querySelector<HTMLButtonElement>('[aria-label="Remove backtest 3"]')!;
+      bin().click();
+      expect(question()).toContain(
+        'Remove this backtest? Moving-average crossover (fast average 10, slow average 30) on AAPL, ' +
+          'daily bars, Sep 26, 2025 to Sep 26, 2026.',
+      );
+      expect(question()).not.toContain('the run before takes its place');
+      answerAsked('keep');
+      backend.expectNone((r) => r.method === 'DELETE');
+      bin().click();
+      answerAsked('yes');
+      backend.expectOne({ method: 'DELETE', url: '/api/v1/backtests/3' }).flush(null);
+      backend.expectOne('/api/v1/backtests/questions').flush([]);
+      fixture.detectChanges();
+      expect(element().querySelector('table.score')).toBeNull();
+    });
+
     it('removing one symbol reads the counts and the open list again', () => {
       showing(onFifty);
       open('Moving-average crossover');
       backend.expectOne(runsOf(70)).flush([{ ...run, id: 70 }]);
       fixture.detectChanges();
       pick('More for the backtest of AAPL', 'Remove this backtest');
+      // Never a return without holding's beside it, here too.
+      expect(question()).toContain('It returned +3.10%, against +8.25% for buying and holding.');
+      expect(question()).toContain('the run before takes its place');
+      answerAsked('keep');
+      backend.expectNone('/api/v1/backtests/70');
+      pick('More for the backtest of AAPL', 'Remove this backtest');
+      answerAsked('yes');
       const gone = backend.expectOne('/api/v1/backtests/70');
       expect(gone.request.method).toBe('DELETE');
       gone.flush(null);
@@ -1068,7 +1215,7 @@ describe('StrategiesComponent', () => {
         benchmarkReturnPct: 0,
       })),
     };
-    const question = 'Remove the study of Buy the dip (threshold 0.2) on 50 symbols?';
+    const removal = 'Remove the study of Buy the dip? Buy the dip (threshold 0.2) on 50 symbols';
     const removeButton = () =>
       element().querySelector<HTMLButtonElement>('[aria-label="Remove the study of Buy the dip"]');
 
@@ -1093,25 +1240,26 @@ describe('StrategiesComponent', () => {
     });
 
     it('names the strategy and the number of symbols, and removes nothing until told to', () => {
-      expect(text()).toContain(question);
-      expect(text()).toContain('this cannot be undone');
-      button('Keep it')!.click();
+      expect(question()).toContain(removal);
+      expect(question()).toContain('this cannot be undone');
+      answerAsked('keep');
       fixture.detectChanges();
-      expect(text()).not.toContain(question);
+      expect(question()).toBeNull();
+      backend.expectNone((r) => r.method === 'DELETE');
       expect(element().querySelectorAll('tr.asked')).toHaveLength(2);
     });
 
     it('removes it whole, with the result on show and the comparison', () => {
       component['shown'].set(other);
       fixture.detectChanges();
-      button('Remove the study')!.click();
+      answerAsked('yes');
       const request = backend.expectOne((r) => r.url === '/api/v1/studies/9');
       expect(request.request.method).toBe('DELETE');
       expect(request.request.params.toString()).toBe('kind=ibs_dip&symbols=50');
       request.flush(null);
       backend.expectOne('/api/v1/backtests/questions').flush([asked]);
       fixture.detectChanges();
-      expect(text()).not.toContain(question);
+      expect(question()).toBeNull();
       expect(text()).not.toContain('50 symbols together');
       expect(component['shown']()).toBeNull();
       expect(removeButton()).toBeNull();
@@ -1119,7 +1267,7 @@ describe('StrategiesComponent', () => {
     });
 
     it('a refusal is said in its own words', () => {
-      button('Remove the study')!.click();
+      answerAsked('yes');
       backend
         .expectOne((r) => r.url === '/api/v1/studies/9')
         .flush(
