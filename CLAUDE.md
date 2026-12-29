@@ -309,7 +309,7 @@ either: it runs on the Mac with `make assistant`, and only `services/api` calls 
   line per part. `SplitTest` works
   a month by hand.
 - **"Where it went" is one figure from one place.** `SpendingController` over `v_spending_line` is the
-  only source of the spending donut on the Dashboard, Transactions, an account and for a month on the Budget screen:
+  only source of the spending donut on the Dashboard, Transactions, an account, the Year and for a month on the Budget screen:
   transfers are out, a refund comes off its own category, a split goes to its parts, and books held for
   someone else are left out unless their account or their books are what is named. `SpendingDonut` says
   what goes in it and `Donut` draws it. A category that came to nothing or
@@ -390,18 +390,37 @@ either: it runs on the Mac with `make assistant`, and only `services/api` calls 
   Looks wrong, first, with the server's sentence, and is not in the list until it is hidden there. What a
   week holds is said when it is pointed at, never listed again. `Series.missing` in `RecurringService` has
   the sentence, the key and whether it is hidden, and `DigestService` says the same one. An answer that
-  is not taken is a line at the top, and the figures stay. `CashflowTest`, `cashflow.spec.ts`,
+  is not taken is a line at the top, and the figures stay. When the expected charges come to more than the
+  cash, `RecurringService` says it with each figure (`shortfall`); the web words nothing about money. `CashflowTest`, `cashflow.spec.ts`,
   `coming-weeks.spec.ts`, `e2e/cashflow.spec.ts`.
 - **A row of the ledger has its category and one menu.** Sorting is the daily job, so the category is changed
   on the row; whose books it is in shows only when they are not the account's. Everything else is in the
   menu, by name. The keyboard goes into the editor a choice opens, and back to the row after it, or to
-  the row that took its place; that needs the rows tracked by id. Money out has its minus and no colour,
-  because red is for a failure. The donut stays above the rows, and what was deleted is a fold.
+  the row that took its place; that needs the rows tracked by id. The donut stays above the rows, and what
+  was deleted is a fold. A part of a split is said to be unfinished only once its field was left or a save
+  was tried.
   `transactions.spec.ts`, `e2e/transactions.spec.ts`.
+- **Money out is not red, and neither is a debt, on any screen.** A debit and a balance that is owed have their
+  minus and the colour of the text. Money in is green, and red is for a failure. `toneClass` in `money.ts` is
+  the only place a figure gets a colour. A tile is blue for money held and orange for money out or owed.
+- **A year is compared like for like, or in words.** The Year's three figures are the year's own.
+  `compareYears` holds only its finished months against the same ones of the year before, says which, and says
+  when there is nothing to compare with. The months under the donut are Money over time's and add up to
+  the figures above. A year with nothing on record is a sentence, never $0.00. `compare-years.spec.ts` works
+  it by hand; `reports.spec.ts`, `e2e/year.spec.ts`.
+- **Accounts are grouped by kind, and a total never mixes whose money it is.** Books held for someone else are
+  each a group of their own, after the rest and in none of the figures above them. When the sets of books did
+  not load there are no totals. Net worth is the server's, and owned less owed must come to it. A row has one
+  menu. `account-groups.spec.ts`, `e2e/accounts.spec.ts`.
+- **An account's page opens on its balance and why, then its main thing.** For one that is spent from, that is
+  where it went and its rows; for an investment account, what it holds; for the rest, its balance over time.
+  Months, balances on record, files, earlier numbers, quiet stretches and what its history calls things are
+  folds, and one with a failure to say opens itself. `account.spec.ts`.
 - **A month under way is not a month.** Money over time marks the current month incomplete, draws
   it fainter, and leaves it out of every average: three weeks of December is not a cheap December.
   What was kept is income less spending, and a transfer is neither, so money moved to savings or a
-  brokerage counts as kept. `OverTimeTest` works two full months and a part of one by hand.
+  brokerage counts as kept. The averages are the figures at the top, with a line that says which months they are
+  of. `MoneyMonths` draws the months and lists them, there and on the Year. `OverTimeTest` works two full months and a part of one by hand.
 - **Recurring charges are found, with their evidence, never declared.** (D-21) `RecurringService`
   groups by a normalized merchant and direction and calls three steady occurrences a series; a
   series always shows how many times, the typical amount and the last date, and a status in words.
