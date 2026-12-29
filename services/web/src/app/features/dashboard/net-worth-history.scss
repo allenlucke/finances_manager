@@ -1,5 +1,11 @@
 @use '../../shared/chart';
 
+// Its own width is what says whether the ranges fit side by side.
+:host {
+  display: block;
+  min-width: 0;
+}
+
 @include chart.legend;
 @include chart.figures;
 
