@@ -122,7 +122,10 @@ describe('ImportComponent', () => {
   it('renders every note the parser wrote about the file, as text', () => {
     component['lastResult'].set({
       ...applied,
-      warnings: ["line 3: 'nope' cannot be read as a date.", 'File was not UTF-8; read as Windows-1252.'],
+      warnings: [
+        "line 3: 'nope' cannot be read as a date.",
+        'File was not UTF-8; read as Windows-1252.',
+      ],
     });
     fixture.detectChanges();
 
@@ -308,12 +311,21 @@ describe('ImportComponent', () => {
     component['upload']();
     backend
       .expectOne('/api/v1/imports')
-      .flush({ detail: 'The columns of this CSV are not ones that can be read here.' }, { status: 422, statusText: 'No' });
+      .flush(
+        { detail: 'The columns of this CSV are not ones that can be read here.' },
+        { status: 422, statusText: 'No' },
+      );
     backend.match(() => true).forEach((r) => r.flush([]));
     fixture.detectChanges();
-    expect(alert()?.textContent).toContain('The columns of this CSV are not ones that can be read here.');
+    expect(alert()?.textContent).toContain(
+      'The columns of this CSV are not ones that can be read here.',
+    );
     // Once, and with nothing beside it that looks like a result.
-    expect(document.body.textContent?.match(/The columns of this CSV are not ones that can be read here\./g)).toHaveLength(1);
+    expect(
+      document.body.textContent?.match(
+        /The columns of this CSV are not ones that can be read here\./g,
+      ),
+    ).toHaveLength(1);
     expect((fixture.nativeElement as HTMLElement).querySelector('.outcome')).toBeNull();
     expect(past().open).toBe(false);
 
@@ -463,7 +475,9 @@ describe('ImportComponent', () => {
   });
 
   it('keeps the notes with the import in the history', () => {
-    component['batches'].value.set([{ ...applied, warnings: ['line 9: the amount is empty. This row was left out.'] }]);
+    component['batches'].value.set([
+      { ...applied, warnings: ['line 9: the amount is empty. This row was left out.'] },
+    ]);
     fixture.detectChanges();
 
     const text = (fixture.nativeElement as HTMLElement).textContent ?? '';

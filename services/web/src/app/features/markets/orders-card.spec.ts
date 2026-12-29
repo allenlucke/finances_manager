@@ -5,6 +5,7 @@ import { provideZonelessChangeDetection } from '@angular/core';
 import { provideRouter } from '@angular/router';
 import { money } from '../../core/money';
 import { OrdersCardComponent } from './orders-card';
+import { answerAsked, asked as question } from '../../shared/ask-first.testing';
 
 /**
  * Nothing reaches a broker without a restatement, and every refusal is a sentence on screen.
@@ -143,6 +144,12 @@ describe('OrdersCardComponent', () => {
     // Confirming stays a button of its own, and still asks for the symbol.
     expect(button('Confirm')).toBeDefined();
     menuItem('Cancel this order').click();
+    expect(question()).toContain('Cancel this order? buy 2 AAPL at market (paper)');
+    expect(question()).toContain('It was not sent to the broker');
+    answerAsked('keep');
+    backend.expectNone('/api/v1/orders/7/cancel');
+    menuItem('Cancel this order').click();
+    answerAsked('yes');
     const request = backend.expectOne('/api/v1/orders/7/cancel');
     expect(request.request.body).toEqual({ actor: 'person' });
     request.flush({ ...draft, status: 'cancelled' });

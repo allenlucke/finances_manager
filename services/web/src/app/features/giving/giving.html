@@ -463,7 +463,7 @@
                   {{ r.plan ? 'Save these changes' : 'Start this tithing plan' }}
                 </button>
                 @if (r.plan) {
-                  <button mat-button type="button" [disabled]="saving()" (click)="remove()">
+                  <button mat-button type="button" [disabled]="saving()" (click)="askToRemove()">
                     Remove the plan
                   </button>
                 }

@@ -4,6 +4,7 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { provideZonelessChangeDetection } from '@angular/core';
 import { provideRouter } from '@angular/router';
 import { GivingComponent } from './giving';
+import { answerAsked, asked as question } from '../../shared/ask-first.testing';
 
 /** The standing is the server's sentence, the table can be checked by hand, a refusal is read out. */
 describe('GivingComponent', () => {
@@ -360,13 +361,41 @@ describe('GivingComponent', () => {
     flushGiving(standing);
     fixture.detectChanges();
 
-    component['remove']();
+    button('Remove the plan')!.click();
+    expect(question()).toMatch(/It is 10% of Paycheck, (from|since) Jan 1, 2027\./);
+    expect(question()).toContain(
+      'Every payment filed under Giving stays in the ledger, and so do your categories.',
+    );
+    expect(question()).not.toContain('left out on purpose');
+    answerAsked('keep');
+    backend.expectNone({ method: 'DELETE', url: '/api/v1/giving' });
+    fixture.detectChanges();
+    expect(text()).toContain('Month by month');
+
+    button('Remove the plan')!.click();
+    answerAsked('yes');
     backend.expectOne({ method: 'DELETE', url: '/api/v1/giving' }).flush(null);
     flushGiving(none);
     fixture.detectChanges();
 
     expect(text()).toContain('No tithing plan is set.');
     expect(text()).not.toContain('Month by month');
+  });
+
+  it('the question names what else goes with the plan', () => {
+    flushGiving({
+      ...standing,
+      plan: {
+        ...plan,
+        countWithdrawals: true,
+        exceptions: [{ category: { id: 3, name: 'Groceries' }, reason: 'Paid back' }],
+      },
+    });
+    fixture.detectChanges();
+    button('Remove the plan')!.click();
+    expect(question()).toContain('10% of Paycheck and money taken out of investments');
+    expect(question()).toContain('the 1 category left out on purpose and why');
+    answerAsked('keep');
   });
 
   const step = (n: number) =>

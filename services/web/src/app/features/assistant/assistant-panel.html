@@ -40,28 +40,15 @@
                 <span>{{ conversation.title }}</span>
                 <span class="muted small">{{ shortMoment(conversation.updatedAt) }}</span>
               </button>
-              @if (deleting() === conversation.id) {
-                <div class="confirm">
-                  <p class="small">
-                    Delete this conversation? Claude Code keeps its own copy on this Mac until it
-                    clears out old ones.
-                  </p>
-                  <button mat-stroked-button type="button" (click)="remove(conversation)">
-                    Delete it
-                  </button>
-                  <button mat-button type="button" (click)="deleting.set(null)">Keep it</button>
-                </div>
-              } @else {
-                <button
-                  mat-icon-button
-                  type="button"
-                  (click)="deleting.set(conversation.id)"
-                  [attr.aria-label]="'Delete ' + conversation.title"
-                  matTooltip="Delete this conversation"
-                >
-                  <mat-icon aria-hidden="true" fontSet="material-symbols-outlined">delete</mat-icon>
-                </button>
-              }
+              <button
+                mat-icon-button
+                type="button"
+                (click)="askToDelete(conversation)"
+                [attr.aria-label]="'Delete ' + conversation.title"
+                matTooltip="Delete this conversation"
+              >
+                <mat-icon aria-hidden="true" fontSet="material-symbols-outlined">delete</mat-icon>
+              </button>
             </li>
           }
         </ul>

@@ -208,7 +208,14 @@
                           <button
                             mat-icon-button
                             type="button"
-                            (click)="deleteRun(row.runId)"
+                            (click)="
+                              askToRemoveRun(row, {
+                                id: row.runId,
+                                symbol: row.symbol ?? '',
+                                totalReturnPct: row.medianReturnPct,
+                                benchmarkReturnPct: row.medianBenchmarkReturnPct,
+                              })
+                            "
                             [attr.aria-label]="'Remove backtest ' + row.runId"
                             matTooltip="Remove this backtest"
                           >
@@ -220,43 +227,6 @@
                       </div>
                       @if (removeNotice(); as notice) {
                         <p class="state-error-inline" role="alert">{{ notice }}</p>
-                      }
-                      @if (removing(); as asked) {
-                        <div
-                          #removePanel
-                          class="panel"
-                          role="region"
-                          aria-label="Confirm removing a study"
-                          tabindex="-1"
-                        >
-                          <p>
-                            <strong
-                              >Remove the study of
-                              {{ describeRule(asked.asked.kind, asked.asked.params) }}
-                              {{
-                                asked.asked.portfolio
-                                  ? 'with the ' + whatOf(asked.asked)
-                                  : 'on ' + counted(asked.symbols, 'symbol')
-                              }}?</strong
-                            >
-                            It covers {{ shortDate(asked.asked.start) }} to
-                            {{ shortDate(asked.asked.end) }}. Every result kept for it goes, and
-                            this cannot be undone.
-                          </p>
-                          <div class="choices">
-                            <button
-                              mat-flat-button
-                              type="button"
-                              (click)="removeStudy()"
-                              [disabled]="removeBusy()"
-                            >
-                              Remove the study
-                            </button>
-                            <button mat-button type="button" (click)="removing.set(null)">
-                              Keep it
-                            </button>
-                          </div>
-                        </div>
                       }
                       @if (hasList(row) && (shown() || result.loading() || result.error())) {
                         <button mat-button class="back" type="button" (click)="backToList()">
@@ -691,12 +661,14 @@
 
   <mat-menu #runMenu="matMenu">
     <ng-template matMenuContent let-run="run">
-      <button mat-menu-item type="button" (click)="deleteRun(run.id)">Remove this backtest</button>
+      <button mat-menu-item type="button" (click)="askToRemoveRun(opened()!, run)">
+        Remove this backtest
+      </button>
     </ng-template>
   </mat-menu>
   <mat-menu #savedMenu="matMenu">
     <ng-template matMenuContent let-row="row">
-      <button mat-menu-item type="button" (click)="remove(row)">
+      <button mat-menu-item type="button" (click)="askToRemove(row)">
         Remove this strategy. Its past backtests stay
       </button>
     </ng-template>

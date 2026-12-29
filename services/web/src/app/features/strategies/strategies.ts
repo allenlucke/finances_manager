@@ -23,6 +23,7 @@ import { counted } from '../../core/words';
 import { LoadState } from '../../core/load-state';
 import { barTime, isoDate, shortDate, shortMoment, today } from '../../core/money';
 import { sizeOfList } from '../../core/study-models';
+import { AskFirst } from '../../shared/ask-first';
 import { StudiesCardComponent } from './studies-card';
 import { BacktestResultComponent } from './backtest-result';
 import { barsIn, pct, pctClass } from './figures';
@@ -76,6 +77,7 @@ type Detail = { status?: number; error?: { detail?: string | null } | null };
 })
 export class StrategiesComponent {
   private readonly api = inject(ApiClient);
+  private readonly askFirst = inject(AskFirst);
   private readonly forms = inject(FormBuilder);
 
   protected readonly market = new LoadState<MarketStatus>(
@@ -104,11 +106,7 @@ export class StrategiesComponent {
   protected readonly testing = signal(false);
   protected readonly savedOpen = signal(false);
   protected readonly outcomes = signal<StrategyOutcome[] | null>(null);
-  /** The study somebody asked to remove, with its symbols as the server counts them. */
-  protected readonly removing = signal<{ asked: BacktestQuestion; symbols: number } | null>(null);
   protected readonly removeNotice = signal<string | null>(null);
-  protected readonly removeBusy = signal(false);
-  private readonly removePanel = viewChild<ElementRef<HTMLElement>>('removePanel');
   private readonly evidence = viewChild<ElementRef<HTMLElement>>('evidence');
   protected readonly studiesCard = viewChild(StudiesCardComponent);
 
@@ -261,7 +259,6 @@ export class StrategiesComponent {
     const run = Number(inject(ActivatedRoute).snapshot.queryParamMap.get('run'));
     if (run) this.showRun(run);
     this.form.controls.kind.valueChanges.subscribe((kind) => this.chooseKind(kind));
-    effect(() => this.removePanel()?.nativeElement.focus());
     // A result opens away from the form or the list that asked for it, so it is brought to the person.
     effect(() => {
       this.shown();
@@ -392,7 +389,6 @@ export class StrategiesComponent {
     this.openedKey.set(null);
     this.result.clear();
     this.questionRuns.clear();
-    this.removing.set(null);
     this.removeNotice.set(null);
     this.notice.set(null);
   }
@@ -436,14 +432,37 @@ export class StrategiesComponent {
       if (!opened) {
         this.openedKey.set(null);
         this.questionRuns.clear();
-        this.removing.set(null);
       } else if (this.hasList(opened) && !this.shown()) {
         this.loadList(opened);
       }
     });
   }
 
-  protected deleteRun(id: number): void {
+  /** Asks before one result goes. Both returns are said, as everywhere a return is. */
+  protected askToRemoveRun(
+    of: BacktestQuestion,
+    run: Pick<BacktestRun, 'id' | 'symbol' | 'totalReturnPct' | 'benchmarkReturnPct'>,
+  ): void {
+    this.askFirst.ask(
+      {
+        title: 'Remove this backtest?',
+        says: [
+          `${this.describeRule(of.kind, of.params)} on ${run.symbol}, ${barsIn(of.timeframe)}, ` +
+            `${shortDate(of.start)} to ${shortDate(of.end)}. It returned ${pct(run.totalReturnPct)}, ` +
+            `against ${pct(run.benchmarkReturnPct)} for buying and holding.`,
+          'Its result, its trades and its warnings go, and this cannot be undone. Running the same test again would ask for the prices again.' +
+            (of.runs > of.symbols
+              ? ' If this test was run on it more than once, the run before takes its place.'
+              : ''),
+          'A strategy saved from it stays.',
+        ],
+        verb: 'Remove the backtest',
+      },
+      () => this.deleteRun(run.id),
+    );
+  }
+
+  private deleteRun(id: number): void {
     this.api.deleteBacktest(id).subscribe({
       next: () => {
         if (this.shown()?.id === id) this.result.clear();
@@ -459,31 +478,40 @@ export class StrategiesComponent {
    */
   protected askToRemoveStudy(asked: BacktestQuestion): void {
     this.removeNotice.set(null);
-    this.removing.set(null);
     this.api.studySummary(asked.runId).subscribe({
-      next: (summary) => this.removing.set({ asked, symbols: summary.symbols.length }),
+      next: (summary) => {
+        const symbols = summary.symbols.length;
+        const on = asked.portfolio
+          ? `with the ${this.whatOf(asked)}`
+          : `on ${counted(symbols, 'symbol')}`;
+        this.askFirst.ask(
+          {
+            title: `Remove the study of ${this.labelOf(asked.kind)}?`,
+            says: [
+              `${this.describeRule(asked.kind, asked.params)} ${on}, ${shortDate(asked.start)} to ` +
+                `${shortDate(asked.end)}.`,
+              'Every result kept for it goes, earlier runs included, and this cannot be undone. ' +
+                'Running it again can take a long time.',
+            ],
+            verb: 'Remove the study',
+          },
+          () => this.removeStudy(asked, symbols),
+        );
+      },
       error: (error: Detail) =>
         this.removeNotice.set(error?.error?.detail || 'Could not look up that study.'),
     });
   }
 
-  protected removeStudy(): void {
-    const removing = this.removing();
-    if (!removing || this.removeBusy()) return;
-    const { asked, symbols } = removing;
-    this.removeBusy.set(true);
+  private removeStudy(asked: BacktestQuestion, symbols: number): void {
     this.api.deleteStudy(asked.runId, asked.kind, symbols).subscribe({
       next: () => {
-        this.removeBusy.set(false);
-        this.removing.set(null);
         this.removeNotice.set(null);
         const shown = this.shown();
         if (shown && this.keyOf(shown) === this.keyOf(asked)) this.result.clear();
         this.reloadRuns();
       },
       error: (error: Detail) => {
-        this.removeBusy.set(false);
-        this.removing.set(null);
         this.removeNotice.set(error?.error?.detail || 'Could not remove that study.');
       },
     });
@@ -499,7 +527,24 @@ export class StrategiesComponent {
     });
   }
 
-  protected remove(strategy: SavedStrategy): void {
+  protected askToRemove(s: SavedStrategy): void {
+    this.askFirst.ask(
+      {
+        title: `Remove the strategy "${s.name}"?`,
+        says: [
+          `${this.describeRule(s.kind, s.params)} on ${s.symbol}, ${barsIn(s.timeframe)}, ` +
+            `${counted(s.quantity, 'share')} a signal. It is ${s.active ? 'on, and stops proposing drafts' : 'off'}.`,
+          `Its name, settings${s.notes ? ', notes' : ''} and last signal go, and this cannot be undone.`,
+          'Its past backtests stay, and so do the orders it proposed.' +
+            (s.active ? ' To stop it for a while, keep it and switch it off.' : ''),
+        ],
+        verb: 'Remove the strategy',
+      },
+      () => this.remove(s),
+    );
+  }
+
+  private remove(strategy: SavedStrategy): void {
     this.api.deleteStrategy(strategy.id).subscribe({
       next: () => this.reloadStrategies(),
       error: () => this.savedNotice.set('Could not remove that strategy.'),

@@ -23,6 +23,7 @@ import {
   TradeOrder,
   TradingStatus,
 } from '../../core/models';
+import { AskFirst } from '../../shared/ask-first';
 
 type Detail = { status?: number; error?: { detail?: string | null } | null };
 
@@ -54,6 +55,7 @@ type Detail = { status?: number; error?: { detail?: string | null } | null };
 })
 export class OrdersCardComponent {
   private readonly api = inject(ApiClient);
+  private readonly askFirst = inject(AskFirst);
   private readonly forms = inject(FormBuilder);
   private readonly snackBar = inject(MatSnackBar);
 
@@ -217,7 +219,30 @@ export class OrdersCardComponent {
       });
   }
 
-  protected cancel(order: TradeOrder): void {
+  protected askToCancel(order: TradeOrder): void {
+    const sent = order.brokerOrderId !== null;
+    const filled = Number(order.filledQuantity);
+    this.askFirst.ask(
+      {
+        title: 'Cancel this order?',
+        says: [
+          `${order.description}, about ${money(order.notionalEstimate)}.`,
+          sent
+            ? 'The broker is asked to cancel what has not been bought or sold yet.' +
+              (filled ? ` The ${counted(filled, 'share')} already filled stay as they are.` : '')
+            : order.venue === 'manual'
+              ? 'Nothing was sent from here. If you already placed it by hand, cancelling it here does not undo that.'
+              : 'It was not sent to the broker, so nothing is bought or sold.',
+          'It stays on the list as cancelled, with its history. It cannot be started again; you would write a new one.',
+        ],
+        verb: 'Cancel the order',
+        keep: 'Keep the order',
+      },
+      () => this.cancel(order),
+    );
+  }
+
+  private cancel(order: TradeOrder): void {
     if (this.busy()) return;
     this.busy.set(true);
     this.api.cancelOrder(order.id).subscribe({

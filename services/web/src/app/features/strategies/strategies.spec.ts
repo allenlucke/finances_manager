@@ -4,6 +4,7 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { provideZonelessChangeDetection } from '@angular/core';
 import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/router';
 import { StrategiesComponent } from './strategies';
+import { answerAsked, asked as question } from '../../shared/ask-first.testing';
 
 /**
  * A backtest is a claim: the screen must show its doubts before its numbers and buy-and-hold
@@ -593,6 +594,17 @@ describe('StrategiesComponent', () => {
     fixture.detectChanges();
     expect(fold('Saved strategies')!.open).toBe(false);
     pick('More for Fast cross', 'Remove this strategy');
+    expect(question()).toContain(
+      'Remove the strategy "Fast cross"? Moving-average crossover (fast average 5, slow average 20) ' +
+        'on AAPL, daily bars, 3 shares a signal. It is off.',
+    );
+    expect(question()).toContain('Its past backtests stay, and so do the orders it proposed.');
+    answerAsked('keep');
+    backend.expectNone('/api/v1/strategies/4');
+    expect(question()).toBeNull();
+
+    pick('More for Fast cross', 'Remove this strategy');
+    answerAsked('yes');
     const gone = backend.expectOne('/api/v1/strategies/4');
     expect(gone.request.method).toBe('DELETE');
     gone.flush(null, { status: 500, statusText: 'down' });
@@ -945,12 +957,42 @@ describe('StrategiesComponent', () => {
       expect(rows()).toHaveLength(1);
     });
 
+    it('a single backtest is asked about before it goes', () => {
+      showing(asked);
+      open('Moving-average crossover');
+      backend.expectOne('/api/v1/backtests/3').flush(run);
+      fixture.detectChanges();
+      const bin = () =>
+        element().querySelector<HTMLButtonElement>('[aria-label="Remove backtest 3"]')!;
+      bin().click();
+      expect(question()).toContain(
+        'Remove this backtest? Moving-average crossover (fast average 10, slow average 30) on AAPL, ' +
+          'daily bars, Sep 26, 2025 to Sep 26, 2026.',
+      );
+      expect(question()).not.toContain('the run before takes its place');
+      answerAsked('keep');
+      backend.expectNone((r) => r.method === 'DELETE');
+      bin().click();
+      answerAsked('yes');
+      backend.expectOne({ method: 'DELETE', url: '/api/v1/backtests/3' }).flush(null);
+      backend.expectOne('/api/v1/backtests/questions').flush([]);
+      fixture.detectChanges();
+      expect(element().querySelector('table.score')).toBeNull();
+    });
+
     it('removing one symbol reads the counts and the open list again', () => {
       showing(onFifty);
       open('Moving-average crossover');
       backend.expectOne(runsOf(70)).flush([{ ...run, id: 70 }]);
       fixture.detectChanges();
       pick('More for the backtest of AAPL', 'Remove this backtest');
+      // Never a return without holding's beside it, here too.
+      expect(question()).toContain('It returned +3.10%, against +8.25% for buying and holding.');
+      expect(question()).toContain('the run before takes its place');
+      answerAsked('keep');
+      backend.expectNone('/api/v1/backtests/70');
+      pick('More for the backtest of AAPL', 'Remove this backtest');
+      answerAsked('yes');
       const gone = backend.expectOne('/api/v1/backtests/70');
       expect(gone.request.method).toBe('DELETE');
       gone.flush(null);
@@ -1068,7 +1110,7 @@ describe('StrategiesComponent', () => {
         benchmarkReturnPct: 0,
       })),
     };
-    const question = 'Remove the study of Buy the dip (threshold 0.2) on 50 symbols?';
+    const removal = 'Remove the study of Buy the dip? Buy the dip (threshold 0.2) on 50 symbols';
     const removeButton = () =>
       element().querySelector<HTMLButtonElement>('[aria-label="Remove the study of Buy the dip"]');
 
@@ -1093,25 +1135,26 @@ describe('StrategiesComponent', () => {
     });
 
     it('names the strategy and the number of symbols, and removes nothing until told to', () => {
-      expect(text()).toContain(question);
-      expect(text()).toContain('this cannot be undone');
-      button('Keep it')!.click();
+      expect(question()).toContain(removal);
+      expect(question()).toContain('this cannot be undone');
+      answerAsked('keep');
       fixture.detectChanges();
-      expect(text()).not.toContain(question);
+      expect(question()).toBeNull();
+      backend.expectNone((r) => r.method === 'DELETE');
       expect(element().querySelectorAll('tr.asked')).toHaveLength(2);
     });
 
     it('removes it whole, with the result on show and the comparison', () => {
       component['shown'].set(other);
       fixture.detectChanges();
-      button('Remove the study')!.click();
+      answerAsked('yes');
       const request = backend.expectOne((r) => r.url === '/api/v1/studies/9');
       expect(request.request.method).toBe('DELETE');
       expect(request.request.params.toString()).toBe('kind=ibs_dip&symbols=50');
       request.flush(null);
       backend.expectOne('/api/v1/backtests/questions').flush([asked]);
       fixture.detectChanges();
-      expect(text()).not.toContain(question);
+      expect(question()).toBeNull();
       expect(text()).not.toContain('50 symbols together');
       expect(component['shown']()).toBeNull();
       expect(removeButton()).toBeNull();
@@ -1119,7 +1162,7 @@ describe('StrategiesComponent', () => {
     });
 
     it('a refusal is said in its own words', () => {
-      button('Remove the study')!.click();
+      answerAsked('yes');
       backend
         .expectOne((r) => r.url === '/api/v1/studies/9')
         .flush(

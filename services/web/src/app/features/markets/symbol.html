@@ -606,7 +606,7 @@
       }}</mat-icon>
       {{ alert.active ? 'Pause it' : 'Watch for it again' }}
     </button>
-    <button mat-menu-item type="button" (click)="deleteAlert(alert)">
+    <button mat-menu-item type="button" (click)="askToDeleteAlert(alert)">
       <mat-icon aria-hidden="true" fontSet="material-symbols-outlined">delete</mat-icon>
       Remove this alert
     </button>

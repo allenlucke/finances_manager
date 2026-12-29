@@ -6,6 +6,7 @@ import { provideRouter } from '@angular/router';
 import { Assistant } from '../../core/assistant';
 import { Benefit, BenefitReport } from '../../core/models';
 import { BenefitsComponent } from './benefits';
+import { answerAsked, asked as question } from '../../shared/ask-first.testing';
 
 /** What is in effect comes first and by kind, a total says what it leaves out, a refusal is read out. */
 describe('BenefitsComponent', () => {
@@ -324,19 +325,21 @@ describe('BenefitsComponent', () => {
   it('asks before it removes one, and says when it could not', () => {
     answer(everything);
     choose('Sample High Plan', 'Remove it');
-    expect(words()).toContain('Remove Sample High Plan? This cannot be undone.');
-    press('Keep it');
-    expect(words()).not.toContain('This cannot be undone.');
+    expect(question()).toContain('Remove Sample High Plan? Medical. $100.10');
+    expect(question()).toContain('This cannot be undone. If it has only ended, keep it');
+    answerAsked('keep');
+    backend.expectNone((r) => r.method === 'DELETE');
 
     choose('Sample High Plan', 'Remove it');
-    press('Remove it');
+    answerAsked('yes');
     backend
       .expectOne({ method: 'DELETE', url: '/api/v1/benefits/1' })
       .flush(null, { status: 500, statusText: 'Error' });
     fixture.detectChanges();
     expect(words()).toContain('Could not remove the benefit.');
 
-    press('Remove it');
+    choose('Sample High Plan', 'Remove it');
+    answerAsked('yes');
     backend.expectOne({ method: 'DELETE', url: '/api/v1/benefits/1' }).flush(null);
     answer(report([]));
     expect(words(root.querySelector('[role="status"]'))).toBe('Removed Sample High Plan.');

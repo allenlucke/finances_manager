@@ -18,6 +18,7 @@ import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { ApiClient } from '../../core/api';
 import { LoadState } from '../../core/load-state';
 import { counted } from '../../core/words';
+import { AskFirst } from '../../shared/ask-first';
 import { PickedCategory } from '../../shared/donut';
 import { SpendingDonutComponent } from '../../shared/spending-donut';
 import { BudgetBarComponent } from '../budget/budget-bar';
@@ -80,6 +81,7 @@ import {
 export class DashboardComponent {
   private readonly api = inject(ApiClient);
   private readonly snackBar = inject(MatSnackBar);
+  private readonly askFirst = inject(AskFirst);
   private readonly router = inject(Router);
   private readonly injector = inject(Injector);
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
@@ -277,12 +279,30 @@ export class DashboardComponent {
     this.accounts.run(this.api.accounts());
   }
 
+  protected askToRemoveCheckpoint(row: ReconciliationRow): void {
+    this.askFirst.ask(
+      {
+        title: 'Remove this checkpoint?',
+        says: [
+          `${this.accountName(row.accountId)}: the statement for ${shortDate(row.periodStart)} to ` +
+            `${shortDate(row.periodEnd)} closed at ${money(row.closingBalance)}. The ledger comes to ` +
+            `${money(row.computedBalance)}, a difference of ${money(row.difference)}.`,
+          "The bank's figure for that day goes, and the account's balance is worked out without it. " +
+            'It can only come back by importing that statement again.',
+          'No transaction is touched.',
+        ],
+        verb: 'Remove the checkpoint',
+      },
+      () => this.removeCheckpoint(row),
+    );
+  }
+
   /**
    * Removes a checkpoint no file will ever replace. A re-import replaces one it disagrees with on
    * its own; this is for the figure that came from a file read the wrong way round and has no
    * corrected twin. Importing the statement again recreates it.
    */
-  protected removeCheckpoint(row: ReconciliationRow): void {
+  private removeCheckpoint(row: ReconciliationRow): void {
     this.api.deleteStatement(row.statementId).subscribe({
       next: () => {
         this.reconciliation.run(this.api.reconciliation());

@@ -3,6 +3,7 @@ import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { provideZonelessChangeDetection } from '@angular/core';
 import { SecurityComponent } from './security';
+import { answerAsked, asked as question } from '../../shared/ask-first.testing';
 
 /**
  * The security page states, in its own voice, how the account signs in. It must never say
@@ -117,9 +118,29 @@ describe('SecurityComponent', () => {
     fixture.detectChanges();
     const items = [...document.querySelectorAll<HTMLButtonElement>('.mat-mdc-menu-panel button')];
     expect(items.map((b) => b.textContent?.trim())).toEqual(['Remove this passkey']);
-    const remove = vi.spyOn(component(), 'remove' as never).mockResolvedValue(undefined as never);
     items[0].click();
-    expect(remove).toHaveBeenCalledWith(expect.objectContaining({ credentialId: 'def' }));
+    expect(question()).toContain('Remove the passkey "Phone"? Added');
+    expect(question()).toContain('You can still sign in with the other one');
+    expect(question()).not.toContain('only passkey');
+    answerAsked('keep');
+    backend.expectNone((r) => r.method === 'DELETE');
+
+    component()['askToRemove'](component()['items']()[1]);
+    answerAsked('yes');
+    backend.expectOne({ method: 'DELETE', url: '/api/v1/passkeys/def' }).flush(null);
+    await settle();
+    backend.expectOne('/api/v1/passkeys').flush([{ ...one, credentialId: 'abc', label: 'Laptop' }]);
+    await settle();
+    fixture.detectChanges();
+    expect(text()).not.toContain('Phone');
+
+    // The last one changes how the account signs in, and says so.
+    component()['askToRemove'](component()['items']()[0]);
+    expect(question()).toContain(
+      'This is your only passkey. Without it this account signs in with the passphrase alone.',
+    );
+    answerAsked('keep');
+    backend.expectNone((r) => r.method === 'DELETE');
   });
 
   it('a mismatched new passphrase is said in text, and nothing is sent', () => {

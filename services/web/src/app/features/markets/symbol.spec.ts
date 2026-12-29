@@ -5,6 +5,7 @@ import { provideZonelessChangeDetection } from '@angular/core';
 import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/router';
 import { BehaviorSubject } from 'rxjs';
 import { SymbolComponent } from './symbol';
+import { answerAsked, asked as question } from '../../shared/ask-first.testing';
 
 /**
  * Seven parts, each with a request of its own. What is pinned is what a person reads: which part
@@ -547,6 +548,12 @@ describe('SymbolComponent', () => {
       expect(card('alerts')).not.toContain('armed');
 
       choose('Remove this alert');
+      expect(question()).toMatch(/^Remove the alert on /);
+      expect(question()).toContain('This cannot be undone.');
+      answerAsked('keep');
+      backend.expectNone((r) => r.method === 'DELETE');
+      choose('Remove this alert');
+      answerAsked('yes');
       backend.expectOne((r) => r.method === 'DELETE' && r.url === `${ALERTS}/9`).flush(null);
       answer({ [ALERTS]: [] });
       expect(card('alerts')).toContain('No alerts on it yet.');

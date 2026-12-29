@@ -11,6 +11,7 @@ import { Assistant, CUT_OFF } from '../../core/assistant';
 import { Auth } from '../../core/auth';
 import { ScreenContext } from '../../core/screen-context';
 import { AssistantPanelComponent } from './assistant-panel';
+import { answerAsked, asked as question } from '../../shared/ask-first.testing';
 
 @Component({ template: '' })
 class ScreenStub {}
@@ -305,7 +306,7 @@ describe('AssistantPanelComponent', () => {
     await settle();
     button('Delete Groceries')!.click();
     await settle();
-    button('Delete it')!.click();
+    answerAsked('yes');
     http.expectOne({ method: 'DELETE', url: '/api/v1/assistant/conversations/9' }).flush(null);
     http.expectOne('/api/v1/assistant/conversations').flush([]);
     await settle();
@@ -349,10 +350,13 @@ describe('AssistantPanelComponent', () => {
     await settle();
     button('Delete Groceries')!.click();
     await settle();
-    expect(root.textContent).toContain('Delete this conversation?');
-    expect(root.textContent).toContain('keeps its own copy');
+    expect(question()).toContain('Delete this conversation? "Groceries"');
+    expect(question()).toContain('keeps its own copy');
+    answerAsked('keep');
+    http.expectNone((r) => r.method === 'DELETE');
 
-    button('Delete it')!.click();
+    button('Delete Groceries')!.click();
+    answerAsked('yes');
     http.expectOne({ method: 'DELETE', url: '/api/v1/assistant/conversations/9' }).flush(null);
     http.expectOne('/api/v1/assistant/conversations').flush([]);
     await settle();

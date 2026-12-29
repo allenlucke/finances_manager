@@ -319,7 +319,7 @@
       {{ historyFor()?.id === row.id ? 'Hide its history' : 'Its history' }}
     </button>
     @if (canCancel(row)) {
-      <button mat-menu-item type="button" (click)="cancel(row)" [disabled]="busy()">
+      <button mat-menu-item type="button" (click)="askToCancel(row)" [disabled]="busy()">
         <mat-icon aria-hidden="true" fontSet="material-symbols-outlined">cancel</mat-icon>
         Cancel this order
       </button>

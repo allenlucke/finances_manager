@@ -6,6 +6,7 @@ import { provideRouter, Router } from '@angular/router';
 import { firstOfThisMonth } from '../../core/money';
 import { readLine } from '../../shared/read-chart.testing';
 import { DashboardComponent } from './dashboard';
+import { answerAsked, asked as question } from '../../shared/ask-first.testing';
 
 /**
  * A failed request must never look like an empty ledger, and a missing net worth must never look
@@ -308,7 +309,16 @@ describe('DashboardComponent', () => {
     expect(button, 'a remove button on the mismatch row').toBeDefined();
 
     button!.click();
+    expect(question()).toContain(
+      'the statement for Aug 1, 2026 to Aug 31, 2026 closed at $100.00. The ledger comes to $90.00, ' +
+        'a difference of $10.00.',
+    );
+    expect(question()).toContain('No transaction is touched.');
+    answerAsked('keep');
+    backend.expectNone('/api/v1/statements/5');
 
+    button!.click();
+    answerAsked('yes');
     backend
       .expectOne('/api/v1/statements/5')
       .flush(null, { status: 204, statusText: 'No Content' });

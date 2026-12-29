@@ -14,6 +14,7 @@ import { LoadState } from '../../core/load-state';
 import { Reminder, ReminderCadence } from '../../core/models';
 import { money, shortDate, today } from '../../core/money';
 import { doneWords, isPutOff, whenDue } from '../../core/reminders';
+import { AskFirst } from '../../shared/ask-first';
 import { DueReminders } from '../reminders/due-reminders';
 import { LookState } from './look-state';
 
@@ -43,6 +44,7 @@ export class RemindersComponent {
   private readonly forms = inject(FormBuilder);
   private readonly snackBar = inject(MatSnackBar);
   private readonly look = inject(LookState);
+  private readonly askFirst = inject(AskFirst);
 
   readonly open = model(false);
 
@@ -145,7 +147,30 @@ export class RemindersComponent {
     });
   }
 
-  protected remove(reminder: Reminder): void {
+  protected askToRemove(r: Reminder): void {
+    const amount = r.amount === null ? '' : ` for ${money(r.amount)}`;
+    this.askFirst.ask(
+      {
+        title: `Remove the reminder "${r.title}"?`,
+        says: r.active
+          ? [
+              `${r.cadence === 'once' ? 'Once' : `It comes ${this.cadenceLabel(r.cadence)}`}${amount}, next due ${shortDate(r.dueOn)}.`,
+              'You will not be told about it again. This cannot be undone.' +
+                (r.cadence === 'once'
+                  ? ''
+                  : ' To answer for this time only, keep it and press Done.'),
+            ]
+          : [
+              `It was done${r.lastDoneOn ? ` on ${shortDate(r.lastDoneOn)}` : ''}${amount}.`,
+              'Only the record that it was done goes. This cannot be undone.',
+            ],
+        verb: 'Remove the reminder',
+      },
+      () => this.remove(r),
+    );
+  }
+
+  private remove(reminder: Reminder): void {
     this.api.deleteReminder(reminder.id).subscribe({
       next: () => this.reload(),
       error: () => this.notice.set('Could not remove that reminder.'),

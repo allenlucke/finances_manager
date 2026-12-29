@@ -88,7 +88,6 @@ h2 {
 }
 
 .plain {
-  // Not a basis of 0: the question about deleting would fit on the same line and take all of it.
   flex: 1 1 60%;
   min-width: 0;
   display: flex;
@@ -102,15 +101,6 @@ h2 {
   text-align: left;
   cursor: pointer;
   overflow-wrap: anywhere;
-}
-
-.confirm {
-  flex: 1 0 100%;
-  padding-bottom: 12px;
-
-  p {
-    margin: 0 0 8px;
-  }
 }
 
 footer {
