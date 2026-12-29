@@ -8,7 +8,7 @@
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(440px, 100%), 1fr));
   gap: 24px 32px;
-  margin: 12px 0 8px;
+  margin: 0 0 8px;
 }
 
 .panel {
@@ -17,6 +17,12 @@
 
 .main {
   grid-column: 1 / -1;
+}
+
+.card-title {
+  font:
+    500 1.125rem / 1.5rem Roboto,
+    sans-serif;
 }
 
 .top {
@@ -61,7 +67,9 @@
 }
 
 .joined,
-.how {
+.how,
+.notes,
+.parts > summary {
   font: var(--mat-sys-body-small);
 
   summary {
@@ -80,5 +88,32 @@
 
 .figures {
   max-width: 720px;
-  margin: 0 0 16px;
+  font: var(--mat-sys-body-small);
+}
+
+// A date in two lines at the most, beside four figures on a phone.
+.figures td:first-child {
+  min-width: 50px;
+}
+
+.parts {
+  > summary {
+    color: var(--mat-sys-on-surface-variant);
+  }
+
+  .caution {
+    color: var(--app-warn);
+    font-weight: 500;
+  }
+}
+
+// Folds one under another: the finger's height is in the line, not in the space between.
+details > summary {
+  padding-block: 8px;
+}
+
+@media (max-width: 700px) {
+  details > summary {
+    padding-block: 14px;
+  }
 }

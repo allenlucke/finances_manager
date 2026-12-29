@@ -17,130 +17,201 @@
     <mat-progress-bar mode="indeterminate" aria-label="Loading dashboard"></mat-progress-bar>
   }
 
-  @if (anyError().length) {
-    <div class="state-error" role="alert">
-      <mat-icon aria-hidden="true" fontSet="material-symbols-outlined">error</mat-icon>
-      <div>
-        @for (message of anyError(); track message) {
-          <div>{{ message }}</div>
-        }
-        <div class="muted">Figures below may be incomplete. {{ reload }}</div>
-      </div>
-    </div>
-  }
-
-  <section class="net-worth">
-    <mat-card>
-      <mat-card-content>
-        <div class="muted">Net worth</div>
-        <!-- money(null) is a dash. This used to fall back to 0, which rendered a confident $0.00
-             when the request failed — the same class of bug as "Invalid Date". -->
-        <div class="headline" [class]="amountClass(combined())">{{ money(combined()) }}</div>
+  <dl class="strip">
+    <div class="worth">
+      <dt>Net worth</dt>
+      <!-- money(null) is a dash. This used to fall back to 0, which rendered a confident $0.00
+           when the request failed: the same class of bug as "Invalid Date". -->
+      <dd class="figure">{{ money(netWorth.error() ? null : combined()) }}</dd>
+      @if (netWorth.error()) {
+        <dd class="state-error-inline" role="alert">{{ netWorth.error() }}</dd>
+      } @else {
         @if (heldNote(); as note) {
-          <p class="as-of muted">{{ note }}</p>
+          <dd>{{ note }}</dd>
         }
         @if (snapshotNote(); as note) {
-          <p class="as-of muted">{{ note }}</p>
+          <dd>{{ note }}</dd>
         }
-        @if (history.error()) {
-          <p class="as-of state-error-inline" role="alert">{{ history.error() }}</p>
-        } @else if (history.value(); as worked) {
-          <app-net-worth-history [history]="worked" (changed)="loadHistory()" />
+      }
+    </div>
+    <div class="month">
+      <dt>Spent in {{ currentMonthLabel() }}, so far</dt>
+      @if (spending.error()) {
+        <dd class="figure">{{ money(null) }}</dd>
+        <dd>This did not load. The card below says more.</dd>
+      } @else {
+        <dd class="figure">{{ money(spending.value()?.total) }}</dd>
+      }
+      @if (planned(); as p) {
+        <dd class="plan">
+          <app-budget-bar [spent]="p.against" [left]="p.left" />
+          {{ money(p.against) }} of the household's {{ money(p.target) }} in monthly targets.
+          {{ dayOfMonth() }}.
+        </dd>
+      }
+    </div>
+    <div class="looks" [class.warn]="!look.items.error() && lookMatters()">
+      <dt>Needs a look</dt>
+      @if (look.items.error()) {
+        <dd class="figure">{{ money(null) }}</dd>
+        <dd>This did not load. The card below says more.</dd>
+      } @else if (look.items.value(); as items) {
+        <dd class="figure">{{ items.length || 'Nothing' }}</dd>
+        @if (lookParts(); as parts) {
+          <dd>{{ parts }}</dd>
         }
-        <div class="entity-split">
-          @for (entity of perEntity(); track entity.name) {
-            <div class="entity">
-              <span class="muted">{{ entity.name }}</span>
-              <span [class]="amountClass(entity.netWorth)">{{ money(entity.netWorth) }}</span>
-            </div>
-          }
-        </div>
-      </mat-card-content>
-    </mat-card>
-  </section>
-
-  @if (unreconciled().length) {
-    <mat-card class="alert">
-      <mat-card-content>
-        <div class="alert-head">
-          <mat-icon aria-hidden="true" fontSet="material-symbols-outlined">balance</mat-icon>
-          <strong
-            >{{ counted(unreconciled().length, 'statement does', 'statements do') }} not match the
-            ledger</strong
-          >
-        </div>
-        <p class="muted">
-          A difference means a transaction is missing, duplicated, or has the wrong amount.
-        </p>
-        @for (row of unreconciled(); track row.statementId) {
-          <div class="alert-row">
-            <span>
-              <strong
-                ><a class="name-link" [routerLink]="['/accounts', row.accountId]">{{
-                  accountName(row.accountId)
-                }}</a></strong
-              >
-              <span class="muted"> · period ending {{ shortDate(row.periodEnd) }}</span>
-              @if (row.baseline === 'full_history') {
-                <!-- Text, not a tooltip: a tooltip on a plain span needs a mouse and a focusable
-                     host, and this is the one sentence that stops a correct ledger being read as
-                     a wrong one. -->
-                <span class="muted baseline">
-                  · summed from the beginning of the ledger, because this statement carried no
-                  opening balance. A difference here may only mean the account's earlier history was
-                  never imported
-                </span>
-              }
-            </span>
-            <strong class="amount">{{ money(row.difference) }}</strong>
-            <span class="alert-actions">
-              <a
-                mat-button
-                [routerLink]="['/transactions']"
-                [queryParams]="{ from: row.periodStart, to: row.periodEnd }"
-                [attr.aria-label]="'Review ' + accountName(row.accountId) + ' for this period'"
-              >
-                Review
-              </a>
-              <button
-                mat-button
-                type="button"
-                (click)="removeCheckpoint(row)"
-                [attr.aria-label]="
-                  'Remove the checkpoint for ' +
-                  accountName(row.accountId) +
-                  ' ending ' +
-                  shortDate(row.periodEnd)
-                "
-                matTooltip="A checkpoint is a balance the bank stated on a day. Remove it only if it is wrong; no transaction is touched."
-              >
-                Remove checkpoint
-              </button>
-            </span>
-          </div>
-        }
-      </mat-card-content>
-    </mat-card>
-  }
+      } @else {
+        <dd class="figure">{{ money(null) }}</dd>
+      }
+    </div>
+  </dl>
 
   <div class="columns">
-    <app-needs-a-look />
+    <app-needs-a-look (showPart)="show($event)" />
 
-    <div class="stack">
-      <mat-card>
-        <mat-card-header>
-          <mat-card-title><h2 class="card-title">Accounts</h2></mat-card-title>
-          <mat-card-subtitle
-            >What each one holds. Negative means owed. Open one to see how it got
-            there.</mat-card-subtitle
-          >
-        </mat-card-header>
+    <mat-card class="this-month">
+      <mat-card-header>
+        <mat-card-title><h2 class="card-title">Where the money went</h2></mat-card-title>
+        <mat-card-subtitle
+          >{{ currentMonthLabel() }} so far. Pick a category to see its
+          transactions.</mat-card-subtitle
+        >
+      </mat-card-header>
+      <mat-card-content>
+        <app-spending-donut
+          [state]="spending"
+          [label]="'Spending by category, ' + currentMonthLabel() + ' so far'"
+          empty="Nothing has been spent this month yet."
+          [pickable]="true"
+          (picked)="openCategory($event)"
+        />
+        <app-budget-watch [spend]="spend" [entities]="entities" [month]="monthStart()" />
+      </mat-card-content>
+    </mat-card>
+  </div>
+
+  <mat-card class="net-worth">
+    <mat-card-content>
+      @if (history.error()) {
+        <h2 class="card-title">Net worth over time</h2>
+        <p class="state-error-inline" role="alert">{{ history.error() }}</p>
+      } @else if (history.value(); as worked) {
+        <app-net-worth-history [history]="worked" (changed)="loadHistory()" />
+      } @else {
+        <h2 class="card-title">Net worth over time</h2>
+        <p class="muted">Working out the past days.</p>
+      }
+      @if (perEntity().length) {
+        <p class="entity-split">
+          Today's {{ money(combined()) }} is
+          @for (entity of perEntity(); track entity.name; let last = $last) {
+            <span class="nowrap">{{ entity.name }} {{ money(entity.netWorth) }}</span
+            >{{ last ? '.' : ', ' }}
+          }
+        </p>
+      } @else if (entities.error()) {
+        <p class="state-error-inline" role="alert">{{ entities.error() }}</p>
+      }
+    </mat-card-content>
+  </mat-card>
+
+  <section class="below" aria-label="More">
+    @if (unreconciled().length || reconciliation.error()) {
+      <mat-card class="statements fold-card">
         <mat-card-content>
+          <!-- Open when it has a failure to say, which nobody would unfold it to find. -->
+          <details
+            [open]="open.statements() || reconciliation.error() !== null"
+            (toggle)="open.statements.set($any($event.target).open)"
+          >
+            <summary>
+              <h2 class="card-title">Statements that do not match</h2>
+              @if (unreconciled().length) {
+                &ngsp;<span class="caution">{{ unreconciled().length }}</span>
+              }
+            </summary>
+            @if (reconciliation.error()) {
+              <p class="state-error-inline" role="alert">{{ reconciliation.error() }}</p>
+            }
+            @if (unreconciled().length) {
+              <p class="muted">
+                They disagree with the ledger. A difference means a transaction is missing,
+                duplicated, or has the wrong amount.
+              </p>
+            }
+            @for (row of unreconciled(); track row.statementId) {
+              <div class="alert-row">
+                <span>
+                  <strong
+                    ><a class="name-link" [routerLink]="['/accounts', row.accountId]">{{
+                      accountName(row.accountId)
+                    }}</a></strong
+                  >
+                  <span class="muted"> · period ending {{ shortDate(row.periodEnd) }}</span>
+                  @if (row.baseline === 'full_history') {
+                    <!-- Text, not a tooltip: a tooltip on a plain span needs a mouse and a focusable
+                         host, and this is the one sentence that stops a correct ledger being read as
+                         a wrong one. -->
+                    <span class="muted baseline">
+                      · summed from the beginning of the ledger, because this statement carried no
+                      opening balance. A difference here may only mean the account's earlier history
+                      was never imported
+                    </span>
+                  }
+                </span>
+                <strong class="amount">{{ money(row.difference) }}</strong>
+                <span class="alert-actions">
+                  <a
+                    mat-button
+                    [routerLink]="['/transactions']"
+                    [queryParams]="{ from: row.periodStart, to: row.periodEnd }"
+                    [attr.aria-label]="'Review ' + accountName(row.accountId) + ' for this period'"
+                  >
+                    Review
+                  </a>
+                  <button
+                    mat-button
+                    type="button"
+                    (click)="removeCheckpoint(row)"
+                    [attr.aria-label]="
+                      'Remove the checkpoint for ' +
+                      accountName(row.accountId) +
+                      ' ending ' +
+                      shortDate(row.periodEnd)
+                    "
+                    matTooltip="A checkpoint is a balance the bank stated on a day. Remove it only if it is wrong; no transaction is touched."
+                  >
+                    Remove checkpoint
+                  </button>
+                </span>
+              </div>
+            }
+          </details>
+        </mat-card-content>
+      </mat-card>
+    }
+
+    <mat-card class="accounts fold-card">
+      <mat-card-content>
+        <!-- With no account yet, adding one is the thing to do. -->
+        <details
+          [open]="open.accounts() || accounts.error() !== null || accounts.isEmpty()"
+          (toggle)="open.accounts.set($any($event.target).open)"
+        >
+          <summary>
+            <h2 class="card-title">Accounts</h2>
+            @if (activeAccounts().length && !accounts.error()) {
+              &ngsp;<span class="muted"
+                >{{ activeAccounts().length }}, with what each one holds</span
+              >
+            }
+          </summary>
           @if (accounts.error()) {
-            <p class="state-error-inline">{{ accounts.error() }}</p>
+            <p class="state-error-inline" role="alert">{{ accounts.error() }}</p>
           } @else if (accounts.isEmpty()) {
             <p class="muted">No accounts yet. <a routerLink="/accounts">Add one</a> to start.</p>
           } @else if (accounts.value()) {
+            <p class="muted">Negative means owed. Open one to see how it got there.</p>
             <div class="table-scroll">
               <table mat-table [dataSource]="activeAccounts()">
                 <tr mat-header-row *matHeaderRowDef="accountColumns"></tr>
@@ -174,49 +245,10 @@
               </table>
             </div>
           }
-        </mat-card-content>
-      </mat-card>
+        </details>
+      </mat-card-content>
+    </mat-card>
 
-      <mat-card>
-        <mat-card-header>
-          <mat-card-title><h2 class="card-title">Spending</h2></mat-card-title>
-          <mat-card-subtitle
-            >{{ currentMonthLabel() }} so far, by category, against any target you set. Pick a
-            category to see its transactions.</mat-card-subtitle
-          >
-        </mat-card-header>
-        <mat-card-content>
-          @if (thisMonthTotals(); as totals) {
-            <!-- The denominator. The rows below are categorized spend only, and a month that is
-                 mostly still in the review queue looked cheap here with nothing to say so. -->
-            <p class="totals">
-              <span class="amount">{{ money(totals.moneyOut) }}</span> out this month
-              @if (totals.uncategorizedCount > 0) {
-                <span class="muted">
-                  · {{ money(totals.uncategorizedOut) }} in
-                  {{ counted(totals.uncategorizedCount, 'row') }} not yet categorized:
-                  <a routerLink="/import">review</a>
-                </span>
-              }
-            </p>
-          } @else if (totals.error()) {
-            <p class="state-error-inline">{{ totals.error() }}</p>
-          }
-          @if (spend.error()) {
-            <p class="state-error-inline">{{ spend.error() }}</p>
-          } @else if (thisMonth().length === 0 && !spend.loading()) {
-            <p class="muted">
-              Nothing categorized this month yet.
-              <a routerLink="/transactions">Add a transaction</a>.
-            </p>
-          } @else if (thisMonth().length) {
-            <app-category-bars
-              [label]="'Spending by category, ' + currentMonthLabel() + ' so far'"
-              [bars]="spendingBars()"
-            />
-          }
-        </mat-card-content>
-      </mat-card>
-    </div>
-  </div>
+    <app-reminders [(open)]="open.reminders" />
+  </section>
 </div>

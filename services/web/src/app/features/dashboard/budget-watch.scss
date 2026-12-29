@@ -1,0 +1,88 @@
+:host {
+  display: block;
+  margin-top: 24px;
+}
+
+h3 {
+  margin: 0;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--mat-sys-outline-variant);
+  font:
+    500 1rem / 1.5rem Roboto,
+    sans-serif;
+}
+
+h4 {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  margin: 12px 0 4px;
+  font: var(--mat-sys-title-small);
+
+  mat-icon {
+    width: 18px;
+    height: 18px;
+    font-size: 18px;
+  }
+
+  // A caution, never a failure.
+  &.over {
+    color: var(--app-warn);
+  }
+}
+
+ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 4px 12px;
+  align-items: baseline;
+  padding: 6px 0;
+
+  app-budget-bar,
+  .past {
+    grid-column: 1 / -1;
+  }
+}
+
+.past {
+  height: 4px;
+  overflow: hidden;
+  background: var(--app-warn);
+  border-radius: 3px;
+
+  span {
+    display: block;
+    height: 100%;
+    background: var(--accent);
+    border-right: 2px solid var(--mat-sys-surface-container-low);
+  }
+}
+
+// The kinds of target have the colours the Budget screen gives them.
+.monthly {
+  --accent: var(--budget-monthly);
+}
+.yearly {
+  --accent: var(--budget-yearly);
+}
+.funds {
+  --accent: var(--budget-funds);
+}
+
+.name {
+  overflow-wrap: anywhere;
+}
+
+.small {
+  font: var(--mat-sys-body-small);
+}
+
+.rest {
+  margin: 12px 0 0;
+}

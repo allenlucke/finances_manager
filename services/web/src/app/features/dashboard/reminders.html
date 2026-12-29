@@ -1,0 +1,115 @@
+<mat-card class="reminders fold-card">
+  <mat-card-content>
+    <!-- Open when it has a failure to say, which nobody would unfold it to find. -->
+    <details
+      [open]="open() || reminders.error() !== null"
+      (toggle)="open.set($any($event.target).open)"
+    >
+      <summary>
+        <h2 class="card-title">Reminders</h2>
+        &ngsp;<span class="muted">{{ waiting() }}</span>
+      </summary>
+      <p class="muted">
+        Dated things you asked to be told about. Each joins Needs a look when it is nearly due.
+      </p>
+      @if (notice(); as notice) {
+        <p class="state-error-inline" role="alert">{{ notice }}</p>
+      }
+      @if (reminders.error()) {
+        <p class="state-error-inline" role="alert">{{ reminders.error() }}</p>
+      } @else if (reminders.isEmpty()) {
+        <p class="muted">
+          No reminders yet. Add a bill or a renewal below to be told before it is due.
+        </p>
+      } @else if (reminders.value()) {
+        <ul class="list">
+          @for (r of active(); track r.id) {
+            <li>
+              <div class="main">
+                <strong>{{ r.title }}</strong>
+                @if (r.amount !== null) {
+                  <span class="muted"> · {{ money(r.amount) }}</span>
+                }
+                <div class="muted small" [class]="dueClass(r)">
+                  {{ when(r) }} ({{ shortDate(r.dueOn) }}) · {{ cadenceLabel(r.cadence) }}
+                  @if (isPutOff(r)) {
+                    · reminding you again {{ shortDate(r.snoozedUntil) }}
+                  }
+                </div>
+              </div>
+              <button
+                mat-button
+                type="button"
+                (click)="complete(r)"
+                [attr.aria-label]="'Done: ' + r.title"
+              >
+                Done
+              </button>
+              <button
+                mat-icon-button
+                type="button"
+                (click)="remove(r)"
+                [attr.aria-label]="'Remove reminder ' + r.title"
+                matTooltip="Remove this reminder"
+              >
+                <mat-icon aria-hidden="true" fontSet="material-symbols-outlined">delete</mat-icon>
+              </button>
+            </li>
+          }
+          @for (r of done(); track r.id) {
+            <li class="done">
+              <div class="main muted">
+                {{ r.title }}: done
+                @if (r.lastDoneOn) {
+                  on {{ shortDate(r.lastDoneOn) }}
+                }
+              </div>
+              <button
+                mat-icon-button
+                type="button"
+                (click)="remove(r)"
+                [attr.aria-label]="'Remove reminder ' + r.title"
+                matTooltip="Remove this reminder"
+              >
+                <mat-icon aria-hidden="true" fontSet="material-symbols-outlined">delete</mat-icon>
+              </button>
+            </li>
+          }
+        </ul>
+      }
+
+      <form
+        #reminderForm="ngForm"
+        [formGroup]="form"
+        (ngSubmit)="add(reminderForm)"
+        class="inline-form"
+      >
+        <mat-form-field appearance="outline" class="title">
+          <mat-label>What</mat-label>
+          <input matInput formControlName="title" placeholder="Estimated taxes" />
+        </mat-form-field>
+        <mat-form-field appearance="outline" class="date">
+          <mat-label>Due</mat-label>
+          <input matInput type="date" formControlName="dueOn" />
+        </mat-form-field>
+        <mat-form-field appearance="outline" class="cadence">
+          <mat-label>Repeats</mat-label>
+          <mat-select formControlName="cadence">
+            @for (c of cadences; track c.value) {
+              <mat-option [value]="c.value">{{ c.label }}</mat-option>
+            }
+          </mat-select>
+        </mat-form-field>
+        <mat-form-field appearance="outline" class="lead">
+          <mat-label>Warn days before</mat-label>
+          <input matInput formControlName="leadDays" inputmode="numeric" />
+        </mat-form-field>
+        <mat-form-field appearance="outline" class="amount">
+          <mat-label>Amount</mat-label>
+          <input matInput formControlName="amount" inputmode="decimal" placeholder="optional" />
+        </mat-form-field>
+        <button mat-stroked-button type="submit" [disabled]="form.invalid || busy()">Add</button>
+      </form>
+    </details>
+  </mat-card-content>
+</mat-card>

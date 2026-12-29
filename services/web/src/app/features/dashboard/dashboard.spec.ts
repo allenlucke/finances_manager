@@ -2,7 +2,7 @@ import { TestBed } from '@angular/core/testing';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { provideZonelessChangeDetection } from '@angular/core';
-import { provideRouter } from '@angular/router';
+import { provideRouter, Router } from '@angular/router';
 import { firstOfThisMonth } from '../../core/money';
 import { readLine } from '../../shared/read-chart.testing';
 import { DashboardComponent } from './dashboard';
@@ -63,6 +63,26 @@ describe('DashboardComponent', () => {
     notes: [],
   };
 
+  /** The donut's report. The whole and the total are the server's; here nothing is refunded. */
+  const spending = (categories: [number | null, string | null, number][], heldForOthers = 0) => {
+    const total = categories.reduce((sum, [, , amount]) => sum + amount, 0);
+    return {
+      from: firstOfThisMonth(),
+      to: firstOfThisMonth(),
+      accountId: null,
+      total,
+      charted: total,
+      heldForOthers,
+      categories: categories.map(([categoryId, name, amount], i) => ({
+        categoryId,
+        name,
+        amount,
+        count: 1,
+        position: categoryId === null ? null : i + 1,
+      })),
+    };
+  };
+
   type Answer = { body: unknown; status?: number };
   const ok = (body: unknown): Answer => ({ body });
   const failed = (): Answer => ({ body: null, status: 500 });
@@ -82,7 +102,7 @@ describe('DashboardComponent', () => {
       '/api/v1/reports/net-worth/worked-history': ok(nothingYet),
       '/api/v1/reports/reconciliation': ok([]),
       '/api/v1/reports/spend-vs-target': ok([]),
-      '/api/v1/reports/monthly-totals': ok([]),
+      '/api/v1/reports/spending-by-category': ok(spending([])),
       '/api/v1/accounts': ok([]),
       ...overrides,
     };
@@ -106,6 +126,10 @@ describe('DashboardComponent', () => {
     }
   }
 
+  const words = (el: Element | null | undefined) =>
+    (el?.textContent ?? '').replace(/\s+/g, ' ').trim();
+  const tile = (name: string) =>
+    (fixture.nativeElement as HTMLElement).querySelector(`.strip .${name}`)!;
   const text = () => (fixture.nativeElement as HTMLElement).textContent ?? '';
 
   it('shows a dash, not $0.00, when net worth cannot be loaded', () => {
@@ -114,10 +138,9 @@ describe('DashboardComponent', () => {
 
     expect(component['combined']()).toBeNull();
     expect(text()).toContain('Could not load net worth.');
-    // What to do about it is said once, under the list.
-    const banner = (fixture.nativeElement as HTMLElement).querySelector('.state-error');
-    expect(banner?.textContent?.match(/Reload the page to try again\./g)).toHaveLength(1);
-    expect(text()).not.toContain('$0.00');
+    expect(words(tile('worth').querySelector('.figure'))).toBe('—');
+    expect(text().match(/Reload the page to try again\./g)).toHaveLength(1);
+    expect(tile('worth').textContent).not.toContain('$0.00');
   });
 
   it('a failed accounts request is an error, not "no accounts yet"', () => {
@@ -197,10 +220,29 @@ describe('DashboardComponent', () => {
     expect(text()).toContain(
       'Held for others: $300.00 in Children, kept apart from the figure above.',
     );
-    // The figures under the headline are the ones that add up to it.
-    const split = (fixture.nativeElement as HTMLElement).querySelector('.entity-split');
-    expect(split?.textContent).toContain('Household');
-    expect(split?.textContent).not.toContain('Children');
+    // One set of books that counts is the headline itself, so there is nothing to split.
+    expect(host().querySelector('.entity-split')).toBeNull();
+  });
+
+  it('says what the headline is made of, never with held books, and not while books are unknown', () => {
+    const three = [...books, { id: 3, name: 'Shop LLC', kind: 'business', active: true }];
+    const rows = [worth(1, 1500, 0), worth(2, 300, 300), worth(3, 500, 0), worth(null, 2000, 300)];
+    answerAll({ '/api/v1/entities': ok(three), '/api/v1/reports/net-worth': ok(rows) });
+    fixture.detectChanges();
+    expect(words(host().querySelector('.entity-split'))).toBe(
+      "Today's $2,000.00 is Household $1,500.00, Shop LLC $500.00.",
+    );
+
+    component['entities'].clear();
+    component['refresh']();
+    answerAll({ '/api/v1/entities': failed(), '/api/v1/reports/net-worth': ok(rows) });
+    fixture.detectChanges();
+    // Which of them is held is not known, so they are not said to add up to it.
+    expect(host().querySelector('.entity-split')).toBeNull();
+    expect(words(host().querySelector('.net-worth'))).toContain(
+      'Could not load the sets of books.',
+    );
+    expect(text()).not.toContain('Unknown');
   });
 
   it('says nothing about others when nothing is held for them', () => {
@@ -236,7 +278,9 @@ describe('DashboardComponent', () => {
     });
     fixture.detectChanges();
 
-    expect(text()).toContain('2 statements do not match the ledger');
+    const fold = host().querySelector('.statements')!;
+    expect(words(fold.querySelector('summary'))).toBe('Statements that do not match 2');
+    expect(fold.querySelector('details')!.open).toBe(false);
     expect(text().match(/summed from the beginning of the ledger/g)).toHaveLength(1);
     expect(text()).toContain('earlier history was never imported');
   });
@@ -270,59 +314,7 @@ describe('DashboardComponent', () => {
       .flush(null, { status: 204, statusText: 'No Content' });
     backend.expectOne('/api/v1/reports/reconciliation').flush([]);
     fixture.detectChanges();
-    expect(text()).not.toContain('do not match the ledger');
-  });
-
-  it("shows the month's money out, and how much of it is still uncategorized", () => {
-    // Every row in the spending card is categorized spend, so a month that is mostly still in
-    // the review queue looked cheap here with nothing to say so.
-    answerAll({
-      '/api/v1/reports/monthly-totals': ok([
-        {
-          month: firstOfThisMonth(),
-          ledgerEntityId: null,
-          moneyOut: 1234.5,
-          moneyIn: 3000,
-          uncategorizedOut: 400,
-          uncategorizedCount: 7,
-          transactionCount: 20,
-        },
-        {
-          month: firstOfThisMonth(),
-          ledgerEntityId: 1,
-          moneyOut: 1234.5,
-          moneyIn: 3000,
-          uncategorizedOut: 400,
-          uncategorizedCount: 7,
-          transactionCount: 20,
-        },
-      ]),
-    });
-    fixture.detectChanges();
-
-    expect(text()).toContain('$1,234.50');
-    expect(text()).toContain('out this month');
-    expect(text()).toContain('$400.00 in 7 rows not yet categorized');
-  });
-
-  it('says nothing about uncategorized rows when there are none', () => {
-    answerAll({
-      '/api/v1/reports/monthly-totals': ok([
-        {
-          month: firstOfThisMonth(),
-          ledgerEntityId: null,
-          moneyOut: 50,
-          moneyIn: 0,
-          uncategorizedOut: 0,
-          uncategorizedCount: 0,
-          transactionCount: 1,
-        },
-      ]),
-    });
-    fixture.detectChanges();
-
-    expect(text()).toContain('$50.00');
-    expect(text()).not.toContain('not yet categorized');
+    expect(host().querySelector('.statements')).toBeNull();
   });
 
   it('refresh moves the clock so the month follows the calendar', () => {
@@ -624,7 +616,7 @@ describe('DashboardComponent', () => {
     // Beneath it, each of the two from the day it is known, and their net from when both are.
     const beside = panel('property')!;
     const words = (el: Element | null) => (el?.textContent ?? '').replace(/\s+/g, ' ').trim();
-    expect(words(beside.querySelector('h2'))).toBe('Property and what is owed on it');
+    expect(words(beside.querySelector('h3'))).toBe('Property and what is owed on it');
     expect([...beside.querySelectorAll('.legend > span')].map(words)).toEqual([
       'House, from Dec 9, 2026',
       'Mortgage, from Dec 1, 2026',
@@ -1040,8 +1032,6 @@ describe('DashboardComponent', () => {
     ],
   };
   const owedFold = () => host().querySelector<HTMLDetailsElement>('details.owed');
-  const words = (el: Element | null | undefined) =>
-    (el?.textContent ?? '').replace(/\s+/g, ' ').trim();
 
   it('days with only a debt on record are not in the line: a sentence says so, and a fold draws what was owed', () => {
     const known = { ...worked.known, debtOnly };
@@ -1070,7 +1060,7 @@ describe('DashboardComponent', () => {
     // The figures under the graphs start with the line, and the earlier days are under the fold.
     const days = (table: Element) =>
       [...table.querySelectorAll('tbody tr')].map((r) => words(r.firstElementChild));
-    expect(days(host().querySelector('app-net-worth-history > .figures')!).at(-1)).toBe(
+    expect(days(host().querySelector('[data-line="net-worth"] > .figures')!).at(-1)).toBe(
       'Dec 1, 2026',
     );
     expect(days(fold)).toEqual(['Nov 30, 2026', 'Jun 20, 2025', 'Jun 19, 2025', 'Jan 10, 2024']);
@@ -1115,7 +1105,7 @@ describe('DashboardComponent', () => {
     expect(words(owedFold()!.querySelector('summary'))).toBe('Show what was owed');
     expect(readLine(owedFold())).toHaveLength(4);
     // No empty table of figures under no graph.
-    expect(host().querySelector('app-net-worth-history > .figures')).toBeNull();
+    expect(host().querySelector('[data-line="net-worth"] > .figures')).toBeNull();
   });
 
   it('a history that cannot be loaded is a sentence, not an empty graph', () => {
@@ -1155,77 +1145,268 @@ describe('DashboardComponent', () => {
     yearCarriedIn: null as number | null,
   });
 
-  it('never calls a yearly target over for one big month, and says how the year stands', () => {
-    answerAll({
-      '/api/v1/entities': ok(books),
-      '/api/v1/reports/spend-vs-target': ok([
-        {
-          ...spent(4, 'Computer equipment', 1100, null),
-          targetCadence: 'yearly',
-          yearTarget: 4800,
-          yearSpent: 1115,
-          yearRemaining: 3685,
-        },
-        spent(5, 'Groceries', 430, 400),
-      ]),
-    });
-    fixture.detectChanges();
-    const bars = [...host().querySelectorAll('app-category-bars li')];
-    expect(bars[0].textContent?.replace(/\s+/g, ' ').trim()).toBe(
-      'Computer equipment · $1,115.00 of $4,800.00 this year, $3,685.00 left $1,100.00',
-    );
-    expect(bars[0].querySelector('.bar.over')).toBeNull();
-    expect(bars[0].querySelector('.target')).toBeNull();
-    expect(bars[1].textContent).toContain('$30.00 over');
+  const yearly = (yearTarget: number, yearSpent: number, yearCarriedIn: number | null = null) => ({
+    targetCadence: 'yearly',
+    yearTarget,
+    yearSpent,
+    yearCarriedIn,
+    yearRemaining: yearTarget + (yearCarriedIn ?? 0) - yearSpent,
   });
+  const watch = () => host().querySelector('app-budget-watch')!;
+  const group = (key: string) =>
+    [...watch().querySelectorAll(`[data-group="${key}"] li`)].map(words);
 
-  it('draws the month by category, most first, each a link to its transactions in the month', () => {
+  it('against the budget lists what is over or nearly used, by its own period, and counts the rest', () => {
     answerAll({
       '/api/v1/entities': ok([
         ...books,
         { id: 3, name: 'Shop LLC', kind: 'business', active: true },
       ]),
       '/api/v1/reports/spend-vs-target': ok([
-        spent(4, 'Fuel', 40, null),
         spent(5, 'Groceries', 430, 400),
-        { ...spent(4, 'Fuel', 12, null), ledgerEntityId: 3 },
-        { ...spent(9, 'Paycheck', -3000, null), categoryKind: 'income' },
+        { ...spent(12, 'Software', 89, 80), ledgerEntityId: 3 },
+        spent(6, 'Phone', 90, 100),
+        spent(7, 'Fuel', 89.99, 100),
+        // A bill that came to its target exactly is as planned.
+        spent(8, 'Rent', 1650, 1650),
+        spent(13, 'Haircuts', 0, 45),
+        // One big month of a yearly target is not over it. This one's year is.
+        { ...spent(4, 'Computers', 1100, null), ...yearly(4800, 1115) },
+        { ...spent(9, 'Travel', 0, null), ...yearly(1200, 1240) },
+        // 1,000 for the year and 500 carried in: 1,400 of 1,500.
+        { ...spent(10, 'Car repair', 0, null), ...yearly(1000, 1400, 500) },
+        // No target, books held for someone else, and income are none of it.
+        spent(11, 'Pets', 70, null),
+        { ...spent(14, 'Swimming', 90, 10), ledgerEntityId: 2 },
+        { ...spent(15, 'Paycheck', -3000, 3100), categoryKind: 'income' },
       ]),
     });
     fixture.detectChanges();
 
-    const bars = [...host().querySelectorAll('app-category-bars li')];
-    expect(bars.map((b) => b.textContent?.replace(/\s+/g, ' ').trim())).toEqual([
-      expect.stringContaining('Groceries $430.00 of $400.00'),
-      'Fuel $40.00',
-      'Fuel · Shop LLC $12.00',
+    expect(group('over')).toEqual([
+      'Travel this year $1,240.00 of $1,200.00',
+      'Groceries this month $430.00 of $400.00',
+      'Software Shop LLC, this month $89.00 of $80.00',
     ]);
-    expect(bars[0].textContent).toContain('$30.00 over');
-    expect(bars[1].textContent).not.toContain('over');
-    const [year, month] = firstOfThisMonth().split('-').map(Number);
-    const last = new Date(year, month, 0).getDate();
-    expect(bars[0].querySelector('a')?.getAttribute('href')).toBe(
-      `/transactions?categoryId=5&from=${firstOfThisMonth()}&to=${firstOfThisMonth().slice(0, 8)}${last}`,
+    expect(group('near')).toEqual([
+      'Car repair fund, this year $1,400.00 of $1,500.00',
+      'Phone this month $90.00 of $100.00',
+    ]);
+    expect(words(watch().querySelector('.rest'))).toBe(
+      '4 other targets are within what was planned. Open the budget',
     );
+    expect(watch().querySelector('.rest a')?.getAttribute('href')).toBe('/budget');
+    // Said in Needs a look, by the server, and not a second time here.
+    expect(words(watch())).not.toMatch(/\$30\.00|over its/);
+    for (const absent of ['Haircuts', 'Pets', 'Swimming', 'Paycheck', 'Rent', '$0.00']) {
+      expect(words(watch())).not.toContain(absent);
+    }
+  });
+
+  it('with every target kept says so in one line, and with none says where to set one', () => {
+    answerAll({
+      '/api/v1/entities': ok(books),
+      '/api/v1/reports/spend-vs-target': ok([
+        spent(5, 'Groceries', 100, 400),
+        spent(6, 'Phone', 20, 100),
+      ]),
+    });
+    fixture.detectChanges();
+    expect(watch().querySelector('ul, h4')).toBeNull();
+    expect(words(watch())).toContain('All 2 targets are within what was planned.');
+
+    component['refresh']();
+    answerAll({
+      '/api/v1/entities': ok(books),
+      '/api/v1/reports/spend-vs-target': ok([spent(5, 'Groceries', 100, null)]),
+    });
+    fixture.detectChanges();
+    expect(words(watch())).toContain('No spending target is in effect this month.');
+    expect(words(watch())).not.toContain('within what was planned');
+    // No targets is not $0.00 of $0.00.
+    expect(tile('month').querySelector('.plan')).toBeNull();
+  });
+
+  it("the month's figure is the donut's, beside the household's monthly targets added up", () => {
+    answerAll({
+      '/api/v1/entities': ok([
+        ...books,
+        { id: 3, name: 'Shop LLC', kind: 'business', active: true },
+      ]),
+      '/api/v1/reports/spending-by-category': ok(
+        spending([
+          [5, 'Groceries', 430],
+          [4, 'Fuel', 40],
+          [null, null, 60],
+        ]),
+      ),
+      '/api/v1/reports/spend-vs-target': ok([
+        spent(5, 'Groceries', 430, 400),
+        spent(4, 'Fuel', 40, 100),
+        { ...spent(12, 'Software', 89, 80), ledgerEntityId: 3 },
+        { ...spent(9, 'Travel', 10, null), ...yearly(1200, 1240) },
+      ]),
+    });
+    fixture.detectChanges();
+
+    expect(words(tile('month').querySelector('.figure'))).toBe('$530.00');
+    expect(words(tile('month').querySelector('.plan'))).toMatch(
+      /^\$470\.00 of the household's \$500\.00 in monthly targets\. Day \d+ of \d+\.$/,
+    );
+    const rows = [...host().querySelectorAll('app-spending-donut tbody tr')].map(words);
+    expect(rows).toEqual(['Groceries$430.0081.1%', 'Fuel$40.007.5%', 'Uncategorized$60.0011.3%']);
+  });
+
+  it('a category picked in the donut opens its transactions in the month, and so does Uncategorized', () => {
+    const go = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
+    answerAll({
+      '/api/v1/reports/spending-by-category': ok(
+        spending([
+          [5, 'Groceries', 430],
+          [null, null, 60],
+        ]),
+      ),
+    });
+    fixture.detectChanges();
+    const picks = host().querySelectorAll<HTMLButtonElement>('app-spending-donut .pick');
+    picks.forEach((pick) => pick.click());
+    const [year, month] = firstOfThisMonth().split('-').map(Number);
+    const from = firstOfThisMonth();
+    const to = `${from.slice(0, 8)}${new Date(year, month, 0).getDate()}`;
+    expect(go.mock.calls).toEqual([
+      [['/transactions'], { queryParams: { categoryId: 5, from, to } }],
+      [['/transactions'], { queryParams: { uncategorized: true, from, to } }],
+    ]);
   });
 
   it('spending that failed, is still loading, and is nothing are three different things', () => {
     fixture.detectChanges();
-    const card = () => text().replace(/\s+/g, ' ');
-    expect(card()).not.toContain('Nothing categorized this month yet.');
-    expect(card()).not.toContain('Could not load spending.');
-    expect(host().querySelector('app-category-bars')).toBeNull();
+    const card = () => words(host().querySelector('.this-month'));
+    const nothing = 'Nothing has been spent this month yet.';
+    expect(card()).not.toContain(nothing);
+    expect(card()).not.toContain('Could not load');
+    expect(words(tile('month').querySelector('.figure'))).toBe('—');
 
-    answerAll({ '/api/v1/reports/spend-vs-target': failed() });
+    answerAll({ '/api/v1/reports/spending-by-category': failed() });
     fixture.detectChanges();
-    expect(card()).toContain('Could not load spending.');
-    expect(card()).not.toContain('Nothing categorized this month yet.');
-    expect(host().querySelector('app-category-bars')).toBeNull();
+    expect(card()).toContain('Could not load where the money went.');
+    expect(card()).not.toContain(nothing);
+    expect(words(tile('month'))).toContain('—This did not load.');
+    expect(words(tile('month'))).not.toContain('$0.00');
+    // Its own failure, and nobody else's.
+    expect(card()).toContain('No spending target is in effect this month.');
 
     component['refresh']();
-    answerAll();
+    answerAll({ '/api/v1/reports/spend-vs-target': failed() });
     fixture.detectChanges();
-    expect(card()).toContain('Nothing categorized this month yet.');
-    expect(card()).not.toContain('Could not load spending.');
+    expect(card()).toContain(nothing);
+    expect(words(watch())).toContain('Could not load the budget.');
+    expect(words(watch())).not.toContain('No spending target');
+    expect(words(tile('month').querySelector('.figure'))).toBe('$0.00');
+  });
+
+  it('counts what needs a look, is amber only for more than low, and a failure is no count', () => {
+    const item = (severity: string, n: number) => ({
+      kind: 'stale',
+      severity,
+      text: `Example ${n}`,
+      link: '/import',
+      key: `stale:${n}`,
+    });
+    answerAll({
+      '/api/v1/digest/preview': ok([item('high', 1), item('low', 2), item('low', 3)]),
+    });
+    fixture.detectChanges();
+    expect(words(tile('looks'))).toBe('Needs a look31 high, 2 low');
+    expect(tile('looks').classList).toContain('warn');
+
+    component['refresh']();
+    answerAll({ '/api/v1/digest/preview': ok([item('low', 2)]) });
+    fixture.detectChanges();
+    expect(words(tile('looks'))).toBe('Needs a look11 low');
+    expect(tile('looks').classList).not.toContain('warn');
+
+    component['refresh']();
+    answerAll({ '/api/v1/digest/preview': ok([]) });
+    fixture.detectChanges();
+    expect(words(tile('looks'))).toBe('Needs a lookNothing');
+
+    component['refresh']();
+    answerAll({ '/api/v1/digest/preview': failed() });
+    fixture.detectChanges();
+    expect(words(tile('looks'))).toContain('—This did not load.');
+    expect(words(tile('looks'))).not.toContain('Nothing');
+  });
+
+  it('what is folded opens for a failure, and Go on a statement unfolds the statements', () => {
+    const fold = (name: string) => host().querySelector<HTMLDetailsElement>(`.${name} details`)!;
+    const row = {
+      statementId: 1,
+      accountId: 7,
+      periodStart: '2026-08-01',
+      periodEnd: '2026-08-31',
+      difference: 10,
+      baseline: 'opening_balance',
+    };
+    const account = {
+      id: 7,
+      name: 'Everyday checking',
+      accountType: 'checking',
+      active: true,
+      balance: 5,
+    };
+    answerAll({
+      '/api/v1/accounts': ok([account]),
+      '/api/v1/reports/reconciliation': ok([row]),
+      '/api/v1/digest/preview': ok([
+        {
+          kind: 'reconciliation',
+          severity: 'high',
+          text: 'Everyday checking disagrees',
+          link: '/dashboard',
+          key: 'reconciliation:1',
+        },
+      ]),
+    });
+    fixture.detectChanges();
+    expect(fold('accounts').open).toBe(false);
+    expect(words(fold('accounts').querySelector('summary'))).toBe(
+      'Accounts 1, with what each one holds',
+    );
+    expect(fold('statements').open).toBe(false);
+    host()
+      .querySelector<HTMLButtonElement>('[aria-label="Go to the statements on this screen"]')!
+      .click();
+    fixture.detectChanges();
+    expect(fold('statements').open).toBe(true);
+
+    component['refresh']();
+    answerAll({ '/api/v1/accounts': failed(), '/api/v1/reports/reconciliation': failed() });
+    fixture.detectChanges();
+    expect(fold('accounts').open).toBe(true);
+    expect(words(fold('accounts'))).toContain('Could not load accounts.');
+    expect(words(fold('statements'))).toContain('Could not check statements.');
+  });
+
+  it('three or more notes fold under how many there are, and fewer are read where they stand', () => {
+    const notes = ['One is left out.', 'Two has no price.', 'Three is waiting.'];
+    const url = '/api/v1/reports/net-worth/worked-history';
+    answerAll({ [url]: ok({ ...invested, investmentNotes: notes, fillingIn: 'Prices to come.' }) });
+    fixture.detectChanges();
+    const fold = panel('investments')!.querySelector<HTMLDetailsElement>('details.notes')!;
+    expect(fold.open).toBe(false);
+    expect(words(fold.querySelector('summary'))).toBe('3 notes about this line');
+    for (const note of notes) expect(words(fold)).toContain(note);
+    expect(words(fold)).not.toContain('Prices to come.');
+    expect(words(panel('investments'))).toContain('Prices to come.');
+    expect(words(host().querySelector('details.parts > summary'))).toBe(
+      'Bank accounts and cards, and investments, each by itself',
+    );
+
+    component['refresh']();
+    answerAll({ [url]: ok({ ...invested, investmentNotes: notes.slice(1) }) });
+    fixture.detectChanges();
+    expect(host().querySelector('details.notes')).toBeNull();
+    expect(words(panel('investments'))).toContain('Three is waiting.');
   });
 });

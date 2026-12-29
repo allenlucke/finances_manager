@@ -1,3 +1,4 @@
+import { NgTemplateOutlet } from '@angular/common';
 import { Component, computed, input, output, signal } from '@angular/core';
 import { MatButtonToggleModule } from '@angular/material/button-toggle';
 import { RouterLink } from '@angular/router';
@@ -14,12 +15,16 @@ interface Panel {
   key: string;
   name: string;
   line: WorkedLine;
+  /** That its prices are still to come, which is never folded away with the notes. */
+  filling: string | null;
   /** Said under this one only. */
   notes: string[];
 }
 
-/** The most accounts named one by one in a tooltip, and listed without being asked for. */
+/** The most accounts named one by one in a tooltip. */
 const NAMED = 4;
+/** The most notes read without being asked for. */
+const FEW = 2;
 
 const signed = (amount: number) => `${amount < 0 ? '' : '+'}${money(amount)}`;
 
@@ -104,7 +109,7 @@ function parts(j: JoinedAccount): string {
  * <p>Days before anything owned is on record are not net worth either. The server returns them apart,
  * and they are folded away under the line in a chart that says what was owed.
  *
- * <p>The bank accounts and the investments have a chart each and are not lines in the first:
+ * <p>The chart is what is seen first. The bank accounts and the investments have a chart each and are not lines in the first:
  * investments can be many times what is in the bank, and on one scale the bank line would lie flat
  * along the bottom. All of them share the time axis, so a line that starts later is seen to.
  */
@@ -112,6 +117,7 @@ function parts(j: JoinedAccount): string {
   selector: 'app-net-worth-history',
   imports: [
     MatButtonToggleModule,
+    NgTemplateOutlet,
     RouterLink,
     LinesChartComponent,
     QuietGapComponent,
@@ -127,6 +133,8 @@ export class NetWorthHistoryComponent {
 
   protected readonly money = money;
   protected readonly shortDate = shortDate;
+  protected readonly counted = counted;
+  protected readonly few = FEW;
   /** How many days back to show, or null for all of it. */
   protected readonly range = signal<number | null>(null);
 
@@ -200,7 +208,6 @@ export class NetWorthHistoryComponent {
     `${j.name} at ${brought(j, money)}${parts(j)}` +
     (j.opened && j.openedOn && j.openedOn < j.asOf ? ` (opened ${shortDate(j.openedOn)})` : '');
   protected readonly anyOpened = computed(() => this.history().known.joined.some((j) => j.opened));
-  protected readonly fewJoiners = computed(() => this.joiners().length <= NAMED);
 
   /** Everything that puts its first money in after the line begins, and is counted from its opening. */
   private readonly funded = computed(() => {
@@ -324,18 +331,37 @@ export class NetWorthHistoryComponent {
   protected readonly panels = computed<Panel[]>(() => {
     const { banks, investments, investmentNotes, fillingIn } = this.history();
     return [
-      { key: 'banks', name: 'Bank accounts and cards over time', line: banks, notes: [] },
+      {
+        key: 'banks',
+        name: 'Bank accounts and cards over time',
+        line: banks,
+        filling: null,
+        notes: [],
+      },
       ...(investments
         ? [
             {
               key: 'investments',
               name: 'Investments over time',
               line: investments,
-              notes: [...(fillingIn ? [fillingIn] : []), ...investmentNotes],
+              filling: fillingIn,
+              notes: investmentNotes,
             },
           ]
         : []),
     ];
+  });
+
+  /** "Property, bank accounts and cards, and investments, each by itself". */
+  protected readonly partNames = computed(() => {
+    const names = [
+      ...(this.properties().length ? ['property'] : []),
+      'bank accounts and cards',
+      ...(this.history().investments ? ['investments'] : []),
+    ];
+    const listed = names.join(', ').replace(/, ([^,]*)$/, ', and $1');
+    const said = listed[0].toUpperCase() + listed.slice(1);
+    return names.length > 1 ? `${said}, each by itself` : `${said} by themselves`;
   });
 
   /** The drawn figures, newest first. A day one line does not reach is a dash there, not a zero. */

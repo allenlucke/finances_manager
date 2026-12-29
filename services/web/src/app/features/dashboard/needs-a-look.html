@@ -1,173 +1,93 @@
-<div class="stack">
-  <mat-card class="look">
-    <mat-card-header>
-      <mat-card-title><h2 class="card-title">Needs a look</h2></mat-card-title>
-      <mat-card-subtitle>
-        What the app noticed that may want something from you. Go there to deal with it, or hide it
-        once you have seen it.
-        @if (phoneConnected()) {
-          The same list the daily digest sends.
-        }
-      </mat-card-subtitle>
-    </mat-card-header>
-    <mat-card-content>
-      @if (notice(); as notice) {
-        <p class="state-error-inline" role="alert">{{ notice }}</p>
-      }
-      @if (items.error()) {
-        <p class="state-error-inline" role="alert">{{ items.error() }}</p>
-      } @else if (items.isEmpty()) {
-        <p class="muted">
-          {{ hidden.value()?.length ? 'Nothing else needs a look.' : 'Nothing needs a look.' }}
-        </p>
-      } @else if (items.value(); as list) {
-        <ul class="items">
-          @for (item of list; track item.key) {
-            <li [class]="'sev-' + item.severity">
-              <span class="dot" aria-hidden="true"></span>
-              <span class="sev-word">{{ item.severity }}</span>
-              <span class="text">{{ item.text }}</span>
-              <a
-                mat-button
-                [routerLink]="item.link"
-                [attr.aria-label]="'Go to ' + screenName(item.link)"
-                [matTooltip]="'Go to ' + screenName(item.link)"
-                >Go</a
-              >
-              <app-ask-about kind="finding" [id]="item.key" [what]="item.text" />
-              <app-hide-finding [key]="item.key" [what]="item.text" (changed)="reloadItems()" />
-            </li>
-          }
-        </ul>
-      }
-      @if (hidden.error()) {
-        <p class="state-error-inline" role="alert">{{ hidden.error() }}</p>
-      } @else if (hidden.value(); as list) {
-        <app-hidden-list [items]="list" (changed)="reloadItems()" />
-      }
+<mat-card class="look">
+  <mat-card-header>
+    <mat-card-title><h2 class="card-title">Needs a look</h2></mat-card-title>
+    <mat-card-subtitle>
+      Go there to deal with it, or hide it once you have seen it.
       @if (phoneConnected()) {
-        <div class="toolbar">
-          <button
-            mat-stroked-button
-            type="button"
-            (click)="send()"
-            [disabled]="sending()"
-            aria-label="Send the digest to my phone now"
-          >
-            <mat-icon aria-hidden="true" fontSet="material-symbols-outlined">send</mat-icon>
-            Send to my phone
-          </button>
-        </div>
-      } @else if (settings.error()) {
-        <p class="state-error-inline" role="alert">{{ settings.error() }}</p>
+        The same list the daily digest sends.
       }
-    </mat-card-content>
-  </mat-card>
-
-  <mat-card class="reminders">
-    <mat-card-header>
-      <mat-card-title><h2 class="card-title">Reminders</h2></mat-card-title>
-      <mat-card-subtitle>
-        Dated things you asked to be told about. Add one here and it joins Needs a look when it is
-        nearly due.
-      </mat-card-subtitle>
-    </mat-card-header>
-    <mat-card-content>
-      @if (reminders.error()) {
-        <p class="state-error-inline" role="alert">{{ reminders.error() }}</p>
-      } @else if (reminders.isEmpty()) {
-        <p class="muted">
-          No reminders yet. Add a bill or a renewal below to be told before it is due.
-        </p>
-      } @else if (reminders.value()) {
-        <ul class="list">
-          @for (r of active(); track r.id) {
-            <li>
-              <div class="main">
-                <strong>{{ r.title }}</strong>
-                @if (r.amount !== null) {
-                  <span class="muted"> · {{ money(r.amount) }}</span>
-                }
-                <div class="muted small" [class]="dueClass(r)">
-                  {{ when(r) }} ({{ shortDate(r.dueOn) }}) · {{ cadenceLabel(r.cadence) }}
-                  @if (isPutOff(r)) {
-                    · reminding you again {{ shortDate(r.snoozedUntil) }}
-                  }
-                </div>
-              </div>
-              <button
-                mat-button
-                type="button"
-                (click)="complete(r)"
-                [attr.aria-label]="'Done: ' + r.title"
-              >
-                Done
-              </button>
-              <button
-                mat-icon-button
-                type="button"
-                (click)="remove(r)"
-                [attr.aria-label]="'Remove reminder ' + r.title"
-                matTooltip="Remove this reminder"
-              >
-                <mat-icon aria-hidden="true" fontSet="material-symbols-outlined">delete</mat-icon>
-              </button>
-            </li>
-          }
-          @for (r of done(); track r.id) {
-            <li class="done">
-              <div class="main muted">
-                {{ r.title }}: done
-                @if (r.lastDoneOn) {
-                  on {{ shortDate(r.lastDoneOn) }}
-                }
-              </div>
-              <button
-                mat-icon-button
-                type="button"
-                (click)="remove(r)"
-                [attr.aria-label]="'Remove reminder ' + r.title"
-                matTooltip="Remove this reminder"
-              >
-                <mat-icon aria-hidden="true" fontSet="material-symbols-outlined">delete</mat-icon>
-              </button>
-            </li>
-          }
-        </ul>
-      }
-
-      <form
-        #reminderForm="ngForm"
-        [formGroup]="form"
-        (ngSubmit)="add(reminderForm)"
-        class="inline-form"
-      >
-        <mat-form-field appearance="outline" class="title">
-          <mat-label>What</mat-label>
-          <input matInput formControlName="title" placeholder="Estimated taxes" />
-        </mat-form-field>
-        <mat-form-field appearance="outline" class="date">
-          <mat-label>Due</mat-label>
-          <input matInput type="date" formControlName="dueOn" />
-        </mat-form-field>
-        <mat-form-field appearance="outline" class="cadence">
-          <mat-label>Repeats</mat-label>
-          <mat-select formControlName="cadence">
-            @for (c of cadences; track c.value) {
-              <mat-option [value]="c.value">{{ c.label }}</mat-option>
+    </mat-card-subtitle>
+  </mat-card-header>
+  <mat-card-content>
+    @if (notice(); as notice) {
+      <p class="state-error-inline" role="alert">{{ notice }}</p>
+    }
+    @if (look.items.error()) {
+      <p class="state-error-inline" role="alert">{{ look.items.error() }}</p>
+    } @else if (look.items.isEmpty()) {
+      <p class="muted">
+        {{ look.hidden.value()?.length ? 'Nothing else needs a look.' : 'Nothing needs a look.' }}
+      </p>
+    } @else if (look.items.value()) {
+      <ul class="items">
+        @for (item of listed(); track item.key) {
+          <ng-container [ngTemplateOutlet]="line" [ngTemplateOutletContext]="{ $implicit: item }" />
+        }
+      </ul>
+      @if (folded().length) {
+        <details class="lesser">
+          <summary>{{ folded().length }} more, all low</summary>
+          <ul class="items">
+            @for (item of folded(); track item.key) {
+              <ng-container
+                [ngTemplateOutlet]="line"
+                [ngTemplateOutletContext]="{ $implicit: item }"
+              />
             }
-          </mat-select>
-        </mat-form-field>
-        <mat-form-field appearance="outline" class="lead">
-          <mat-label>Warn days before</mat-label>
-          <input matInput formControlName="leadDays" inputmode="numeric" />
-        </mat-form-field>
-        <mat-form-field appearance="outline" class="amount">
-          <mat-label>Amount</mat-label>
-          <input matInput formControlName="amount" inputmode="decimal" placeholder="optional" />
-        </mat-form-field>
-        <button mat-stroked-button type="submit" [disabled]="form.invalid || busy()">Add</button>
-      </form>
-    </mat-card-content>
-  </mat-card>
-</div>
+          </ul>
+        </details>
+      }
+    }
+    @if (look.hidden.error()) {
+      <p class="state-error-inline" role="alert">{{ look.hidden.error() }}</p>
+    } @else if (look.hidden.value(); as list) {
+      <app-hidden-list [items]="list" (changed)="look.load()" />
+    }
+    @if (phoneConnected()) {
+      <div class="toolbar">
+        <button
+          mat-stroked-button
+          type="button"
+          (click)="send()"
+          [disabled]="sending()"
+          aria-label="Send the digest to my phone now"
+        >
+          <mat-icon aria-hidden="true" fontSet="material-symbols-outlined">send</mat-icon>
+          Send to my phone
+        </button>
+      </div>
+    } @else if (settings.error()) {
+      <p class="state-error-inline" role="alert">{{ settings.error() }}</p>
+    }
+  </mat-card-content>
+</mat-card>
+
+<ng-template #line let-item>
+  <li [class]="'sev-' + item.severity">
+    <span class="dot" aria-hidden="true"></span>
+    <span class="sev-word">{{ item.severity }}</span>
+    <span class="text">{{ item.text }}</span>
+    @if (here(item); as part) {
+      <button
+        mat-button
+        type="button"
+        class="go"
+        (click)="showPart.emit(part)"
+        [attr.aria-label]="'Go to the ' + part + ' on this screen'"
+      >
+        Go
+      </button>
+    } @else {
+      <a
+        mat-button
+        class="go"
+        [routerLink]="item.link"
+        [attr.aria-label]="'Go to ' + screenName(item.link)"
+        [matTooltip]="'Go to ' + screenName(item.link)"
+        >Go</a
+      >
+    }
+    <app-ask-about kind="finding" [id]="item.key" [what]="item.text" />
+    <app-hide-finding [key]="item.key" [what]="item.text" (changed)="look.load()" />
+  </li>
+</ng-template>
