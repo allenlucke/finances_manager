@@ -32,6 +32,9 @@
     </p>
   }
 
+  @if (report.loading()) {
+    <mat-progress-bar mode="indeterminate" aria-label="Loading the months"></mat-progress-bar>
+  }
   @if (report.error()) {
     <p class="state-error-inline" role="alert">{{ report.error() }}</p>
   } @else if (report.value(); as r) {
@@ -47,7 +50,7 @@
             }
             {{ r.uncategorizedCount === 1 ? 'is' : 'are' }} still uncategorized.
           </strong>
-          <span class="muted">
+          <span>
             {{ r.uncategorizedCount === 1 ? 'It is' : 'They are' }} in none of the figures below.
             The review queue is on the <a routerLink="/import">Import</a> screen.
           </span>
@@ -55,152 +58,93 @@
       </div>
     }
 
-    <mat-card class="standing">
-      <mat-card-content>
-        <p class="lead">{{ r.summary }}</p>
-        <p class="muted small">
-          Transfers are neither income nor spending, so money moved to savings or investments is
-          part of what was kept.
-        </p>
-      </mat-card-content>
-    </mat-card>
-
-    <mat-card>
-      <mat-card-header>
-        <mat-card-title><h2 class="card-title">Month by month</h2></mat-card-title>
-        <mat-card-subtitle
-          >What came in, what went out and what was left, a month at a time. Pick how far back
-          above.</mat-card-subtitle
-        >
-      </mat-card-header>
-      <mat-card-content>
-        @if (anyMoney()) {
-          <app-column-chart
-            label="Money in, money out and what was kept, each month"
-            [series]="series"
-            [months]="bars()"
-            [height]="240"
-            [table]="false"
-          />
-        }
-        @if (months().length === 0) {
-          <p class="muted">
-            Nothing is on record for these books in these months. Bring in a statement on the
-            <a routerLink="/import">Import</a> screen, or pick another set of books.
-          </p>
-        } @else {
-          <div class="table-scroll">
-            <table mat-table [dataSource]="months()">
-              <tr mat-header-row *matHeaderRowDef="columns"></tr>
-              <tr mat-row *matRowDef="let row; columns: columns"></tr>
-              <tr mat-footer-row *matFooterRowDef="columns"></tr>
-              <ng-container matColumnDef="month">
-                <th mat-header-cell *matHeaderCellDef>Month</th>
-                <td mat-cell *matCellDef="let row">
-                  {{ monthLabel(row.month) }}
-                  @if (!row.complete) {
-                    <span class="muted">so far</span>
-                  }
-                </td>
-                <td mat-footer-cell *matFooterCellDef><strong>Average, full months</strong></td>
-              </ng-container>
-              <ng-container matColumnDef="income">
-                <th mat-header-cell *matHeaderCellDef class="amount">Came in</th>
-                <td mat-cell *matCellDef="let row" class="amount">{{ money(row.income) }}</td>
-                <td mat-footer-cell *matFooterCellDef class="amount">
-                  <strong>{{ money(r.averageIncome) }}</strong>
-                </td>
-              </ng-container>
-              <ng-container matColumnDef="spending">
-                <th mat-header-cell *matHeaderCellDef class="amount">Went out</th>
-                <td mat-cell *matCellDef="let row" class="amount">{{ money(row.spending) }}</td>
-                <td mat-footer-cell *matFooterCellDef class="amount">
-                  <strong>{{ money(r.averageSpending) }}</strong>
-                </td>
-              </ng-container>
-              <ng-container matColumnDef="kept">
-                <th
-                  mat-header-cell
-                  *matHeaderCellDef
-                  class="amount"
-                  tabindex="0"
-                  matTooltip="What came in less what went out"
-                >
-                  Kept
-                </th>
-                <td mat-cell *matCellDef="let row" class="amount">{{ money(row.kept) }}</td>
-                <td mat-footer-cell *matFooterCellDef class="amount">
-                  <strong>{{ money(r.averageKept) }}</strong>
-                </td>
-              </ng-container>
-            </table>
+    @if (months().length === 0) {
+      <p class="nothing">
+        Nothing is on record for these books in these months. Bring in a statement on the
+        <a routerLink="/import">Import</a> screen, or pick another set of books.
+      </p>
+    } @else {
+      @if (fullMonths()) {
+        <dl class="strip">
+          <div class="in">
+            <dt>Came in, an average month</dt>
+            <dd class="figure">{{ money(r.averageIncome) }}</dd>
           </div>
+          <div class="out">
+            <dt>Spent, an average month</dt>
+            <dd class="figure">{{ money(r.averageSpending) }}</dd>
+          </div>
+          <div class="kept">
+            <dt>Kept, an average month</dt>
+            <dd class="figure">{{ money(r.averageKept) }}</dd>
+          </div>
+        </dl>
+        <p class="muted averaged">{{ averaged() }}</p>
+      } @else {
+        <!-- The server's: there is no full month yet, so there is no average to give. -->
+        <p class="averaged">{{ r.summary }}</p>
+      }
+
+      <mat-card class="by-month">
+        <mat-card-header>
+          <mat-card-title><h2 class="card-title">Month by month</h2></mat-card-title>
+          <mat-card-subtitle>
+            Transfers are neither income nor spending, so money moved to savings or investments is
+            part of what was kept.
+          </mat-card-subtitle>
+        </mat-card-header>
+        <mat-card-content>
+          <app-money-months
+            label="Money in, money out and what was kept, each month"
+            [months]="months()"
+            [foot]="foot()"
+          />
           @if (unrecorded(); as note) {
             <p class="muted small unrecorded">{{ note }}</p>
           }
-        }
-      </mat-card-content>
-    </mat-card>
+        </mat-card-content>
+      </mat-card>
 
-    <mat-card class="one">
-      <mat-card-header>
-        <mat-card-title><h2 class="card-title">One category over time</h2></mat-card-title>
-        <mat-card-subtitle
-          >Pick a category to see whether it is growing or shrinking.</mat-card-subtitle
-        >
-      </mat-card-header>
-      <mat-card-content>
-        @if (r.categories.length === 0) {
-          <p class="muted">
-            Nothing is categorized in these months yet. Once it is, pick a category here to see it
-            month by month.
-          </p>
-        } @else {
-          <mat-form-field appearance="outline" class="wide">
-            <mat-label>Category</mat-label>
-            <mat-select [ngModel]="categoryId()" (ngModelChange)="categoryId.set($event)">
-              @for (c of r.categories; track c.categoryId) {
-                <mat-option [value]="c.categoryId">{{ c.name }}</mat-option>
-              }
-            </mat-select>
-          </mat-form-field>
-          @if (category(); as c) {
-            @if (categoryAverage() !== null) {
-              <p>
-                {{ c.name }} averages <strong>{{ money(categoryAverage()) }}</strong> a month over
-                the full months shown.
-              </p>
-            }
-            <app-column-chart
-              [label]="c.name + ' each month'"
-              [series]="categorySeries()"
-              [months]="categoryBars()"
-              [table]="false"
-            />
-            <div class="table-scroll">
-              <table mat-table [dataSource]="categoryRows()">
-                <tr mat-header-row *matHeaderRowDef="categoryColumns"></tr>
-                <tr mat-row *matRowDef="let row; columns: categoryColumns"></tr>
-                <ng-container matColumnDef="month">
-                  <th mat-header-cell *matHeaderCellDef>Month</th>
-                  <td mat-cell *matCellDef="let row">
-                    {{ monthLabel(row.month) }}
-                    @if (!row.complete) {
-                      <span class="muted">so far</span>
+      <section class="below" aria-label="More">
+        <mat-card class="one fold-card">
+          <mat-card-content>
+            <details [open]="oneOpen()" (toggle)="oneOpen.set($any($event.target).open)">
+              <summary>
+                <h2 class="card-title">One category over time</h2>
+                &ngsp;<span class="muted">whether it is growing or shrinking</span>
+              </summary>
+              @if (r.categories.length === 0) {
+                <p class="muted">
+                  Nothing is categorized in these months yet. Once it is, pick a category here to
+                  see it month by month.
+                </p>
+              } @else {
+                <mat-form-field appearance="outline" class="wide" subscriptSizing="dynamic">
+                  <mat-label>Category</mat-label>
+                  <mat-select [ngModel]="categoryId()" (ngModelChange)="categoryId.set($event)">
+                    @for (c of r.categories; track c.categoryId) {
+                      <mat-option [value]="c.categoryId">{{ c.name }}</mat-option>
                     }
-                  </td>
-                </ng-container>
-                <ng-container matColumnDef="amount">
-                  <th mat-header-cell *matHeaderCellDef class="amount">
-                    {{ c.kind === 'income' ? 'Received' : 'Spent' }}
-                  </th>
-                  <td mat-cell *matCellDef="let row" class="amount">{{ money(row.amount) }}</td>
-                </ng-container>
-              </table>
-            </div>
-          }
-        }
-      </mat-card-content>
-    </mat-card>
+                  </mat-select>
+                </mat-form-field>
+                @if (category(); as c) {
+                  @if (categoryAverage() !== null) {
+                    <p>
+                      {{ c.name }} averages <strong>{{ money(categoryAverage()) }}</strong> a month
+                      over the full months shown.
+                    </p>
+                  }
+                  <app-column-chart
+                    [label]="c.name + ' each month'"
+                    [series]="categorySeries()"
+                    [months]="categoryBars()"
+                  />
+                }
+              }
+            </details>
+          </mat-card-content>
+        </mat-card>
+      </section>
+    }
   }
 </div>

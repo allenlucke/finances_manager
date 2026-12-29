@@ -191,10 +191,14 @@
         <mat-card-content>
           @if (forecast().length) {
             @if (r.lowest; as low) {
-              <p [class.caution]="low.amount < 0">
-                Lowest on {{ shortDate(low.date) }}: <strong>{{ money(low.amount) }}</strong
-                >{{ low.amount < 0 ? ', which is less than you have.' : '.' }}
-              </p>
+              @if (r.shortfall) {
+                <p class="caution short">{{ r.shortfall }}</p>
+              } @else {
+                <p>
+                  Lowest on {{ shortDate(low.date) }}: <strong>{{ money(low.amount) }}</strong
+                  >.
+                </p>
+              }
             }
             <app-time-chart
               [label]="'Cash over the next ' + r.days + ' days'"

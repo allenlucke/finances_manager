@@ -10,6 +10,19 @@ describe('AccountsComponent', () => {
   let component: Record<string, any>;
   let fixture: ReturnType<typeof TestBed.createComponent<AccountsComponent>>;
 
+  /** Opens a row's one menu and presses what it is asked for. */
+  const fromMenu = (account: string, item: string) => {
+    (fixture.nativeElement as HTMLElement)
+      .querySelector<HTMLButtonElement>(`button[aria-label="More for ${account}"]`)!
+      .click();
+    fixture.detectChanges();
+    [...document.querySelectorAll<HTMLElement>('[mat-menu-item]')]
+      .filter((i) => i.textContent?.includes(item))
+      .at(-1)!
+      .click();
+    fixture.detectChanges();
+  };
+
   beforeEach(() => {
     TestBed.configureTestingModule({
       providers: [
@@ -35,7 +48,9 @@ describe('AccountsComponent', () => {
 
     const text = (fixture.nativeElement as HTMLElement).textContent ?? '';
     expect(text).toContain('Could not load net worth');
-    expect(text).not.toContain('Net worth: —');
+    expect(
+      (fixture.nativeElement as HTMLElement).querySelector('.worth .figure')?.textContent,
+    ).toBe('—');
     // Red is not enough: it has to be announced too.
     expect(
       (fixture.nativeElement as HTMLElement).querySelector('[role="alert"]')?.textContent,
@@ -192,8 +207,10 @@ describe('AccountsComponent', () => {
     expect(element.textContent).toContain('Joint');
 
     const component = fixture.componentInstance as unknown as Record<string, any>;
-    (element.querySelector('button[aria-label="Edit Card"]') as HTMLButtonElement).click();
-    fixture.detectChanges();
+    // Unknown where it starts is a caution, and owing on a card is neither that nor a failure.
+    expect(element.querySelector('.balances .caution')?.textContent).toBe('no starting balance');
+    expect(element.querySelector('.balances .cell-figure')?.className).not.toMatch(/negative|warn/);
+    fromMenu('Card', 'Edit it');
     expect(element.textContent).toContain('Amount owed');
     component['balanceForm'].setValue({ amount: '612.40', asOf: '2026-07-31' });
     component['saveBalance']();
@@ -241,10 +258,7 @@ describe('AccountsComponent', () => {
       backend.expectOne('/api/v1/holdings').flush([]);
       fixture.detectChanges();
     };
-    const edit = (name: string) => {
-      element().querySelector<HTMLButtonElement>(`button[aria-label="Edit ${name}"]`)!.click();
-      fixture.detectChanges();
-    };
+    const edit = (name: string) => fromMenu(name, 'Edit it');
     const options = async () => {
       const select = picker()!.querySelector<HTMLElement>('mat-select')!;
       select.click();
@@ -438,6 +452,97 @@ describe('AccountsComponent', () => {
       request.flush({ detail }, { status: 422, statusText: 'Unprocessable' });
       fixture.detectChanges();
       expect(element().querySelector('.edit-card [role="alert"]')?.textContent).toContain(detail);
+    });
+  });
+
+  describe('the list by kind', () => {
+    const account = (
+      id: number,
+      name: string,
+      accountType: string,
+      balance: number,
+      more = {},
+    ) => ({
+      id,
+      name,
+      accountType,
+      ledgerEntityId: 1,
+      currency: 'USD',
+      active: true,
+      balance,
+      transactionCount: 1,
+      lastActivity: null,
+      mask: null,
+      balanceSource: 'checkpoint',
+      balanceAsOf: '2026-08-31',
+      costBasis: null,
+      owner: null,
+      securedByAccountId: null,
+      openedOn: null,
+      formerMasks: [],
+      ...more,
+    });
+    const books = [
+      { id: 1, name: 'Home', kind: 'personal', active: true },
+      { id: 3, name: 'Robin', kind: 'held', active: true },
+    ];
+    const accounts = [
+      account(1, 'Travel card', 'credit_card', -250.25),
+      account(2, 'Everyday', 'checking', 1000.1),
+      account(3, 'Rainy day', 'savings', 500.2),
+      account(4, 'Mortgage', 'loan', -100000),
+      account(5, 'House', 'property', 300000),
+      account(6, 'Robin savings', 'savings', 75, { ledgerEntityId: 3 }),
+    ];
+    const root = () => fixture.nativeElement as HTMLElement;
+    const words = (of: Element | null) => (of?.textContent ?? '').replace(/\s+/g, ' ').trim();
+    const start = (entities: object[] | null) => {
+      const request = backend.expectOne('/api/v1/entities');
+      if (entities) request.flush(entities);
+      else request.flush(null, { status: 500, statusText: 'Error' });
+      backend.expectOne('/api/v1/accounts').flush(accounts);
+      // 1000.10 + 500.20 + 300000 - 250.25 - 100000, and Robin's 75 apart.
+      backend
+        .expectOne('/api/v1/reports/net-worth')
+        .flush([{ ledgerEntityId: null, netWorth: 201250.05, heldForOthers: 75 }]);
+      backend.expectOne('/api/v1/holdings').flush([]);
+      fixture.detectChanges();
+    };
+    const heads = () => [...root().querySelectorAll('.group-head')].map(words);
+
+    it('totals each kind, and what is held for someone else is a group of its own', () => {
+      start(books);
+      expect(heads()).toEqual([
+        'Checking, savings and cash$1,500.30',
+        'Property$300,000.00',
+        'Credit cards-$250.25',
+        'Loans and mortgages-$100,000.00',
+        'Robin, held for someone else$75.00',
+      ]);
+      expect(words(root().querySelector('.group.held'))).toContain('In none of the figures above.');
+      expect(words(root().querySelector('.worth'))).toBe(
+        'Net worth$201,250.05$75.00 held for someone else is kept apart from it.',
+      );
+      // Owned less owed is the net worth above: 301,500.30 - 100,250.25.
+      expect(words(root().querySelector('.strip .owned'))).toBe('Owned$301,500.30');
+      expect(words(root().querySelector('.strip .owed'))).toBe('Owed$100,250.25');
+    });
+
+    it('gives no total while it is not known whose the accounts are', () => {
+      start(null);
+      expect(heads()).toEqual([
+        'Checking, savings and cash',
+        'Property',
+        'Credit cards',
+        'Loans and mortgages',
+      ]);
+      expect(words(root().querySelector('.balances [role="alert"]'))).toContain(
+        'what is held for someone else cannot be told apart and there are no totals.',
+      );
+      expect(words(root().querySelector('.strip .owned'))).toBe('Owned—');
+      expect(words(root().querySelector('.strip .owed'))).toBe('Owed—');
+      // The balances themselves are known, and stay.
+      expect(words(root().querySelector('.balances'))).toContain('$1,000.10');
     });
   });
 

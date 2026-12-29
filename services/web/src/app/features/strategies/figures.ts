@@ -1,4 +1,5 @@
 import { Timeframe } from '../../core/models';
+import { toneClass } from '../../core/money';
 
 type Figure = number | string | null | undefined;
 
@@ -13,8 +14,7 @@ export function pct(value: Figure): string {
 }
 
 export function pctClass(value: Figure): string {
-  if (missing(value) || Number(value) === 0) return '';
-  return Number(value) > 0 ? 'amount--positive' : 'amount--negative';
+  return missing(value) ? '' : toneClass(Number(value));
 }
 
 /** A drawdown is shown as the loss it was. */

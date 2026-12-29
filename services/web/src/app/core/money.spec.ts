@@ -34,8 +34,8 @@ describe('money formatting', () => {
     expect(money(0 - 0)).toBe('$0.00');
   });
 
-  it('classes negative and positive amounts differently, and zero as neither', () => {
-    expect(amountClass(-1)).toContain('amount--negative');
+  it('classes only money in; money out and nothing are a plain amount', () => {
+    expect(amountClass(-1)).toBe('amount');
     expect(amountClass(1)).toContain('amount--positive');
     expect(amountClass(0)).toBe('amount');
     expect(amountClass(null)).toBe('amount');
@@ -133,10 +133,9 @@ describe('money formatting', () => {
     expect(typedAmount('1,200.5055', 4)).toBe('1200.5055');
   });
 
-  it('gives nothing no colour: it is neither good nor bad', () => {
-    expect(toneClass(-0.01)).toBe('amount--negative');
+  it('colours money in, and gives money out no colour, because red is for a failure', () => {
     expect(toneClass(0.01)).toBe('amount--positive');
-    for (const nothing of [0, -0, null, undefined]) {
+    for (const nothing of [-0.01, 0, -0, null, undefined]) {
       expect(toneClass(nothing)).toBe('');
     }
   });

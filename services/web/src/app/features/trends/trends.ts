@@ -3,26 +3,25 @@ import { FormsModule } from '@angular/forms';
 import { MatCardModule } from '@angular/material/card';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatIconModule } from '@angular/material/icon';
+import { MatProgressBarModule } from '@angular/material/progress-bar';
 import { MatSelectModule } from '@angular/material/select';
-import { MatTableModule } from '@angular/material/table';
-import { MatTooltipModule } from '@angular/material/tooltip';
 import { RouterLink } from '@angular/router';
 import { ApiClient } from '../../core/api';
 import { allBooksLabel, booksLabel } from '../../core/books';
 import { counted } from '../../core/words';
 import { LoadState, RELOAD } from '../../core/load-state';
-import { money, monthLabel } from '../../core/money';
+import { money, monthLabel, sumMoney } from '../../core/money';
 import { LedgerEntity, OverTime } from '../../core/models';
 import { ColumnChartComponent, ColumnMonth, ColumnSeries } from '../../shared/column-chart';
+import { MoneyMonthsComponent, MonthsFoot } from '../../shared/money-months';
 import { ScreenContext } from '../../core/screen-context';
 
 /**
  * Money over time: what came in, what went out and what was kept, a month at a time.
  *
- * <p>The sentence at the top is the server's. The chart and the table under it show the same
- * figures; the table is the one to check by hand.
- * The month under way is drawn fainter and marked "so far": three weeks of a month is not a cheap
- * month. Opens on the household's own books, because a business's spending is not the family's.
+ * <p>The averages at the top are the server's, over full months only. The chart and the table under it
+ * show the same figures; the table is the one to check by hand. The month under way is drawn fainter
+ * and marked "so far", and is in no average: three weeks of a month is not a cheap month. Opens on the household's own books, because a business's spending is not the family's.
  */
 @Component({
   selector: 'app-trends',
@@ -31,11 +30,11 @@ import { ScreenContext } from '../../core/screen-context';
     RouterLink,
     ColumnChartComponent,
     MatCardModule,
-    MatTableModule,
+    MatProgressBarModule,
+    MoneyMonthsComponent,
     MatFormFieldModule,
     MatSelectModule,
     MatIconModule,
-    MatTooltipModule,
   ],
   templateUrl: './trends.html',
   styleUrl: './trends.scss',
@@ -53,49 +52,47 @@ export class TrendsComponent {
   protected readonly counted = counted;
   protected readonly booksLabel = booksLabel;
   protected readonly allBooksLabel = allBooksLabel;
-  protected readonly monthLabel = monthLabel;
-  protected readonly columns = ['month', 'income', 'spending', 'kept'];
-  protected readonly categoryColumns = ['month', 'amount'];
+  protected readonly oneOpen = signal(false);
 
   /**
    * The months there are records for, oldest first. A month before the first row is one nobody
    * knows about; drawn as $0.00 it read as a month nothing was earned or spent.
    */
-  private readonly recorded = computed(() =>
+  protected readonly months = computed(() =>
     (this.report.value()?.months ?? []).filter((m) => m.onRecord),
   );
-  /** Newest month first in the tables: the one under way is the one being looked at. */
-  protected readonly months = computed(() => [...this.recorded()].reverse());
+  protected readonly fullMonths = computed(() => this.months().filter((m) => m.complete).length);
+  /** What the averages are of, and what they leave out. */
+  protected readonly averaged = computed(() => {
+    const n = this.fullMonths();
+    const last = this.months().at(-1);
+    const left =
+      last && !last.complete ? ` ${monthLabel(last.month)} is not over, so it is left out.` : '';
+    return n === 1
+      ? `Of the one full month on record.${left}`
+      : `Averages of the ${n} full months shown.${left}`;
+  });
+  protected readonly foot = computed<MonthsFoot>(() => {
+    // With no full month the server's averages are zeros that mean there is none.
+    const r = this.fullMonths() ? this.report.value() : null;
+    return {
+      name: 'Average, full months',
+      income: r?.averageIncome ?? null,
+      spending: r?.averageSpending ?? null,
+      kept: r?.averageKept ?? null,
+    };
+  });
   /** What was left out and why, or null when the whole window is on record. */
   protected readonly unrecorded = computed(() => {
-    const recorded = this.recorded();
+    const recorded = this.months();
     const missing = (this.report.value()?.months.length ?? 0) - recorded.length;
     if (missing === 0 || recorded.length === 0) return null;
     return `Nothing is on record before ${monthLabel(recorded[0].month)}, so ${missing === 1 ? 'the month' : `the ${missing} months`} before it ${missing === 1 ? 'is' : 'are'} not shown.`;
   });
-  /** A chart of nothing but zeros is an empty box. */
-  protected readonly anyMoney = computed(() =>
-    this.recorded().some((m) => m.income !== 0 || m.spending !== 0),
-  );
-
-  /** Green is what was kept, below the line in a month that spent more than came in. */
-  protected readonly series: ColumnSeries[] = [
-    { name: 'Came in', tone: 'in' },
-    { name: 'Went out', tone: 'out' },
-    { name: 'Kept', tone: 'kept' },
-  ];
-  protected readonly bars = computed<ColumnMonth[]>(() =>
-    this.recorded().map((m) => ({
-      month: m.month,
-      values: [m.income, m.spending, m.kept],
-      partial: !m.complete,
-    })),
-  );
-
   protected readonly category = computed(
     () => this.report.value()?.categories.find((c) => c.categoryId === this.categoryId()) ?? null,
   );
-  /** The chosen category month by month, newest first, with its average over full months. */
+  /** The chosen category month by month, with its average over full months. */
   protected readonly categoryRows = computed(() => {
     const months = this.report.value()?.months ?? [];
     const series = this.category();
@@ -103,8 +100,7 @@ export class TrendsComponent {
     // The amounts line up with every month of the window, so they are paired before any is dropped.
     return months
       .map((m, i) => ({ ...m, amount: series.amounts[i] ?? 0 }))
-      .filter((m) => m.onRecord)
-      .reverse();
+      .filter((m) => m.onRecord);
   });
   protected readonly categorySeries = computed<ColumnSeries[]>(() =>
     this.category()?.kind === 'income'
@@ -112,13 +108,15 @@ export class TrendsComponent {
       : [{ name: 'Spent', tone: 'out' }],
   );
   protected readonly categoryBars = computed<ColumnMonth[]>(() =>
-    [...this.categoryRows()]
-      .reverse()
-      .map((m) => ({ month: m.month, values: [m.amount], partial: !m.complete })),
+    this.categoryRows().map((m) => ({
+      month: m.month,
+      values: [m.amount],
+      partial: !m.complete,
+    })),
   );
   protected readonly categoryAverage = computed(() => {
     const full = this.categoryRows().filter((r) => r.complete);
-    return full.length === 0 ? null : full.reduce((sum, r) => sum + r.amount, 0) / full.length;
+    return full.length === 0 ? null : sumMoney(full.map((r) => r.amount)) / full.length;
   });
 
   constructor() {

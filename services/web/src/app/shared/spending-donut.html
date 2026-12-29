@@ -33,8 +33,11 @@
       }
       <p class="muted small">
         Refunds are taken off the category they are filed under. Transfers are not spending.
-        @if (report.heldForOthers !== 0) {
+        @if (report.heldForOthers > 0) {
           {{ money(report.heldForOthers) }} spent in books held for someone else is left out.
+        } @else if (report.heldForOthers < 0) {
+          Books held for someone else are left out: {{ money(-report.heldForOthers) }} more came
+          back in them than was spent.
         }
         <!-- What the screen adds, such as that a category can be picked. -->
         <ng-content />

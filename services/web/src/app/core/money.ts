@@ -41,20 +41,18 @@ export function typedAmount(text: string, places = 2): string | null {
   return match && (match[4]?.length ?? 0) <= places ? text.trim().replaceAll(',', '') : null;
 }
 
-/** Class name carrying the sign, paired with the leading "-" rather than replacing it. */
+/** What a figure in a column wears: see `toneClass`. */
 export function amountClass(value: number | null | undefined): string {
   return `amount ${toneClass(value)}`.trim();
 }
 
 /**
- * The colour alone, for a headline figure that is not in a column. Nothing is neither good nor bad:
- * a new account's screens said $0.00 spent in red and $0.00 earned in green.
+ * The colour alone, for a figure that is not in a column. Money in, or held, is green. Money out, a debt
+ * or a fall in price has its minus sign and no colour: red is for something that failed, and none of
+ * those is a failure. Nothing at all is no colour either.
  */
 export function toneClass(value: number | null | undefined): string {
-  if (!value) {
-    return '';
-  }
-  return value < 0 ? 'amount--negative' : 'amount--positive';
+  return value && value > 0 ? 'amount--positive' : '';
 }
 
 /**

@@ -16,23 +16,28 @@ import { MatCheckboxModule } from '@angular/material/checkbox';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatIconModule } from '@angular/material/icon';
 import { MatInputModule } from '@angular/material/input';
+import { MatMenuModule } from '@angular/material/menu';
 import { MatProgressBarModule } from '@angular/material/progress-bar';
 import { MatSelectModule } from '@angular/material/select';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { MatTableModule } from '@angular/material/table';
-import { MatTooltipModule } from '@angular/material/tooltip';
 import { Observable } from 'rxjs';
 import { RouterLink } from '@angular/router';
 import { ACCOUNT_TYPES, accountTypeLabel, owedType } from '../../core/account-types';
 import { ApiClient } from '../../core/api';
 import { booksLabel } from '../../core/books';
 import { LoadState } from '../../core/load-state';
-import { amountClass, money, shortDate, shortMoment, today } from '../../core/money';
+import { amountClass, money, shortDate, shortMoment, sumMoney, today } from '../../core/money';
 import { Account, Holding, LedgerEntity, NetWorthRow } from '../../core/models';
+import { focusOnce } from '../../shared/focus';
+import { AccountGroup, groupAccounts } from './account-groups';
 import { BooksCardComponent } from './books-card';
 import { HoldingsTableComponent } from './holdings-table';
 
-/** Accounts and their balances, what each brokerage holds, and the form to add an account. */
+/**
+ * Every account by kind, with a total for each kind: what is owned, what is owed, and apart from them
+ * what is held for someone else. Correcting one opens above the list; what is seldom needed is folded.
+ */
 @Component({
   selector: 'app-accounts',
   imports: [
@@ -48,8 +53,8 @@ import { HoldingsTableComponent } from './holdings-table';
     MatSelectModule,
     MatButtonModule,
     MatIconModule,
+    MatMenuModule,
     MatProgressBarModule,
-    MatTooltipModule,
   ],
   templateUrl: './accounts.html',
   styleUrl: './accounts.scss',
@@ -59,6 +64,7 @@ export class AccountsComponent {
   private readonly forms = inject(FormBuilder);
   private readonly snackBar = inject(MatSnackBar);
   private readonly injector = inject(Injector);
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
   private readonly editCard = viewChild('editCard', { read: ElementRef<HTMLElement> });
 
   protected readonly accounts = new LoadState<Account[]>('Could not load accounts.');
@@ -75,7 +81,10 @@ export class AccountsComponent {
   protected readonly accountTypes = ACCOUNT_TYPES;
   protected readonly typeLabel = accountTypeLabel;
 
-  protected readonly columns = ['name', 'type', 'entity', 'balance', 'actions'];
+  protected readonly columns = ['name', 'type', 'entity', 'from', 'balance', 'actions'];
+  protected readonly byId = (_: number, account: Account) => account.id;
+  protected readonly addOpen = signal(false);
+  protected readonly holdingsOpen = signal(false);
 
   protected readonly form = this.forms.nonNullable.group({
     name: ['', [Validators.required, Validators.maxLength(160)]],
@@ -123,7 +132,9 @@ export class AccountsComponent {
     return owedType(account.accountType);
   }
 
-  protected edit(account: Account): void {
+  protected edit(shown: Account): void {
+    // As it is now: a menu can still hold the row as it was before the last save.
+    const account = this.accounts.value()?.find((a) => a.id === shown.id) ?? shown;
     this.notice.set(null);
     this.editing.set(account);
     this.takingOff.set([]);
@@ -140,11 +151,23 @@ export class AccountsComponent {
       formerNote: '',
     });
     this.balanceForm.reset({ amount: '', asOf: today() });
-    // On a phone the editor opens below the whole list, so without this pressing Edit looked like
-    // nothing had happened.
-    afterNextRender(() => this.editCard()?.nativeElement.scrollIntoView?.({ block: 'nearest' }), {
+    // It opens above the list, so without this pressing Edit far down one looked like nothing had
+    // happened.
+    afterNextRender(() => this.editCard()?.nativeElement.scrollIntoView?.({ block: 'start' }), {
       injector: this.injector,
     });
+    focusOnce(this.injector, () => this.editCard()?.nativeElement.querySelector('input'), {
+      preventScroll: true,
+    });
+  }
+
+  /** The keyboard goes back to the row it came from. */
+  protected closeEdit(): void {
+    const id = this.editing()?.id;
+    this.editing.set(null);
+    focusOnce(this.injector, () =>
+      this.host.querySelector<HTMLElement>(`[data-account="${id}"] .more`),
+    );
   }
 
   protected takeOff(mask: string): void {
@@ -208,7 +231,7 @@ export class AccountsComponent {
     request.subscribe({
       next: () => {
         this.saving.set(false);
-        this.editing.set(null);
+        this.closeEdit();
         this.notice.set(null);
         this.reload();
         this.snackBar.open(done, undefined, { duration: 2500 });
@@ -233,6 +256,40 @@ export class AccountsComponent {
   protected readonly combined = computed(
     () => this.netWorth.value()?.find((row) => row.ledgerEntityId === null)?.netWorth ?? null,
   );
+
+  protected readonly heldForOthers = computed(
+    () => this.netWorth.value()?.find((row) => row.ledgerEntityId === null)?.heldForOthers || null,
+  );
+
+  protected readonly groups = computed(() =>
+    groupAccounts(
+      this.accounts.value() ?? [],
+      this.entities.error() ? null : this.entities.value(),
+    ),
+  );
+  /** The totals of the groups under them, added up: together they are the net worth beside them. */
+  protected readonly owned = computed(() => this.sumOf((g) => !g.owed));
+  protected readonly owed = computed(() => {
+    const total = this.sumOf((g) => g.owed);
+    return total === null ? null : -total;
+  });
+  private readonly longest = computed(() =>
+    Math.max(...this.groups().map((g) => Math.abs(g.total ?? 0))),
+  );
+
+  private sumOf(which: (group: AccountGroup) => boolean): number | null {
+    if (this.accounts.error() || this.accounts.value() === null) return null;
+    const totals = this.groups()
+      .filter((g) => !g.held && which(g))
+      .map((g) => g.total);
+    return totals.includes(null) ? null : sumMoney(totals as number[]);
+  }
+
+  /** How far a group's bar goes, as a share of the longest. */
+  protected reach(group: AccountGroup): number {
+    const total = group.owed ? -(group.total ?? 0) : (group.total ?? 0);
+    return total > 0 ? (total / this.longest()) * 100 : 0;
+  }
 
   /** Holdings grouped by the account that holds them, in account order. */
   protected readonly holdingsByAccount = computed(() => {

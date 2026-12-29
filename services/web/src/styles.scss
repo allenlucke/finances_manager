@@ -93,11 +93,8 @@ body {
   white-space: nowrap;
 }
 
-// Red/green alone fails for the ~8% of men with colour-vision deficiency, so sign is always
-// carried by the leading "-" as well. The colour is reinforcement, not the message.
-.amount--negative {
-  color: var(--mat-sys-error);
-}
+// Money in, or held. Money out and money owed have their minus sign and no colour of their own: red is
+// for a failure, and a debit is not one.
 .amount--positive {
   color: light-dark(#1b5e20, #7cc47f);
 }

@@ -73,7 +73,7 @@ describe('TrendsComponent', () => {
 
   const expectReport = () => backend.expectOne((r) => r.url === '/api/v1/reports/over-time');
 
-  it("opens on the household's own books and shows the sentence, the months and the averages", () => {
+  it("opens on the household's own books and shows the averages, what they are of, and the months", () => {
     backend.expectOne('/api/v1/entities').flush(entities);
     const request = expectReport();
     expect(request.request.params.get('ledgerEntityId')).toBe('1');
@@ -82,7 +82,17 @@ describe('TrendsComponent', () => {
     fixture.detectChanges();
 
     const body = text();
-    expect(body).toContain('leaving $1,875.00.');
+    const tiles = [...(fixture.nativeElement as HTMLElement).querySelectorAll('.strip > div')];
+    expect(tiles.map((t) => t.textContent?.replace(/\s+/g, ' ').trim())).toEqual([
+      'Came in, an average month$4,000.00',
+      'Spent, an average month$2,125.00',
+      'Kept, an average month$1,875.00',
+    ]);
+    expect(body).toContain(
+      'Averages of the 2 full months shown. December 2026 is not over, so it is left out.',
+    );
+    // The figures are above; the server's sentence would say them again.
+    expect(body).not.toContain('leaving $1,875.00.');
     expect(body).toContain('Average, full months');
     expect(body).toContain('$2,125.00');
     // Newest first, and the month under way says so, once.
@@ -114,9 +124,9 @@ describe('TrendsComponent', () => {
     expect(chart()!.querySelectorAll('path.tone-out')).toHaveLength(3);
     expect(chart()!.querySelectorAll('path.tone-kept')).toHaveLength(3);
     expect(chart()!.querySelectorAll('g.partial path')).toHaveLength(2);
-    expect(read('Home')).toBe('October 2026$4,000.00Came in$2,100.00Went out$1,900.00Kept');
-    expect(read('ArrowRight')).toBe('November 2026$4,000.00Came in$2,150.00Went out$1,850.00Kept');
-    expect(read('End')).toBe('December 2026 so far$0.00Came in$80.00Went out-$80.00Kept');
+    expect(read('Home')).toBe('October 2026$4,000.00Came in$2,100.00Spent$1,900.00Kept');
+    expect(read('ArrowRight')).toBe('November 2026$4,000.00Came in$2,150.00Spent$1,850.00Kept');
+    expect(read('End')).toBe('December 2026 so far$0.00Came in$80.00Spent-$80.00Kept');
     expect(chart()!.querySelector('.legend')?.textContent).toContain('Fainter: the month so far');
     // The dollars are not in what scrolls, so they stay while the months move.
     const dollars = [...chart()!.querySelectorAll('text.dollars')].map((t) => t.textContent);
@@ -167,6 +177,26 @@ describe('TrendsComponent', () => {
     expect((fixture.nativeElement as HTMLElement).querySelector('figure.chart')).toBeNull();
   });
 
+  it('with no full month yet gives the reason, and no average', () => {
+    backend.expectOne('/api/v1/entities').flush(entities);
+    const summary = 'No full month is on record yet, so there is no average.';
+    expectReport().flush({
+      ...report,
+      months: [month('2026-12-01', 500, 80, false)],
+      categories: [],
+      averageIncome: 0,
+      averageSpending: 0,
+      averageKept: 0,
+      summary,
+    });
+    fixture.detectChanges();
+
+    expect(text()).toContain(summary);
+    expect((fixture.nativeElement as HTMLElement).querySelector('.strip')).toBeNull();
+    expect(text()).toContain('$500.00');
+    expect(text()).not.toContain('$0.00');
+  });
+
   it('names what is still uncategorized before anything else', () => {
     backend.expectOne('/api/v1/entities').flush(entities);
     expectReport().flush({
@@ -179,7 +209,7 @@ describe('TrendsComponent', () => {
 
     const body = text();
     expect(body).toContain('1 transaction worth $45.00 out is still uncategorized');
-    expect(body.indexOf('still uncategorized')).toBeLessThan(body.indexOf('leaving $1,875.00'));
+    expect(body.indexOf('still uncategorized')).toBeLessThan(body.indexOf('$4,000.00'));
   });
 
   it('shows one category month by month with its average over full months', () => {
@@ -237,7 +267,7 @@ describe('TrendsComponent', () => {
     expect(text()).toContain(
       'Could not load the sets of books. Showing every set of books together. Reload the page to try again.',
     );
-    expect(text()).toContain('leaving $1,875.00.');
+    expect(text()).toContain('Kept, an average month');
   });
 
   it('an empty window draws no chart and says nothing is categorized', () => {

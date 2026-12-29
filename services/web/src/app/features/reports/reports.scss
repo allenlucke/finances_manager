@@ -1,3 +1,12 @@
+@use '../../shared/strip';
+
+.strip {
+  grid-template-columns: 1fr 1fr 1fr;
+}
+
+@include strip.strip;
+@include strip.flows;
+
 .pickers {
   display: flex;
   gap: 12px;
@@ -12,25 +21,20 @@
   }
 }
 
-.headline-row {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(160px, 100%), 1fr));
-  gap: 16px;
-  margin-bottom: 16px;
+.notes,
+.unknown {
+  max-width: 760px;
+  margin: 0 0 16px;
 }
 
-.headline {
-  font: var(--mat-sys-headline-small);
+.below > .fold-card {
+  margin-bottom: 8px;
 }
 
-.grid {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 16px;
+.paid {
+  margin-top: 16px;
 }
 
-// Side by side, the short list of income left most of a column empty beside the long one of
-// spending. Down the page, each has its bars beside its figures.
 @media (min-width: 961px) {
   .beside {
     display: grid;
@@ -41,10 +45,6 @@
 
 .small {
   font: var(--mat-sys-body-small);
-}
-
-.paid {
-  margin-top: 16px;
 }
 
 // On a phone the download sits beside the title, and which year and whose books share the next line.

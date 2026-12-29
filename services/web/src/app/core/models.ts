@@ -90,6 +90,27 @@ export interface QuietStretch {
   saidAt: string;
 }
 
+/** A name a brokerage history has for a security, and what somebody said it is. */
+export interface SecurityNameMatch {
+  id: number;
+  accountId: number;
+  /** `ticker` when `called` is an earlier ticker of `symbol`. */
+  kind: 'name' | 'cusip' | 'ticker';
+  called: string;
+  symbol: string;
+  /** Only a confirmed one is used in any figure. */
+  status: 'waiting' | 'confirmed' | 'dropped';
+  /** What it was checked against, or why it could not be, in sentences. */
+  evidence: string;
+  saidBy: 'person' | 'assistant';
+  saidAt: string;
+}
+
+export interface SecurityNames {
+  unmatched: { accountId: number; name: string | null; cusip: string | null; rows: number }[];
+  matches: SecurityNameMatch[];
+}
+
 /** A balance on record for an account. `manual` is one a person stated. */
 export interface AccountCheckpoint {
   id: number;
@@ -1207,6 +1228,8 @@ export interface CashflowReport {
   forecast: { date: string; amount: number }[];
   /** The first day it is at its lowest. */
   lowest: { date: string; amount: number } | null;
+  /** When that is below zero, by how much and why, in the server's sentence. */
+  shortfall: string | null;
   muted: { key: string; label: string | null }[];
 }
 

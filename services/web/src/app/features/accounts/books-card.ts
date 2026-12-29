@@ -18,7 +18,7 @@ import { Account, EntityKind, LedgerEntity } from '../../core/models';
 /**
  * The sets of books: what there is, a name for each, and one more when it is needed.
  *
- * <p>The list belongs to the screen, which also fills its pickers from it, so this card says when
+ * <p>Folded, because it is set up once. The list belongs to the screen, which also fills its pickers from it, so this card says when
  * it changed and the screen loads it again. A kind is chosen once: it decides which totals the
  * accounts inside count in.
  */
@@ -47,6 +47,7 @@ export class BooksCardComponent {
   readonly accounts = input.required<LoadState<Account[]>>();
   readonly changed = output<void>();
 
+  protected readonly open = signal(false);
   protected readonly kinds = BOOKS_KINDS;
   protected readonly saving = signal(false);
   /** What was refused, beside the thing that was refused. */
