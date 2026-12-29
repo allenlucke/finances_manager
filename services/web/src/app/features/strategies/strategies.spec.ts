@@ -1169,6 +1169,7 @@ describe('StrategiesComponent', () => {
       showRun({ ...run, dayTrades: 2, warnings: [] });
       expect(words()).toContain('Trading within one day');
       expect(text()).toContain('A cash account was never under that rule');
+      expect(text()).toContain('Alpaca has been on the new rule since that day');
       expect(text()).not.toContain('That is the old rule');
 
       // One kept from before still has its old sentence, and what has changed is said after it.
@@ -1178,7 +1179,9 @@ describe('StrategiesComponent', () => {
         'Under $25,000 of equity a margin account is limited to three day trades per five business days.';
       showRun({ ...run, dayTrades: 0, warnings: [old] });
       expect(words()).toContain('Trading within one day');
-      expect(text()).toContain(`${old} That is the old rule: FINRA replaced it on June 4, 2026`);
+      expect(text()).toContain(
+        `${old} That is the old rule: FINRA replaced it on June 4, 2026. Alpaca has been on the new one since that day.`,
+      );
     });
 
     it('a single backtest is asked about before it goes', () => {

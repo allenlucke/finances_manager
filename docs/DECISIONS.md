@@ -450,7 +450,8 @@ of warnings the person is meant to read before the numbers, and the screen puts 
 26-10, published April 20, 2026 and in effect June 4, 2026, took the pattern day trader designation,
 the count of day trades and the $25,000 minimum out of Rule 4210 and put intraday margin standards in
 their place. A firm may phase them in until October 20, 2027. The warning now says so: an intraday rule in
-a margin account uses intraday margin, a broker may still be on the old rule, so ask it, and in a cash
+a margin account uses intraday margin, Alpaca has been on the new rule since June 4, 2026 (its own notice
+and docs, read 2026-12-29), another broker may still be on the old rule, so ask it, and in a cash
 account the limit is settled money. It is still a warning read first. A run kept from before keeps its
 sentence, and the screen says after it that the rule changed.
 

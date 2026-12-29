@@ -131,7 +131,8 @@ either: it runs on the Mac with `make assistant`, and only `services/api` calls 
   line.** `StatementMatchService` is the only place that says which is which, and the digest and the
   dashboard's fold both read it. A run of 2 to 12 statements in a row, none missing between, that comes to
   nothing to the cent is money dated either side of a closing day. Runs are taken from the oldest, the
-  shortest first, and a statement is in one at most. None is marked reconciled. Hidden, the sentence comes
+  shortest first, and a statement is in one at most. None is marked reconciled. A row dated before an account's first statement that the
+  statement's own file brought in is counted with that statement (`v_statement_reconciliation`). Hidden, the sentence comes
   back when another statement is left over or the ones left are off by more. `StatementMatchTest`.
 - **A failed request is never an empty state.** Four screens used to render "No accounts yet.
   Add one" when the accounts request failed, and the dashboard turned a missing net worth into
@@ -487,8 +488,8 @@ either: it runs on the Mac with `make assistant`, and only `services/api` calls 
   the same bars with the same costs, holds the last part of the period out of sample, and returns
   warnings a person is meant to read first — fake bars, too few trades, buy-and-hold won,
   in-sample beat out-of-sample, what trading within one day asks of an account (intraday margin since
-  FINRA's rule of June 4, 2026; some brokers keep the old $25,000 rule until October 20, 2027, so the
-  warning says to ask). Never show a strategy's return without the buy-and-hold return beside it. A live strategy turns a signal into a *draft*
+  FINRA's rule of June 4, 2026; Alpaca has been on it since that day, and another broker may keep the old
+  $25,000 rule until October 20, 2027, so the warning says to ask that one). Never show a strategy's return without the buy-and-hold return beside it. A live strategy turns a signal into a *draft*
   through the order pipeline and tells the person; it never confirms, sends or fills. The one
   thing found while building: an intraday exit signalled on a session's last bar filled the next
   morning under the next-open rule, so the opening-range breakout exits on the second-to-last bar.

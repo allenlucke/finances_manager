@@ -48,10 +48,16 @@ export function leadWords(beat: number): string {
 /** The sentence tests carried before June 4, 2026's rule was written in, and still carry if kept. */
 const OLD_DAY_RULE = 'limited to three day trades per five business days';
 
+/** The sentence tests carried for a few days in December 2026, before Alpaca's own pages were read. */
+const ASK_ANY_BROKER = 'so ask the broker';
+
 /** A test's warning as it was kept, and what has changed since where something has. */
 export function asKept(warning: string): string {
-  return warning.includes(OLD_DAY_RULE)
-    ? `${warning} That is the old rule: FINRA replaced it on June 4, 2026, and a broker may stay on it until October 20, 2027, so ask the broker.`
+  if (warning.includes(OLD_DAY_RULE)) {
+    return `${warning} That is the old rule: FINRA replaced it on June 4, 2026. Alpaca has been on the new one since that day. Another broker may stay on the old one until October 20, 2027, so ask it.`;
+  }
+  return warning.includes(ASK_ANY_BROKER)
+    ? `${warning} Alpaca has been on the new rule since June 4, 2026.`
     : warning;
 }
 
@@ -120,7 +126,7 @@ export const WORDS = {
   dayTrader: {
     term: 'Trading within one day',
     means:
-      "In a margin account the broker works out whether the day's trading left an intraday margin deficit. It has to be covered as promptly as possible, and a practice of covering late, with one still open after the fifth business day, brings a 90-day restriction on opening or adding to short positions or debit balances. A deficit up to the lesser of $1,000 or 5% of equity does not count toward a practice. FINRA put this in place of the pattern day trader rule on June 4, 2026. A broker may still be on the old one, with its $25,000 minimum, until October 20, 2027, so ask the broker. A cash account was never under that rule: there, trades wait for settlement.",
+      "In a margin account the broker works out whether the day's trading left an intraday margin deficit. It has to be covered as promptly as possible, and a practice of covering late, with one still open after the fifth business day, brings a 90-day restriction on opening or adding to short positions or debit balances. A deficit up to the lesser of $1,000 or 5% of equity does not count toward a practice. FINRA put this in place of the pattern day trader rule on June 4, 2026. Alpaca has been on the new rule since that day: it refuses an order that would leave a deficit, and gives four times intraday buying power from $2,000 of equity. Another broker may still be on the old rule, with its $25,000 minimum, until October 20, 2027, so ask it. A cash account was never under that rule: there, trades wait for settlement.",
   },
 } satisfies Record<string, Word>;
 

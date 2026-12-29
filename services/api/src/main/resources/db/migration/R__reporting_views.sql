@@ -544,6 +544,12 @@ GROUP BY r.user_id, DATE_TRUNC('month', r.transaction_date);
 -- earlier closing balance is the opening one ('previous_checkpoint'). OFX/QFX files carry only a
 -- closing balance, so without this every one of them after the first was compared to the whole
 -- history. A balance a person typed in ('stated') asserts a figure rather than testing one.
+--
+-- A FOURTH: an account's first statement lists purchases made a day or two before its first day, and
+-- no earlier statement is there to count them. A row dated before the period that the statement's own
+-- file brought in is on that statement, so it is counted with it. Only for the first statement: with
+-- an earlier one, the row is in that one's days and the two differ by dates, which
+-- StatementMatchService says.
 CREATE OR REPLACE VIEW v_statement_reconciliation AS
 SELECT st.id AS statement_id,
        st.user_id,
@@ -574,8 +580,11 @@ CROSS JOIN LATERAL (
             st.opening_balance + COALESCE((
                 SELECT SUM(r.signed_amount) FROM v_transaction_resolved r
                 WHERE r.account_id = st.account_id
-                  AND COALESCE(r.posted_date, r.transaction_date) >= st.period_start
-                  AND COALESCE(r.posted_date, r.transaction_date) <= st.period_end), 0)
+                  AND COALESCE(r.posted_date, r.transaction_date) <= st.period_end
+                  AND (COALESCE(r.posted_date, r.transaction_date) >= st.period_start
+                       OR (prev.period_end IS NULL AND st.import_batch_id IS NOT NULL
+                           AND EXISTS (SELECT 1 FROM transaction t
+                                       WHERE t.id = r.id AND t.import_batch_id = st.import_batch_id)))), 0)
         WHEN prev.period_end IS NOT NULL THEN
             prev.closing_balance + COALESCE((
                 SELECT SUM(r.signed_amount) FROM v_transaction_resolved r

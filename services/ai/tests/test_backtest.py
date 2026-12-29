@@ -118,7 +118,8 @@ def test_day_trades_are_counted_and_the_pattern_day_trader_rule_is_named():
     assert result.metrics.day_trades == result.metrics.trades
     [note] = [w for w in result.warnings if "same session" in w]
     assert "uses intraday margin" in note
-    assert "may still be on the old rule until October 20, 2027, so ask the broker" in note
+    assert "Alpaca has been on the new rule since that day." in note
+    assert "Another broker may still be on the old one until October 20, 2027, so ask it." in note
     assert "In a cash account the limit is settled money" in note
     # The old rule is never stated as the one in force.
     assert "is limited to three day trades" not in note

@@ -229,6 +229,30 @@ class StatementMatchTest extends PostgresIntegrationTest {
         assertThat(low()).contains(TWO.replace("Blue card", "Everyday checking").replace("purchases", "money"));
     }
 
+    @Test
+    @DisplayName("a purchase dated before an account's first statement, brought in by that statement's file, is counted with it")
+    void beforeTheFirstDay() {
+        // The statement begins Jan 1 and lists $16.00 bought Dec 30. $16.00 and $40.00 come to the $56.00 owed.
+        long file = jdbc.queryForObject("INSERT INTO import_batch (user_id, source_format, status) "
+            + "VALUES ((SELECT id FROM app_user LIMIT 1), 'pdf', 'applied') RETURNING id", Long.class);
+        buy(card, "2023-12-30", "16.00");
+        buy(card, "2024-01-10", "40.00");
+        statement(card, LocalDate.of(2024, 1, 1), LocalDate.of(2024, 1, 31), "0", "-56.00");
+        assertThat(high()).as("the row came from no file, so nothing says it is on this statement").hasSize(1);
+
+        jdbc.update("UPDATE transaction SET import_batch_id = ? WHERE transaction_date = '2023-12-30'", file);
+        assertThat(high()).as("the statement came from no file").hasSize(1);
+
+        jdbc.update("UPDATE statement SET import_batch_id = ?", file);
+        assertThat(high()).isEmpty();
+        assertThat(low()).isEmpty();
+
+        // With a statement before it, the row is in that one's days, and the two differ by dates.
+        statement(card, LocalDate.of(2023, 12, 1), LocalDate.of(2023, 12, 31), "0", "0");
+        assertThat(high()).isEmpty();
+        assertThat(low()).containsExactly(TWO.replace("Jan 2024 to Feb 2024", "Dec 2023 to Jan 2024"));
+    }
+
     private void buy(long account, String day, String amount) {
         var made = api.postJson("/api/v1/transactions", Map.of("accountId", account, "transactionDate", day,
             "amount", amount, "direction", "debit", "description", "Garden center " + day));

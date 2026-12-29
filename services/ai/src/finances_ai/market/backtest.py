@@ -56,12 +56,15 @@ MAX_POINTS = 500
 MAX_TRADES = 500
 FEW_TRADES = 30
 # FINRA Regulatory Notice 26-10: in effect June 4, 2026, and a firm may phase it in until
-# October 20, 2027. Runs kept from before carry the old sentence; the web says so beside it.
+# October 20, 2027. Alpaca, the one broker this app sends to, changed over on the first day (its
+# own notice and docs, read December 29, 2026). Runs kept from before carry the old sentence; the
+# web says so beside it.
 DAY_TRADE_NOTE = (
     "{n} opened and closed in the same session. In a margin account that uses intraday margin: "
     "if the day's trading leaves a deficit, it has to be covered as promptly as possible. FINRA "
-    "put this in place of the $25,000 minimum and the count of day trades on June 4, 2026, but a "
-    "broker may still be on the old rule until October 20, 2027, so ask the broker. In a cash "
+    "put this in place of the $25,000 minimum and the count of day trades on June 4, 2026. Alpaca "
+    "has been on the new rule since that day. Another broker may still be on the old one until "
+    "October 20, 2027, so ask it. In a cash "
     "account the limit is settled money: what a sale brings in has to settle before it is used "
     "again."
 )
