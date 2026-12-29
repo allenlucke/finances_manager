@@ -31,7 +31,8 @@ public class SpendingController {
 
     /**
      * With no account named this speaks for the household, so books held for someone else are left
-     * out and what they spent is said apart. One account asked for by id is that account, whole.
+     * out and what they spent is said apart. One account asked for by id is that account, whole, and
+     * one set of books is those books, whichever kind they are.
      * One category, or what has none, narrows it as it narrows the ledger; of a split row only the
      * part filed there counts.
      */
@@ -39,6 +40,7 @@ public class SpendingController {
     public SpendingByCategory spending(@RequestParam(required = false) LocalDate from,
                                        @RequestParam(required = false) LocalDate to,
                                        @RequestParam(required = false) Long accountId,
+                                       @RequestParam(required = false) Long ledgerEntityId,
                                        @RequestParam(required = false) Long categoryId,
                                        @RequestParam(defaultValue = "false") boolean uncategorized,
                                        @RequestParam(defaultValue = "") String q) {
@@ -55,7 +57,11 @@ public class SpendingController {
             where += "  AND s.category_id = ?\n";
             args.add(categoryId);
         }
-        String scope = " AND e.kind <> 'held'\n";
+        if (ledgerEntityId != null) {
+            where += "  AND s.ledger_entity_id = ?\n";
+            args.add(ledgerEntityId);
+        }
+        String scope = ledgerEntityId != null ? "" : " AND e.kind <> 'held'\n";
         if (accountId != null) {
             scope = " AND s.account_id = ?\n";
             args.add(accountId);
@@ -75,7 +81,7 @@ public class SpendingController {
                 rs.getObject("position", Integer.class)),
             args.toArray());
 
-        BigDecimal heldForOthers = accountId != null ? BigDecimal.ZERO : jdbc.queryForObject("""
+        BigDecimal heldForOthers = accountId != null || ledgerEntityId != null ? BigDecimal.ZERO : jdbc.queryForObject("""
             SELECT COALESCE(SUM(s.spent), 0)
             FROM v_spending_line s
             JOIN ledger_entity e ON e.id = s.ledger_entity_id AND e.kind = 'held'

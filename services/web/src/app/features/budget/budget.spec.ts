@@ -1321,10 +1321,11 @@ describe('BudgetComponent', () => {
         'Does the plan add up?',
         'Your budget',
         'Month by month',
+        'One category against its target',
         startTitle,
         'Add a category',
         'A weekly or quarterly target, or a later start',
-        'Previous and upcoming targets',
+        'Targets that have ended or start later',
       ]);
       for (const title of sections().slice(2)) {
         expect(fold(title!).open, title).toBe(false);
@@ -1471,6 +1472,7 @@ describe('BudgetComponent', () => {
       targetCount: 0,
       monthsOnRecord,
       later: null,
+      spending: { perYear: 0, categories: [] },
       notPlanned: {
         total: 245,
         categories: [
@@ -1914,6 +1916,210 @@ describe('BudgetComponent', () => {
       });
     });
 
+    describe('planned against spent', () => {
+      const at = (n: number, more: object = {}) => ({ month: monthsAgo(n), ...more });
+      const card = () => element().querySelector('mat-card.by-month')!;
+      const spending = () => backend.match((r) => r.url === '/api/v1/reports/spending-by-category');
+      const unfold = (within: Element) => {
+        const details = within.querySelector('details')!;
+        details.open = true;
+        details.dispatchEvent(new Event('toggle'));
+        fixture.detectChanges();
+      };
+      /** Every figure of a chart, a month at a time, as it is read out. */
+      const readOut = (chart: Element) =>
+        [...chart.querySelectorAll('.hit')].map((hit) => {
+          hit.dispatchEvent(new Event('pointerenter'));
+          fixture.detectChanges();
+          return words(chart.querySelector('[aria-live]'));
+        });
+      const pickOne = (name: string) => {
+        const one = element().querySelector<HTMLElement>('app-budget-category')!;
+        one.querySelector<HTMLElement>('.mat-mdc-select-trigger')!.click();
+        fixture.detectChanges();
+        [...document.querySelectorAll<HTMLElement>('mat-option')]
+          .find((o) => words(o) === name)!
+          .click();
+        fixture.detectChanges();
+        return one;
+      };
+      // No target, then 400, then 500 from last month: 300 of 400, 450 of 500, and 100 so far.
+      const four = [
+        spent(1, 'Clothing', null, at(3, { netAmount: 250 })),
+        spent(2, 'Fuel', null, at(3, { netAmount: 40 })),
+        spent(1, 'Clothing', 400, at(2, { netAmount: 450, remaining: -50 })),
+        spent(2, 'Fuel', null, at(2, { netAmount: 60 })),
+        spent(1, 'Clothing', 500, at(1, { netAmount: 450, remaining: 50 })),
+        spent(1, 'Clothing', 500),
+        // Another set of books is no part of the household's.
+        spent(1, 'Clothing', 999, at(1, { ledgerEntityId: 2, netAmount: 777 })),
+      ];
+
+      it('draws each month beside the targets it had, and all spending where it had none', () => {
+        start([target(1, 500)], four);
+        expect(readOut(card().querySelector('app-column-chart')!)).toEqual([
+          `${monthLabel(monthsAgo(3))}: All spending, no target $290.00.`,
+          `${monthLabel(monthsAgo(2))}: Spent against monthly targets $450.00. Monthly targets $400.00.`,
+          `${monthLabel(monthsAgo(1))}: Spent against monthly targets $450.00. Monthly targets $500.00.`,
+          `${monthLabel(month)} so far: Spent against monthly targets $100.00. Monthly targets $500.00.`,
+        ]);
+        expect(card().querySelectorAll('app-column-chart g.partial')).toHaveLength(1);
+        expect(words(card().querySelector('.since'))).toBe(
+          `There is a monthly plan to compare with from ${monthLabel(monthsAgo(2))}. ` +
+            'A month without monthly targets shows all its spending, as an outline.',
+        );
+      });
+
+      it('says nothing of that when every month has them', () => {
+        start([target(1, 400)], [spent(1, 'Clothing', 400, at(1)), spent(1, 'Clothing', 400)]);
+        expect(card().querySelector('.since')).toBeNull();
+      });
+
+      it('says there is nothing to compare with yet, and the day the plan starts', () => {
+        start([target(1, 400, { effectiveFrom: next })], [spent(1, 'Clothing', null, at(1))]);
+        expect(words(card().querySelector('.since'))).toContain(
+          'there is nothing to compare them with yet',
+        );
+        expect(words(card().querySelector('.since'))).toContain(
+          'The first monthly target starts on Jan 1, 2199.',
+        );
+        expect(card().querySelector('line.mark')).toBeNull();
+        expect(words(card().querySelector('.legend'))).toBe(
+          'All spending, no targetFainter: the month so far',
+        );
+      });
+
+      it('one category is judged by the target each month had', () => {
+        start([target(1, 500)], four);
+        const one = element().querySelector('app-budget-category')!;
+        expect(words(one)).toContain('Pick a category to see each month');
+        expect(one.querySelector('svg.axis')).toBeNull();
+        pickOne('Clothing');
+        expect(readOut(one.querySelector('.each-month')!)).toEqual([
+          `${monthLabel(monthsAgo(3))}: Spent, no target $250.00.`,
+          `${monthLabel(monthsAgo(2))}: Spent in the month $450.00. Target for the month $400.00.`,
+          `${monthLabel(monthsAgo(1))}: Spent in the month $450.00. Target for the month $500.00.`,
+          `${monthLabel(month)} so far: Spent in the month $100.00. Target for the month $500.00.`,
+        ]);
+        // (250 + 450 + 450) / 3, without this month.
+        expect(words(one.querySelector('.said'))).toBe(
+          'Within its monthly target in 1 of 2 finished months. It came to $383.33 in an average finished month.',
+        );
+        expect(one.querySelector('.by-year')).toBeNull();
+        const table = [...one.querySelectorAll('tr.mat-mdc-row')].map((r) =>
+          [...r.querySelectorAll('td')].map(words),
+        );
+        expect(table[2]).toEqual([
+          monthLabel(monthsAgo(2)),
+          '$450.00',
+          '$400.00 a month',
+          '$450.00',
+          '$50.00 over',
+        ]);
+        expect(table[3]).toEqual([monthLabel(monthsAgo(3)), '$250.00', 'None', '', 'No target']);
+      });
+
+      it('holds a yearly target against the year so far, and never against a month', () => {
+        const year = (yearSpent: number, more: object = {}) => ({
+          targetCadence: 'yearly',
+          yearTarget: 1200,
+          yearSpent,
+          yearRemaining: 1500 - yearSpent,
+          yearCarriedIn: 300,
+          ...more,
+        });
+        start(
+          [target(1, 1200, { cadence: 'yearly', carriesForward: true })],
+          [
+            spent(1, 'Clothing', null, at(2, { netAmount: 80 })),
+            spent(1, 'Clothing', null, at(1, { netAmount: 500, ...year(580) })),
+            spent(1, 'Clothing', null, year(680)),
+          ],
+        );
+        const one = pickOne('Clothing');
+        // 1,200 for the year and 300 carried in.
+        expect(readOut(one.querySelector('.by-year')!)).toEqual([
+          `${monthLabel(monthsAgo(1))}: Spent in the year so far $580.00. What the fund had $1,500.00.`,
+          `${monthLabel(month)} so far: Spent in the year so far $680.00. What the fund had $1,500.00.`,
+        ]);
+        expect(readOut(one.querySelector('.each-month')!)).toEqual([
+          `${monthLabel(monthsAgo(2))}: Spent, no target $80.00.`,
+        ]);
+        expect(words(one)).toContain('no month is held against it');
+        expect(words(one)).toContain('$300.00 carried in');
+        expect(words(one)).not.toContain('Within its monthly target');
+        // Never a twelfth.
+        expect(words(one)).not.toContain('$100.00 a month');
+      });
+
+      it('a failed request is said, and is not a category with nothing in it', () => {
+        backend.expectOne('/api/v1/entities').flush([]);
+        backend.expectOne('/api/v1/categories').flush([]);
+        backend.expectOne('/api/v1/targets').flush([]);
+        backend
+          .expectOne((r) => r.url.startsWith('/api/v1/reports/spend-vs-target'))
+          .flush(null, { status: 500, statusText: 'Error' });
+        fixture.detectChanges();
+        const one = element().querySelector('app-budget-category')!;
+        expect(words(one.querySelector('[role=alert]'))).toContain('Could not load spending');
+        expect(words(one)).not.toContain('there is none to pick');
+      });
+
+      it('asks where a month went once somebody looks, for that month and these books', () => {
+        start([target(1, 500)], four);
+        expect(spending()).toHaveLength(0);
+        unfold(card());
+        const [first] = spending();
+        const last = monthsAgo(1);
+        expect(first.request.params.get('from')).toBe(last);
+        expect(first.request.params.get('to')).toBe(
+          isoDate(new Date(new Date().getFullYear(), new Date().getMonth(), 0)),
+        );
+        expect(first.request.params.get('ledgerEntityId')).toBe('1');
+        const report = (amount: number, categoryId: number | null) => ({
+          total: amount,
+          charted: amount,
+          heldForOthers: 0,
+          categories: [
+            { categoryId, name: categoryId && 'Clothing', amount, count: 1, position: 1 },
+          ],
+        });
+        first.flush(report(450, 1));
+        fixture.detectChanges();
+        const shown = card().querySelector('.shown-month')!;
+        const donut = () => words(shown.querySelector('app-spending-donut'));
+        expect(words(shown.querySelector('.went'))).toBe(`Where it went in ${monthLabel(last)}`);
+        expect(donut()).toContain('Clothing$450.00100.0%');
+        expect(donut()).not.toContain('Uncategorized');
+
+        // This month is not over, and the last one's figures do not sit there while it loads.
+        labelled<HTMLButtonElement>('The month after')!.click();
+        fixture.detectChanges();
+        expect(words(shown.querySelector('.went'))).toBe(
+          `Where it went in ${monthLabel(month)}, so far`,
+        );
+        expect(donut()).not.toContain('$450.00');
+        spending()[0].flush(report(30, null));
+        fixture.detectChanges();
+        expect(donut()).toContain('Uncategorized is in this chart and in no figure of the table');
+
+        labelled<HTMLButtonElement>('The month before')!.click();
+        fixture.detectChanges();
+        spending()[0].flush(null, { status: 500, statusText: 'Error' });
+        fixture.detectChanges();
+        expect(donut()).toContain('Could not load where the money went.');
+        expect(shown.querySelector('app-spending-donut svg')).toBeNull();
+      });
+    });
+
+    it('says in plain words what the list of ended and later targets is', () => {
+      start();
+      const said = words(element().querySelector('mat-card.targets'));
+      expect(said).toContain('Changing a target never rewrites the past');
+      expect(said).toContain('each month is judged by the amount in effect then');
+      expect(said).not.toContain('Optional: set one only where');
+    });
+
     it('is loading until the targets have answered, and never says there are none', () => {
       backend
         .expectOne('/api/v1/entities')
@@ -1947,7 +2153,7 @@ describe('BudgetComponent', () => {
       backend.expectOne('/api/v1/targets').flush(null, { status: 500, statusText: 'Error' });
       backend.expectOne((r) => r.url.startsWith('/api/v1/reports/spend-vs-target')).flush([]);
       fixture.detectChanges();
-      const title = 'Previous and upcoming targets';
+      const title = 'Targets that have ended or start later';
       expect(fold(title).open).toBe(true);
       expect(words(fold(title))).toContain('Could not load targets.');
       // Not knowing is not having none.

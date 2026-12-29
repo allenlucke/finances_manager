@@ -24,7 +24,8 @@ import { Component, computed, input } from '@angular/core';
     span {
       display: block;
       height: 100%;
-      background: color-mix(in srgb, var(--series-in) 65%, transparent);
+      // The kind of target it is of, by its group's colour.
+      background: var(--accent, var(--budget-monthly));
       border-radius: inherit;
     }
 

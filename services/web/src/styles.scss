@@ -53,6 +53,12 @@ html {
   --series-out: light-dark(#f47230, #e76624);
   --series-kept: light-dark(#00b894, #00a888);
   --series-due: light-dark(#828282, #8a8a8a);
+  // The kinds of target on the Budget screen; income there is money in, above. Checked the same way with
+  // that blue among them: 10.6 light and 7.7 dark for colour-blind readers, 18.4 and 17.3 for everyone
+  // else, each over 3:1 on a card. Under 8 is allowed only because the kind is always named beside it.
+  --budget-monthly: light-dark(#5a1fc4, #8242f0);
+  --budget-yearly: light-dark(#00967f, #1ea997);
+  --budget-funds: light-dark(#a90a84, #bc2f98);
 }
 
 * {

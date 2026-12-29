@@ -1,5 +1,5 @@
 import { BudgetPlan, Category, Fund, Funds, SpendRow, Target } from '../../core/models';
-import { money, monthLabel, sumMoney } from '../../core/money';
+import { isoDate, money, monthLabel, sumMoney } from '../../core/money';
 import { shownTarget, UpcomingTarget, upcomingTarget } from '../../core/targets';
 import { counted } from '../../core/words';
 
@@ -230,6 +230,64 @@ export function monthTotals(rows: SpendRow[], month: string, thisMonth: string):
     target: judged.length ? sumMoney(judged.map((r) => r.targetAmount!)) : null,
     against: sumMoney(judged.map((r) => r.netAmount)),
     left: sumMoney(judged.map((r) => r.remaining ?? 0)),
+  };
+}
+
+/** Every month from the first with a row to this one, newest first, with none left out between. */
+export function monthsOn(rows: SpendRow[], thisMonth: string): string[] {
+  const first = rows.map((row) => row.month).sort()[0];
+  const months: string[] = [];
+  for (let month = thisMonth; first && month >= first; month = stepMonth(month, -1)) {
+    months.push(month);
+  }
+  return months;
+}
+
+/** The 1st of the month so many away. */
+export function stepMonth(month: string, by: number): string {
+  const [year, number] = month.split('-').map(Number);
+  return isoDate(new Date(year, number - 1 + by, 1))!;
+}
+
+/** One category for one month, with the target that was in effect in it. Every figure is the server's. */
+export interface CategoryMonth {
+  month: string;
+  underWay: boolean;
+  spent: number;
+  /** By the month or by the year, as entered or as a monthly figure. Null with none in effect. */
+  target: number | null;
+  /** It is held against the calendar year up to this month, and never against the month. */
+  yearly: boolean;
+  /** What a fund brought from earlier years, or null for any other target. */
+  carriedIn: number | null;
+  /** What is held against the target: the month's spending, or the year's so far. */
+  against: number | null;
+  /** What there was to spend: the target, and for a fund what was carried in with it. */
+  had: number | null;
+  /** Below zero when it is over. */
+  left: number | null;
+}
+
+export function categoryMonth(
+  row: SpendRow | undefined,
+  month: string,
+  thisMonth: string,
+): CategoryMonth {
+  const yearly = (row?.yearTarget ?? null) !== null;
+  const target = shownTarget(row).amount;
+  const left = !row || target === null ? null : yearly ? row.yearRemaining : row.remaining;
+  const against = !row || target === null ? null : yearly ? row.yearSpent : row.netAmount;
+  const carriedIn = row?.yearCarriedIn ?? null;
+  return {
+    month,
+    underWay: month >= thisMonth,
+    spent: row?.netAmount ?? 0,
+    target,
+    yearly,
+    carriedIn,
+    against,
+    had: target === null ? null : sumMoney([target, carriedIn ?? 0]),
+    left,
   };
 }
 

@@ -398,6 +398,19 @@ export interface PlanPart {
   perYear: number;
 }
 
+/** One category's target for spending, as it was entered and for a year. */
+export interface PlannedCategory {
+  categoryId: number;
+  name: string;
+  cadence: string;
+  amount: number;
+  /** For a fund, what each year adds and never what was carried in. */
+  perYear: number;
+  carriesForward: boolean;
+  /** Picks its colour, as in `CategorySpending`. Null when nothing was ever spent under it. */
+  position: number | null;
+}
+
 /** Whether a set of books' targets add up. The server works out every figure and every sentence. */
 export interface BudgetPlan {
   ledgerEntityId: number;
@@ -417,6 +430,8 @@ export interface BudgetPlan {
     sentence: string;
     /** The part of it in targets that build up from year to year. Null when none does. */
     setAside: { count: number; perYear: number; sentence: string } | null;
+    /** Each of the targets, the largest first. They add up to `perYear`. */
+    categories: PlannedCategory[];
   };
   income: {
     /** What the figure is: income targets, what came in, or neither. */

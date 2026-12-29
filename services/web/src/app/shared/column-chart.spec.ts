@@ -73,6 +73,40 @@ describe('ColumnChartComponent', () => {
     );
   });
 
+  it('marks what a month is held against, and outlines one that is held against nothing', () => {
+    const { fixture, root, text } = draw({
+      series: [{ name: 'Spent', tone: 'out' }],
+      markName: 'Target',
+      hollowName: 'Spent, no target',
+      months: [
+        { month: '2026-10-01', values: [300], mark: null, hollow: true },
+        { month: '2026-11-01', values: [200], mark: 400 },
+      ],
+    });
+    expect(root.querySelectorAll('g.hollow path')).toHaveLength(1);
+    const marks = root.querySelectorAll('line.mark');
+    expect(marks).toHaveLength(1);
+    // The axis has room for a mark above every bar, and 400 is twice as high as 200.
+    const zero = Number(root.querySelector('.baseline')!.getAttribute('y1'));
+    const bar = Number(
+      /H[\d.]+Q[\d.]+,([\d.]+)/.exec(
+        root.querySelectorAll('path.tone-out')[1].getAttribute('d')!,
+      )![1],
+    );
+    const mark = Number(marks[0].getAttribute('y1'));
+    expect((zero - mark) / (zero - bar)).toBeCloseTo(2, 1);
+    expect(text('.legend')).toBe('SpentSpent, no targetTarget');
+
+    const say = (at: number) => {
+      root.querySelectorAll('.hit')[at].dispatchEvent(new Event('pointerenter'));
+      fixture.detectChanges();
+      return text('[aria-live]');
+    };
+    expect(say(1)).toBe('November 2026: Spent $200.00. Target $400.00.');
+    expect(say(0)).toBe('October 2026: Spent, no target $300.00.');
+    expect(text('tbody')).toBe('November 2026$200.00$400.00October 2026$300.00—');
+  });
+
   it('needs no legend for one series of whole months', () => {
     const { root } = draw({
       series: [{ name: 'Spent', tone: 'out' }],

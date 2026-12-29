@@ -1,0 +1,125 @@
+<div class="donut">
+  @if (slices().length) {
+    <div class="plot" (pointerleave)="active.set(null)">
+      <svg viewBox="0 0 200 200" role="group" [attr.aria-label]="label()">
+        @for (slice of slices(); track slice.key) {
+          <path
+            tabindex="0"
+            [attr.role]="pickable() ? 'button' : 'img'"
+            [attr.class]="'slice ' + slice.tone"
+            [class.pickable]="pickable()"
+            [class.active]="active() === slice.key"
+            [attr.d]="slice.path"
+            [attr.aria-label]="
+              slice.name + ': ' + money(slice.amount) + ', ' + slice.share + ' of ' + of()
+            "
+            (pointerenter)="active.set(slice.key)"
+            (focus)="active.set(slice.key)"
+            (blur)="active.set(null)"
+            (keydown.escape)="active.set(null)"
+            (keydown.enter)="pickKey($event, slice)"
+            (keydown.space)="pickKey($event, slice)"
+            (click)="pick(slice)"
+          />
+        }
+        <g aria-hidden="true">
+          <text class="centre-label" x="100" y="90">{{ centre() }}</text>
+          <text class="centre" x="100" y="112">{{ money(whole()) }}</text>
+        </g>
+      </svg>
+      @if (pointed(); as slice) {
+        <div class="tip" aria-hidden="true" [style.--x]="slice.x + '%'">
+          <strong>{{ money(slice.amount) }}</strong>
+          <span>{{ slice.share }}</span>
+          <span class="tip-name"
+            ><i [class]="'key ' + slice.tone"></i><span>{{ slice.name }}</span></span
+          >
+        </div>
+      }
+    </div>
+  }
+  <div class="figures">
+    @if (slices().length) {
+      <table>
+        <caption class="visually-hidden">
+          {{
+            label()
+          }}
+        </caption>
+        <thead>
+          <tr>
+            <th scope="col">Category</th>
+            <th scope="col" class="amount">{{ amounts() }}</th>
+            <th scope="col" class="amount">Share</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (slice of slices(); track slice.key) {
+            <tr
+              [class.active]="active() === slice.key"
+              (pointerenter)="active.set(slice.key)"
+              (pointerleave)="active.set(null)"
+            >
+              <th scope="row">
+                <i [class]="'swatch ' + slice.tone" aria-hidden="true"></i>
+                @if (pickable() && slice.picks) {
+                  <button type="button" class="pick" (click)="pick(slice)">
+                    <span>{{ slice.name }}</span>
+                  </button>
+                } @else {
+                  <span>{{ slice.name }}</span>
+                }
+                @if (slice.note) {
+                  &ngsp;<span class="note">{{ slice.note }}</span>
+                }
+              </th>
+              <td class="amount">{{ money(slice.amount) }}</td>
+              <td class="amount muted">{{ slice.share }}</td>
+            </tr>
+            @if (showOther()) {
+              @for (c of slice.within; track c.key) {
+                <tr class="within">
+                  <th scope="row">
+                    @if (pickable()) {
+                      <button type="button" class="pick" (click)="picked.emit(c.picks!)">
+                        <span>{{ c.name }}</span>
+                      </button>
+                    } @else {
+                      {{ c.name }}
+                    }
+                    @if (c.note) {
+                      &ngsp;<span class="note">{{ c.note }}</span>
+                    }
+                  </th>
+                  <td class="amount">{{ money(c.amount) }}</td>
+                  <td class="amount muted">{{ share(c.amount) }}</td>
+                </tr>
+              }
+            }
+          }
+        </tbody>
+        @if (total(); as name) {
+          <tfoot>
+            <tr>
+              <th scope="row">{{ name }}</th>
+              <td class="amount">{{ money(whole()) }}</td>
+              <td class="amount">100%</td>
+            </tr>
+          </tfoot>
+        }
+      </table>
+      @if (anyWithin()) {
+        <button
+          mat-button
+          class="more"
+          type="button"
+          [attr.aria-expanded]="showOther()"
+          (click)="showOther.set(!showOther())"
+        >
+          {{ showOther() ? 'Hide what is in Other' : 'Show what is in Other' }}
+        </button>
+      }
+    }
+    <ng-content />
+  </div>
+</div>

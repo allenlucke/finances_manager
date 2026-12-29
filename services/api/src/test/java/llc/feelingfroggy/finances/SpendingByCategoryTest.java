@@ -162,6 +162,78 @@ class SpendingByCategoryTest extends PostgresIntegrationTest {
         assertThat(listed(last, "&uncategorized=true")).containsExactly("Who knows", "Mystery");
     }
 
+    @Test
+    @DisplayName("one set of books is asked for by id, and is what the budget's month says of the same books")
+    void oneSetOfBooks() {
+        long held = api.postJson("/api/v1/entities", Map.of("name", "Children", "kind", "held")).json().get("id").asLong();
+        long checking = account(personal, "Checking", "checking");
+        long shop = account(business, "Shop Checking", "checking");
+        long theirs = account(held, "Savings for later", "savings");
+        long groceries = category("Groceries", "expense");
+        long supplies = category("Supplies", "expense");
+        // 120.00, of which 45.00 was the business's: a part can be in other books.
+        long store = row(checking, last, "120.00", "debit", "Big store", groceries);
+        assertThat(api.putJson("/api/v1/transactions/" + store + "/split", Map.of("parts", List.of(Map.of(
+            "categoryId", supplies, "amount", "45.00", "ledgerEntityId", business)))).status()).isEqualTo(200);
+        row(checking, last, "20.00", "debit", "Mystery", null);
+        row(shop, last, "10.00", "debit", "Paper", supplies);
+        row(theirs, last, "7.00", "debit", "Their snack", groceries);
+
+        assertThat(lines(spending(last, ""))).containsExactly("Groceries 75.00", "Supplies 55.00", "none 20.00");
+        var ours = spending(last, "&ledgerEntityId=" + personal);
+        assertThat(lines(ours)).containsExactly("Groceries 75.00", "none 20.00");
+        assertThat(money(ours, "charted")).isEqualByComparingTo("95.00");
+        // Nothing is left out of an answer about one set of books, so nothing is said to be.
+        assertThat(money(ours, "heldForOthers")).isEqualByComparingTo("0");
+        assertThat(lines(spending(last, "&ledgerEntityId=" + business))).containsExactly("Supplies 55.00");
+        assertThat(lines(spending(last, "&ledgerEntityId=" + held))).containsExactly("Groceries 7.00");
+        assertThat(lines(spending(last, "&ledgerEntityId=" + personal + "&accountId=" + shop))).isEmpty();
+        assertThat(lines(spending(last, "&ledgerEntityId=999999"))).isEmpty();
+
+        var month = api.get("/api/v1/reports/spend-vs-target?ledgerEntityId=" + personal + "&from=" + last + "&to="
+            + last).json();
+        assertThat(month).hasSize(1);
+        assertThat(money(month.get(0), "netAmount")).isEqualByComparingTo("75.00");
+    }
+
+    @Test
+    @DisplayName("a target replaced in the third month leaves the first two judged by the old one")
+    void replacedInTheThirdMonth() {
+        long checking = account(personal, "Checking", "checking");
+        long groceries = category("Groceries", "expense");
+        long gifts = category("Gifts", "expense");
+        LocalDate first = thisMonth.minusMonths(3);
+        LocalDate second = thisMonth.minusMonths(2);
+        row(checking, first.minusMonths(1), "480.00", "debit", "Store", groceries);
+        row(checking, first, "450.00", "debit", "Store", groceries);
+        row(checking, second, "530.00", "debit", "Store", groceries);
+        row(checking, last, "530.00", "debit", "Store", groceries);
+        for (var target : List.of(List.of(first, "500.00"), List.of(last, "550.00"))) {
+            assertThat(api.postJson("/api/v1/targets", Map.of("categoryId", groceries, "ledgerEntityId", personal,
+                "amount", target.get(1), "cadence", "monthly", "effectiveFrom", target.get(0).toString())).status())
+                .isEqualTo(201);
+        }
+        assertThat(api.postJson("/api/v1/targets", Map.of("categoryId", gifts, "ledgerEntityId", personal,
+            "amount", "600.00", "cadence", "yearly", "effectiveFrom", last.toString())).status()).isEqualTo(201);
+
+        var said = new ArrayList<String>();
+        for (var r : api.get("/api/v1/reports/spend-vs-target?from=" + first.minusMonths(1)).json()) {
+            if (r.get("categoryId").asLong() == groceries) {
+                said.add(r.get("month").asText() + " " + money(r, "netAmount").setScale(2) + " of "
+                    + (r.get("targetAmount").isNull() ? "none" : money(r, "targetAmount").setScale(2)
+                        + ", left " + money(r, "remaining").setScale(2)));
+            } else {
+                // Never a twelfth of it: a yearly one is only ever held against the year.
+                assertThat(r.get("targetAmount").isNull()).isTrue();
+                assertThat(money(r, "yearTarget")).isEqualByComparingTo("600.00");
+            }
+        }
+        // 530 is 30 over the 500 of its month and 20 under the 550 of the next.
+        assertThat(said).containsExactly(thisMonth + " 0.00 of 550.00, left 550.00", last + " 530.00 of 550.00, left 20.00",
+            second + " 530.00 of 500.00, left -30.00", first + " 450.00 of 500.00, left 50.00",
+            first.minusMonths(1) + " 480.00 of none");
+    }
+
     private List<String> listed(LocalDate month, String more) {
         var response = api.get("/api/v1/transactions?from=" + month + "&to=" + month.plusMonths(1).minusDays(1) + more);
         assertThat(response.status()).as(response.body()).isEqualTo(200);

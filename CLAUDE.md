@@ -309,9 +309,10 @@ either: it runs on the Mac with `make assistant`, and only `services/api` calls 
   line per part. `SplitTest` works
   a month by hand.
 - **"Where it went" is one figure from one place.** `SpendingController` over `v_spending_line` is the
-  only source of the spending donut on Transactions and on an account: transfers are out, a refund
-  comes off its own category, a split goes to its parts, and books held for someone else are left out
-  unless their account is the one named. `SpendingDonut` draws it. A category that came to nothing or
+  only source of the spending donut on Transactions, on an account and for a month on the Budget screen:
+  transfers are out, a refund comes off its own category, a split goes to its parts, and books held for
+  someone else are left out unless their account or their books are what is named. `SpendingDonut` says
+  what goes in it and `Donut` draws it. A category that came to nothing or
   less is listed under the chart and never a slice. The table beside the chart is its legend, and a
   category keeps its colour by its all-time place, not by its size in the month being looked at.
   `SpendingByCategoryTest` works a month by hand.
@@ -359,6 +360,20 @@ either: it runs on the Mac with `make assistant`, and only `services/api` calls 
   target in these books or money there this month or in the 12 before it; the rest are under "Categories
   not listed above", where a target can still be set. A past month is the same table, read only, and the
   month under way is in no average. `budget-groups.ts`, `budget.spec.ts`.
+- **The plan's donut is a year of the targets, and the server works out every slice.**
+  `BudgetPlanService` gives each target for a year (`spending.categories`) and they add up to its own
+  total; a fund counts what a year adds. The whole is the plan's income, and the card says which kind. When
+  more is planned than comes in, or no income is known, it is the planned spending, and says so. What
+  is not planned is a quiet grey slice with that name, never amber: leaving money unplanned is a choice.
+  No plan is no donut. `BudgetPlanTest`, `plan-donut.spec.ts`.
+- **Planned against spent goes by the target each month had, on one axis.** Every bar and line is on a
+  row of `v_spend_vs_target`, and the table below it has the same figures. A month with no monthly target is
+  an outline of all its spending, and a sentence says from when there is a plan. A yearly target is never
+  divided: its months have a chart of their own, the year so far against what there was for the year, with
+  what a fund carried in. `SpendingByCategoryTest.replacedInTheThirdMonth`, `budget.spec.ts`.
+- **Each kind of target has its colour on the Budget screen** (`--budget-monthly`, `--budget-yearly`,
+  `--budget-funds`, and blue for income), on its heading and its bars. Over is still amber, whatever the
+  kind. A new colour is checked with the others on both cards before it is used.
 - **A month under way is not a month.** Money over time marks the current month incomplete, draws
   it fainter, and leaves it out of every average: three weeks of December is not a cheap December.
   What was kept is income less spending, and a transfer is neither, so money moved to savings or a

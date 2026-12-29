@@ -13,6 +13,10 @@ export interface ColumnMonth {
   values: number[];
   /** The month under way: drawn fainter and said to be "so far". */
   partial?: boolean;
+  /** What it is held against, drawn as a line across its columns. Null or left out for none. */
+  mark?: number | null;
+  /** Its figure is not the one the others have, so it is an outline and has a name of its own. */
+  hollow?: boolean;
 }
 
 const TOP = 8;
@@ -39,6 +43,11 @@ export class ColumnChartComponent {
   /** Off where the screen has a table of the same figures already. */
   readonly table = input(true);
 
+  /** What a line across a month is: "Monthly targets". Needed where any month has one. */
+  readonly markName = input('');
+  /** What a hollow column is. Needed where any month is one. */
+  readonly hollowName = input('');
+
   protected readonly active = signal<number | null>(null);
   protected readonly tipX = signal(0);
   protected readonly money = money;
@@ -48,7 +57,7 @@ export class ColumnChartComponent {
   private readonly host = hostWidth();
 
   private readonly axis = computed(() =>
-    scale([0, ...this.months().flatMap((m) => m.values)], true),
+    scale([0, ...this.months().flatMap((m) => [...m.values, m.mark ?? 0])], true),
   );
   private readonly labels = computed(() => axisLabels(this.axis().ticks));
   protected readonly left = computed(
@@ -75,6 +84,13 @@ export class ColumnChartComponent {
   );
   protected readonly anyPartial = computed(() => this.months().some((m) => m.partial));
 
+  protected readonly anyMark = computed(() => this.months().some((m) => (m.mark ?? null) !== null));
+  protected readonly allHollow = computed(() => this.months().every((m) => m.hollow));
+  protected readonly anyHollow = computed(() => this.months().some((m) => m.hollow));
+  /** The series' own name, or in a hollow month what that column is. */
+  protected readonly nameIn = (series: ColumnSeries, hollow: boolean) =>
+    hollow ? this.hollowName() : series.name;
+
   protected readonly columns = computed(() => {
     const ticks = monthTicks(this.months().map((m) => m.month));
     const count = this.series().length;
@@ -88,7 +104,11 @@ export class ColumnChartComponent {
       x: i * slot,
       middle: (i + 0.5) * slot,
       partial: m.partial ?? false,
+      hollow: m.hollow ?? false,
       values: m.values,
+      mark: m.mark ?? null,
+      markY: this.y(m.mark ?? 0),
+      markHalf: Math.min(group / 2 + 7, slot / 2 - 3),
       bars: m.values.map((value, s) => ({
         tone: this.series()[s].tone,
         path: column(
