@@ -144,7 +144,7 @@ describe('OrdersCardComponent', () => {
     // Confirming stays a button of its own, and still asks for the symbol.
     expect(button('Confirm')).toBeDefined();
     menuItem('Cancel this order').click();
-    expect(question()).toContain('Cancel this order? buy 2 AAPL at market (paper)');
+    expect(question()).toContain('Cancel this order? To buy 2 AAPL at market (paper)');
     expect(question()).toContain('It was not sent to the broker');
     answerAsked('keep');
     backend.expectNone('/api/v1/orders/7/cancel');

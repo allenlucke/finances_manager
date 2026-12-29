@@ -149,6 +149,14 @@ test.describe('What each screen opens on', () => {
       await page.goto('/strategies');
       await expect(page.locator('.page > .strip')).toContainText('Tests kept1');
       await expect(page.locator('.drawn .bar')).toHaveCount(2);
+      // A heading says what it means to the keyboard, and the fold says the same to a phone.
+      const meaning = 'On how many of its symbols the rule returned more';
+      await page.getByRole('columnheader', { name: 'Rule returned' }).focus();
+      await page.keyboard.press('Shift+Tab');
+      await expect(page.locator('.mat-mdc-tooltip')).toContainText(meaning);
+      const words = page.locator('app-words').filter({ hasText: 'What the rules and the columns' });
+      await words.locator('summary').click();
+      await expect(words.getByText(meaning)).toBeVisible();
       await page.getByRole('button', { name: /^Show the results of Moving-average/ }).click();
       const result = page.locator('app-backtest-result');
       await expect(result.locator('.strip')).toContainText('Buy and hold, same bars');

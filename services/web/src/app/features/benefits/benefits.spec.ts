@@ -326,7 +326,9 @@ describe('BenefitsComponent', () => {
     answer(everything);
     choose('Sample High Plan', 'Remove it');
     expect(question()).toContain('Remove Sample High Plan? Medical. $100.10');
-    expect(question()).toContain('This cannot be undone. If it has only ended, keep it');
+    expect(question()).toContain(
+      'This also removes 2 figures and its notes. This cannot be undone.',
+    );
     answerAsked('keep');
     backend.expectNone((r) => r.method === 'DELETE');
 

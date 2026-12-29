@@ -226,7 +226,7 @@ export class OrdersCardComponent {
       {
         title: 'Cancel this order?',
         says: [
-          `${order.description}, about ${money(order.notionalEstimate)}.`,
+          `To ${order.description}, about ${money(order.notionalEstimate)}.`,
           sent
             ? 'The broker is asked to cancel what has not been bought or sold yet.' +
               (filled ? ` The ${counted(filled, 'share')} already filled stay as they are.` : '')

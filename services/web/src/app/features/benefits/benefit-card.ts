@@ -65,14 +65,16 @@ export class BenefitCardComponent {
   protected askToRemove(): void {
     const b = this.benefit();
     this.problem.set(null);
+    const goes = [
+      ...(b.figures.length ? [`${counted(b.figures.length, 'figure')}`] : []),
+      ...(b.notes ? ['its notes'] : []),
+    ].join(' and ');
     this.askFirst.ask(
       {
         title: `Remove ${b.name}?`,
         says: [
           `${kindLabel(b.kind)}. ${costWords(b)}. ${whenWords(b)}.`,
-          (b.figures.length
-            ? `Its ${counted(b.figures.length, 'figure')} and notes go with it. `
-            : 'Its notes go with it. ') + 'This cannot be undone.',
+          (goes ? `This also removes ${goes}. ` : '') + 'This cannot be undone.',
           'If it has only ended, keep it, choose "Change it" and give it a last day. It then stays on record.',
         ],
         verb: 'Remove it',

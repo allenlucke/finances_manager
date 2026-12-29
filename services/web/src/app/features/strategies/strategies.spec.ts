@@ -352,7 +352,7 @@ describe('StrategiesComponent', () => {
     });
 
     it('says what is counted when a portfolio or fake bars are among them, and that it is no promise', () => {
-      const claim = 'This is a claim about past prices, not a promise.';
+      const claim = 'A rule that beat holding here is a claim about past prices, not a promise.';
       const portfolio = { top: 5, held: 5, of: 50, marketReturnPct: 1 };
       answerAll({
         '/api/v1/backtests/questions': {
