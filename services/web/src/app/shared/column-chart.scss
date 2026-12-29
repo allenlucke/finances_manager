@@ -108,12 +108,21 @@ svg {
 .tip {
   @include chart.tip(90px);
   bottom: calc(100% + 4px);
+
+  // Room for a name and its amount on one line.
+  &.wide {
+    --half: 135px;
+  }
 }
 
 .tip-row {
   display: flex;
   gap: 6px;
   align-items: center;
+}
+
+.tip-line {
+  display: block;
 }
 
 .key {

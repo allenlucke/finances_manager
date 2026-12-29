@@ -36,6 +36,28 @@ describe('TransactionsComponent', () => {
       .flush({ content: [], totalElements: 0, totalPages: 0, number: 0, size: 200 });
   });
 
+  /** What the menu of one row offers, in its own words, without the names of the icons. */
+  const offers = (description: string): Map<string, HTMLButtonElement> => {
+    (
+      (fixture.nativeElement as HTMLElement).querySelector(
+        `button[aria-label="More for ${description}"]`,
+      ) as HTMLButtonElement
+    ).click();
+    fixture.detectChanges();
+    const panels = document.querySelectorAll('.mat-mdc-menu-panel');
+    return new Map(
+      [...panels[panels.length - 1].querySelectorAll<HTMLButtonElement>('button')].map((b) => {
+        const words = b.cloneNode(true) as HTMLElement;
+        words.querySelector('mat-icon')?.remove();
+        return [words.textContent!.replace(/\s+/g, ' ').trim(), b];
+      }),
+    );
+  };
+  const choose = (description: string, action: string) => {
+    offers(description).get(action)!.click();
+    fixture.detectChanges();
+  };
+
   afterEach(() => {
     // Asked for beside every ledger request; what it draws is read in the tests that are about it.
     backend.match((r) => r.url === '/api/v1/reports/spending-by-category');
@@ -177,9 +199,9 @@ describe('TransactionsComponent', () => {
     fixture.detectChanges();
     const screen = fixture.nativeElement as HTMLElement;
     const toggle = () => {
-      [...screen.querySelectorAll('button')]
-        .find((b) => b.textContent?.includes('deleted transactions'))
-        ?.click();
+      const fold = screen.querySelector<HTMLDetailsElement>('.deleted details')!;
+      fold.open = !fold.open;
+      fold.dispatchEvent(new Event('toggle'));
       fixture.detectChanges();
     };
     const row = {
@@ -239,14 +261,9 @@ describe('TransactionsComponent', () => {
         size: 200,
       });
     fixture.detectChanges();
-    const buttons = [...(fixture.nativeElement as HTMLElement).querySelectorAll('button')].filter(
-      (b) => b.textContent?.includes('Not a transfer'),
-    );
-
-    expect(buttons).toHaveLength(1);
-    expect(buttons[0].getAttribute('aria-label')).toContain('PLUMBER JOE');
-
-    buttons[0].click();
+    expect(offers('To savings').has('Not a transfer')).toBe(false);
+    expect(offers('To savings').has('Remove both sides')).toBe(true);
+    choose('ZELLE TRANSFER TO PLUMBER JOE', 'Not a transfer');
     const request = backend.expectOne('/api/v1/transactions/1/transfer');
     expect(request.request.method).toBe('PUT');
     expect(request.request.body).toEqual({ transfer: false });
@@ -328,14 +345,13 @@ describe('TransactionsComponent', () => {
     expect(screenText()).toContain('Note: Cash for the fence');
     expect(screenText().match(/set aside/g)).toHaveLength(1);
     expect(screenText().match(/Note:/g)).toHaveLength(1);
-    expect(labelled('Edit the note on Withdrawal')).toBeTruthy();
-    expect(labelled('Add a note to Coffee')).toBeTruthy();
+    expect(offers('Withdrawal').has('Edit the note')).toBe(true);
+    expect(offers('Coffee').has('Add a note, or set aside')).toBe(true);
   });
 
   it('saves a note and the set-aside choice for a row still waiting for a category', () => {
     showRows([waiting]);
-    labelled('Add a note to Withdrawal')?.click();
-    fixture.detectChanges();
+    choose('Withdrawal', 'Add a note, or set aside');
     expect(screenText()).toContain('Set aside to come back to');
 
     component['noteDraft'].set('Asked the credit union');
@@ -356,8 +372,7 @@ describe('TransactionsComponent', () => {
   it('never asks to set aside a row that already has a category, and reads out a refusal', () => {
     const open = vi.spyOn(snackBar, 'open');
     showRows([{ ...waiting, categoryId: 3 }]);
-    labelled('Add a note to Withdrawal')?.click();
-    fixture.detectChanges();
+    choose('Withdrawal', 'Add a note');
     expect(screenText()).not.toContain('Set aside to come back to');
 
     component['noteDraft'].set('x'.repeat(501));
@@ -405,17 +420,16 @@ describe('TransactionsComponent', () => {
       'Split: Clothing $45.00, Household $30.00, Groceries keeps $137.40',
     );
     expect(screenText().match(/Split:/g)).toHaveLength(1);
-    expect(labelled('Change the split of Big store')).toBeTruthy();
-    expect(labelled('Split Market across categories')).toBeTruthy();
+    expect(offers('Big store').has('Change the split')).toBe(true);
+    expect(offers('Market').has('Split across categories')).toBe(true);
     // A row still waiting for a category has nothing to take parts out of.
-    expect(labelled('Split Withdrawal across categories')).toBeNull();
+    expect([...offers('Withdrawal').keys()].join()).not.toContain('plit');
   });
 
   it('says what the row keeps while parts are typed, and sends them as text', () => {
     component['categories'].value.set(cats);
     showRows([{ ...store, splits: [], remainder: 212.4 }]);
-    labelled('Split Big store across categories')?.click();
-    fixture.detectChanges();
+    choose('Big store', 'Split across categories');
     expect(screenText()).toContain('Choose a category for each part.');
     expect(button('Save split')?.disabled).toBe(true);
 
@@ -446,7 +460,7 @@ describe('TransactionsComponent', () => {
   it('refuses parts that leave nothing, name a category twice, or are not money, before anything is sent', () => {
     component['categories'].value.set(cats);
     showRows([{ ...store, splits: [], remainder: 212.4 }]);
-    labelled('Split Big store across categories')?.click();
+    choose('Big store', 'Split across categories');
 
     component['setPart'](0, { categoryId: 4, amount: '212.40' });
     fixture.detectChanges();
@@ -474,8 +488,7 @@ describe('TransactionsComponent', () => {
     showRows([
       { ...store, remainder: 167.4, splits: [{ id: 1, categoryId: 4, amount: 45, note: null }] },
     ]);
-    labelled('Change the split of Big store')?.click();
-    fixture.detectChanges();
+    choose('Big store', 'Change the split');
     expect(component['splitDraft']()).toEqual([
       { categoryId: 4, amount: '45.00', ledgerEntityId: null },
     ]);
@@ -523,8 +536,7 @@ describe('TransactionsComponent', () => {
       'Split: Clothing $2,000.00 in The Shop, Groceries keeps $500.00',
     );
 
-    labelled('Change the split of Cash')?.click();
-    fixture.detectChanges();
+    choose('Cash', 'Change the split');
     expect(labelledAny('Books for part 1')).toBeTruthy();
     // The row's own category is allowed for a part in other books, and only there.
     component['setPart'](0, { categoryId: 3 });
@@ -562,10 +574,9 @@ describe('TransactionsComponent', () => {
     expect(labelledAny('Books for Fuel')).toBeFalsy();
     expect(labelledAny('Books for Labels')).toBeTruthy();
     // Nothing to ask for when it is already showing.
-    expect(labelled('Count in other books: Labels')).toBeFalsy();
+    expect(offers('Labels').has('Count it in another set of books')).toBe(false);
 
-    labelled('Count in other books: Fuel')?.click();
-    fixture.detectChanges();
+    choose('Fuel', 'Count it in another set of books');
     expect(labelledAny('Books for Fuel')).toBeTruthy();
 
     component['setBooks'](component['rows']()[0], 2);
@@ -623,9 +634,9 @@ describe('TransactionsComponent', () => {
     expect(entry.querySelector('.mat-form-field-invalid')).toBeNull();
   });
 
-  it('marks a row as a transfer from its own button', () => {
+  it('marks a row as a transfer from its menu', () => {
     showRows([{ ...waiting, id: 7, description: 'To savings' }]);
-    labelled('It is a transfer: To savings')?.click();
+    choose('To savings', "It's a transfer, not spending");
     const request = backend.expectOne('/api/v1/transactions/7/transfer');
     expect(request.request.body).toEqual({ transfer: true });
     request.flush({});
@@ -642,6 +653,66 @@ describe('TransactionsComponent', () => {
     fixture.detectChanges();
   };
 
+  it('has one button to a row, and every action is in its menu by name', () => {
+    component['entities'].value.set([
+      { id: 1, name: 'Personal', kind: 'personal' },
+      { id: 2, name: 'The Shop', kind: 'business' },
+    ]);
+    showRows([{ ...typed, categoryId: 3 }]);
+    const row = (fixture.nativeElement as HTMLElement).querySelector('.ledger tbody tr')!;
+    expect(row.querySelectorAll('button')).toHaveLength(1);
+    expect(row.querySelector('[aria-label="Category for Lunch"]')).toBeTruthy();
+    expect([...offers('Lunch').keys()]).toEqual([
+      'Split across categories',
+      'Add a note',
+      "It's a transfer, not spending",
+      'Count it in another set of books',
+      'Correct the date, amount or description',
+      'Ask about this',
+      'Remove',
+    ]);
+  });
+
+  it('writes money out with its minus and no red, which is for a failure, and money in in green', () => {
+    showRows([typed, { ...typed, id: 8, description: 'Refund', signedAmount: 12 }]);
+    const [out, back] = [
+      ...(fixture.nativeElement as HTMLElement).querySelectorAll('.ledger td.mat-column-amount'),
+    ];
+    expect(out.textContent).toContain('-$300.00');
+    expect(out.classList).not.toContain('amount--negative');
+    expect(back.classList).toContain('amount--positive');
+  });
+
+  it('puts the keyboard in the editor a menu opened, and back on the row after it', async () => {
+    document.body.append(fixture.nativeElement);
+    showRows([typed]);
+    choose('Lunch', 'Add a note, or set aside');
+    await fixture.whenStable();
+    expect(document.activeElement).toBe(labelledAny('Note for Lunch'));
+    button('Cancel')!.click();
+    await fixture.whenStable();
+    expect(document.activeElement).toBe(labelled('More for Lunch'));
+  });
+
+  it('a row that is removed leaves the keyboard on the one that took its place', async () => {
+    document.body.append(fixture.nativeElement);
+    const [a, b, c] = [
+      typed,
+      { ...typed, id: 8, description: 'Fuel' },
+      { ...typed, id: 9, description: 'Tea' },
+    ];
+    showRows([a, b, c]);
+    choose('Fuel', 'Remove');
+    backend
+      .expectOne('/api/v1/transactions/8')
+      .flush(null, { status: 204, statusText: 'No Content' });
+    backend
+      .expectOne((r) => r.url.startsWith('/api/v1/transactions'))
+      .flush({ content: [a, c], totalElements: 2, totalPages: 1, number: 0, size: 200 });
+    await fixture.whenStable();
+    expect(document.activeElement).toBe(labelled('More for Tea'));
+  });
+
   it('offers a correction on a hand-entered row, never on an imported one or a two-sided transfer', () => {
     showRows([
       typed,
@@ -649,17 +720,17 @@ describe('TransactionsComponent', () => {
       { ...typed, id: 9, description: 'To savings', transfer: true, transferGroupId: 'g-1' },
     ]);
 
-    expect(labelled('Correct Lunch')).toBeTruthy();
-    expect(labelled('Correct Fuel')).toBeNull();
-    expect(labelled('Correct To savings')).toBeNull();
+    const correct = 'Correct the date, amount or description';
+    expect(offers('Lunch').has(correct)).toBe(true);
+    expect(offers('Fuel').has(correct)).toBe(false);
+    expect(offers('To savings').has(correct)).toBe(false);
     // Closed, the editor adds nothing to the row.
     expect(screenText()).not.toContain('Save correction');
   });
 
   it('opens on what the row says and sends only what was changed, the amount as text', () => {
     showRows([typed]);
-    labelled('Correct Lunch')?.click();
-    fixture.detectChanges();
+    choose('Lunch', 'Correct the date, amount or description');
     expect((labelledAny('Date of Lunch') as HTMLInputElement).value).toBe('2026-08-14');
     expect((labelledAny('Amount of Lunch') as HTMLInputElement).value).toBe('48.30');
     expect((labelledAny('Description of Lunch') as HTMLInputElement).value).toBe('Lunch');
@@ -679,8 +750,7 @@ describe('TransactionsComponent', () => {
 
   it('says what is wrong with a correction before anything is sent, and sends nothing for no change', () => {
     showRows([typed]);
-    labelled('Correct Lunch')?.click();
-    fixture.detectChanges();
+    choose('Lunch', 'Correct the date, amount or description');
     expect(screenText()).not.toContain('A transaction needs');
 
     type('Amount of Lunch', '0.00');
@@ -704,8 +774,7 @@ describe('TransactionsComponent', () => {
   it('reads out a refused correction and keeps what was typed', () => {
     const open = vi.spyOn(snackBar, 'open');
     showRows([typed]);
-    labelled('Correct Lunch')?.click();
-    fixture.detectChanges();
+    choose('Lunch', 'Correct the date, amount or description');
     type('Date of Lunch', '2026-08-13');
     button('Save correction')?.click();
     const request = backend.expectOne('/api/v1/transactions/7');

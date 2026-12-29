@@ -15,6 +15,11 @@ export interface ColumnMonth {
   partial?: boolean;
   /** What it is held against, drawn as a line across its columns. Null or left out for none. */
   mark?: number | null;
+  /** What the column is, where it is not a calendar month, and the same short enough for the axis. */
+  name?: string;
+  tick?: string;
+  /** More to say of it when it is pointed at, a line each. */
+  details?: string[];
   /** Its figure is not the one the others have, so it is an outline and has a name of its own. */
   hollow?: boolean;
 }
@@ -48,6 +53,13 @@ export class ColumnChartComponent {
   /** What a hollow column is. Needed where any month is one. */
   readonly hollowName = input('');
 
+  /** What one column is: the head of the table, and what the arrow keys walk. */
+  readonly unit = input('Month');
+  /** What makes a column fainter. */
+  readonly partialName = input('the month so far');
+  /** Every column in view, however narrow. For a stretch that is read whole and starts now. */
+  readonly fit = input(false);
+
   protected readonly active = signal<number | null>(null);
   protected readonly tipX = signal(0);
   protected readonly money = money;
@@ -64,7 +76,7 @@ export class ColumnChartComponent {
     () => Math.max(...this.labels().map((l) => l.length)) * 6.5 + 8,
   );
   protected readonly slot = computed(() => {
-    const least = this.series().length * 14 + 14;
+    const least = this.fit() ? 0 : this.series().length * 14 + 14;
     const room = this.host() - this.left();
     const share = (room - 4) / this.months().length;
     // Wider than the screen: whole months fill it, or the oldest in view is cut and reads as a
@@ -92,15 +104,20 @@ export class ColumnChartComponent {
     hollow ? this.hollowName() : series.name;
 
   protected readonly columns = computed(() => {
-    const ticks = monthTicks(this.months().map((m) => m.month));
+    const names = monthTicks(this.months().map((m) => m.month));
     const count = this.series().length;
     const slot = this.slot();
-    const bar = Math.min(BAR, (slot - 12) / count - GAP);
+    const bar = Math.min(BAR, (slot - (this.fit() ? 6 : 12)) / count - GAP);
+    const longest = Math.max(...this.months().map((m) => m.tick?.length ?? 0));
+    const every = Math.ceil((longest * 6 + 8) / slot);
     const group = count * bar + (count - 1) * GAP;
     return this.months().map((m, i) => ({
       month: m.month,
-      name: monthLabel(m.month) + (m.partial ? ' so far' : ''),
-      tick: ticks[i],
+      name: m.name ?? monthLabel(m.month) + (m.partial ? ' so far' : ''),
+      tick: m.tick === undefined ? names[i] : i % every === 0 ? m.tick : '',
+      tickX:
+        m.tick === undefined ? (i + 0.5) * slot : inside((i + 0.5) * slot, m.tick, this.wide()),
+      details: m.details ?? [],
       x: i * slot,
       middle: (i + 0.5) * slot,
       partial: m.partial ?? false,
@@ -156,6 +173,12 @@ export class ColumnChartComponent {
     const { low, high } = this.axis();
     return this.bottom() - ((value - low) / (high - low)) * (this.bottom() - TOP);
   }
+}
+
+/** Where a name goes so that a narrow column at either end does not cut it. */
+function inside(middle: number, name: string, wide: number): number {
+  const half = name.length * 3 + 2;
+  return Math.min(Math.max(middle, half), wide - half);
 }
 
 /** A bar from the zero line: square there, rounded at the end that says how much. */

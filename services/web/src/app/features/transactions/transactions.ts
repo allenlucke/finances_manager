@@ -1,4 +1,4 @@
-import { Component, computed, inject, signal } from '@angular/core';
+import { Component, ElementRef, Injector, computed, inject, signal } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { FormBuilder, FormGroupDirective, ReactiveFormsModule, Validators } from '@angular/forms';
 import { clearAfterSave } from '../../core/forms';
@@ -9,6 +9,7 @@ import { MatDatepickerModule } from '@angular/material/datepicker';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatIconModule } from '@angular/material/icon';
 import { MatInputModule } from '@angular/material/input';
+import { MatMenuModule } from '@angular/material/menu';
 import { MatProgressBarModule } from '@angular/material/progress-bar';
 import { MatSelectModule } from '@angular/material/select';
 import { MatSnackBar } from '@angular/material/snack-bar';
@@ -17,9 +18,10 @@ import { MatTooltipModule } from '@angular/material/tooltip';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { debounceTime } from 'rxjs';
 import { ApiClient } from '../../core/api';
+import { Assistant } from '../../core/assistant';
 import { booksLabel } from '../../core/books';
 import { LoadState } from '../../core/load-state';
-import { amountClass, isoDate, money, shortDate } from '../../core/money';
+import { isoDate, money, shortDate } from '../../core/money';
 import {
   Account,
   Category,
@@ -30,7 +32,7 @@ import {
   Transaction,
 } from '../../core/models';
 import { SpendingDonutComponent } from '../../shared/spending-donut';
-import { AskAboutComponent } from '../../shared/ask-about';
+import { focusOnce } from '../../shared/focus';
 import { ScreenContext } from '../../core/screen-context';
 
 /** The ledger: browse a date range, add entries, recategorize, delete, and undo a delete. */
@@ -47,11 +49,11 @@ import { ScreenContext } from '../../core/screen-context';
     MatIconModule,
     MatCheckboxModule,
     MatDatepickerModule,
+    MatMenuModule,
     MatProgressBarModule,
     MatTooltipModule,
     RouterLink,
     SpendingDonutComponent,
-    AskAboutComponent,
   ],
   templateUrl: './transactions.html',
   styleUrl: './transactions.scss',
@@ -61,6 +63,9 @@ export class TransactionsComponent {
   private readonly forms = inject(FormBuilder);
   private readonly snackBar = inject(MatSnackBar);
   private readonly route = inject(ActivatedRoute);
+  private readonly injector = inject(Injector);
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
+  protected readonly assistant = inject(Assistant);
 
   /** The entry form is put away until wanted: the page is for the ledger. */
   protected readonly adding = signal(false);
@@ -99,7 +104,13 @@ export class TransactionsComponent {
   protected readonly money = money;
   protected readonly shortDate = shortDate;
   protected readonly booksLabel = booksLabel;
-  protected readonly amountClass = amountClass;
+  protected readonly byId = (_: number, row: Transaction) => row.id;
+  /**
+   * Money in is green. Money out is nearly every row, and red is for a failure: it is said by its
+   * minus sign.
+   */
+  protected readonly ledgerClass = (amount: number) =>
+    amount > 0 ? 'amount amount--positive' : 'amount';
 
   protected readonly rows = computed(() => this.ledger.value()?.content ?? []);
   protected readonly total = computed(() => this.ledger.value()?.totalElements ?? 0);
@@ -267,7 +278,7 @@ export class TransactionsComponent {
     return this.categoryList().find((category) => category.id === id)?.name ?? '';
   }
 
-  protected reload(): void {
+  protected reload(then?: () => void): void {
     const { from, to } = this.range.getRawValue();
     const start = isoDate(from);
     const end = isoDate(to);
@@ -281,7 +292,7 @@ export class TransactionsComponent {
     }
     this.rangeError.set(null);
     const filter = this.filter.getRawValue();
-    this.ledger.run(this.api.transactions(start, end, 0, this.pageSize, filter));
+    this.ledger.run(this.api.transactions(start, end, 0, this.pageSize, filter), then);
     this.spending.run(this.api.spendingByCategory(start, end, filter));
     if (this.showDeleted()) {
       this.deleted.run(this.api.deletedTransactions());
@@ -298,9 +309,10 @@ export class TransactionsComponent {
     this.filter.patchValue({ category });
   }
 
-  protected toggleDeleted(): void {
-    this.showDeleted.update((shown) => !shown);
-    if (this.showDeleted()) {
+  protected setDeletedOpen(open: boolean): void {
+    if (open === this.showDeleted()) return;
+    this.showDeleted.set(open);
+    if (open) {
       this.deleted.run(this.api.deletedTransactions());
     }
   }
@@ -372,9 +384,57 @@ export class TransactionsComponent {
       });
   }
 
+  /**
+   * Loads the ledger again after something was done to a row, and leaves the keyboard on that row's
+   * menu; on the one that took its place when the row has gone.
+   */
+  private reloadFrom(row: Transaction): void {
+    const place = this.rows().findIndex((r) => r.id === row.id);
+    this.reload(() => this.toRow(row.id, place));
+  }
+
+  protected toRow(id: number, place = 0): void {
+    focusOnce(this.injector, () => {
+      // Somebody who has gone on to something else is left there.
+      const now = document.activeElement;
+      if (now && now !== document.body && !now.closest('[data-row]')) return null;
+      const near = this.rows()[Math.min(Math.max(place, 0), this.rows().length - 1)];
+      return this.menuOf(id) ?? (near ? this.menuOf(near.id) : null);
+    });
+  }
+
+  private menuOf(id: number): HTMLElement | null {
+    return this.host.querySelector(`[data-row="${id}"] .more`);
+  }
+
+  /** Into the editor just opened in a row. */
+  private intoRow(id: number, field: string): void {
+    focusOnce(this.injector, () => this.host.querySelector(`[data-row="${id}"] ${field}`));
+  }
+
+  protected noteWords(row: Transaction): string {
+    if (row.note) return 'Edit the note';
+    return row.transfer || row.categoryId !== null ? 'Add a note' : 'Add a note, or set aside';
+  }
+
+  protected askBooks(row: Transaction): void {
+    this.booksRow.set(row.id);
+    this.intoRow(row.id, '.books');
+  }
+
   protected recategorize(row: Transaction, categoryId: number | null): void {
+    const place = this.rows().findIndex((r) => r.id === row.id);
     this.api.categorize(row.id, categoryId).subscribe({
-      next: () => this.reload(),
+      // A row that has left a list of one category takes the keyboard with it: on to the next one's.
+      next: () =>
+        this.reload(() =>
+          focusOnce(this.injector, () => {
+            const next = this.rows()[Math.min(place, this.rows().length - 1)];
+            return document.activeElement === document.body && next
+              ? this.host.querySelector<HTMLElement>(`[data-row="${next.id}"] .inline-select`)
+              : null;
+          }),
+        ),
       error: (error: { status?: number }) => {
         // 422 is the double-count rule: a transfer may never carry a category.
         this.snackBar.open(
@@ -396,6 +456,7 @@ export class TransactionsComponent {
     this.asideDraft.set(row.setAside === true);
     this.correctRow.set(null);
     this.noteRow.set(row.id);
+    this.intoRow(row.id, '.note-input');
   }
 
   /**
@@ -411,7 +472,7 @@ export class TransactionsComponent {
     this.api.setNote(row.id, body).subscribe({
       next: () => {
         this.noteRow.set(null);
-        this.reload();
+        this.reloadFrom(row);
       },
       error: (error: { error?: { detail?: string | null } | null }) =>
         this.snackBar.open(error?.error?.detail || 'Could not save the note.', undefined, {
@@ -445,6 +506,7 @@ export class TransactionsComponent {
     this.noteRow.set(null);
     this.splitRow.set(null);
     this.correctRow.set(row.id);
+    this.intoRow(row.id, '.correct-date');
   }
 
   protected setCorrection(change: {
@@ -487,12 +549,13 @@ export class TransactionsComponent {
     };
     if (Object.keys(body).length === 0) {
       this.correctRow.set(null);
+      this.toRow(row.id);
       return;
     }
     this.api.updateTransaction(row.id, body).subscribe({
       next: () => {
         this.correctRow.set(null);
-        this.reload();
+        this.reloadFrom(row);
       },
       error: (error: { error?: { detail?: string | null } | null }) =>
         this.snackBar.open(error?.error?.detail || 'Could not save the correction.', undefined, {
@@ -518,6 +581,7 @@ export class TransactionsComponent {
     this.noteRow.set(null);
     this.correctRow.set(null);
     this.splitRow.set(row.id);
+    this.intoRow(row.id, '.split-editor select, .split-editor button');
   }
 
   protected addPart(): void {
@@ -603,7 +667,7 @@ export class TransactionsComponent {
     this.api.splitTransaction(row.id, parts).subscribe({
       next: () => {
         this.splitRow.set(null);
-        this.reload();
+        this.reloadFrom(row);
       },
       error: (error: { error?: { detail?: string | null } | null }) =>
         this.snackBar.open(error?.error?.detail || 'Could not save the split.', undefined, {
@@ -615,7 +679,7 @@ export class TransactionsComponent {
   protected markTransfer(row: Transaction): void {
     this.api.setTransfer(row.id, true).subscribe({
       next: () => {
-        this.reload();
+        this.reloadFrom(row);
         this.snackBar.open('Marked as a transfer. It no longer counts as spending.', undefined, {
           duration: 4000,
         });
@@ -640,7 +704,7 @@ export class TransactionsComponent {
     this.api.setBooks(row.id, ledgerEntityId).subscribe({
       next: () => {
         this.booksRow.set(null);
-        this.reload();
+        this.reloadFrom(row);
       },
       error: (error: { error?: { detail?: string | null } | null }) => {
         this.snackBar.open(error?.error?.detail || 'Could not change the books.', undefined, {
@@ -659,7 +723,7 @@ export class TransactionsComponent {
   protected unmarkTransfer(row: Transaction): void {
     this.api.setTransfer(row.id, false).subscribe({
       next: () => {
-        this.reload();
+        this.reloadFrom(row);
         this.snackBar.open('Marked as spending. It is back in the review queue.', undefined, {
           duration: 4000,
         });
@@ -683,7 +747,7 @@ export class TransactionsComponent {
   protected remove(row: Transaction): void {
     this.api.deleteTransaction(row.id).subscribe({
       next: () => {
-        this.reload();
+        this.reloadFrom(row);
         const notice = this.snackBar.open(
           row.transferGroupId ? 'Transfer removed from both accounts' : 'Transaction removed',
           'Undo',

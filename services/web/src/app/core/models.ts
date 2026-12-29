@@ -1167,6 +1167,8 @@ export interface RecurringSeries {
   status: RecurringStatus;
   /** Null until somebody says it is ending. */
   ending: RecurringEnding | null;
+  /** What to say of one that did not come when it should have; null for any other. */
+  missing: { key: string; text: string; hidden: HiddenAnswer | null } | null;
 }
 
 export interface ExpectedCharge {

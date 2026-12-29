@@ -16,7 +16,7 @@
         <span><i class="mark-key" aria-hidden="true"></i>{{ markName() }}</span>
       }
       @if (anyPartial()) {
-        <span class="muted">Fainter: the month so far</span>
+        <span class="muted">Fainter: {{ partialName() }}</span>
       }
     </div>
   }
@@ -38,7 +38,9 @@
         #drawing
         role="img"
         tabindex="0"
-        [attr.aria-label]="label() + '. Use the arrow keys to read each month.'"
+        [attr.aria-label]="
+          label() + '. Use the arrow keys to read each ' + unit().toLowerCase() + '.'
+        "
         [attr.width]="wide()"
         [attr.height]="height()"
         (keydown)="key($event)"
@@ -77,13 +79,18 @@
               [attr.y2]="c.markY"
             />
           }
-          <text class="month" [attr.x]="c.middle" [attr.y]="height() - 6">{{ c.tick }}</text>
+          <text class="month" [attr.x]="c.tickX" [attr.y]="height() - 6">{{ c.tick }}</text>
         }
         <line class="baseline" x1="0" [attr.x2]="wide()" [attr.y1]="zero()" [attr.y2]="zero()" />
       </svg>
     </div>
     @if (pointed(); as p) {
-      <div class="tip" aria-hidden="true" [style.--x]="tipX() + 'px'">
+      <div
+        class="tip"
+        [class.wide]="p.details.length"
+        aria-hidden="true"
+        [style.--x]="tipX() + 'px'"
+      >
         <span>{{ p.name }}</span>
         @for (s of series(); track s.name; let i = $index) {
           <span class="tip-row">
@@ -99,6 +106,9 @@
             <span>{{ markName() }}</span>
           </span>
         }
+        @for (line of p.details; track $index) {
+          <span class="tip-line">{{ line }}</span>
+        }
       </div>
     }
     <span class="visually-hidden" aria-live="polite">
@@ -110,6 +120,7 @@
         @if (p.mark !== null) {
           {{ markName() }} {{ money(p.mark) }}.
         }
+        {{ p.details.join('. ') }}
       }
     </span>
   </div>
@@ -120,7 +131,7 @@
         <table>
           <thead>
             <tr>
-              <th scope="col">Month</th>
+              <th scope="col">{{ unit() }}</th>
               @for (s of series(); track s.name) {
                 <th scope="col" class="amount">{{ s.name }}</th>
               }

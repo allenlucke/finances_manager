@@ -13,181 +13,234 @@
     </mat-button-toggle-group>
   </div>
 
-  <p class="muted lede">
-    Recurring charges are found in the ledger, not declared: three or more occurrences at a steady
-    interval make a series, and every series shows its evidence. Transfers are left out, as
-    everywhere.
-  </p>
+  @if (report.loading()) {
+    <mat-progress-bar
+      mode="indeterminate"
+      aria-label="Reading the ledger for recurring charges"
+    ></mat-progress-bar>
+  }
+  @if (notice(); as notice) {
+    <p class="state-error-inline" role="alert">{{ notice }}</p>
+  }
 
   @if (report.error()) {
     <p class="state-error-inline" role="alert">{{ report.error() }}</p>
   } @else if (report.value(); as r) {
-    <section class="headline-row">
-      <mat-card>
-        <mat-card-content>
-          <div class="muted">Expected out, next {{ r.days }} days</div>
-          <div class="headline" [class]="toneClass(-r.expectedOut)">
-            {{ money(-r.expectedOut) }}
-          </div>
-        </mat-card-content>
-      </mat-card>
-      <mat-card>
-        <mat-card-content>
-          <div class="muted">Expected in</div>
-          <div class="headline" [class]="toneClass(r.expectedIn)">{{ money(r.expectedIn) }}</div>
-        </mat-card-content>
-      </mat-card>
-      <mat-card>
-        <mat-card-content>
-          <div class="muted">Runway: how long your cash lasts</div>
-          <div
-            class="headline"
-            [class]="r.runwayWeeks !== null && r.runwayWeeks < 4 ? 'amount--negative' : ''"
-          >
-            {{ r.runwayWeeks === null ? '—' : r.runwayWeeks + ' weeks' }}
-          </div>
-          <div class="muted small">{{ runwayText(r) }}</div>
-        </mat-card-content>
-      </mat-card>
-      <mat-card>
-        <mat-card-content>
-          <div class="muted">Net of the two</div>
-          <div class="headline" [class]="toneClass(net())">
-            {{ money(net()) }}
-          </div>
-          <div class="muted small">From recurring items only; one-off spending is not in it.</div>
-        </mat-card-content>
-      </mat-card>
-    </section>
-
-    <mat-card class="section forecast">
-      <mat-card-header>
-        <mat-card-title><h2 class="card-title">Cash in the days ahead</h2></mat-card-title>
-        <mat-card-subtitle
-          >What is in checking, savings and cash now, as the expected charges come and
-          go.</mat-card-subtitle
-        >
-      </mat-card-header>
-      <mat-card-content>
-        @if (forecast().length) {
-          @if (r.lowest; as low) {
-            <p [class.caution]="low.amount < 0">
-              Lowest on {{ shortDate(low.date) }}: <strong>{{ money(low.amount) }}</strong
-              >{{ low.amount < 0 ? ', which is less than you have.' : '.' }}
-            </p>
-          }
-          <app-time-chart
-            [label]="'Cash over the next ' + r.days + ' days'"
-            valueName="Cash"
-            [points]="forecast()"
-            [markers]="low()"
-            [details]="expectedOn()"
-          />
-          <p class="muted small">
-            Each charge is taken off on the day it is expected, whichever account or card pays it.
-            One-off spending is not in it, so the real figure can be lower.
-          </p>
-        } @else {
-          <p class="muted">
-            No cash on hand in checking, savings or cash accounts, so there is nothing to draw.
-          </p>
+    <dl class="strip">
+      <div class="in">
+        <dt>Expected in, next {{ r.days }} days</dt>
+        <dd class="figure">{{ money(r.expectedIn) }}</dd>
+      </div>
+      <div class="out">
+        <dt>Expected out, next {{ r.days }} days</dt>
+        <dd class="figure">{{ money(r.expectedOut) }}</dd>
+        @if (r.upcoming.length) {
+          <dd>{{ netWords(r) }}</dd>
         }
-      </mat-card-content>
-    </mat-card>
+      </div>
+      <div class="looks" [class.warn]="wrongCount()">
+        <dt>Looks wrong</dt>
+        <dd class="figure">{{ wrongCount() || 'Nothing' }}</dd>
+        @if (wrongParts(); as parts) {
+          <dd>{{ parts }}</dd>
+        }
+      </div>
+    </dl>
 
-    @if (r.anomalies.length) {
-      <!-- Hidden ones keep the card, in one quiet line, so there is always a way back to them. -->
-      <mat-card class="section" [class.doubt]="wrong().length">
+    <!-- With nothing found there is nothing to say is fine, and the card below says why. -->
+    @if (r.series.length || r.anomalies.length) {
+      <mat-card class="wrong" [class.doubt]="wrongCount()">
         <mat-card-header>
           <mat-card-title><h2 class="card-title">Looks wrong</h2></mat-card-title>
-          <mat-card-subtitle
-            >Double charges and amounts far from usual. Check each with whoever charged you, or hide
-            it if it is fine.</mat-card-subtitle
-          >
+          @if (wrongCount()) {
+            <mat-card-subtitle
+              >Check each with whoever charged you, or hide it if it is fine.</mat-card-subtitle
+            >
+          }
         </mat-card-header>
         <mat-card-content>
-          <ul class="plain-list" role="status">
-            @for (a of wrong(); track a.key) {
-              <li>
-                <span class="sev-word">{{ a.severity }}</span>
-                <span class="text">{{ a.text }}</span>
-                <app-ask-about kind="finding" [id]="a.key" [what]="a.text" />
-                <app-hide-finding [key]="a.key" [what]="a.text" (changed)="reload()" />
-              </li>
+          @if (wrongCount()) {
+            <ul class="items">
+              @for (s of missing(); track s.key) {
+                <li class="sev-medium missing" [attr.data-series]="s.key">
+                  <span class="dot" aria-hidden="true"></span>
+                  <span class="sev-word">missing</span>
+                  <div class="text">
+                    <strong>{{ s.missing!.text }}</strong>
+                    <div class="muted small">
+                      {{ s.accountName }} · seen {{ s.occurrences }} times{{
+                        endingWords(s) && ' · ' + endingWords(s)
+                      }}
+                    </div>
+                  </div>
+                  <ng-container
+                    [ngTemplateOutlet]="more"
+                    [ngTemplateOutletContext]="{ $implicit: s }"
+                  />
+                  <app-hide-finding
+                    [key]="s.missing!.key"
+                    [what]="s.missing!.text"
+                    (changed)="reload()"
+                  />
+                  @if (endingFor() === s.key) {
+                    <app-ending-form
+                      class="whole-line"
+                      [series]="s"
+                      (saved)="endingSaved(s)"
+                      (closed)="closeEnding(s)"
+                    />
+                  }
+                </li>
+              }
+              @for (a of wrong().slice(0, shown); track a.key) {
+                <ng-container
+                  [ngTemplateOutlet]="odd"
+                  [ngTemplateOutletContext]="{ $implicit: a }"
+                />
+              }
+            </ul>
+            @if (wrong().length > shown) {
+              <details class="lesser">
+                <summary>{{ wrong().length - shown }} older</summary>
+                <ul class="items">
+                  @for (a of wrong().slice(shown); track a.key) {
+                    <ng-container
+                      [ngTemplateOutlet]="odd"
+                      [ngTemplateOutletContext]="{ $implicit: a }"
+                    />
+                  }
+                </ul>
+              </details>
             }
-          </ul>
+          } @else {
+            <p class="muted">
+              {{ hiddenWrong().length ? 'Nothing else looks wrong.' : 'Nothing looks wrong.' }}
+            </p>
+          }
           <app-hidden-list [items]="hiddenWrong()" (changed)="reload()" />
         </mat-card-content>
       </mat-card>
     }
 
-    <div class="grid">
-      <mat-card>
+    <div class="grid ahead">
+      <mat-card class="coming">
         <mat-card-header>
-          <mat-card-title><h2 class="card-title">Expected</h2></mat-card-title>
+          <mat-card-title><h2 class="card-title">What is coming</h2></mat-card-title>
           <mat-card-subtitle
-            >What should come and go in the days ahead, going by what has repeated so far. Missing
-            ones are left out.</mat-card-subtitle
-          >
-        </mat-card-header>
-        <mat-card-content>
-          @if (r.upcoming.length === 0) {
-            <p class="muted">Nothing recurring is expected in this window.</p>
-          } @else {
-            <div class="table-scroll">
-              <table mat-table class="phone-list" [dataSource]="r.upcoming">
-                <tr mat-header-row *matHeaderRowDef="upcomingColumns"></tr>
-                <tr mat-row *matRowDef="let row; columns: upcomingColumns"></tr>
-                <ng-container matColumnDef="date">
-                  <th mat-header-cell *matHeaderCellDef>Around</th>
-                  <td mat-cell *matCellDef="let row" class="nowrap cell-left" data-label="Around">
-                    {{ shortDate(row.date) }}
-                  </td>
-                </ng-container>
-                <ng-container matColumnDef="what">
-                  <th mat-header-cell *matHeaderCellDef>What</th>
-                  <td mat-cell *matCellDef="let row" class="cell-main">{{ row.label }}</td>
-                </ng-container>
-                <ng-container matColumnDef="account">
-                  <th mat-header-cell *matHeaderCellDef>Account</th>
-                  <td mat-cell *matCellDef="let row" class="muted cell-side">
-                    {{ row.accountName }}
-                  </td>
-                </ng-container>
-                <ng-container matColumnDef="amount">
-                  <th mat-header-cell *matHeaderCellDef class="amount">Amount</th>
-                  <td
-                    mat-cell
-                    *matCellDef="let row"
-                    class="amount cell-figure"
-                    [class]="row.direction === 'debit' ? 'amount--negative' : 'amount--positive'"
-                  >
-                    {{ money(signed(row.amount, row.direction)) }}
-                  </td>
-                </ng-container>
-              </table>
-            </div>
-          }
-        </mat-card-content>
-      </mat-card>
-
-      <mat-card>
-        <mat-card-header>
-          <mat-card-title><h2 class="card-title">Recurring charges</h2></mat-card-title>
-          <mat-card-subtitle>
-            {{ r.series.length }} found
-            @if (missing().length) {
-              · {{ missing().length }} missing
-            }
-            @if (ended().length) {
-              · {{ ended().length }} stopped
-            }
-            @if (endedAsExpected().length) {
-              · {{ endedAsExpected().length }} ended as expected
+            >Expected each week, going by what has repeated so far.
+            @if (missing().length || hiddenMissing()) {
+              What is missing is left out.
             }
           </mat-card-subtitle>
         </mat-card-header>
         <mat-card-content>
+          @if (weeks().length === 0) {
+            <p class="muted">Nothing recurring is expected in this window.</p>
+          } @else {
+            <app-column-chart
+              [label]="'Money expected in and out each week, next ' + r.days + ' days'"
+              unit="Week"
+              [series]="weekSeries"
+              [months]="bars()"
+              [partialName]="shortWeek()"
+              [fit]="true"
+              [table]="false"
+            />
+            <p class="muted small">Point at a week, or tap it, to see what is in it.</p>
+            <!-- Five weeks are read beside the drawing; thirteen would push the rest off the screen. -->
+            <details class="week-figures" [open]="weeks().length <= 5">
+              <summary>The figures, week by week</summary>
+              <table class="weeks">
+                <thead>
+                  <tr>
+                    <th scope="col">Week</th>
+                    <th scope="col" class="amount">In</th>
+                    <th scope="col" class="amount">Out</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  @for (w of weeks(); track w.from) {
+                    <tr>
+                      <th scope="row">{{ w.name }}</th>
+                      <td class="amount">{{ money(w.in) }}</td>
+                      <td class="amount">{{ money(w.out) }}</td>
+                    </tr>
+                  }
+                </tbody>
+                <tfoot>
+                  <tr>
+                    <th scope="row">All {{ r.days }} days</th>
+                    <td class="amount">{{ money(r.expectedIn) }}</td>
+                    <td class="amount">{{ money(r.expectedOut) }}</td>
+                  </tr>
+                </tfoot>
+              </table>
+            </details>
+          }
+        </mat-card-content>
+      </mat-card>
+
+      <mat-card class="forecast">
+        <mat-card-header>
+          <mat-card-title><h2 class="card-title">Cash in the days ahead</h2></mat-card-title>
+          <mat-card-subtitle
+            >What is in checking, savings and cash now, as the expected charges come and
+            go.</mat-card-subtitle
+          >
+        </mat-card-header>
+        <mat-card-content>
+          @if (forecast().length) {
+            @if (r.lowest; as low) {
+              <p [class.caution]="low.amount < 0">
+                Lowest on {{ shortDate(low.date) }}: <strong>{{ money(low.amount) }}</strong
+                >{{ low.amount < 0 ? ', which is less than you have.' : '.' }}
+              </p>
+            }
+            <app-time-chart
+              [label]="'Cash over the next ' + r.days + ' days'"
+              valueName="Cash"
+              [points]="forecast()"
+              [markers]="low()"
+              [details]="expectedOn()"
+            />
+            <p class="runway" [class.caution]="r.runwayWeeks !== null && r.runwayWeeks < 4">
+              {{ runwayText(r) }}
+            </p>
+            <p class="muted small">
+              Each charge is taken off on the day it is expected, whichever account or card pays it.
+              One-off spending is not in it, so the real figure can be lower.
+            </p>
+          } @else {
+            <p class="muted">
+              No cash on hand in checking, savings or cash accounts, so there is nothing to draw.
+            </p>
+          }
+        </mat-card-content>
+      </mat-card>
+    </div>
+
+    <mat-card class="fold-card all">
+      <mat-card-content>
+        <!-- Open when there is none, because then it says what would make one. -->
+        <details
+          [open]="listOpen() || r.series.length === 0"
+          (toggle)="listOpen.set($any($event.target).open)"
+        >
+          <summary #fold>
+            <h2 class="card-title">All recurring charges</h2>
+            &ngsp;<span class="muted"
+              >{{ r.series.length }} found
+              @if (count('missing'); as n) {
+                · {{ n }} missing
+              }
+              @if (count('ended'); as n) {
+                · {{ n }} stopped
+              }
+              @if (count('ended as expected'); as n) {
+                · {{ n }} ended as expected
+              }
+            </span>
+          </summary>
           @if (r.series.length === 0) {
             <p class="muted">
               No recurring charges found yet. They appear after three occurrences at a steady
@@ -195,24 +248,34 @@
             </p>
           } @else {
             <p class="muted">
-              Bills and pay that repeat. If one will stop soon, say it is ending. If one is only a
-              coincidence, say it is not recurring. Either can be undone.
+              Found in the ledger, not declared: three or more at a steady interval, transfers left
+              out. If one will stop soon, say it is ending. If one is only a coincidence, say it is
+              not recurring. Either can be undone.
+              @if (missing().length) {
+                What is missing is at the top of the screen and not in this list.
+              }
             </p>
             <div class="table-scroll">
-              <table mat-table class="phone-list" [dataSource]="series()" multiTemplateDataRows>
+              <table
+                mat-table
+                class="phone-list series"
+                [dataSource]="series()"
+                [trackBy]="byKey"
+                multiTemplateDataRows
+              >
                 <tr mat-header-row *matHeaderRowDef="seriesColumns"></tr>
                 <tr
                   mat-row
                   *matRowDef="let row; columns: seriesColumns"
-                  [class.missing]="row.status === 'missing'"
+                  [attr.data-series]="row.key"
                 ></tr>
                 <tr mat-row *matRowDef="let row; columns: ['ending']; when: isEndingFor"></tr>
                 <ng-container matColumnDef="ending">
                   <td mat-cell *matCellDef="let row" [attr.colspan]="seriesColumns.length">
                     <app-ending-form
                       [series]="row"
-                      (saved)="endingSaved()"
-                      (closed)="endingFor.set(null)"
+                      (saved)="endingSaved(row)"
+                      (closed)="closeEnding(row)"
                     />
                   </td>
                 </ng-container>
@@ -244,6 +307,7 @@
                     *matCellDef="let row"
                     class="amount cell-figure"
                     data-label="Usually"
+                    [class.amount--positive]="row.direction === 'credit'"
                   >
                     {{ money(signed(row.typicalAmount, row.direction)) }}
                     @if (row.amountVaries) {
@@ -277,50 +341,19 @@
                 </ng-container>
                 <ng-container matColumnDef="status">
                   <th mat-header-cell *matHeaderCellDef>Status</th>
-                  <td
-                    mat-cell
-                    *matCellDef="let row"
-                    class="standing"
-                    [class.caution]="row.status === 'missing'"
-                    [class.muted]="row.status.startsWith('ended')"
-                  >
+                  <td mat-cell *matCellDef="let row" class="standing" [class.muted]="lapsed(row)">
                     {{ statusWords(row) }}
                   </td>
                 </ng-container>
                 <ng-container matColumnDef="actions">
-                  <th mat-header-cell *matHeaderCellDef></th>
-                  <td mat-cell *matCellDef="let row" class="cell-actions">
-                    <app-ask-about kind="recurring" [id]="row.key" [what]="row.label" />
-                    @if (row.ending) {
-                      <button
-                        mat-button
-                        type="button"
-                        (click)="clearEnding(row)"
-                        [attr.aria-label]="'Not ending after all: ' + row.label"
-                        matTooltip="Take back that it is ending and forecast it without a stop"
-                      >
-                        Not ending
-                      </button>
-                    } @else {
-                      <button
-                        mat-button
-                        type="button"
-                        (click)="endingFor.set(row.key)"
-                        [attr.aria-label]="'It is ending: ' + row.label"
-                        matTooltip="Say how many more to expect, or the last day"
-                      >
-                        It is ending
-                      </button>
-                    }
-                    <button
-                      mat-button
-                      type="button"
-                      (click)="setMuted(row.key, row.label, true)"
-                      [attr.aria-label]="'Not recurring: ' + row.label"
-                      matTooltip="Stop tracking this. It leaves this list and the forecast."
-                    >
-                      Not recurring
-                    </button>
+                  <th mat-header-cell *matHeaderCellDef>
+                    <span class="visually-hidden">More</span>
+                  </th>
+                  <td mat-cell *matCellDef="let row" class="more-cell">
+                    <ng-container
+                      [ngTemplateOutlet]="more"
+                      [ngTemplateOutletContext]="{ $implicit: row }"
+                    />
                   </td>
                 </ng-container>
               </table>
@@ -344,8 +377,55 @@
               }
             </p>
           }
-        </mat-card-content>
-      </mat-card>
-    </div>
+        </details>
+      </mat-card-content>
+    </mat-card>
   }
 </div>
+
+<ng-template #odd let-a>
+  <li [class]="'sev-' + a.severity">
+    <span class="dot" aria-hidden="true"></span>
+    <span class="sev-word">{{ a.severity }}</span>
+    <span class="text">{{ a.text }}</span>
+    <app-ask-about kind="finding" [id]="a.key" [what]="a.text" />
+    <app-hide-finding [key]="a.key" [what]="a.text" (changed)="reload()" />
+  </li>
+</ng-template>
+
+<ng-template #more let-s>
+  <button
+    mat-icon-button
+    class="more"
+    type="button"
+    [matMenuTriggerFor]="menu"
+    [matMenuTriggerData]="{ s }"
+    [attr.aria-label]="'More for ' + s.label"
+  >
+    <mat-icon aria-hidden="true" fontSet="material-symbols-outlined">more_vert</mat-icon>
+  </button>
+</ng-template>
+
+<mat-menu #menu="matMenu">
+  <ng-template matMenuContent let-s="s">
+    @if (s.ending) {
+      <button mat-menu-item type="button" (click)="clearEnding(s)">
+        <mat-icon aria-hidden="true" fontSet="material-symbols-outlined">undo</mat-icon>
+        Not ending after all
+      </button>
+    } @else {
+      <button mat-menu-item type="button" (click)="openEnding(s)">
+        <mat-icon aria-hidden="true" fontSet="material-symbols-outlined">event_busy</mat-icon>
+        It is ending
+      </button>
+    }
+    <button mat-menu-item type="button" (click)="setMuted(s.key, s.label, true)">
+      <mat-icon aria-hidden="true" fontSet="material-symbols-outlined">block</mat-icon>
+      Not recurring
+    </button>
+    <button mat-menu-item type="button" (click)="assistant.askAbout('recurring', s.key, s.label)">
+      <mat-icon aria-hidden="true" fontSet="material-symbols-outlined">chat</mat-icon>
+      Ask about this
+    </button>
+  </ng-template>
+</mat-menu>

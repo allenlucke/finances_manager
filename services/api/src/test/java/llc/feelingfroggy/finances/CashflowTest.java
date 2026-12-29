@@ -160,6 +160,26 @@ class CashflowTest extends PostgresIntegrationTest {
         boolean dueThisWeek = !api.get("/api/v1/cashflow?days=7").json().get("upcoming").isEmpty();
         assertThat(digest.contains("expected in the next 7 days")).isEqualTo(dueThisWeek);
 
+        // Cash flow says it in the digest's own sentence, and only about the one that is missing. Hidden
+        // from either, it is hidden in both, and is still missing.
+        String gone = "PLANET FITNESS CLUB 0412 ($40.00 monthly) has not appeared since " + gym.format(SAID)
+            + "; expected around " + gym.plusMonths(1).format(SAID);
+        assertThat(gymSeries.get("missing").get("text").asText()).isEqualTo(gone);
+        assertThat(gymSeries.get("missing").get("hidden").isNull()).isTrue();
+        assertThat(netflix.get("missing").isNull()).isTrue();
+        assertThat(byLabel.get("WEEKLY READER MAGAZINE").get("missing").isNull()).isTrue();
+        String key = gymSeries.get("missing").get("key").asText();
+        assertThat(api.putJson("/api/v1/digest/hidden", Map.of("key", key, "hidden", true, "note", "On hold")).status())
+            .isLessThan(300);
+        assertThat(api.get("/api/v1/digest/preview").json().toString()).doesNotContain(gone);
+        var hidden = java.util.stream.StreamSupport.stream(
+            api.get("/api/v1/cashflow?days=30").json().get("series").spliterator(), false)
+            .filter(s -> s.get("key").equals(gymSeries.get("key"))).findFirst().orElseThrow();
+        assertThat(hidden.get("status").asText()).isEqualTo("missing");
+        assertThat(hidden.get("missing").get("hidden").get("note").asText()).isEqualTo("On hold");
+        assertThat(api.putJson("/api/v1/digest/hidden", Map.of("key", key, "hidden", false)).status()).isLessThan(300);
+        assertThat(api.get("/api/v1/digest/preview").json().toString()).contains(gone);
+
         // The person says the gym is not recurring: it leaves the series and the digest, and is listed as muted.
         var muted = api.putJson("/api/v1/cashflow/mute", Map.of("key", gymSeries.get("key").asText(),
             "label", "PLANET FITNESS CLUB 0412", "muted", true)).json();

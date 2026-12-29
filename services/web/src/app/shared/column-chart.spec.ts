@@ -114,4 +114,38 @@ describe('ColumnChartComponent', () => {
     });
     expect(root.querySelector('.legend')).toBeNull();
   });
+
+  it('takes names, a unit and more to say, and keeps every column of a fitted one in view', () => {
+    const { fixture, root, text } = draw({
+      unit: 'Week',
+      fit: true,
+      partialName: 'only 3 days',
+      months: Array.from({ length: 40 }, (_, i) => ({
+        month: '2027-01-04',
+        name: 'Week ' + i,
+        tick: 'Jan 4',
+        values: [10, 5],
+        details: i === 1 ? ['Rent -$5.00'] : [],
+        partial: i === 39,
+      })),
+    });
+    const chart = fixture.componentInstance as unknown as Record<string, () => number>;
+    expect(chart['wide']() + chart['left']()).toBeLessThanOrEqual(chart['host']());
+    // Names that would run into each other are left out, and neither end is cut.
+    const names = [...root.querySelectorAll('text.month')].filter((t) => t.textContent!.trim());
+    expect(names.length).toBeGreaterThan(2);
+    expect(names.length).toBeLessThan(20);
+    expect(Number(names[0].getAttribute('x'))).toBeGreaterThanOrEqual(15);
+
+    root.querySelectorAll('.hit')[1].dispatchEvent(new Event('pointerenter'));
+    fixture.detectChanges();
+    expect(text('.tip')).toContain('Rent -$5.00');
+    expect(text('[aria-live]')).toContain('Week 1: Came in $10.00. Kept $5.00. Rent -$5.00');
+    root.querySelectorAll('.hit')[2].dispatchEvent(new Event('pointerenter'));
+    fixture.detectChanges();
+    expect(text('.tip')).not.toContain('Rent');
+    expect(text('.legend')).toContain('Fainter: only 3 days');
+    expect(text('thead')).toContain('Week');
+    expect(root.querySelector('svg[role=img]')!.getAttribute('aria-label')).toContain('each week.');
+  });
 });

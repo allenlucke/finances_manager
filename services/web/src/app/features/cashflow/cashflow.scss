@@ -1,62 +1,87 @@
-.lede {
-  margin: 0 0 12px;
+@use '../../shared/strip';
+@use '../findings/items';
+
+.strip {
+  grid-template-columns: 1fr 1fr 1fr;
+
+  // The colours the chart below draws them in.
+  .in {
+    background: color-mix(in srgb, var(--series-in) 22%, var(--mat-sys-surface));
+  }
+  .out {
+    background: color-mix(in srgb, var(--series-out) 20%, var(--mat-sys-surface));
+  }
 }
 
-.headline-row {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(160px, 100%), 1fr));
-  gap: 16px;
-  margin-bottom: 16px;
-}
-
-.headline {
-  font: var(--mat-sys-headline-small);
-}
-
-.grid {
-  display: grid;
-  // One column: side by side, the recurring table had half a page for seven columns, so names
-  // wrapped to six lines and the columns after "Next" were off the edge.
-  grid-template-columns: minmax(0, 1fr);
-  gap: 16px;
-  align-items: start;
-}
-
-.section {
-  margin-bottom: 16px;
-}
+@include strip.strip;
+@include items.items;
 
 .doubt {
   border-left: 3px solid var(--app-warn);
 }
 
-.plain-list {
-  margin: 0;
-  padding-left: 0;
-  list-style: none;
-
-  li {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    padding: 4px 0;
-  }
-
-  .text {
-    flex: 1 1 200px;
-    min-width: 0;
-  }
+// The one that did not come is the news, so its word is in the colour as well as its dot.
+.missing .sev-word {
+  color: var(--app-warn);
 }
 
-.sev-word {
-  font: var(--mat-sys-label-small);
-  text-transform: uppercase;
+.whole-line {
+  flex: 1 0 100%;
+}
+
+.ahead {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(420px, 100%), 1fr));
+  gap: 16px;
+  align-items: start;
+}
+
+.coming app-column-chart {
+  display: block;
+  margin-bottom: -8px;
+}
+
+.week-figures summary {
   color: var(--mat-sys-on-surface-variant);
-  margin-right: 8px;
 }
 
-tr.missing {
-  background: var(--mat-sys-surface-container-low);
+.weeks {
+  width: 100%;
+  border-collapse: collapse;
+
+  th {
+    font-weight: 400;
+    text-align: left;
+
+    &.amount {
+      text-align: right;
+    }
+  }
+
+  thead th {
+    font: var(--mat-sys-body-small);
+    color: var(--mat-sys-on-surface-variant);
+  }
+
+  th,
+  td {
+    padding: 8px 12px 8px 0;
+    border-bottom: 1px solid var(--mat-sys-outline-variant);
+
+    &:last-child {
+      padding-right: 0;
+    }
+  }
+
+  tfoot th,
+  tfoot td {
+    border-bottom: 0;
+    font-weight: 500;
+  }
+}
+
+.runway {
+  margin: 0 0 8px;
 }
 
 .small {
@@ -68,26 +93,51 @@ tr.missing {
   color: var(--app-warn);
 }
 
+.more {
+  color: var(--mat-sys-on-surface-variant);
+}
+
+.more-cell {
+  text-align: right;
+}
+
 // "due soon" broke over two lines and made every row as tall as the longest.
 .standing {
   min-width: 84px;
 }
 
-// On a phone it shares a line with when it last came. One that says more than a word or two wraps
-// inside its share of the line.
 @media (max-width: 700px) {
-  .mat-mdc-cell.standing {
-    grid-column: 2;
+  .items .sev-word {
+    margin-right: auto;
+  }
+
+  // The name, its usual amount and the button on the first line; the rest, quieter, under them.
+  .series .mat-mdc-row {
+    grid-template-columns: minmax(0, 1fr) auto 48px;
+    column-gap: 8px;
+  }
+
+  .series .more-cell {
+    order: 1;
+    grid-column: 3;
+    margin-top: -8px;
+  }
+
+  .series .cell-side {
+    grid-column: 2 / -1;
+  }
+
+  .series .cell-line {
+    grid-column: 1;
+  }
+
+  // One that says more than a word or two wraps inside its share of the line.
+  .series .mat-mdc-cell.standing {
+    grid-column: 2 / -1;
     justify-self: end;
     max-width: 38vw;
     text-align: right;
   }
-}
-
-// Names run to three lines here, and at Material's zero they touched the lines between rows.
-.mat-mdc-cell {
-  padding-top: 6px;
-  padding-bottom: 6px;
 }
 
 .muted-list {
