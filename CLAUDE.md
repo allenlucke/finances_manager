@@ -505,8 +505,8 @@ either: it runs on the Mac with `make assistant`, and only `services/api` calls 
   carried", "nothing in those dates" and "could not ask" as an answer of its own, and what the free
   plan never gives is a sentence on the page. Closes are drawn in today's shares; a trade keeps the
   shares and price of its day. `SymbolPageTest`.
-- **What the parser says reaches the person.** Row warnings ("line 3: unrecognized date …") and
-  the 422 verdicts ("No parser matches this file …") were counted into a log line and replaced
+- **What the parser says reaches the person.** Row warnings ("line 3: 'nope' cannot be read as a
+  date …") and the 422 verdicts ("The columns of this CSV are not ones that can be read here …") were counted into a log line and replaced
   with one fixed sentence, so an import that lost rows looked identical to one that did not, and
   the one HTTP test claiming otherwise mocked the sentence it asserted. Warnings live on
   `import_batch.warnings` and on `ImportResult`; a parser's 422 `detail` is the

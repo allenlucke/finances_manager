@@ -99,7 +99,7 @@ test.describe('What each screen opens on', () => {
           .setInputFiles({ name, mimeType: 'text/csv', buffer: Buffer.from(text) });
       await choose('hello.csv', 'hello\nworld\n');
       await page.getByRole('button', { name: 'Import', exact: true }).click();
-      await expect(page.locator('.refused')).toContainText('No parser matches this file');
+      await expect(page.locator('.refused')).toContainText('The columns of this CSV are not ones that can be read here');
 
       await choose('test.csv', `Date,Description,Amount\n${day(0, 1)},ZQX HARBOR,-41.17\n`);
       await page.getByRole('button', { name: 'Import', exact: true }).click();

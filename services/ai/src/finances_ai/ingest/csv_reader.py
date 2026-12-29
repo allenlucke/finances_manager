@@ -44,10 +44,13 @@ from finances_ai.ingest.common import (
     decode_text,
     dedupe_key,
     last_four,
+    left_out,
     legacy_account_hash,
     normalize_description,
     parse_money,
     parse_optional_money,
+    quoted,
+    unreadable_csv,
 )
 from finances_ai.ingest.csv_dates import parse_date, resolve_date_formats, try_date
 from finances_ai.models import (
@@ -88,6 +91,8 @@ class ParserNotFoundError(ValueError):
 @dataclass(frozen=True)
 class CsvFormat:
     name: str
+    # What a person calls it, for the sentence that lists what can be read. ``name`` is never shown.
+    label: str
     required_columns: frozenset[str]
     date_column: str
     description_column: str
@@ -143,6 +148,7 @@ class CsvFormat:
 _FORMATS: tuple[CsvFormat, ...] = (
     CsvFormat(
         name="chase_card",
+        label="a Chase card CSV",
         required_columns=frozenset({"Transaction Date", "Description", "Amount"}),
         date_column="Transaction Date",
         posted_date_column="Post Date",
@@ -158,6 +164,7 @@ _FORMATS: tuple[CsvFormat, ...] = (
         # across separate debit and credit columns rather than one signed field, and the file opens
         # with metadata lines before the header row.
         name="cacu",
+        label="a Community America Credit Union CSV",
         required_columns=frozenset({"Date", "Description", "Amount Debit", "Amount Credit"}),
         date_column="Date",
         description_column="Description",
@@ -174,6 +181,7 @@ _FORMATS: tuple[CsvFormat, ...] = (
         # essentially all of it is non-expense, and importing it naively would inflate the budget
         # by the entire amount being invested.
         name="fidelity_history",
+        label="a Fidelity account history",
         required_columns=frozenset({"Run Date", "Action", "Amount", "Account Number"}),
         date_column="Run Date",
         # "Action" carries the real text. The "Description" column reads "No Description" on every
@@ -213,6 +221,7 @@ _FORMATS: tuple[CsvFormat, ...] = (
         # catch it. (Card Member and Account # are what make the header recognisable; neither is
         # an account number the importer can link by, and neither is echoed in `raw`.)
         name="amex_card",
+        label="an American Express CSV",
         required_columns=frozenset({"Date", "Description", "Card Member", "Account #", "Amount"}),
         date_column="Date",
         description_column="Description",
@@ -222,6 +231,7 @@ _FORMATS: tuple[CsvFormat, ...] = (
     ),
     CsvFormat(
         name="generic",
+        label="a CSV from any other bank with columns named Date, Description and Amount",
         required_columns=frozenset({"Date", "Description", "Amount"}),
         date_column="Date",
         description_column="Description",
@@ -257,8 +267,11 @@ def find_header(rows: list[list[str]]) -> tuple[int, CsvFormat, dict[str, str]]:
                 key, _, value = cell.partition(" : ")
                 preamble[key.strip().strip('"')] = value.strip().strip('"')
 
+    known = ", ".join(fmt.label for fmt in _FORMATS)
     raise ParserNotFoundError(
-        "No parser matches this file. Known formats: " + ", ".join(registered_formats())
+        "The columns of this CSV are not ones that can be read here, so nothing was imported. "
+        f"What can be read is {known}, or {share_history.LABEL}. "
+        "The bank may also offer an OFX or QFX file, or a PDF statement, and those can be imported."
     )
 
 
@@ -274,13 +287,14 @@ def parse_csv(content: str | bytes, account_ref: str = "unknown") -> ParseResult
         # strict: a quote that never closes is an error, not a field. Python's default swallows
         # everything to the end of the file into one cell, so one broken row silently ate every
         # row after it — and the row it landed on was reported as "Empty amount".
-        rows = list(csv.reader(io.StringIO(content), strict=True))
+        reader = csv.reader(io.StringIO(content), strict=True)
+        rows = list(reader)
     except csv.Error as exc:
         # A field longer than the reader's limit, or a quote that never closes. Not a row-level
         # problem: the reader cannot say where the next row begins, so nothing after it is safe.
-        raise ParserNotFoundError(f"Not readable as CSV: {exc}") from exc
+        raise ParserNotFoundError(unreadable_csv(exc, reader.line_num)) from exc
     if not rows:
-        raise ParserNotFoundError("File is empty")
+        raise ParserNotFoundError("This file is empty, so there is nothing to import.")
 
     shares_at = share_history.find_header(rows[:_MAX_PREAMBLE_ROWS])
     if shares_at is not None:
@@ -344,7 +358,7 @@ def parse_csv(content: str | bytes, account_ref: str = "unknown") -> ParseResult
             except ValueError as exc:
                 # The attempt at a transaction below says the same of any other row.
                 if no_cash:
-                    warnings.append(f"line {line_number}: {exc}")
+                    warnings.append(left_out(line_number, exc))
                     continue
             else:
                 if movement:
@@ -361,7 +375,7 @@ def parse_csv(content: str | bytes, account_ref: str = "unknown") -> ParseResult
             # ValueError covers our own messages and pydantic's; KeyError a column the row lacks
             # that the mapper did not think to .get(); InvalidOperation a Decimal that slipped past
             # the money parser. One bad row costs one warning, never the file.
-            warnings.append(f"line {line_number}: {exc}")
+            warnings.append(left_out(line_number, exc))
             continue
 
         if fmt.balance_column:
@@ -373,7 +387,9 @@ def parse_csv(content: str | bytes, account_ref: str = "unknown") -> ParseResult
                 # The transaction stands; only the checkpoint loses a data point. Said out loud
                 # because a reconciliation that quietly ignores a row is a reconciliation that
                 # cannot be trusted.
-                warnings.append(f"line {line_number}: balance ignored: {exc}")
+                warnings.append(
+                    f"line {line_number}: the row was imported and its balance was ignored: {exc}."
+                )
                 running = None
             latest = transactions[-1]
             signed = (
@@ -613,7 +629,7 @@ def _map_row(
         # the review queue and would weaken its dedupe key.
         description = (row.get(fmt.memo_column) or "").strip()
     if not description:
-        raise ValueError("Row has no description")
+        raise ValueError("it has no description")
 
     # The merchant string is built from the description AND the memo where both exist, because in
     # at least one real export the description is a generic transaction type — "Point Of Sale
@@ -695,14 +711,14 @@ def _row_amount(row: dict[str, str], fmt: CsvFormat) -> Decimal:
     if fmt.amount_column:
         value = row.get(fmt.amount_column)
         if value is None or not value.strip():
-            raise ValueError("Empty amount")
+            raise ValueError("the amount is empty")
         return parse_money(value, decimal_separator=separator)
 
     debit = parse_optional_money(row.get(fmt.debit_column or ""), decimal_separator=separator)
     credit = parse_optional_money(row.get(fmt.credit_column or ""), decimal_separator=separator)
 
     if debit is not None and credit is not None:
-        raise ValueError("Row has both a debit and a credit amount")
+        raise ValueError("it has both a debit and a credit amount")
     if debit is not None:
         # Taken as written when already signed; negated only when the bank omits the sign.
         return debit if debit < 0 else -debit
@@ -710,7 +726,7 @@ def _row_amount(row: dict[str, str], fmt: CsvFormat) -> Decimal:
         # Also taken as written. A negative figure in the credit column is a reversed deposit —
         # money leaving — and abs() used to turn it into a deposit of the same size.
         return credit
-    raise ValueError("Row has neither a debit nor a credit amount")
+    raise ValueError("it has neither a debit nor a credit amount")
 
 
 def _is_gain_on_paper(row: dict[str, str], fmt: CsvFormat) -> bool:
@@ -770,7 +786,8 @@ def _map_movement(
         )
     except ValueError:
         readable = False
-        note = f"shares not kept: unreadable quantity {row.get(fmt.quantity_column or '')!r}"
+        said = quoted(row.get(fmt.quantity_column or "") or "")
+        note = f"shares not kept: the quantity {said} cannot be read as a number"
     try:
         cash = parse_optional_money(row.get(fmt.amount_column or "")) or Decimal(0)
     except ValueError:

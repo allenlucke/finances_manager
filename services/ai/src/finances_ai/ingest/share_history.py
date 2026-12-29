@@ -32,8 +32,10 @@ from finances_ai.ingest.common import (
     clean_symbol,
     dedupe_key,
     last_four,
+    left_out,
     normalize_description,
     parse_optional_money,
+    quoted,
 )
 from finances_ai.ingest.csv_dates import parse_date, resolve_date_formats, try_date
 from finances_ai.models import (
@@ -45,6 +47,7 @@ from finances_ai.models import (
 )
 
 NAME = "share_history"
+LABEL = "a history of a retirement plan's shares, with columns for date, shares, price and amount"
 
 _REQUIRED = frozenset({"date", "shares", "price", "amount"})
 _DATE_FORMATS = ("%Y-%m-%d", "%m/%d/%Y", "%m/%d/%y")
@@ -162,7 +165,7 @@ def read(
         try:
             day = parse_date(stated, formats)
         except ValueError as exc:
-            warnings.append(f"line {line}: {exc}")
+            warnings.append(left_out(line, exc))
             continue
         read_rows.append(_read_row(line, day, lambda name, v=values: cell(v, name), formats))
 
@@ -290,15 +293,19 @@ def _read_row(line: int, day: date, cell: Callable[[str], str], formats: tuple[s
             value = parse_optional_money(cell(name))
         except ValueError:
             value = None
-            row.wrong = f"not kept: unreadable {name} {cell(name)!r}"
+            row.wrong = _unreadable(name, cell(name))
         if value is not None and value != round(value, places):
-            row.wrong = f"not kept: unreadable {name} {cell(name)!r}"
+            row.wrong = _unreadable(name, cell(name))
         figures[name] = value
     row.stated_shares = figures["shares"]
     row.shares = row.stated_shares or Decimal(0)
     row.price = abs(figures["price"]) if figures["price"] else None
     row.amount = figures["amount"]
     return row
+
+
+def _unreadable(name: str, value: str) -> str:
+    return f"not kept: the {name} {quoted(value)} cannot be read as a number"
 
 
 def _what_it_did(

@@ -163,8 +163,8 @@ public class AiServiceClient {
     /**
      * What to tell the caller when the parser says no.
      *
-     * <p>A 422 is the parser's own verdict on the file — "No parser matches this file. Known
-     * formats: …", "Not a positions export: missing Symbol …" — written for a person, and it is
+     * <p>A 422 is the parser's own verdict on the file — "The columns of this CSV are
+     * not ones that can be read here …", "This is not a list of what an account holds …" — written for a person, and it is
      * passed through as the message. Every other failure gets the fixed sentence: the service
      * being down, a 500, a body that is not the expected shape, or a validation list rather than
      * a sentence. Whatever text those carry was not written to be shown, and can quote the file.

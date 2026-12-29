@@ -68,11 +68,14 @@ def parse_ofx(content: str | bytes, account_ref: str = "unknown") -> ParseResult
     except Exception as exc:  # ofxtools raises a family of parse and spec errors
         # The class name, not the message: the API now shows a parser's reason to the person, and
         # a library's parse error can quote the bytes it choked on.
-        raise OfxParseError(f"Not a readable OFX file ({type(exc).__name__})") from exc
+        raise OfxParseError(
+            f"This could not be read as an OFX or QFX file ({type(exc).__name__}). Download it "
+            "again, or import the bank's CSV or PDF statement instead."
+        ) from exc
 
     statements = list(getattr(ofx, "statements", []) or [])
     if not statements:
-        raise OfxParseError("The file contains no statements")
+        raise OfxParseError("This OFX or QFX file has no statement in it, so nothing was imported.")
 
     transactions: list[ParsedTransaction] = []
     warnings: list[str] = []
@@ -167,7 +170,7 @@ def _map_transaction(
     description = f"{name} {memo}" if memo and memo.upper() not in name.upper() else name
     description = description.strip()
     if not description:
-        raise ValueError("Row has neither NAME nor MEMO")
+        raise ValueError("it has no name and no memo to say what it was; left out")
 
     trntype = (getattr(entry, "trntype", "") or "").upper()
     account_mask, account_key, account_name, legacy_key = account or (None, None, None, None)

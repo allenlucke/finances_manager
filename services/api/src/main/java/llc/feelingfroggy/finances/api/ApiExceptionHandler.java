@@ -81,7 +81,7 @@ public class ApiExceptionHandler {
      *
      * <p>Without this, a {@code ResponseStatusException} fell through to Boot's default error
      * body, which omits the reason ({@code server.error.include-message} defaults to never). So
-     * "Unknown account", "The file is empty" and the parser's "No parser matches this file" all
+     * "Unknown account", "The file is empty" and the parser's "The columns of this CSV are not ones that can be read here" all
      * reached the browser as a bare status, and the import screen showed its generic fallback for
      * every one of them. The reasons are written for a person and carry nothing sensitive; the
      * first HTTP-level import test is what noticed they were never delivered.

@@ -218,7 +218,7 @@ looks actionable but does nothing.
   accounts. `positions.csv` goes through the **Brokerage positions** upload, not the statement one;
   afterwards Accounts shows holdings with an as-of date, and re-importing reports positions
   *updated*. Then rename a text file to `.csv` and upload it — the error must be the parser's own
-  words ("No parser matches this file…"), not a generic sentence.
+  words ("The columns of this CSV are not ones that can be read here…"), not a generic sentence.
 
 **Markets and orders** (new for the third run; the stack's prices and broker are fake and say so):
 

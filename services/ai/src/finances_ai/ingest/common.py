@@ -9,12 +9,15 @@ grow a private copy.
 
 from __future__ import annotations
 
+import csv
 import hashlib
 import hmac
 import os
 import re
 from datetime import date
 from decimal import Decimal, InvalidOperation
+
+from pydantic import ValidationError
 
 _WHITESPACE = re.compile(r"\s+")
 # Trailing store/reference numbers that make otherwise identical merchants look distinct.
@@ -135,6 +138,44 @@ def last_four(account_number: str) -> str | None:
     return four if len(four) == 4 and four.isascii() and four.isdigit() else None
 
 
+def quoted(value: str) -> str:
+    """What the file says, as it is shown back to a person. Cut short: a broken row can be long."""
+    text = " ".join(value.split())
+    return repr(text if len(text) <= 60 else f"{text[:60]}…")
+
+
+def left_out(line: int, exc: Exception) -> str:
+    """The sentence for one row that was not imported: which line, and why."""
+    if isinstance(exc, ValidationError):
+        # Pydantic's own text is several lines of types and links.
+        named = dict.fromkeys(str(error["loc"][0]) for error in exc.errors() if error["loc"])
+        why = f"its {' and '.join(named).replace('_', ' ') or 'figures'} cannot be kept"
+    elif isinstance(exc, KeyError):
+        why = f"it has no value for {exc}"
+    elif isinstance(exc, InvalidOperation):
+        why = "it has a figure that cannot be read"
+    else:
+        why = str(exc)
+    return f"line {line}: {why}. This row was left out."
+
+
+def unreadable_csv(exc: csv.Error, line: int) -> str:
+    """Why a file could not be taken apart into rows, in words and not the library's."""
+    said = str(exc)
+    if "unexpected end of data" in said:
+        why = "a quotation mark is opened and never closed, so where the rows end cannot be told"
+    elif "field larger than field limit" in said:
+        why = f"line {line} has a value far too long to be real, as when a quotation mark is lost"
+    elif "expected after" in said:
+        why = f"line {line} has a quotation mark in the middle of a value"
+    else:
+        why = f"line {line}: {said}"
+    return (
+        f"This file could not be read as a CSV: {why}. Nothing was imported. "
+        "Download it again and import it as it comes, without opening and saving it first."
+    )
+
+
 def parse_money(value: str, *, decimal_separator: str = ".") -> Decimal:
     """Parse a human-formatted money figure. Raises ``ValueError`` for anything that is not one.
 
@@ -174,11 +215,11 @@ def parse_money(value: str, *, decimal_separator: str = ".") -> Decimal:
         cleaned = cleaned[1:]
 
     if not cleaned:
-        raise ValueError("Empty amount")
+        raise ValueError("the amount is empty")
 
     shape = _MONEY_COMMA_DECIMAL if decimal_separator == "," else _MONEY_DOT_DECIMAL
     if not shape.match(cleaned) or not any(ch.isdigit() for ch in cleaned):
-        raise ValueError(f"Unparseable amount {value!r}")
+        raise ValueError(_not_money(value, decimal_separator))
 
     if decimal_separator == ",":
         cleaned = cleaned.replace(".", "").replace(",", ".")
@@ -188,8 +229,13 @@ def parse_money(value: str, *, decimal_separator: str = ".") -> Decimal:
     try:
         amount = Decimal(cleaned)
     except InvalidOperation as exc:  # unreachable given the shape check; kept as a backstop
-        raise ValueError(f"Unparseable amount {value!r}") from exc
+        raise ValueError(_not_money(value, decimal_separator)) from exc
     return -amount if negative else amount
+
+
+def _not_money(value: str, decimal_separator: str) -> str:
+    example = "1.234,56" if decimal_separator == "," else "1,234.56"
+    return f"{quoted(value)} cannot be read as an amount. Amounts here are written like {example}"
 
 
 def parse_optional_money(value: str | None, *, decimal_separator: str = ".") -> Decimal | None:

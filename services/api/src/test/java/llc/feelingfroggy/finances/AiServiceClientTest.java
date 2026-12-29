@@ -47,11 +47,11 @@ class AiServiceClientTest {
     @DisplayName("a parser's 422 verdict is the exception message, word for word")
     void aRefusalCarriesTheParsersOwnSentence() throws IOException {
         var client = parserAnswering(422,
-            "{\"detail\":\"No parser matches this file. Known formats: chase_card, cacu\"}");
+            "{\"detail\":\"The columns of this CSV are not ones that can be read here, so nothing was imported.\"}");
 
         assertThatThrownBy(() -> client.parseCsv(A_FILE, "x.csv", "1"))
             .isInstanceOf(AiServiceClient.AiServiceException.class)
-            .hasMessage("No parser matches this file. Known formats: chase_card, cacu");
+            .hasMessage("The columns of this CSV are not ones that can be read here, so nothing was imported.");
     }
 
     @Test
@@ -76,11 +76,11 @@ class AiServiceClientTest {
     @DisplayName("a positions refusal is passed through the same way")
     void aPositionsRefusalCarriesTheParsersOwnSentence() throws IOException {
         var client = parserAnswering(422,
-            "{\"detail\":\"Not a positions export: missing Symbol. A transaction history export has different columns.\"}");
+            "{\"detail\":\"This is not a list of what an account holds (a positions file): it has no column named Symbol.\"}");
 
         assertThatThrownBy(() -> client.parsePositions(A_FILE, "x.csv"))
             .isInstanceOf(AiServiceClient.AiServiceException.class)
-            .hasMessageStartingWith("Not a positions export: missing Symbol");
+            .hasMessageStartingWith("This is not a list of what an account holds");
     }
 
     @Test
