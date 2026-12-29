@@ -167,4 +167,57 @@ test.describe('Dashboard', () => {
     await donut.getByRole('button', { name: 'Test food', exact: true }).last().click();
     await expect(page).toHaveURL(new RegExp(`/transactions\\?categoryId=\\d+&from=${first}`));
   });
+
+  test('net worth comes first, and how far back it goes is chosen and kept', async ({ page }) => {
+    await resetDatabase();
+    await signIn(page);
+    const token = (await page.context().cookies()).find((c) => c.name === 'XSRF-TOKEN')?.value;
+    const post = async (path: string, data: unknown) => {
+      const r = await page.request.post(`/api/v1${path}`, {
+        data,
+        headers: { 'X-XSRF-TOKEN': token ?? '' },
+      });
+      expect(r.ok(), `${path}: ${await r.text()}`).toBe(true);
+      return r.json();
+    };
+    const books = (await (await page.request.get('/api/v1/entities')).json()).find(
+      (e: { kind: string }) => e.kind === 'personal',
+    ).id;
+    const checking = await post('/accounts', {
+      name: 'Everyday checking',
+      accountType: 'checking',
+      ledgerEntityId: books,
+    });
+    // Known for 200 days: past six months, and short of a year.
+    const back = new Date(Date.now() - 200 * 86_400_000).toISOString().slice(0, 10);
+    await post(`/accounts/${checking.id}/balance`, { balance: '1000.00', asOf: back });
+    await page.reload();
+
+    await expect(page.locator('app-dashboard h2')).toContainText([
+      'Net worth over time',
+      'Needs a look',
+      'Where the money went',
+      'Accounts',
+      'Reminders',
+    ]);
+    const card = page.locator('.net-worth');
+    const range = card.getByRole('radiogroup', { name: 'How far back to show' });
+    await range.getByRole('radio', { name: '6 months' }).click();
+    await expect(card.locator('.reaches-past')).toHaveCount(0);
+    await range.getByRole('radio', { name: '1 year' }).click();
+    await expect(card.locator('.reaches-past')).toContainText('It is drawn from there.');
+
+    // On a phone the same choices are a menu, and the choice made is still the one shown.
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.reload();
+    await expect(range).toHaveCount(0);
+    const menu = card.getByRole('combobox', { name: 'How far back' });
+    await expect(menu).toContainText('1 year');
+    await menu.click();
+    await page.getByRole('option', { name: 'All' }).click();
+    await expect(card.locator('.reaches-past')).toHaveCount(0);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+      390,
+    );
+  });
 });

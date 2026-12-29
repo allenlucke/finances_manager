@@ -11,8 +11,42 @@
   }
 }
 
-.caution {
-  color: var(--app-warn);
+// Each tile in the colour of the part of the screen it counts. Blue is the rule, on every bar here.
+.strip .tests {
+  background: color-mix(in srgb, var(--budget-monthly) 18%, var(--mat-sys-surface));
+}
+.strip .saved {
+  background: color-mix(in srgb, var(--budget-yearly) 20%, var(--mat-sys-surface));
+}
+
+.strip dd.share {
+  height: 8px;
+  border-radius: 2px;
+  background: var(--series-due);
+  overflow: hidden;
+
+  i {
+    display: block;
+    height: 100%;
+    background: var(--series-in);
+  }
+}
+
+.doubts {
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+  padding: 0 8px;
+  border-radius: 8px;
+  background: var(--app-warn-container);
+  color: var(--app-on-warn-container);
+  white-space: nowrap;
+
+  mat-icon {
+    width: 14px;
+    height: 14px;
+    font-size: 14px;
+  }
 }
 
 .small {
@@ -101,33 +135,6 @@
     button {
       margin-top: -8px;
     }
-  }
-}
-
-// The rule's return over holding's, both from one zero. The figures are beside them.
-.pair {
-  position: relative;
-  display: grid;
-  gap: 2px;
-  padding: 4px 0;
-
-  .bar {
-    position: relative;
-    height: 8px;
-  }
-
-  i {
-    position: absolute;
-    inset-block: 0;
-    min-width: 2px;
-    border-radius: 2px;
-  }
-
-  b {
-    position: absolute;
-    inset-block: 0;
-    width: 1px;
-    background: var(--mat-sys-outline);
   }
 }
 

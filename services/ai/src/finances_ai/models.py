@@ -290,6 +290,28 @@ class QuotesResponse(BaseModel):
     second_source: str | None = None
     # Every source there is answered, and none has these. One that could not answer is a warning.
     not_carried: list[str] = Field(default_factory=list)
+    # The newest trading day whose official close can be asked for (``/market/official-closes``).
+    # From the calendar, so the API can tell whether it has that day's before asking for it.
+    closed_day: date | None = None
+
+
+class OfficialClose(BaseModel):
+    """What one share closed at in the regular session, from every US exchange's trades."""
+
+    symbol: str
+    close: Decimal = Field(gt=0, allow_inf_nan=False)
+    # The close before it. None across a split, or when there was none to compare with.
+    previous_close: Decimal | None = Field(default=None, allow_inf_nan=False)
+    source: str
+
+
+class OfficialClosesResponse(BaseModel):
+    day: date
+    # When the exchange closed that day: 4:00 pm in New York, or 1:00 pm on a half day.
+    as_of: datetime
+    closes: list[OfficialClose]
+    # One for each symbol with no close that day. Its last trade stands.
+    warnings: list[str] = Field(default_factory=list)
 
 
 class DailyClose(BaseModel):
@@ -491,7 +513,7 @@ class BacktestTrade(BaseModel):
     return_pct: Decimal | None = None
     reason_in: str
     reason_out: str | None = None
-    # Opened and closed in the same New York session: what the pattern day trader rule counts.
+    # Opened and closed in the same New York session, which a margin account answers for.
     same_day: bool = False
 
 
@@ -533,7 +555,7 @@ class BacktestResult(BaseModel):
     equity_curve: list[EquityPoint]
     trades: list[BacktestTrade]
     # The honesty notes: fake bars, too few trades, buy-and-hold won, in-sample beat out-of-sample,
-    # the pattern day trader rule. Never empty when any of them applies.
+    # what trading within one day asks of an account. Never empty when any of them applies.
     warnings: list[str] = Field(default_factory=list)
     # Only from a day study: the edge beside its cost, and by calendar year.
     study: StudyReport | None = None

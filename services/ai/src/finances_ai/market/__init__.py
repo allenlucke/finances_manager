@@ -15,6 +15,7 @@ from finances_ai.market.closes import (
     second_source_from_env,
 )
 from finances_ai.market.history import backtest_bars
+from finances_ai.market.official import closed_day, official_closes
 from finances_ai.market.provider import (
     TIMEFRAME_MINUTES,
     AlpacaProvider,
@@ -64,4 +65,6 @@ __all__ = [
     "run_backtest",
     "second_source_from_env",
     "session_bars",
+    "closed_day",
+    "official_closes",
 ]

@@ -95,3 +95,32 @@ table.plain {
     grid-column: span 2;
   }
 }
+
+.key {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+
+  i {
+    display: inline-block;
+    width: 10px;
+    height: 10px;
+    margin-right: 4px;
+    border-radius: 50%;
+  }
+  .rule {
+    background: var(--series-in);
+  }
+  .holding {
+    background: var(--series-due);
+  }
+}
+
+.drawn {
+  width: 22%;
+
+  // The figures say it, and a phone has no room for both.
+  @media (max-width: 700px) {
+    display: none;
+  }
+}

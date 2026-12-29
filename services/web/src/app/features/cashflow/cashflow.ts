@@ -23,6 +23,7 @@ import { money, shortDate, sumMoney } from '../../core/money';
 import { CashflowReport, RecurringSeries } from '../../core/models';
 import { HiddenLine, HiddenListComponent } from '../findings/hidden-list';
 import { HideFindingComponent } from '../findings/hide-finding';
+import { CategoryBar, CategoryBarsComponent } from '../../shared/category-bars';
 import { ColumnChartComponent, ColumnMonth, ColumnSeries } from '../../shared/column-chart';
 import { TimeChartComponent, TimeMarker, TimePoint } from '../../shared/time-chart';
 import { EndingFormComponent } from './ending-form';
@@ -35,6 +36,9 @@ import { comingWeeks } from './coming-weeks';
 
 /** Newer doubts than this many are listed; what is older folds under its count. */
 const SHOWN = 4;
+
+/** More charges than this and the smallest are drawn together. */
+const BARS = 10;
 
 /**
  * The ledger's rhythm (M9, D-21): recurring charges found in the history, with their evidence;
@@ -55,6 +59,7 @@ const SHOWN = 4;
     MatMenuModule,
     MatProgressBarModule,
     MatTooltipModule,
+    CategoryBarsComponent,
     ColumnChartComponent,
     HiddenListComponent,
     HideFindingComponent,
@@ -162,6 +167,25 @@ export class CashflowComponent {
     return (this.report.value()?.series ?? [])
       .filter((s) => !s.missing || s.missing.hidden)
       .sort((a, b) => rank(a) - rank(b));
+  });
+
+  /** What each recurring charge comes to in a month, the largest first. The figures are the server's. */
+  protected readonly aMonth = computed<CategoryBar[]>(() => {
+    const each = (this.report.value()?.series ?? [])
+      .filter((s) => s.perMonth !== null)
+      .sort((a, b) => b.perMonth! - a.perMonth!)
+      .map((s) => ({ key: s.key, name: s.label, note: s.cadence, amount: s.perMonth! }));
+    if (each.length <= BARS) return each;
+    const rest = each.slice(BARS - 1);
+    return [
+      ...each.slice(0, BARS - 1),
+      {
+        key: 'rest',
+        name: `${rest.length} smaller ones`,
+        note: 'each is in the list below',
+        amount: sumMoney(rest.map((r) => r.amount)),
+      },
+    ];
   });
 
   protected readonly forecast = computed<TimePoint[]>(() =>

@@ -163,7 +163,7 @@ def test_the_mirror_is_beside_it():
         w.startswith("Before costs it made 4.00%, and after costs 3.01%.") and "-3.60% before" in w
         for w in result.warnings
     )
-    assert any("mirror" in line and "pattern day trader" in line for line in result.study.handling)
+    assert any("mirror" in line and "uses intraday margin" in line for line in result.study.handling)
 
 
 def test_a_gain_every_night_can_still_be_a_loss_after_costs():

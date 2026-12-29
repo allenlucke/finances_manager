@@ -27,6 +27,9 @@
         {{ day.label }}
       </text>
     }
+    @if (otherEnd(); as end) {
+      <circle class="other-end" r="5" [attr.cx]="end.x" [attr.cy]="end.y" />
+    }
     <g [attr.class]="'tone-' + tone()">
       @if (area(); as area) {
         <polygon class="area" [attr.points]="area" />

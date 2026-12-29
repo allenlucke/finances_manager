@@ -46,6 +46,7 @@ describe('CashflowComponent', () => {
         nextExpected: '2026-10-15',
         occurrences: 6,
         status: 'upcoming',
+        perMonth: 15.49 as number | null,
         ending: null as unknown,
         missing: null as unknown,
       },
@@ -62,6 +63,7 @@ describe('CashflowComponent', () => {
         nextExpected: '2026-07-03',
         occurrences: 5,
         status: 'missing',
+        perMonth: null as number | null,
         ending: null as unknown,
         missing: {
           key: 'missing_charge:b',
@@ -82,6 +84,7 @@ describe('CashflowComponent', () => {
         nextExpected: '2026-04-10',
         occurrences: 5,
         status: 'ended',
+        perMonth: null as number | null,
         ending: null as unknown,
         missing: null as unknown,
       },
@@ -98,6 +101,7 @@ describe('CashflowComponent', () => {
         nextExpected: '2026-10-20',
         occurrences: 6,
         status: 'on track',
+        perMonth: 120 as number | null,
         ending: null as unknown,
         missing: null as unknown,
       },
@@ -490,6 +494,44 @@ describe('CashflowComponent', () => {
     fixture.detectChanges();
     expect(text()).toContain('CITY POWER was $310.00');
     expect(text()).toContain('Hidden by the assistant on Sep 26, 2026');
+  });
+
+  it('draws what each charge comes to in a month, largest first, and says what is left out', () => {
+    flush(report);
+    fixture.detectChanges();
+    const card = element().querySelector('.a-month')!;
+    const words = card.textContent!.replace(/\s+/g, ' ');
+    expect(words).toContain('$135.49 in all.');
+    expect(words).toContain('one that is missing or has stopped is not counted');
+    const rows = [...card.querySelectorAll('li')].map((l) =>
+      l.textContent!.replace(/\s+/g, ' ').trim(),
+    );
+    expect(rows).toEqual(['CITY POWER · monthly $120.00', 'NETFLIX.COM · monthly $15.49']);
+    // The same figures are in a table under it.
+    expect(card.querySelectorAll('tbody tr').length).toBe(2);
+  });
+
+  it('draws the smallest together past ten, and nothing of one charge alone', () => {
+    const many = Array.from({ length: 12 }, (_, i) => ({
+      ...report.series[0],
+      key: 'm' + i,
+      label: 'PAYEE ' + i,
+      perMonth: 100 - i,
+    }));
+    flush({ ...report, series: many });
+    fixture.detectChanges();
+    const rows = [...element().querySelectorAll('.a-month li')];
+    expect(rows.length).toBe(10);
+    // 91 + 90 + 89
+    expect(rows[9].textContent!.replace(/\s+/g, ' ')).toContain('3 smaller ones');
+    expect(rows[9].textContent).toContain('$270.00');
+  });
+
+  it('has no chart of a single charge', () => {
+    flush({ ...report, series: [report.series[0]] });
+    fixture.detectChanges();
+    expect(element().querySelector('.a-month')).toBeNull();
+    expect(text()).not.toContain('What each comes to in a month');
   });
 
   it('draws the cash day by day, marks the lowest and says when it is below nothing', () => {

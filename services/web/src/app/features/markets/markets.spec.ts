@@ -433,6 +433,19 @@ describe('MarketsComponent', () => {
     expect(trade).not.toContain('that day');
   });
 
+  it("labels a share's official close as a fund's is, and never gives it a time", () => {
+    const shut = { ...aapl, asOf: '2026-12-28T21:00:00Z', closeDate: '2026-12-28' };
+    answerAll({ '/api/v1/market/quotes': { body: [shut] } });
+    fixture.detectChanges();
+    const row = () =>
+      (fixture.nativeElement as HTMLElement)
+        .querySelector('tbody tr')!
+        .textContent!.replace(/\s+/g, ' ');
+    expect(row()).toContain('close of Dec 28, 2026 · Alpaca');
+    expect(row()).toContain('that day');
+    expect(row()).not.toMatch(/\d (AM|PM)/);
+  });
+
   it('labels a holding at a closing price, and one at a trade, each with its source', () => {
     answerAll({
       '/api/v1/market/holdings': {

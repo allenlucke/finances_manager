@@ -127,6 +127,12 @@ either: it runs on the Mac with `make assistant`, and only `services/api` calls 
   sends nothing. `ask-first.spec.ts`, `screens.spec.ts`.
 - **An order is one thing.** A limit order has a limit price and a market order has none; `TradeOrder`
   refuses either the other way round. `TradingTest.anOrderIsOneThing`.
+- **Statements that differ only by dates are one sentence, and the one that nothing explains is its own
+  line.** `StatementMatchService` is the only place that says which is which, and the digest and the
+  dashboard's fold both read it. A run of 2 to 4 statements in a row, none missing between, that comes to
+  nothing to the cent is money dated either side of a closing day. Runs are taken from the oldest, the
+  shortest first, and a statement is in one at most. None is marked reconciled. Hidden, the sentence comes
+  back when another statement is left over or the ones left are off by more. `StatementMatchTest`.
 - **A failed request is never an empty state.** Four screens used to render "No accounts yet.
   Add one" when the accounts request failed, and the dashboard turned a missing net worth into
   `$0.00`. For someone with years of statements that is the worst possible message. Every request
@@ -220,6 +226,10 @@ either: it runs on the Mac with `make assistant`, and only `services/api` calls 
   net worth, because nobody knows what was owned then. With only debts ever on record there is no line,
   and the net worth line has none either. An account that says when it opened is something owned from
   that day, as nothing. `NetWorthHistoryTest.onlyADebtAtFirst`, `onlyDebtsEver`, `onlyADebtUntilOneOpened`.
+- **The Dashboard is three figures, net worth over time, what needs a look beside where the money went,
+  then folds.** How far back the net worth graph goes only chooses which days are drawn, never what is
+  in a line. It is drawn from the figure nearest the day asked for, and a range that goes back past the
+  line says so under it. The choice is kept for the tab. `dashboard.spec.ts`.
 - **Property is beside the line of what is known, never in it.** A house has a value on the
   few days somebody stated one, so in a line over time it can only be a wall. Every `property`
   account and every debt tied to one is in `known.apart` with today's balance and the day it was
@@ -476,8 +486,9 @@ either: it runs on the Mac with `make assistant`, and only `services/api` calls 
   bar's open, charges slippage and commission, sizes in whole shares, computes buy and hold over
   the same bars with the same costs, holds the last part of the period out of sample, and returns
   warnings a person is meant to read first — fake bars, too few trades, buy-and-hold won,
-  in-sample beat out-of-sample, the pattern day trader rule. Never show a strategy's return
-  without the buy-and-hold return beside it. A live strategy turns a signal into a *draft*
+  in-sample beat out-of-sample, what trading within one day asks of an account (intraday margin since
+  FINRA's rule of June 4, 2026; some brokers keep the old $25,000 rule until October 20, 2027, so the
+  warning says to ask). Never show a strategy's return without the buy-and-hold return beside it. A live strategy turns a signal into a *draft*
   through the order pipeline and tells the person; it never confirms, sends or fills. The one
   thing found while building: an intraday exit signalled on a session's last bar filled the next
   morning under the next-open rule, so the opening-range breakout exits on the second-to-last bar.
@@ -486,6 +497,9 @@ either: it runs on the Mac with `make assistant`, and only `services/api` calls 
   to more than one symbol or run as one portfolio. N is those whose rule returned more than holding on at
   least half their symbols, or whose portfolio returned more than its whole list held equally: the whole
   period, after costs. No number expected by luck is given, because the tests share symbols and years.
+  One that beat holding is "a lead worth testing further", never a win, and leads that are one rule with
+  other settings over the same days are said to be closer to one finding. Blue is the rule and grey is
+  holding, and a return is never green.
   What a word means is in `strategy-words.ts`, for the tooltip and the fold alike.
 - **The Dashboard's donut can cover another period, and nothing beside it does.** The headline tile and
   "Against the budget" are about the month under way, so the budget is taken away, with a link to it, when
@@ -508,6 +522,13 @@ either: it runs on the Mac with `make assistant`, and only `services/api` calls 
   provider says so on every row. An alert on a symbol implies quoting that symbol: the first
   refresh asked only for watched and held symbols, and an alert on anything else could never fire.
   `MarketTest` pins all of it.
+- **A share shows its official close once the day is over, and an alert never reads it.** (V45) From 8:16 pm
+  in New York until the next session's first trade, `v_latest_quote` gives the close from the consolidated
+  feed, labelled "close of" its day, with the move from the close before it. During the session, and until
+  the close is had, it is the last trade with its time. `OfficialCloseService` asks for all the shares in one
+  go, once a day, and again in an hour for what did not come; it never spends the second source. The close
+  is kept in `official_close`, never in `quote`, which alerts and orders read, and never in `daily_close`,
+  whose IEX prices value past days. `MarketTest`, `test_official.py`.
 - **"Could not ask" is never "does not have it".** Mutual funds come from a second price source, a
   free plan with an hourly limit. A clean no from both sources backs a symbol off for days and the
   holding says nobody prices it; a refusal, a timeout or an unreadable answer is a warning and is
@@ -554,6 +575,13 @@ either: it runs on the Mac with `make assistant`, and only `services/api` calls 
 - **Passkey settings must reach the container.** `WEBAUTHN_RP_ID`, `WEBAUTHN_ALLOWED_ORIGINS` and
   `COOKIE_SECURE` are passed through compose and set per stack; the e2e stack on 4201 needs its
   own origins or no ceremony can succeed there.
+- **A section's colour says what its figures are.** The `accent-` classes in `styles.scss` put a square
+  before a card's title: blue for what is owned or came in, orange for what was spent, green for what was
+  kept or is held, purple for what is planned, asked for or tested, amber only while something in it needs
+  a look. A card for setting something up, or with both money in and money out in it, has none.
+- **What a recurring charge comes to in a month is worked out once, in the API.** `Series.perMonth` is to
+  the cent and `monthlyRecurringOut` is those added up, so the chart on Cash flow, its total and the weeks
+  the cash covers agree. Money in, and what is missing or has stopped, has none. `CashflowTest.perMonth`.
 - **A screen is not checked until someone has looked at it on a phone.** Every suite was green
   while the phone nav showed three overlapping links of twelve, the ledger hid its amounts behind a
   sideways scroll, and money columns were left-aligned in every table (Material's cell rule

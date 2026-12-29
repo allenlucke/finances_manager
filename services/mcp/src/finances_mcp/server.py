@@ -227,7 +227,9 @@ def reconciliation() -> Any:
     A non-zero ``difference`` means a transaction is missing, duplicated, or has the wrong amount —
     it is the strongest signal that an import went wrong. ``baseline`` says whether the computed
     figure started from the statement's own opening balance (a difference is real) or summed the
-    whole history (a difference may only mean earlier history was never imported).
+    whole history (a difference may only mean earlier history was never imported). ``datedNote`` is
+    set when the statements beside one cancel its difference to the cent: money dated either side of
+    a closing day, and nothing missing. Say that sentence once for the account, not each statement.
     """
     return _guard(lambda: client().get("/api/v1/reports/reconciliation"))
 
@@ -361,7 +363,8 @@ def quotes() -> Any:
     presented as a market price. ``asOf`` is the vendor's timestamp for the trade.
 
     When ``closeDate`` is set the price is that day's close and not a live price: a mutual fund
-    has only one price a day. Say "at the close of" that date, and that ``changePct`` is that
+    has only one price a day, and a share shows its official close from the evening until the
+    market next opens. Say "at the close of" that date, and that ``changePct`` is that
     day's move, not today's. ``noPriceNote`` is set when no source carries the symbol. That is a
     fact about the symbol, not a failure.
 
@@ -395,10 +398,11 @@ def holdings_at_market() -> Any:
     The second is a moment; the first is what the broker asserted. Account balances and net worth
     use the snapshot and never the quote — say so if asked why the two differ.
 
-    ``quoteCloseDate`` is set when the quote is a day's closing price (a mutual fund) and not a
-    live one: name the date. ``quoteSource`` says who gave it. When ``noPriceNote`` is set nobody
-    prices the holding, a plan's own trust fund for example: ``liveValue`` is null and the
-    snapshot value is the only one there is. Repeat the note and do not call it an error.
+    ``quoteCloseDate`` is set when the quote is a day's closing price (a mutual fund, or a share
+    while the market is shut) and not a live one: name the date. ``quoteSource`` says who gave it.
+    When ``noPriceNote`` is set nobody prices the holding, a plan's own trust fund for example:
+    ``liveValue`` is null and the snapshot value is the only one there is. Repeat the note and do
+    not call it an error.
     """
     return _guard(lambda: client().get("/api/v1/market/holdings"))
 
@@ -639,8 +643,9 @@ def run_backtest(
         out_of_sample_fraction: the last part of the period held back and scored separately.
 
     Read ``warnings`` first and repeat them to the person: fake bars, too few trades, buy and
-    hold won, in-sample beat out-of-sample, the pattern day trader rule. A backtest is a claim,
-    not a forecast; never present its return without the buy-and-hold return beside it.
+    hold won, in-sample beat out-of-sample, what trading within one day asks of an account. A
+    backtest is a claim, not a forecast; never present its return without the buy-and-hold return
+    beside it.
     """
     body = {
         "kind": kind,

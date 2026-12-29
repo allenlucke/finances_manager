@@ -70,6 +70,12 @@ svg {
   stroke: var(--mat-sys-on-surface-variant);
 }
 
+.other-end {
+  fill: var(--series-due);
+  stroke: var(--mat-sys-surface-container-low);
+  stroke-width: 2px;
+}
+
 .dot {
   fill: var(--tone);
   stroke: var(--mat-sys-surface-container-low);

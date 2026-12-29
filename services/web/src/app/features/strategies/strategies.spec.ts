@@ -48,7 +48,9 @@ describe('StrategiesComponent', () => {
   };
   const tiles = () =>
     [...element().querySelectorAll('.page > .strip > div')].map((t) =>
-      [...t.children].map((c) => c.textContent?.replace(/\s+/g, ' ').trim()).join('|'),
+      [...t.querySelectorAll('dt, dd:not([aria-hidden])')]
+        .map((c) => c.textContent?.replace(/\s+/g, ' ').trim())
+        .join('|'),
     );
   const button = (label: string) =>
     [...element().querySelectorAll('button')].find((b) => labelOf(b).startsWith(label));
@@ -822,6 +824,113 @@ describe('StrategiesComponent', () => {
       );
     });
 
+    const lead = () => element().querySelector('[aria-label="Verdict"] .lead')?.textContent?.trim();
+    const verdict = () =>
+      element().querySelector('[aria-label="Verdict"]')!.textContent!.replace(/\s+/g, ' ');
+
+    it('opens on how many beat holding, and calls each a lead and not a result', () => {
+      const other = { ...onFifty, runId: 73, kind: 'rsi_reversion', beatHold: 30 };
+      showing(onFifty, { ...onFifty, runId: 71, params: { fast: '5' }, beatHold: 25 }, other);
+      expect(lead()).toBe(
+        '2 of 3 beat buying and holding over the same prices. ' +
+          'Each is a lead worth testing further, not a result.',
+      );
+      expect(tiles()[1]).toContain('2 of 3|');
+      expect(tiles()[1]).toContain('|Each is a lead worth testing further, not a result.');
+      // Two different rules are two findings.
+      expect(text()).not.toContain('closer to one finding');
+    });
+
+    it('says one lead in the singular, and none at all when nothing beat holding', () => {
+      showing(onFifty, { ...onFifty, runId: 71, params: { fast: '5' }, beatHold: 25 });
+      expect(lead()).toBe(
+        '1 of 2 beat buying and holding over the same prices. ' +
+          'It is a lead worth testing further, not a result.',
+      );
+
+      fixture = TestBed.createComponent(StrategiesComponent);
+      fixture.detectChanges();
+      showing(onFifty);
+      expect(lead()).toBe(nothing);
+      expect(text()).not.toContain('a lead worth testing further');
+    });
+
+    it('says how many of the leads are one rule with other settings over the same years', () => {
+      const years = { start: '2016-01-04', end: '2025-12-30', beatHold: 40 };
+      const one = (runId: number, more: object) => ({ ...onFifty, ...years, runId, ...more });
+      showing(
+        one(81, { params: { fast: '5' } }),
+        one(82, { params: { fast: '10' } }),
+        one(83, { params: { fast: '15' } }),
+        // The same rule, but it did not beat holding, was over other days, or was on another list.
+        one(84, { params: { fast: '20' }, beatHold: 3 }),
+        one(85, { params: { fast: '20' }, start: '2020-01-02' }),
+        one(86, { params: { fast: '20', universe: 'funds_2016' } }),
+        one(87, { kind: 'rsi_reversion' }),
+      );
+      expect(lead()).toContain('6 of 7 beat');
+      expect(verdict()).toContain(
+        '3 of them are one rule, Moving-average crossover, with different settings over the same ' +
+          'years, which is closer to one finding than to 3.',
+      );
+      expect(verdict().match(/closer to one finding/g)).toHaveLength(1);
+    });
+
+    it('draws the rule less holding for each symbol, sorted, with the same figures folded', () => {
+      showing({ ...onFifty, symbols: 3, beatHold: 1 });
+      open('Moving-average crossover');
+      const on = (symbol: string, rule: number, hold: number) => ({
+        ...run,
+        id: symbol.charCodeAt(0),
+        symbol,
+        totalReturnPct: rule,
+        benchmarkReturnPct: hold,
+      });
+      backend.expectOne(runsOf(70)).flush([on('AAA', 2, 12), on('BBB', 9, 4.5), on('CCC', 1, 3)]);
+      fixture.detectChanges();
+      const chart = element().querySelector('app-symbol-leads')!;
+      const bars = [...chart.querySelectorAll('path')].map((b) => b.getAttribute('class'));
+      expect(bars).toEqual(['bar ahead', 'bar behind', 'bar behind']);
+      expect([...chart.querySelectorAll('text.name')].map((t) => t.textContent)).toEqual([
+        'BBB',
+        'CCC',
+        'AAA',
+      ]);
+      chart.querySelector('svg')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'End' }));
+      fixture.detectChanges();
+      expect(chart.querySelector('[aria-live]')!.textContent!.replace(/\s+/g, ' ')).toContain(
+        'AAA: -10.0 points. Rule +2.00%, holding +12.00%.',
+      );
+      const fold = [...element().querySelectorAll('tr.evidence details')].find((d) =>
+        d.querySelector('summary')!.textContent!.includes("Every symbol's figures"),
+      )!;
+      expect(fold.querySelectorAll('tr.mat-mdc-row')).toHaveLength(3);
+      expect(fold.textContent).toContain('+4.5 points');
+      expect(text()).toContain('Do not pick one from this table.');
+    });
+
+    it('draws no graph of two symbols, whose table says it at a glance', () => {
+      showing(onFifty);
+      open('Moving-average crossover');
+      backend.expectOne(runsOf(70)).flush([run, { ...run, id: 71, symbol: 'SPY' }]);
+      fixture.detectChanges();
+      expect(element().querySelector('app-symbol-leads')).toBeNull();
+      expect(symbolRows()).toHaveLength(2);
+    });
+
+    it('calls a single result that beat holding a lead, and one that did not nothing of the kind', () => {
+      showing(asked);
+      open('Moving-average crossover');
+      backend.expectOne('/api/v1/backtests/3').flush({ ...run, totalReturnPct: 9 });
+      fixture.detectChanges();
+      const panel = () => element().querySelector('app-backtest-result')!;
+      expect(panel().textContent).toContain(
+        'beat buy and hold on these bars. It is a lead worth testing further, not a result.',
+      );
+      // A return is never green: ahead of nothing is not ahead of holding.
+      expect(panel().querySelector('table.plain .amount--positive')).toBeNull();
+    });
+
     it('draws no verdict from one symbol', () => {
       showing(asked);
       expect(rows()).toHaveLength(1);
@@ -1038,7 +1147,7 @@ describe('StrategiesComponent', () => {
       expect(rows()).toHaveLength(1);
     });
 
-    it('a result explains the words it uses, and the day trader rule only when it is about one', () => {
+    it('a result explains the words it uses, and trading within one day only when it did', () => {
       const words = () =>
         [...element().querySelectorAll('app-backtest-result app-words dt')].map((d) =>
           d.textContent!.trim(),
@@ -1053,13 +1162,23 @@ describe('StrategiesComponent', () => {
       expect(words()).toEqual(
         expect.arrayContaining(['Next-bar fill', 'Slippage', 'Largest drop']),
       );
-      expect(words()).not.toContain('Pattern day trader rule');
+      expect(words()).not.toContain('Trading within one day');
 
       fixture = TestBed.createComponent(StrategiesComponent);
       fixture.detectChanges();
       showRun({ ...run, dayTrades: 2, warnings: [] });
-      expect(words()).toContain('Pattern day trader rule');
-      expect(text()).toContain('FINRA replaced it on June 4, 2026');
+      expect(words()).toContain('Trading within one day');
+      expect(text()).toContain('A cash account was never under that rule');
+      expect(text()).not.toContain('That is the old rule');
+
+      // One kept from before still has its old sentence, and what has changed is said after it.
+      fixture = TestBed.createComponent(StrategiesComponent);
+      fixture.detectChanges();
+      const old =
+        'Under $25,000 of equity a margin account is limited to three day trades per five business days.';
+      showRun({ ...run, dayTrades: 0, warnings: [old] });
+      expect(words()).toContain('Trading within one day');
+      expect(text()).toContain(`${old} That is the old rule: FINRA replaced it on June 4, 2026`);
     });
 
     it('a single backtest is asked about before it goes', () => {

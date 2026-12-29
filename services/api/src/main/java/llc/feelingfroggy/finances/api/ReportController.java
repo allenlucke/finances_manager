@@ -4,6 +4,7 @@ import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.LocalDate;
 import java.util.List;
+import llc.feelingfroggy.finances.service.StatementMatchService;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -34,8 +35,11 @@ public class ReportController {
     private final JdbcTemplate jdbc;
     private final CurrentUser currentUser;
     private final Clock clock;
+    private final StatementMatchService statements;
 
-    public ReportController(JdbcTemplate jdbc, CurrentUser currentUser, Clock clock) {
+    public ReportController(JdbcTemplate jdbc, CurrentUser currentUser, Clock clock,
+                            StatementMatchService statements) {
+        this.statements = statements;
         this.jdbc = jdbc;
         this.currentUser = currentUser;
         this.clock = clock;
@@ -157,26 +161,14 @@ public class ReportController {
      * never imported. The view has said this since the opening-balance work and this endpoint
      * did not pass it on, which left the dashboard's qualifier a branch that could never render.
      */
+    /** Every statement beside the ledger, newest first. One that differs only by dates says so. */
     @GetMapping("/reconciliation")
     public List<ReconciliationRow> reconciliation() {
-        return jdbc.query("""
-            SELECT statement_id, account_id, period_start, period_end, closing_balance,
-                   computed_balance, difference, reconciled_at IS NOT NULL AS reconciled, baseline
-            FROM v_statement_reconciliation
-            WHERE user_id = ?
-            ORDER BY period_end DESC
-            """,
-            (rs, row) -> new ReconciliationRow(
-                rs.getLong("statement_id"),
-                rs.getLong("account_id"),
-                rs.getObject("period_start", LocalDate.class),
-                rs.getObject("period_end", LocalDate.class),
-                rs.getBigDecimal("closing_balance"),
-                rs.getBigDecimal("computed_balance"),
-                rs.getBigDecimal("difference"),
-                rs.getBoolean("reconciled"),
-                rs.getString("baseline")),
-            currentUser.id());
+        var report = statements.report(currentUser.id());
+        var notes = new java.util.HashMap<Long, String>();
+        report.dated().forEach(d -> d.dated().forEach(s -> notes.put(s.id(), d.text())));
+        return report.all().stream().map(s -> new ReconciliationRow(s.id(), s.accountId(), s.start(), s.end(),
+            s.closing(), s.computed(), s.difference(), s.reconciled(), s.baseline(), notes.get(s.id()))).toList();
     }
 
     /**
@@ -530,9 +522,13 @@ public class ReportController {
     }
 
     /** @param baseline {@code opening_balance}, {@code previous_checkpoint}, {@code full_history} or {@code stated} — see the method above */
+    /**
+     * @param datedNote null, or its account's sentence when the statements beside this one cancel its
+     *                  difference: money dated either side of a closing day, and nothing missing
+     */
     public record ReconciliationRow(Long statementId, Long accountId, LocalDate periodStart,
                                     LocalDate periodEnd, BigDecimal closingBalance,
                                     BigDecimal computedBalance, BigDecimal difference,
-                                    boolean reconciled, String baseline) {
+                                    boolean reconciled, String baseline, String datedNote) {
     }
 }

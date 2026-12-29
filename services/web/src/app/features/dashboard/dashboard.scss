@@ -59,6 +59,31 @@
   padding: 4px 0;
 }
 
+.dated {
+  margin-top: 8px;
+
+  p {
+    margin: 0;
+  }
+
+  ul {
+    max-width: 420px;
+    max-height: 320px;
+    overflow: auto;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  li {
+    display: flex;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 6px 8px 6px 0;
+    border-bottom: 1px solid var(--mat-sys-outline-variant);
+  }
+}
+
 .alert-actions {
   display: flex;
   gap: 4px;

@@ -300,10 +300,10 @@ def test_years_and_the_held_out_part_add_up_to_the_whole():
     assert result.out_of_sample.benchmark_return_pct == study.out_of_sample.benchmark_return_pct
 
 
-def test_the_warnings_name_the_slippage_and_the_day_trader_rule():
+def test_the_warnings_name_the_slippage_and_trading_within_one_day():
     warnings = run(UP_MONDAY, TUESDAY, WEDNESDAY).warnings
     assert any("assumed to be 10 bps worse" in w and "The open" in w for w in warnings)
-    assert any("pattern day trader" in w for w in warnings)
+    assert any("uses intraday margin" in w for w in warnings)
     assert not any("fake" in w for w in warnings)
     assert not any("IEX" in w for w in warnings)
     fake = run_study(request(), HandBuilt(UP_MONDAY, TUESDAY, WEDNESDAY, name="fake"))

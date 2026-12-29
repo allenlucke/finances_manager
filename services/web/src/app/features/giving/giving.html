@@ -100,7 +100,7 @@
     }
 
     @if (r.plan; as plan) {
-      <mat-card class="counts fold-card">
+      <mat-card class="counts fold-card accent-blue">
         <mat-card-content>
           <details
             [open]="countedOpen() || past.error() !== null"
@@ -158,7 +158,7 @@
     }
 
     @if (countsWithdrawals() && r.months.length > 0) {
-      <mat-card class="taken-out fold-card">
+      <mat-card class="taken-out fold-card accent-green">
         <mat-card-content>
           <details>
             <summary>
@@ -222,7 +222,7 @@
       </mat-card>
     }
 
-    <mat-card class="plan fold-card">
+    <mat-card class="plan fold-card accent-purple">
       <mat-card-content>
         <details
           [open]="!r.plan || planOpen() || categories.error() !== null"

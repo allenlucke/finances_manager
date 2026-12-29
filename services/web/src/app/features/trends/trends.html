@@ -106,7 +106,10 @@
       </mat-card>
 
       <section class="below" aria-label="More">
-        <mat-card class="one fold-card">
+        <mat-card
+          class="one fold-card"
+          [class]="category()?.kind === 'income' ? 'accent-blue' : 'accent-orange'"
+        >
           <mat-card-content>
             <details [open]="oneOpen()" (toggle)="oneOpen.set($any($event.target).open)">
               <summary>

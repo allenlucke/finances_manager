@@ -16,7 +16,7 @@
         <strong>Read these before the numbers.</strong>
         <ul>
           @for (w of run.warnings; track $index) {
-            <li>{{ w }}</li>
+            <li>{{ asKept(w) }}</li>
           }
         </ul>
       </div>
@@ -27,11 +27,13 @@
     <div class="in">
       <dt>Strategy</dt>
       <dd class="figure">{{ pct(run.totalReturnPct) }}</dd>
+      <dd><app-return-bars [bars]="[ruleBar()]" [range]="range()" /></dd>
       <dd>{{ verdict() }}</dd>
     </div>
     <div class="looks">
       <dt>{{ size() ? 'All ' + size() + ' equally, same bars' : 'Buy and hold, same bars' }}</dt>
       <dd class="figure">{{ pct(run.benchmarkReturnPct) }}</dd>
+      <dd><app-return-bars [bars]="[holdingBar()]" [range]="range()" /></dd>
     </div>
   </dl>
   <dl class="rest">
@@ -63,6 +65,10 @@
   @if (run.result; as body) {
     @if (curve().length > 1) {
       <h4 class="sub">What the strategy's account was worth</h4>
+      <p class="small key">
+        <span><i class="rule" aria-hidden="true"></i> The strategy's account</span>
+        <span><i class="holding" aria-hidden="true"></i> Where holding ended</span>
+      </p>
       <app-time-chart
         [label]="
           'The strategy\'s account, from ' +
@@ -72,6 +78,7 @@
         "
         [points]="curve()"
         valueName="The strategy's account"
+        [endOf]="holdingEnd()"
       />
       <p class="muted small">
         At the end of each day kept. Holding's own path is not kept, only where it ended:
@@ -92,26 +99,33 @@
               </th>
               <th class="amount" tabindex="0" [matTooltip]="drawdownMeans">Largest drop</th>
               <th class="amount">Trades</th>
+              <th class="drawn"><span class="visually-hidden">The two returns drawn</span></th>
             </tr>
           </thead>
           <tbody>
             <tr>
               <td>First {{ inSampleShare(run) }} of the period</td>
-              <td class="amount" [class]="pctClass(body.in_sample.total_return_pct)">
+              <td class="amount">
                 {{ pct(body.in_sample.total_return_pct) }}
               </td>
               <td class="amount">{{ pct(body.in_sample.benchmark_return_pct) }}</td>
               <td class="amount">{{ drawdown(body.in_sample.max_drawdown_pct) }}</td>
               <td class="amount">{{ body.in_sample.trades }}</td>
+              <td class="drawn">
+                <app-return-bars [bars]="barsOf(body.in_sample)" [range]="partsRange()" />
+              </td>
             </tr>
             <tr>
               <td>Last {{ heldOutShare(run) }}, held out</td>
-              <td class="amount" [class]="pctClass(body.out_of_sample.total_return_pct)">
+              <td class="amount">
                 {{ pct(body.out_of_sample.total_return_pct) }}
               </td>
               <td class="amount">{{ pct(body.out_of_sample.benchmark_return_pct) }}</td>
               <td class="amount">{{ drawdown(body.out_of_sample.max_drawdown_pct) }}</td>
               <td class="amount">{{ body.out_of_sample.trades }}</td>
+              <td class="drawn">
+                <app-return-bars [bars]="barsOf(body.out_of_sample)" [range]="partsRange()" />
+              </td>
             </tr>
           </tbody>
         </table>

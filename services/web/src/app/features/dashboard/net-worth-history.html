@@ -3,17 +3,26 @@
     <section class="panel main" data-line="net-worth">
       <div class="top">
         <h2 class="card-title">Net worth over time</h2>
-        @if (ranges().length) {
+        @if (ranges().length && inARow()) {
           <mat-button-toggle-group
             [value]="range()"
-            (change)="range.set($event.value)"
+            (change)="choose($event.value)"
             aria-label="How far back to show"
             hideSingleSelectionIndicator
           >
-            @for (r of ranges(); track r.name) {
-              <mat-button-toggle [value]="r.days">{{ r.name }}</mat-button-toggle>
+            @for (r of ranges(); track r.value) {
+              <mat-button-toggle [value]="r.value">{{ r.name }}</mat-button-toggle>
             }
           </mat-button-toggle-group>
+        } @else if (ranges().length) {
+          <mat-form-field appearance="outline" subscriptSizing="dynamic" class="range">
+            <mat-label>How far back</mat-label>
+            <mat-select [value]="range()" (valueChange)="choose($event)">
+              @for (r of ranges(); track r.value) {
+                <mat-option [value]="r.value">{{ r.name }}</mat-option>
+              }
+            </mat-select>
+          </mat-form-field>
         }
       </div>
       @if (known().length) {
@@ -43,6 +52,9 @@
           [height]="260"
           [table]="false"
         />
+        @if (reachesPast(); as said) {
+          <p class="says reaches-past">{{ said }}</p>
+        }
       }
       @if (history().known.debtOnly; as owed) {
         <p class="says debt-only">{{ owed.sentence }}</p>

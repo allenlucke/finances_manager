@@ -243,7 +243,7 @@
     </mat-card-content>
   </mat-card>
 
-  <mat-card class="queue">
+  <mat-card class="queue" [class.accent-amber]="reviewPage.value() && reviewTotal()">
     <mat-card-header>
       <mat-card-title>
         <h2 class="card-title">

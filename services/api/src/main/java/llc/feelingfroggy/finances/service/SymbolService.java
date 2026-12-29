@@ -309,18 +309,21 @@ public class SymbolService {
 
     private Latest latest(Long securityId) {
         return jdbc.query("""
-            SELECT price, previous_close, previous_close_at, change_pct, as_of, close_date, source
+            SELECT price, previous_close, previous_close_at, change_pct, as_of, close_date, source, official
             FROM v_latest_quote WHERE security_id = ?
             """, (rs, i) -> new Latest(rs.getBigDecimal("price"), rs.getBigDecimal("previous_close"),
                 instant(rs.getObject("previous_close_at", OffsetDateTime.class)), rs.getBigDecimal("change_pct"),
                 instant(rs.getObject("as_of", OffsetDateTime.class)), rs.getObject("close_date", LocalDate.class),
-                rs.getString("source"), behind(rs.getString("source"), rs.getObject("close_date") != null)),
+                rs.getString("source"), behind(rs.getString("source"), rs.getObject("close_date") != null, rs.getBoolean("official"))),
             securityId).stream().findFirst().orElse(null);
     }
 
-    private String behind(String source, boolean close) {
+    private String behind(String source, boolean close, boolean official) {
         if ("fake".equals(source)) {
             return "Made up by the stand-in for a stack with no price source.";
+        }
+        if (official) {
+            return "The official close, from every US exchange's trades. Once the market opens again it is the last trade.";
         }
         if (close) {
             return "One price a day, set after the close.";

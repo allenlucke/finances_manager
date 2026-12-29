@@ -1,6 +1,6 @@
 import { Component, ElementRef, computed, input, signal, viewChild } from '@angular/core';
 import { money, monthLabel } from '../core/money';
-import { Tone, axisLabels, hostWidth, monthTicks, scale, stepTo } from './chart-scale';
+import { Tone, axisLabels, columnPath, hostWidth, monthTicks, scale, stepTo } from './chart-scale';
 
 export interface ColumnSeries {
   name: string;
@@ -128,7 +128,7 @@ export class ColumnChartComponent {
       markHalf: Math.min(group / 2 + 7, slot / 2 - 3),
       bars: m.values.map((value, s) => ({
         tone: this.series()[s].tone,
-        path: column(
+        path: columnPath(
           i * slot + (slot - group) / 2 + s * (bar + GAP),
           bar,
           this.zero(),
@@ -179,19 +179,4 @@ export class ColumnChartComponent {
 function inside(middle: number, name: string, wide: number): number {
   const half = name.length * 3 + 2;
   return Math.min(Math.max(middle, half), wide - half);
-}
-
-/** A bar from the zero line: square there, rounded at the end that says how much. */
-function column(x: number, width: number, zero: number, y: number): string {
-  const tall = Math.abs(y - zero);
-  if (tall === 0) return '';
-  const end = tall < 1 ? zero + Math.sign(y - zero) : y;
-  const r = Math.min(4, width / 2, Math.abs(end - zero)) * Math.sign(zero - end);
-  const [a, b] = [x, x + width].map((n) => n.toFixed(2));
-  const [inner, outer] = [end + r, end].map((n) => n.toFixed(2));
-  const c = Math.abs(r);
-  return (
-    `M${a},${zero.toFixed(2)}V${inner}Q${a},${outer} ${(x + c).toFixed(2)},${outer}` +
-    `H${(x + width - c).toFixed(2)}Q${b},${outer} ${b},${inner}V${zero.toFixed(2)}Z`
-  );
 }

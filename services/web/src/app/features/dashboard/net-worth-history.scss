@@ -1,5 +1,11 @@
 @use '../../shared/chart';
 
+// Its own width is what says whether the ranges fit side by side.
+:host {
+  display: block;
+  min-width: 0;
+}
+
 @include chart.legend;
 @include chart.figures;
 
@@ -34,6 +40,10 @@
   margin-bottom: 8px;
 }
 
+.range {
+  width: min(100%, 240px);
+}
+
 .name {
   margin: 0 0 4px;
   font: var(--mat-sys-title-small);
@@ -60,6 +70,7 @@
   margin-top: 24px;
 }
 
+.reaches-past,
 .leaves-out,
 .debt-only,
 .apart {

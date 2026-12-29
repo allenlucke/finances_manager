@@ -38,7 +38,11 @@
           <dd>{{ netWords(r) }}</dd>
         }
       </div>
-      <div class="looks" [class.warn]="wrongCount()">
+      <div
+        class="looks"
+        [class.warn]="wrongCount()"
+        [class.kept]="!wrongCount() && r.series.length"
+      >
         <dt>Looks wrong</dt>
         <dd class="figure">{{ wrongCount() || 'Nothing' }}</dd>
         @if (wrongParts(); as parts) {
@@ -49,7 +53,7 @@
 
     <!-- With nothing found there is nothing to say is fine, and the card below says why. -->
     @if (r.series.length || r.anomalies.length) {
-      <mat-card class="wrong" [class.doubt]="wrongCount()">
+      <mat-card class="wrong" [class.doubt]="wrongCount()" [class.accent-amber]="wrongCount()">
         <mat-card-header>
           <mat-card-title><h2 class="card-title">Looks wrong</h2></mat-card-title>
           @if (wrongCount()) {
@@ -180,7 +184,7 @@
         </mat-card-content>
       </mat-card>
 
-      <mat-card class="forecast">
+      <mat-card class="forecast accent-blue">
         <mat-card-header>
           <mat-card-title><h2 class="card-title">Cash in the days ahead</h2></mat-card-title>
           <mat-card-subtitle
@@ -222,6 +226,25 @@
         </mat-card-content>
       </mat-card>
     </div>
+
+    @if (aMonth().length > 1) {
+      <mat-card class="a-month accent-orange">
+        <mat-card-header>
+          <mat-card-title><h2 class="card-title">What each comes to in a month</h2></mat-card-title>
+          <mat-card-subtitle
+            >{{ money(r.monthlyRecurringOut) }} in all. A weekly or yearly charge is counted at its
+            share of a month; one that is missing or has stopped is not counted.</mat-card-subtitle
+          >
+        </mat-card-header>
+        <mat-card-content>
+          <app-category-bars
+            label="What each recurring charge comes to in a month"
+            valueName="A month"
+            [bars]="aMonth()"
+          />
+        </mat-card-content>
+      </mat-card>
+    }
 
     <mat-card class="fold-card all">
       <mat-card-content>
