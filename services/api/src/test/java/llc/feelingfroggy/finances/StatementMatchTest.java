@@ -109,18 +109,18 @@ class StatementMatchTest extends PostgresIntegrationTest {
     }
 
     @Test
-    @DisplayName("(b) +a, +b and -(a+b) cancel together; four in a row do, and five do not")
+    @DisplayName("(b) +a, +b and -(a+b) cancel together; twelve in a row do, and thirteen do not")
     void aLongerRunCancels() {
         months(card, "42.10", "20.05", "-62.15");
         assertThat(high()).isEmpty();
         assertThat(low()).containsExactly(TWO.replace("2 statements", "3 statements").replace("Feb", "Mar"));
 
-        long four = account("Four card", "credit_card");
-        months(four, "1", "2", "3", "-6");
-        long five = account("Five card", "credit_card");
-        months(five, "1", "2", "3", "4", "-10");
+        long twelve = account("Twelve card", "credit_card");
+        months(twelve, "1", "1", "1", "1", "1", "1", "1", "1", "1", "1", "1", "-11");
+        long thirteen = account("Thirteen card", "credit_card");
+        months(thirteen, "1", "1", "1", "1", "1", "1", "1", "1", "1", "1", "1", "1", "-12");
         assertThat(low()).hasSize(2);
-        assertThat(high()).hasSize(5).allMatch(t -> t.startsWith("Five card: the statement ending "));
+        assertThat(high()).hasSize(13).allMatch(t -> t.startsWith("Thirteen card: the statement ending "));
     }
 
     @Test

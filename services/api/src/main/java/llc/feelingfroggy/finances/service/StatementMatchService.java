@@ -31,7 +31,8 @@ import org.springframework.stereotype.Service;
 @Service
 public class StatementMatchService {
 
-    static final int LONGEST = 4;
+    /** A year of statements. Real cards run to six in a row before the two sides agree again. */
+    static final int LONGEST = 12;
     /** Days a bank may leave between two statements that carry the same balance across. */
     private static final int QUIET_DAYS = 7;
     private static final int MOST_NAMED = 4;

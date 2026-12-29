@@ -129,7 +129,7 @@ either: it runs on the Mac with `make assistant`, and only `services/api` calls 
   refuses either the other way round. `TradingTest.anOrderIsOneThing`.
 - **Statements that differ only by dates are one sentence, and the one that nothing explains is its own
   line.** `StatementMatchService` is the only place that says which is which, and the digest and the
-  dashboard's fold both read it. A run of 2 to 4 statements in a row, none missing between, that comes to
+  dashboard's fold both read it. A run of 2 to 12 statements in a row, none missing between, that comes to
   nothing to the cent is money dated either side of a closing day. Runs are taken from the oldest, the
   shortest first, and a statement is in one at most. None is marked reconciled. Hidden, the sentence comes
   back when another statement is left over or the ones left are off by more. `StatementMatchTest`.
