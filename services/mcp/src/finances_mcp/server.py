@@ -2141,7 +2141,8 @@ def giving() -> Any:
     """The tithing plan and how it stands: the tithe owed on chosen money in, month by month since
     the plan started, against what was tithed (``given``), and one summary sentence. The person
     calls it tithing: say tithing, not giving. ``behind`` is the tithe owed less what was tithed:
-    positive is short, negative is ahead. ``plan`` is null when none is set.
+    positive is short, negative is ahead. ``closed`` is the same to the end of last month, because a
+    month under way is not behind yet; say that one first. ``plan`` is null when none is set.
 
     When the plan has ``countWithdrawals``, money taken out of investments joins the base:
     ``investmentGain`` by month and in total (``income`` stays the chosen categories only), and

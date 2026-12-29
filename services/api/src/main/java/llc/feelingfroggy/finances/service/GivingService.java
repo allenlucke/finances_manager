@@ -98,20 +98,32 @@ public class GivingService {
     /**
      * @param plan        null when no plan has been set; everything else is then empty
      * @param behind      the share less what was given: positive is short, negative is ahead
+     * @param closed      the same to the end of last month; null before a month has finished
      * @param withdrawals oldest first; empty when the plan does not count them
      * @param unresolved  how many withdrawals are in none of these figures, because their gain
      *                    could not be worked out
      * @param exceptions  what the plan leaves out on purpose, and what came in under each
      */
     public record Report(Plan plan, List<Month> months, BigDecimal income, BigDecimal investmentGain,
-                         BigDecimal due, BigDecimal given, BigDecimal behind,
+                         BigDecimal due, BigDecimal given, BigDecimal behind, Closed closed,
                          List<Withdrawal> withdrawals, int unresolved, List<LeftOut> exceptions, String summary) {
 
         /** A report with nothing to add up yet, only a sentence. */
         static Report only(Plan plan, List<LeftOut> exceptions, String summary) {
             return new Report(plan, List.of(), BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO,
-                BigDecimal.ZERO, BigDecimal.ZERO, List.of(), 0, exceptions, summary);
+                BigDecimal.ZERO, BigDecimal.ZERO, null, List.of(), 0, exceptions, summary);
         }
+    }
+
+    /**
+     * How the plan stands when only finished months are asked for their share. A month still under way
+     * is not behind, it is unfinished; what was given in it counts, because it catches up.
+     *
+     * @param through the first day of the last finished month
+     * @param due     the share of those months
+     * @param behind  that share less everything given so far: positive is short, negative is ahead
+     */
+    public record Closed(LocalDate through, BigDecimal due, BigDecimal behind) {
     }
 
     public record SaveException(Long categoryId, String reason) {
@@ -224,7 +236,7 @@ public class GivingService {
                 : " " + unresolved + " withdrawals from investments could not be worked out and are not in these figures.";
         }
         return new Report(plan, List.copyOf(months), incomeTotal, gainTotal, dueTotal, givenTotal, behind,
-            withdrawals, unresolved, exceptions, summary);
+            closed(months, givenTotal), withdrawals, unresolved, exceptions, summary);
     }
 
     /**
@@ -384,25 +396,27 @@ public class GivingService {
             + " (worth " + dollars(p.worth()) + ", put in " + dollars(p.putIn()) + ").");
     }
 
-    /**
-     * The one sentence for the needs-a-look list, or nothing. Measured to the end of last month:
-     * a month still under way is not behind, it is unfinished.
-     */
+    /** The months are oldest first and the last is the one under way. */
+    private static Closed closed(List<Month> months, BigDecimal given) {
+        if (months.size() < 2) {
+            return null;
+        }
+        var finished = months.subList(0, months.size() - 1);
+        BigDecimal due = finished.stream().map(Month::due).reduce(BigDecimal.ZERO, BigDecimal::add);
+        return new Closed(finished.get(finished.size() - 1).month(), due, due.subtract(given));
+    }
+
+    /** The one sentence for the needs-a-look list, or nothing. Measured to the end of last month. */
     @Transactional(readOnly = true)
     public Optional<Shortfall> shortfall(Long userId) {
         Report report = report(userId);
-        if (report.plan() == null || report.months().size() < 2) {
+        Closed closed = report.closed();
+        if (closed == null || closed.behind().compareTo(BigDecimal.ONE) < 0) {
             return Optional.empty();
         }
-        var closed = report.months().subList(0, report.months().size() - 1);
-        BigDecimal due = closed.stream().map(Month::due).reduce(BigDecimal.ZERO, BigDecimal::add);
-        BigDecimal shortBy = due.subtract(report.given());
-        if (shortBy.compareTo(BigDecimal.ONE) < 0) {
-            return Optional.empty();
-        }
-        LocalDate last = closed.get(closed.size() - 1).month();
-        return Optional.of(new Shortfall("Tithing is " + dollars(shortBy) + " short of "
-            + percentText(report.plan().percent()) + " of what came in through " + last.format(MONTH_NAME), shortBy, last));
+        return Optional.of(new Shortfall("Tithing is " + dollars(closed.behind()) + " short of "
+            + percentText(report.plan().percent()) + " of what came in through " + closed.through().format(MONTH_NAME),
+            closed.behind(), closed.through()));
     }
 
     /** @param through the last full month it is measured to */

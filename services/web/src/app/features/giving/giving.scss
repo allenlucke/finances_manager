@@ -1,14 +1,36 @@
+@use '../../shared/strip';
+
+.strip {
+  grid-template-columns: 1fr 1fr 1fr;
+}
+
+@include strip.strip;
+@include strip.flows;
+
+.counted {
+  max-width: 760px;
+  margin: 0 0 16px;
+}
+
+.base {
+  margin: 0 0 12px;
+  padding-left: 18px;
+
+  li {
+    padding: 2px 0;
+  }
+}
+
+.attention {
+  color: var(--app-warn);
+}
+
 .standing {
   margin-bottom: 16px;
 }
 
 .small {
   font: var(--mat-sys-body-small);
-}
-
-.left-out,
-.taken-out {
-  margin-top: 16px;
 }
 
 .left-out li {
@@ -52,8 +74,6 @@
 }
 
 .plan {
-  margin-top: 16px;
-
   mat-form-field {
     width: min(320px, 100%);
   }

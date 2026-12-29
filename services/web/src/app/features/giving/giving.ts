@@ -9,6 +9,7 @@ import { MatSelectModule } from '@angular/material/select';
 import { MatTableModule } from '@angular/material/table';
 import { RouterLink } from '@angular/router';
 import { ApiClient } from '../../core/api';
+import { counted } from '../../core/words';
 import { LoadState } from '../../core/load-state';
 import {
   firstOfThisMonth,
@@ -42,8 +43,9 @@ function listed(names: string[]): string {
  * A giving plan (D-25): a share of chosen money in, month by month, against what was given. The
  * owner calls it tithing, so the screen says tithing and the code keeps the name giving.
  *
- * <p>The standing is one sentence the server wrote, shown first. The table under it is the same
- * arithmetic a month at a time, so the sentence can be checked by hand.
+ * <p>It opens on three figures to the end of last month, the first less the second being the third.
+ * The server's own sentence is under them and counts the month under way too. The table is the same
+ * arithmetic a month at a time, so either can be checked by hand.
  *
  * <p>The plan is three questions, each with an example: what share, which money coming in counts, and
  * where the payments are filed. Before anything is saved the answers are read back as one sentence.
@@ -75,6 +77,7 @@ export class GivingComponent {
     'Could not load what came in under each category.',
   );
   protected readonly money = money;
+  protected readonly counted = counted;
   protected readonly monthLabel = monthLabel;
   protected readonly shortDate = shortDate;
   /** The gain has a column only when the plan counts it: a column of zeros reads as a finding. */
@@ -205,6 +208,25 @@ export class GivingComponent {
   protected readonly withdrawals = computed(() =>
     [...(this.report.value()?.withdrawals ?? [])].reverse(),
   );
+  /** The month the report ends in, which is still under way. */
+  protected readonly underWay = computed(() =>
+    monthLabel(this.report.value()?.months.at(-1)?.month ?? '').replace(/ \d+$/, ''),
+  );
+  /** "Short", "Ahead" or neither, to the end of last month. The amount has no sign: the word is it. */
+  protected readonly standing = computed(() => {
+    const closed = this.report.value()?.closed;
+    if (!closed) return null;
+    const behind = closed.behind;
+    return {
+      through: monthLabel(closed.through),
+      due: closed.due,
+      word: behind > 0 ? 'Short' : behind < 0 ? 'Ahead' : 'Exactly on it',
+      by: Math.abs(behind),
+      tint: behind > 0 ? 'warn' : behind < 0 ? 'kept' : 'looks',
+    };
+  });
+  protected readonly planOpen = signal(false);
+  protected readonly countedOpen = signal(false);
   protected readonly canSave = computed(() => this.missing() === null && !this.saving());
 
   constructor() {

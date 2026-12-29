@@ -4,31 +4,42 @@
   @if (report.error()) {
     <p class="state-error-inline" role="alert">{{ report.error() }}</p>
   } @else if (report.value(); as r) {
-    <mat-card class="standing">
-      <mat-card-content>
-        <p class="lead">{{ r.summary }}</p>
-        @if (r.plan; as plan) {
-          <p class="muted small">
-            Tithed means payments filed under {{ plan.givingCategory.name }} and its sub-categories,
-            less refunds.
-            @if (countsWithdrawals()) {
-              Money taken out of investments is counted as listed below; no other transfer is.
-            } @else {
-              Transfers are never counted, in or out.
-            }
-          </p>
-        } @else {
-          <p class="muted small">
-            A plan lets the app do the arithmetic: how much of what came in is tithe, how much you
-            have paid, and what is left. Answer three questions to set it up. It moves no money and
-            changes none of your transactions.
-          </p>
-        }
-      </mat-card-content>
-    </mat-card>
+    @if (r.plan && standing(); as st) {
+      <dl class="strip">
+        <div class="looks">
+          <dt>Tithe</dt>
+          <dd class="figure">{{ money(st.due) }}</dd>
+          <dd>{{ r.plan.percent }}% of what counts, through {{ st.through }}</dd>
+        </div>
+        <div class="out">
+          <dt>Tithed</dt>
+          <dd class="figure">{{ money(r.given) }}</dd>
+          <dd>everything paid so far</dd>
+        </div>
+        <div [class]="st.tint">
+          <dt>{{ st.word }}</dt>
+          <dd class="figure">{{ money(st.by) }}</dd>
+          <dd>to the end of {{ st.through }}</dd>
+        </div>
+      </dl>
+      <p class="muted counted">The same with {{ underWay() }} so far. {{ r.summary }}</p>
+    } @else {
+      <mat-card class="standing">
+        <mat-card-content>
+          <p class="lead">{{ r.summary }}</p>
+          @if (!r.plan) {
+            <p class="muted small">
+              A plan lets the app do the arithmetic: how much of what came in is tithe, how much you
+              have paid, and what is left. Answer three questions to set it up. It moves no money
+              and changes none of your transactions.
+            </p>
+          }
+        </mat-card-content>
+      </mat-card>
+    }
 
     @if (r.plan && r.months.length > 0) {
-      <mat-card>
+      <mat-card class="by-month">
         <mat-card-header>
           <mat-card-title><h2 class="card-title">Month by month</h2></mat-card-title>
           <mat-card-subtitle>
@@ -88,328 +99,381 @@
       </mat-card>
     }
 
-    @if (r.exceptions.length > 0) {
-      <mat-card class="left-out">
-        <mat-card-header>
-          <mat-card-title><h2 class="card-title">Left out on purpose</h2></mat-card-title>
-        </mat-card-header>
+    @if (r.plan; as plan) {
+      <mat-card class="counts fold-card">
         <mat-card-content>
-          <ul class="choices">
-            @for (e of r.exceptions; track e.category.id) {
-              <li>{{ e.sentence }}</li>
+          <details
+            [open]="countedOpen() || past.error() !== null"
+            (toggle)="countedOpen.set($any($event.target).open)"
+          >
+            <summary>
+              <h2 class="card-title">What counts</h2>
+              &ngsp;<span class="muted">what the tithe is taken from, and what is tithed</span>
+            </summary>
+            @if (past.error()) {
+              <p class="state-error-inline" role="alert">{{ past.error() }}</p>
             }
-          </ul>
+            <ul class="base">
+              @for (c of plan.incomeCategories; track c.id) {
+                <li>
+                  {{ c.name }}
+                  @if (cameInUnder(c.id); as total) {
+                    <span class="muted small">{{ total }}</span>
+                  }
+                </li>
+              }
+            </ul>
+            <p class="muted small">
+              Tithed means payments filed under {{ plan.givingCategory.name }} and its
+              sub-categories, less refunds.
+              @if (countsWithdrawals()) {
+                Money taken out of investments is counted as listed below; no other transfer is.
+              } @else {
+                Transfers are never counted, in or out.
+              }
+            </p>
+          </details>
+        </mat-card-content>
+      </mat-card>
+    }
+
+    @if (r.exceptions.length > 0) {
+      <mat-card class="left-out fold-card">
+        <mat-card-content>
+          <details>
+            <summary>
+              <h2 class="card-title">Left out on purpose</h2>
+              &ngsp;<span class="muted">{{
+                counted(r.exceptions.length, 'category', 'categories')
+              }}</span>
+            </summary>
+            <ul class="choices">
+              @for (e of r.exceptions; track e.category.id) {
+                <li>{{ e.sentence }}</li>
+              }
+            </ul>
+          </details>
         </mat-card-content>
       </mat-card>
     }
 
     @if (countsWithdrawals() && r.months.length > 0) {
-      <mat-card class="taken-out">
-        <mat-card-header>
-          <mat-card-title><h2 class="card-title">Taken out of investments</h2></mat-card-title>
-        </mat-card-header>
+      <mat-card class="taken-out fold-card">
         <mat-card-content>
-          @if (withdrawals().length === 0) {
-            <p class="muted">Nothing has been taken out of investments since the plan started.</p>
-          } @else {
-            <div class="table-scroll">
-              <table mat-table class="phone-list" [dataSource]="withdrawals()">
-                <tr mat-header-row *matHeaderRowDef="withdrawalColumns"></tr>
-                <tr mat-row *matRowDef="let row; columns: withdrawalColumns"></tr>
-                <ng-container matColumnDef="date">
-                  <th mat-header-cell *matHeaderCellDef>Date</th>
-                  <td mat-cell *matCellDef="let row" class="cell-left">
-                    {{ shortDate(row.date) }}
-                  </td>
-                </ng-container>
-                <ng-container matColumnDef="account">
-                  <th mat-header-cell *matHeaderCellDef>Account</th>
-                  <td mat-cell *matCellDef="let row" class="cell-main">
-                    {{ row.accountName }}
-                    <div class="muted small">{{ row.description }}</div>
-                  </td>
-                </ng-container>
-                <ng-container matColumnDef="amount">
-                  <th mat-header-cell *matHeaderCellDef class="amount">Taken out</th>
-                  <td
-                    mat-cell
-                    *matCellDef="let row"
-                    class="amount cell-side"
-                    data-label="Taken out"
-                  >
-                    {{ money(row.amount) }}
-                  </td>
-                </ng-container>
-                <ng-container matColumnDef="counted">
-                  <th mat-header-cell *matHeaderCellDef class="amount">Counted</th>
-                  <td
-                    mat-cell
-                    *matCellDef="let row"
-                    class="amount cell-figure"
-                    data-label="Counted"
-                  >
-                    {{ row.counted === null ? 'not worked out' : money(row.counted) }}
-                  </td>
-                </ng-container>
-                <ng-container matColumnDef="how">
-                  <th mat-header-cell *matHeaderCellDef>How</th>
-                  <td mat-cell *matCellDef="let row" class="muted">{{ row.how }}</td>
-                </ng-container>
-              </table>
-            </div>
-          }
+          <details>
+            <summary>
+              <h2 class="card-title">Taken out of investments</h2>
+              &ngsp;<span class="muted">{{ counted(withdrawals().length, 'withdrawal') }}</span>
+              @if (r.unresolved > 0) {
+                &ngsp;<span class="attention">{{ r.unresolved }} not worked out</span>
+              }
+            </summary>
+            @if (withdrawals().length === 0) {
+              <p class="muted">Nothing has been taken out of investments since the plan started.</p>
+            } @else {
+              <div class="table-scroll">
+                <table mat-table class="phone-list" [dataSource]="withdrawals()">
+                  <tr mat-header-row *matHeaderRowDef="withdrawalColumns"></tr>
+                  <tr mat-row *matRowDef="let row; columns: withdrawalColumns"></tr>
+                  <ng-container matColumnDef="date">
+                    <th mat-header-cell *matHeaderCellDef>Date</th>
+                    <td mat-cell *matCellDef="let row" class="cell-left">
+                      {{ shortDate(row.date) }}
+                    </td>
+                  </ng-container>
+                  <ng-container matColumnDef="account">
+                    <th mat-header-cell *matHeaderCellDef>Account</th>
+                    <td mat-cell *matCellDef="let row" class="cell-main">
+                      {{ row.accountName }}
+                      <div class="muted small">{{ row.description }}</div>
+                    </td>
+                  </ng-container>
+                  <ng-container matColumnDef="amount">
+                    <th mat-header-cell *matHeaderCellDef class="amount">Taken out</th>
+                    <td
+                      mat-cell
+                      *matCellDef="let row"
+                      class="amount cell-side"
+                      data-label="Taken out"
+                    >
+                      {{ money(row.amount) }}
+                    </td>
+                  </ng-container>
+                  <ng-container matColumnDef="counted">
+                    <th mat-header-cell *matHeaderCellDef class="amount">Counted</th>
+                    <td
+                      mat-cell
+                      *matCellDef="let row"
+                      class="amount cell-figure"
+                      data-label="Counted"
+                    >
+                      {{ row.counted === null ? 'not worked out' : money(row.counted) }}
+                    </td>
+                  </ng-container>
+                  <ng-container matColumnDef="how">
+                    <th mat-header-cell *matHeaderCellDef>How</th>
+                    <td mat-cell *matCellDef="let row" class="muted">{{ row.how }}</td>
+                  </ng-container>
+                </table>
+              </div>
+            }
+          </details>
         </mat-card-content>
       </mat-card>
     }
 
-    <mat-card class="plan">
-      <mat-card-header>
-        <mat-card-title>
-          <h2 class="card-title">
-            {{ r.plan ? 'Your tithing plan' : 'Set up tithing in three steps' }}
-          </h2>
-        </mat-card-title>
-        @if (r.plan) {
-          <mat-card-subtitle>
-            Change any answer and save. The figures above are worked out again from the start date.
-          </mat-card-subtitle>
-        }
-      </mat-card-header>
+    <mat-card class="plan fold-card">
       <mat-card-content>
-        @if (categories.error()) {
-          <p class="state-error-inline" role="alert">{{ categories.error() }}</p>
-        } @else {
-          <form (ngSubmit)="save()">
-            <section class="step" data-step="1">
-              <h3>1. What share do you tithe, and from when?</h3>
-              <p class="muted">{{ percentExample() }}</p>
-              <div class="fields">
-                <mat-form-field appearance="outline" class="narrow">
-                  <mat-label>Percent</mat-label>
-                  <input
-                    matInput
-                    name="percent"
-                    inputmode="decimal"
-                    [ngModel]="percent()"
-                    (ngModelChange)="percent.set($event)"
-                  />
-                  <span matTextSuffix>%</span>
-                </mat-form-field>
-                <mat-form-field appearance="outline" class="narrow">
-                  <mat-label>Starting</mat-label>
-                  <input
-                    matInput
-                    type="date"
-                    name="startsOn"
-                    [ngModel]="startsOn()"
-                    (ngModelChange)="startsOn.set($event)"
-                  />
-                </mat-form-field>
-              </div>
-            </section>
+        <details
+          [open]="!r.plan || planOpen() || categories.error() !== null"
+          (toggle)="planOpen.set($any($event.target).open)"
+        >
+          <summary>
+            <h2 class="card-title">
+              {{ r.plan ? 'Your tithing plan' : 'Set up tithing in three steps' }}
+            </h2>
+          </summary>
+          @if (r.plan) {
+            <p class="muted">
+              Change any answer and save. The figures above are worked out again from the start
+              date.
+            </p>
+          }
+          @if (categories.error()) {
+            <p class="state-error-inline" role="alert">{{ categories.error() }}</p>
+          } @else {
+            <form (ngSubmit)="save()">
+              <section class="step" data-step="1">
+                <h3>1. What share do you tithe, and from when?</h3>
+                <p class="muted">{{ percentExample() }}</p>
+                <div class="fields">
+                  <mat-form-field appearance="outline" class="narrow">
+                    <mat-label>Percent</mat-label>
+                    <input
+                      matInput
+                      name="percent"
+                      inputmode="decimal"
+                      [ngModel]="percent()"
+                      (ngModelChange)="percent.set($event)"
+                    />
+                    <span matTextSuffix>%</span>
+                  </mat-form-field>
+                  <mat-form-field appearance="outline" class="narrow">
+                    <mat-label>Starting</mat-label>
+                    <input
+                      matInput
+                      type="date"
+                      name="startsOn"
+                      [ngModel]="startsOn()"
+                      (ngModelChange)="startsOn.set($event)"
+                    />
+                  </mat-form-field>
+                </div>
+              </section>
 
-            <section class="step" data-step="2">
-              <h3>2. Which money coming in counts?</h3>
-              <p class="muted">
-                Tick the kinds you tithe on. For example, a paycheck usually counts, and being paid
-                back for something you bought usually does not.
-              </p>
-              @if (past.error()) {
-                <p class="state-error-inline" role="alert">{{ past.error() }}</p>
-              }
-              @if (categories.value() && incomeCategories().length === 0) {
+              <section class="step" data-step="2">
+                <h3>2. Which money coming in counts?</h3>
                 <p class="muted">
-                  There are no income categories yet. Add one for your pay on the
-                  <a routerLink="/budget">Budget</a> screen.
+                  Tick the kinds you tithe on. For example, a paycheck usually counts, and being
+                  paid back for something you bought usually does not.
                 </p>
-              }
-              <ul class="choices">
-                @for (c of incomeCategories(); track c.id) {
-                  <li>
-                    <mat-checkbox
-                      [name]="'income' + c.id"
-                      [ngModel]="counts(c.id)"
-                      (ngModelChange)="setCounts(c.id, $event)"
-                    >
-                      <span class="choice">{{ c.name }}</span>
-                      @if (cameInUnder(c.id); as total) {
-                        <span class="muted small"> {{ total }}</span>
-                      }
-                    </mat-checkbox>
-                  </li>
+                @if (past.error()) {
+                  <p class="state-error-inline" role="alert">{{ past.error() }}</p>
                 }
-              </ul>
-              @if (expenseCategories().length) {
-                <details [open]="otherChosen()">
-                  <summary>Pay that is filed somewhere else</summary>
-                  <p class="muted small">
-                    A business you own may pay you under one of its expense categories. Tick it
-                    here.
+                @if (categories.value() && incomeCategories().length === 0) {
+                  <p class="muted">
+                    There are no income categories yet. Add one for your pay on the
+                    <a routerLink="/budget">Budget</a> screen.
                   </p>
-                  <ul class="choices">
-                    @for (c of expenseCategories(); track c.id) {
-                      <li>
-                        <mat-checkbox
-                          [name]="'expense' + c.id"
-                          [ngModel]="counts(c.id)"
-                          (ngModelChange)="setCounts(c.id, $event)"
-                          >{{ c.name }}</mat-checkbox
-                        >
-                      </li>
-                    }
-                  </ul>
-                </details>
-              }
-              <div class="withdrawals-choice">
-                <mat-checkbox
-                  name="countWithdrawals"
-                  aria-describedby="withdrawals-hint"
-                  [ngModel]="countWithdrawals()"
-                  (ngModelChange)="countWithdrawals.set($event)"
-                  >Also count money I take out of investments</mat-checkbox
-                >
-                <p id="withdrawals-hint" class="muted small">
-                  Only the growth counts from an ordinary investment account, and a retirement
-                  account counts in full.
-                </p>
-              </div>
-              <div class="exceptions">
-                <h4>Money you leave out on purpose</h4>
-                <p class="muted small">
-                  For example, a business may already tithe what it pays you. Name it here with the
-                  reason, and it stays in sight without being tithed.
-                </p>
-                @if (exceptions().length) {
-                  <ul class="choices">
-                    @for (e of exceptions(); track e.categoryId) {
-                      <li class="exception">
-                        <span
-                          ><strong>{{ e.name }}</strong
-                          >: {{ e.reason }}</span
-                        >
-                        <button
-                          mat-button
-                          type="button"
-                          [attr.aria-label]="'Remove ' + e.name + ' from what is left out'"
-                          (click)="removeException(e.categoryId)"
-                        >
-                          Remove
-                        </button>
-                      </li>
-                    }
-                  </ul>
                 }
+                <ul class="choices">
+                  @for (c of incomeCategories(); track c.id) {
+                    <li>
+                      <mat-checkbox
+                        [name]="'income' + c.id"
+                        [ngModel]="counts(c.id)"
+                        (ngModelChange)="setCounts(c.id, $event)"
+                      >
+                        <span class="choice">{{ c.name }}</span>
+                        @if (cameInUnder(c.id); as total) {
+                          <span class="muted small"> {{ total }}</span>
+                        }
+                      </mat-checkbox>
+                    </li>
+                  }
+                </ul>
+                @if (expenseCategories().length) {
+                  <details [open]="otherChosen()">
+                    <summary>Pay that is filed somewhere else</summary>
+                    <p class="muted small">
+                      A business you own may pay you under one of its expense categories. Tick it
+                      here.
+                    </p>
+                    <ul class="choices">
+                      @for (c of expenseCategories(); track c.id) {
+                        <li>
+                          <mat-checkbox
+                            [name]="'expense' + c.id"
+                            [ngModel]="counts(c.id)"
+                            (ngModelChange)="setCounts(c.id, $event)"
+                            >{{ c.name }}</mat-checkbox
+                          >
+                        </li>
+                      }
+                    </ul>
+                  </details>
+                }
+                <div class="withdrawals-choice">
+                  <mat-checkbox
+                    name="countWithdrawals"
+                    aria-describedby="withdrawals-hint"
+                    [ngModel]="countWithdrawals()"
+                    (ngModelChange)="countWithdrawals.set($event)"
+                    >Also count money I take out of investments</mat-checkbox
+                  >
+                  <p id="withdrawals-hint" class="muted small">
+                    Only the growth counts from an ordinary investment account, and a retirement
+                    account counts in full.
+                  </p>
+                </div>
+                <div class="exceptions">
+                  <h4>Money you leave out on purpose</h4>
+                  <p class="muted small">
+                    For example, a business may already tithe what it pays you. Name it here with
+                    the reason, and it stays in sight without being tithed.
+                  </p>
+                  @if (exceptions().length) {
+                    <ul class="choices">
+                      @for (e of exceptions(); track e.categoryId) {
+                        <li class="exception">
+                          <span
+                            ><strong>{{ e.name }}</strong
+                            >: {{ e.reason }}</span
+                          >
+                          <button
+                            mat-button
+                            type="button"
+                            [attr.aria-label]="'Remove ' + e.name + ' from what is left out'"
+                            (click)="removeException(e.categoryId)"
+                          >
+                            Remove
+                          </button>
+                        </li>
+                      }
+                    </ul>
+                  }
+                  <div class="fields">
+                    <mat-form-field appearance="outline">
+                      <mat-label>Category to leave out</mat-label>
+                      <mat-select
+                        name="newException"
+                        [ngModel]="newExceptionId()"
+                        (ngModelChange)="newExceptionId.set($event)"
+                      >
+                        @for (c of canLeaveOut(); track c.id) {
+                          <mat-option [value]="c.id">{{ c.name }}</mat-option>
+                        }
+                      </mat-select>
+                    </mat-form-field>
+                    <mat-form-field appearance="outline">
+                      <mat-label>Why it is left out</mat-label>
+                      <input
+                        matInput
+                        name="newReason"
+                        maxlength="200"
+                        [ngModel]="newReason()"
+                        (ngModelChange)="newReason.set($event)"
+                        (keydown.enter)="addException(); $event.preventDefault()"
+                      />
+                    </mat-form-field>
+                  </div>
+                  <button
+                    mat-stroked-button
+                    type="button"
+                    [disabled]="!canAddException()"
+                    (click)="addException()"
+                  >
+                    Leave it out
+                  </button>
+                  @if (newExceptionId() !== null || newReason()) {
+                    <button mat-button type="button" (click)="clearNewException()">Clear</button>
+                  }
+                </div>
+              </section>
+
+              <section class="step" data-step="3">
+                <h3>3. Where do you file the tithe when you pay it?</h3>
+                <p class="muted">
+                  This is how the app knows what you have paid. For example, when $200 goes to your
+                  church, you give that payment this category, and $200 counts as tithed.
+                </p>
                 <div class="fields">
                   <mat-form-field appearance="outline">
-                    <mat-label>Category to leave out</mat-label>
+                    <mat-label>Tithe payments are filed under</mat-label>
                     <mat-select
-                      name="newException"
-                      [ngModel]="newExceptionId()"
-                      (ngModelChange)="newExceptionId.set($event)"
+                      name="givingCategoryId"
+                      [ngModel]="givingCategoryId()"
+                      (ngModelChange)="givingCategoryId.set($event)"
                     >
-                      @for (c of canLeaveOut(); track c.id) {
+                      @for (c of expenseCategories(); track c.id) {
                         <mat-option [value]="c.id">{{ c.name }}</mat-option>
                       }
                     </mat-select>
                   </mat-form-field>
-                  <mat-form-field appearance="outline">
-                    <mat-label>Why it is left out</mat-label>
-                    <input
-                      matInput
-                      name="newReason"
-                      maxlength="200"
-                      [ngModel]="newReason()"
-                      (ngModelChange)="newReason.set($event)"
-                      (keydown.enter)="addException(); $event.preventDefault()"
-                    />
-                  </mat-form-field>
                 </div>
-                <button
-                  mat-stroked-button
-                  type="button"
-                  [disabled]="!canAddException()"
-                  (click)="addException()"
-                >
-                  Leave it out
-                </button>
-                @if (newExceptionId() !== null || newReason()) {
-                  <button mat-button type="button" (click)="clearNewException()">Clear</button>
+                @if (alreadyFiled(); as filed) {
+                  <p class="muted small">{{ filed }}</p>
+                }
+                @if (categories.value() && !hasTithing()) {
+                  @if (confirmingCategory()) {
+                    <div class="confirm">
+                      <p>This adds an expense category named Tithing to your list. Create it?</p>
+                      <button
+                        mat-stroked-button
+                        type="button"
+                        [disabled]="saving()"
+                        (click)="createTithing()"
+                      >
+                        Create Tithing
+                      </button>
+                      <button mat-button type="button" (click)="confirmingCategory.set(false)">
+                        Cancel
+                      </button>
+                    </div>
+                  } @else {
+                    <button mat-button type="button" (click)="confirmingCategory.set(true)">
+                      None of these fit? Add a category named Tithing
+                    </button>
+                  }
+                }
+                @if (categoryError()) {
+                  <p class="state-error-inline" role="alert">{{ categoryError() }}</p>
+                }
+              </section>
+
+              <div class="read-back" aria-live="polite">
+                @if (readBack(); as sentence) {
+                  <p class="sentence">{{ sentence }}</p>
+                } @else {
+                  <p class="muted">{{ missing() }}</p>
                 }
               </div>
-            </section>
-
-            <section class="step" data-step="3">
-              <h3>3. Where do you file the tithe when you pay it?</h3>
-              <p class="muted">
-                This is how the app knows what you have paid. For example, when $200 goes to your
-                church, you give that payment this category, and $200 counts as tithed.
-              </p>
-              <div class="fields">
-                <mat-form-field appearance="outline">
-                  <mat-label>Tithe payments are filed under</mat-label>
-                  <mat-select
-                    name="givingCategoryId"
-                    [ngModel]="givingCategoryId()"
-                    (ngModelChange)="givingCategoryId.set($event)"
-                  >
-                    @for (c of expenseCategories(); track c.id) {
-                      <mat-option [value]="c.id">{{ c.name }}</mat-option>
-                    }
-                  </mat-select>
-                </mat-form-field>
-              </div>
-              @if (alreadyFiled(); as filed) {
-                <p class="muted small">{{ filed }}</p>
-              }
-              @if (categories.value() && !hasTithing()) {
-                @if (confirmingCategory()) {
-                  <div class="confirm">
-                    <p>This adds an expense category named Tithing to your list. Create it?</p>
-                    <button
-                      mat-stroked-button
-                      type="button"
-                      [disabled]="saving()"
-                      (click)="createTithing()"
-                    >
-                      Create Tithing
-                    </button>
-                    <button mat-button type="button" (click)="confirmingCategory.set(false)">
-                      Cancel
-                    </button>
-                  </div>
-                } @else {
-                  <button mat-button type="button" (click)="confirmingCategory.set(true)">
-                    None of these fit? Add a category named Tithing
+              <div class="actions">
+                <button mat-flat-button type="submit" [disabled]="!canSave()">
+                  {{ r.plan ? 'Save these changes' : 'Start this tithing plan' }}
+                </button>
+                @if (r.plan) {
+                  <button mat-button type="button" [disabled]="saving()" (click)="remove()">
+                    Remove the plan
                   </button>
                 }
+              </div>
+              @if (saveError()) {
+                <p class="state-error-inline" role="alert">{{ saveError() }}</p>
               }
-              @if (categoryError()) {
-                <p class="state-error-inline" role="alert">{{ categoryError() }}</p>
-              }
-            </section>
-
-            <div class="read-back" aria-live="polite">
-              @if (readBack(); as sentence) {
-                <p class="sentence">{{ sentence }}</p>
-              } @else {
-                <p class="muted">{{ missing() }}</p>
-              }
-            </div>
-            <div class="actions">
-              <button mat-flat-button type="submit" [disabled]="!canSave()">
-                {{ r.plan ? 'Save these changes' : 'Start this tithing plan' }}
-              </button>
-              @if (r.plan) {
-                <button mat-button type="button" [disabled]="saving()" (click)="remove()">
-                  Remove the plan
-                </button>
-              }
-            </div>
-            @if (saveError()) {
-              <p class="state-error-inline" role="alert">{{ saveError() }}</p>
-            }
-          </form>
-        }
+            </form>
+          }
+        </details>
       </mat-card-content>
     </mat-card>
   }

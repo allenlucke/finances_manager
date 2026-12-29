@@ -55,6 +55,7 @@ describe('GivingComponent', () => {
     due: 1162.7,
     given: 1150,
     behind: 12.7,
+    closed: { through: '2027-01-01', due: 547.66, behind: 47.66 },
     summary:
       'Since January 1, 2027: $11,626.95 came in as Paycheck, 10% of that is $1,162.70, and $1,150.00 was tithed. $12.70 short.',
   };
@@ -69,6 +70,7 @@ describe('GivingComponent', () => {
     due: 0,
     given: 0,
     behind: 0,
+    closed: null,
     summary: 'No tithing plan is set.',
   };
 
@@ -117,6 +119,69 @@ describe('GivingComponent', () => {
       // Once more: its checkbox, among the categories pay could be filed under.
       ['Giving'],
     );
+  });
+
+  const strip = () =>
+    [...(fixture.nativeElement as HTMLElement).querySelectorAll('.strip > div')].map((d) => [
+      d.className,
+      (d.textContent ?? '').replace(/\s+/g, ' ').trim(),
+    ]);
+
+  it('opens on the tithe, what was tithed and the shortfall, to the end of last month', () => {
+    flushGiving(standing);
+    fixture.detectChanges();
+    expect(strip()).toEqual([
+      ['looks', 'Tithe$547.6610% of what counts, through January 2027'],
+      ['out', 'Tithed$1,150.00everything paid so far'],
+      ['warn', 'Short$47.66to the end of January 2027'],
+    ]);
+    // The sentence counts the month under way as well, and says that it does.
+    expect(text()).toContain('The same with February so far. Since January 1, 2027:');
+  });
+
+  it('says ahead with no sign and no caution, and neither when it is even', () => {
+    flushGiving({ ...standing, closed: { through: '2027-01-01', due: 547.66, behind: -602.34 } });
+    fixture.detectChanges();
+    expect(strip()[2]).toEqual(['kept', 'Ahead$602.34to the end of January 2027']);
+    expect(text()).not.toContain('Short');
+    component['report'].value.set({
+      ...standing,
+      closed: { through: '2027-01-01', due: 1150, behind: 0 },
+    });
+    fixture.detectChanges();
+    expect(strip()[2]).toEqual(['looks', 'Exactly on it$0.00to the end of January 2027']);
+  });
+
+  it('in the first month there are no three figures, only the sentence', () => {
+    flushGiving({ ...standing, closed: null, months: standing.months.slice(0, 1) });
+    fixture.detectChanges();
+    expect(strip()).toEqual([]);
+    expect((fixture.nativeElement as HTMLElement).querySelector('.lead')?.textContent).toContain(
+      '$12.70 short.',
+    );
+    expect(text()).not.toContain('The same with');
+  });
+
+  it('the months are open and the rest is folded, unless there is no plan or a failure to say', () => {
+    flushGiving(standing);
+    fixture.detectChanges();
+    const fold = (name: string) =>
+      (fixture.nativeElement as HTMLElement).querySelector<HTMLDetailsElement>(`.${name} details`)!;
+    expect(fold('plan').open).toBe(false);
+    expect(fold('counts').open).toBe(false);
+    expect(fold('counts').textContent).toContain('Paycheck');
+
+    component['past'].error.set('Could not load what came in under each category.');
+    component['categories'].error.set('Could not load categories.');
+    fixture.detectChanges();
+    expect(fold('counts').open).toBe(true);
+    expect(fold('plan').open).toBe(true);
+
+    component['categories'].error.set(null);
+    component['planOpen'].set(false);
+    component['report'].value.set(none);
+    fixture.detectChanges();
+    expect(fold('plan').open).toBe(true);
   });
 
   it('with no plan it offers to set one and shows no table of zeros', () => {
@@ -220,6 +285,7 @@ describe('GivingComponent', () => {
     expect(text()).toContain('$10,000.00');
     expect(text()).toContain('$3,000.00');
     expect(text()).toContain('30.0% of the account was gain on January 5, 2027');
+    expect(text()).toContain('1 withdrawal');
     expect(text()).not.toContain('not worked out');
     expect(text()).not.toContain('Nothing has been taken out');
     expect(text()).not.toContain('Transfers are never counted');
@@ -258,6 +324,10 @@ describe('GivingComponent', () => {
     expect(row?.textContent).toContain('no positions have been imported for this account.');
     expect(row?.textContent).not.toContain('$0.00');
     expect(row?.textContent).not.toContain('—');
+    // Said on the fold too, which is closed.
+    expect(
+      (fixture.nativeElement as HTMLElement).querySelector('.taken-out summary')?.textContent,
+    ).toContain('1 not worked out');
   });
 
   it('says so when nothing has been taken out, and only then', () => {
@@ -480,7 +550,7 @@ describe('GivingComponent', () => {
     flushGiving(leavingOut);
     fixture.detectChanges();
     expect(leftOut()).toBe(
-      'Left out on purposeReturned to Household: $4,000.00 came in since Jan 1, 2027 and is not tithed here. Why: the shop tithes its own sales.',
+      'Left out on purpose 1 categoryReturned to Household: $4,000.00 came in since Jan 1, 2027 and is not tithed here. Why: the shop tithes its own sales.',
     );
     expect(text().indexOf('Left out on purpose')).toBeGreaterThan(text().indexOf('Month by month'));
     expect(readBack()).toBe(
