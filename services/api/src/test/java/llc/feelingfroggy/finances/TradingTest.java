@@ -226,6 +226,35 @@ class TradingTest extends PostgresIntegrationTest {
             "side", "buy", "quantity", "1", "orderType", "market"));
 
         assertThat(response.status()).isEqualTo(422);
-        assertThat(response.body()).contains("Refresh quotes first, or give a limit price");
+        assertThat(response.body()).contains("Refresh quotes first, or make it a limit order");
+    }
+
+    @Test
+    @DisplayName("an order is a market order or a limit order, never half of each")
+    void anOrderIsOneThing() {
+        var both = api.postJson("/api/v1/orders", Map.of("symbol", "AAPL", "venue", "paper",
+            "side", "buy", "quantity", "1", "orderType", "market", "limitPrice", "185.00"));
+        assertThat(both.status()).isEqualTo(422);
+        assertThat(both.json().get("detail").asText()).isEqualTo(
+            "A market order has no limit price. Leave the limit empty, or make it a limit order.");
+
+        // With no type given it is a market order, so a limit is refused there too.
+        var untyped = api.postJson("/api/v1/orders", Map.of("symbol", "AAPL", "venue", "paper",
+            "side", "buy", "quantity", "1", "limitPrice", "185.00"));
+        assertThat(untyped.status()).isEqualTo(422);
+        assertThat(untyped.json().get("detail").asText()).startsWith("A market order has no limit price.");
+
+        var neither = api.postJson("/api/v1/orders", Map.of("symbol", "AAPL", "venue", "paper",
+            "side", "buy", "quantity", "1", "orderType", "limit"));
+        assertThat(neither.status()).isEqualTo(422);
+        assertThat(neither.json().get("detail").asText()).isEqualTo("A limit order needs a positive limit price");
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM trade_order", Integer.class)).isZero();
+
+        // A limit order is still confirmed only by restating its limit.
+        long id = api.postJson("/api/v1/orders", Map.of("symbol", "AAPL", "venue", "manual",
+            "side", "buy", "quantity", "1", "orderType", "limit", "limitPrice", "185.00")).json().get("id").asLong();
+        assertThat(confirm(id, "1").status()).isEqualTo(422);
+        assertThat(api.postJson("/api/v1/orders/" + id + "/confirm", Map.of("symbol", "AAPL", "side", "buy",
+            "quantity", "1", "limitPrice", "185")).status()).isEqualTo(200);
     }
 }
