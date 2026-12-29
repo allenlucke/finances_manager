@@ -28,6 +28,7 @@ import { StudiesCardComponent } from './studies-card';
 import { BacktestResultComponent } from './backtest-result';
 import { barsIn, pct, pctClass } from './figures';
 import { StudyComparisonComponent } from './study-comparison';
+import { WORDS, Word, WordsComponent, ruleInWords } from './strategy-words';
 import {
   BacktestQuestion,
   BacktestRun,
@@ -69,6 +70,7 @@ type Detail = { status?: number; error?: { detail?: string | null } | null };
     MatSlideToggleModule,
     StudiesCardComponent,
     StudyComparisonComponent,
+    WordsComponent,
     BacktestResultComponent,
     AskAboutComponent,
   ],
@@ -107,6 +109,7 @@ export class StrategiesComponent {
   protected readonly savedOpen = signal(false);
   protected readonly outcomes = signal<StrategyOutcome[] | null>(null);
   protected readonly removeNotice = signal<string | null>(null);
+  private readonly tools = viewChild<ElementRef<HTMLDetailsElement>>('tools');
   private readonly evidence = viewChild<ElementRef<HTMLElement>>('evidence');
   protected readonly studiesCard = viewChild(StudiesCardComponent);
 
@@ -173,10 +176,51 @@ export class StrategiesComponent {
       ? {
           beat: asked.filter((q) => this.beatHolding(q)).length,
           of: asked.length,
-          portfolios: asked.some((q) => q.portfolio),
+          counts: this.whatCounts(asked),
         }
       : null;
   });
+
+  private whatCounts(asked: BacktestQuestion[]): string {
+    const together = asked.filter((q) => q.portfolio).length;
+    const many = 'its rule returned more than holding on at least half its symbols';
+    const list = 'it returned more than its whole list held equally';
+    const fake = asked.filter((q) => q.provider === 'fake').length;
+    return (
+      (together === asked.length
+        ? `of the tests run as one portfolio. One counts when ${list}, `
+        : together
+          ? `of the tests on more than one symbol or run as one portfolio. One counts when ${many}, ` +
+            `or, for a portfolio, when ${list}, `
+          : `of the tests on more than one symbol. One counts when ${many}, `) +
+      'over the whole period and after costs' +
+      (fake ? `. ${fake} of them used fake bars` : '')
+    );
+  }
+
+  protected readonly columns: Word[] = [WORDS.tested, WORDS.beat, WORDS.rule, WORDS.holding];
+
+  /** What a rule does, in a sentence. */
+  protected does(kind: string): string {
+    return ruleInWords(kind, this.infoOf(kind));
+  }
+
+  /** Each rule on the scoreboard once, with what it does. */
+  protected readonly rulesTested = computed<Word[]>(() =>
+    [...new Set((this.questions.value() ?? []).map((q) => q.kind))]
+      .map((kind) => ({ term: this.labelOf(kind), means: this.does(kind) }))
+      .filter((word) => word.means),
+  );
+
+  /** From the empty screen to the form, with the keyboard on it. */
+  protected firstTest(): void {
+    this.testing.set(true);
+    const tools = this.tools()?.nativeElement;
+    if (!tools) return;
+    tools.open = true;
+    tools.scrollIntoView?.({ block: 'start' });
+    tools.querySelector<HTMLElement>('mat-select')?.focus();
+  }
 
   private beatHolding(q: BacktestQuestion): boolean {
     return q.portfolio ? q.beatHold > 0 : q.beatHold * 2 >= q.symbols;

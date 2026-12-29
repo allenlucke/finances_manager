@@ -25,10 +25,7 @@
             <dt>Beat buying and holding</dt>
             <dd class="figure">{{ j.beat }} of {{ j.of }}</dd>
             <dd>
-              of the tests on more than one symbol. On half the symbols or more counts as beating it
-              @if (j.portfolios) {
-                , and a portfolio has to beat its whole list
-              }
+              {{ j.counts }}
             </dd>
           </div>
         }
@@ -54,9 +51,14 @@
       @if (questions.error()) {
         <p class="state-error-inline" role="alert">{{ questions.error() }}</p>
       } @else if (questions.isEmpty()) {
+        <p>No backtests yet.</p>
         <p class="muted">
-          No backtests yet. Test a rule below and its result is kept here, beside holding.
+          Start with one rule on one symbol you know, such as SPY, under "Test something new" below.
+          The first result shows what the rule made beside what buying and holding made over the
+          same days, both after costs, and what to doubt about it. One symbol is only a look; a
+          study puts the rule to a whole list.
         </p>
+        <button mat-stroked-button type="button" (click)="firstTest()">Set up a first test</button>
       } @else if (questions.value()?.length) {
         @if (scoreVerdict(); as said) {
           <div class="verdict" role="status" aria-label="Verdict">
@@ -72,6 +74,13 @@
             Every test here was on one symbol, which is too few to say whether a rule beats holding.
           </p>
         }
+        @if (judged()) {
+          <p class="muted">
+            This is a claim about past prices, not a promise. Try a rule on enough symbols, or try
+            enough rules, and some beat holding by chance. How many would is not worked out here:
+            these tests share symbols and years, so they are not separate chances.
+          </p>
+        }
         @if (catalog.error()) {
           <p class="state-error-inline" role="alert">{{ catalog.error() }}</p>
         }
@@ -79,10 +88,16 @@
           <thead>
             <tr>
               <th scope="col">Rule</th>
-              <th scope="col">Tested on</th>
-              <th scope="col" class="amount">Did it beat holding?</th>
-              <th scope="col" class="amount">Rule returned</th>
-              <th scope="col" class="amount">Holding returned</th>
+              @for (word of columns; track word.term) {
+                <th
+                  scope="col"
+                  tabindex="0"
+                  [class.amount]="word !== columns[0]"
+                  [matTooltip]="word.means"
+                >
+                  {{ word.term }}
+                </th>
+              }
               <th scope="col">
                 <span class="visually-hidden">The two returns drawn</span>
               </th>
@@ -93,7 +108,7 @@
             @for (row of questions.value(); track keyOf(row)) {
               <tr class="asked" [class.open]="opened() === row">
                 <td class="rule">
-                  <strong>{{ labelOf(row.kind) }}</strong>
+                  <strong [matTooltip]="does(row.kind)">{{ labelOf(row.kind) }}</strong>
                   @if (describeParams(row.kind, row.params); as settings) {
                     <div class="small">{{ settings }}</div>
                   }
@@ -225,6 +240,9 @@
                           </button>
                         }
                       </div>
+                      @if (!shown() && !isStudy(row) && does(row.kind); as does) {
+                        <p>{{ does }}</p>
+                      }
                       @if (removeNotice(); as notice) {
                         <p class="state-error-inline" role="alert">{{ notice }}</p>
                       }
@@ -367,6 +385,11 @@
             Typical is the middle symbol: half did better and half did worse.
           </p>
         }
+        <app-words
+          label="What the rules and the columns mean"
+          [first]="rulesTested()"
+          [of]="['tested', 'beat', 'rule', 'holding']"
+        />
       } @else {
         <p class="muted">Loading past backtests.</p>
       }
@@ -396,11 +419,12 @@
   <mat-card class="fold-card tool">
     <mat-card-content>
       <!-- Kept while closed, so what was typed and a study under way are still there. -->
-      <details [open]="testing()" (toggle)="testing.set($any($event.target).open)">
+      <details #tools [open]="testing()" (toggle)="testing.set($any($event.target).open)">
         <summary>
           <h2 class="card-title">Test something new</h2>
           &ngsp;<span class="muted">try a rule on past prices; nothing here trades</span>
         </summary>
+        <app-words [of]="['fill', 'slippage', 'commission', 'inSample', 'outOfSample']" />
         <h3 class="sub">Run a backtest</h3>
         <p class="muted small">
           One rule on one symbol, answered at once. It buys on the next bar, in whole shares, and
@@ -593,7 +617,9 @@
               <ng-container matColumnDef="rule">
                 <th mat-header-cell *matHeaderCellDef>Rule</th>
                 <td mat-cell *matCellDef="let row">
-                  {{ describeRule(row.kind, row.params) }}
+                  <span [matTooltip]="does(row.kind)">{{
+                    describeRule(row.kind, row.params)
+                  }}</span>
                   <div class="muted small">{{ row.symbol }} · {{ barsIn(row.timeframe) }}</div>
                 </td>
               </ng-container>

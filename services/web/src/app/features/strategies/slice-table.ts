@@ -1,4 +1,6 @@
 import { Component, computed, input } from '@angular/core';
+import { MatTooltipModule } from '@angular/material/tooltip';
+import { WORDS } from './strategy-words';
 import { toneClass } from '../../core/money';
 
 /** One line of a study table: average move per trade, what it cost, and what was left. */
@@ -32,6 +34,7 @@ function tone(value: number | string | null): string {
 
 @Component({
   selector: 'app-slice-table',
+  imports: [MatTooltipModule],
   template: `
     <div class="table-scroll">
       <table class="plain">
@@ -39,9 +42,9 @@ function tone(value: number | string | null): string {
           <tr>
             <th>{{ heading() }}</th>
             <th class="amount">Trades</th>
-            <th class="amount">Move</th>
-            <th class="amount">Cost</th>
-            <th class="amount">After costs</th>
+            <th class="amount" tabindex="0" [matTooltip]="words.move.means">Move</th>
+            <th class="amount" tabindex="0" [matTooltip]="words.cost.means">Cost</th>
+            <th class="amount" tabindex="0" [matTooltip]="words.afterCosts.means">After costs</th>
             @if (hasEveryDay()) {
               <th class="amount">Every morning</th>
             }
@@ -110,6 +113,7 @@ function tone(value: number | string | null): string {
   `,
 })
 export class SliceTableComponent {
+  protected readonly words = WORDS;
   readonly heading = input('');
   readonly holdLabel = input('Buy and hold');
   readonly rows = input.required<SliceRow[]>();

@@ -345,9 +345,90 @@ describe('StrategiesComponent', () => {
       expect(tiles()).toEqual([
         'Tests kept|2|each a rule and its settings over one stretch of days',
         `Beat buying and holding|${onFifty.beatHold * 2 >= onFifty.symbols ? 1 : 0} of 1|` +
-          'of the tests on more than one symbol. On half the symbols or more counts as beating it',
+          'of the tests on more than one symbol. One counts when its rule returned more than holding ' +
+          'on at least half its symbols, over the whole period and after costs',
         'Saved strategies|1|0 on, proposing drafts',
       ]);
+    });
+
+    it('says what is counted when a portfolio or fake bars are among them, and that it is no promise', () => {
+      const claim = 'This is a claim about past prices, not a promise.';
+      const portfolio = { top: 5, held: 5, of: 50, marketReturnPct: 1 };
+      answerAll({
+        '/api/v1/backtests/questions': {
+          body: [
+            { ...onFifty, provider: 'fake' },
+            { ...onFifty, runId: 72, symbols: 1, beatHold: 1, portfolio },
+            asked,
+          ],
+        },
+      });
+      fixture.detectChanges();
+      expect(tiles()[1]).toContain(
+        'of 2|of the tests on more than one symbol or run as one portfolio.',
+      );
+      expect(tiles()[1]).toContain(
+        'or, for a portfolio, when it returned more than its whole list',
+      );
+      expect(tiles()[1]).toContain('1 of them used fake bars');
+      expect(text()).toContain(claim);
+      expect(text()).toContain(
+        'some beat holding by chance. How many would is not worked out here',
+      );
+
+      fixture = TestBed.createComponent(StrategiesComponent);
+      fixture.detectChanges();
+      answerAll({ '/api/v1/backtests/questions': { body: [asked] } });
+      fixture.detectChanges();
+      // With nothing counted there is no claim to doubt.
+      expect(text()).not.toContain(claim);
+    });
+
+    it('explains the rules tested and every column, by keyboard, by pointer and in a fold', () => {
+      answerAll({ '/api/v1/backtests/questions': { body: [onFifty, asked] } });
+      fixture.detectChanges();
+      const headings = [...element().querySelectorAll('.score > thead th[tabindex="0"]')];
+      expect(headings.map((h) => h.textContent?.trim())).toEqual([
+        'Tested on',
+        'Did it beat holding?',
+        'Rule returned',
+        'Holding returned',
+      ]);
+      const words = element().querySelector('app-words')!;
+      expect(words.querySelector('summary')!.textContent).toBe(
+        'What the rules and the columns mean',
+      );
+      const terms = [...words.querySelectorAll('dt')].map((d) => d.textContent);
+      // The rule once, though it was asked about twice.
+      expect(terms).toEqual([
+        'Moving-average crossover',
+        ...headings.map((h) => h.textContent?.trim()),
+      ]);
+      expect(words.textContent).toContain(
+        'Holds while the average price of the last few days is above the average of a longer stretch',
+      );
+      expect(words.textContent).not.toContain('Buys at every close');
+    });
+
+    it('the empty screen says what to do first and what it will show, and takes you there', () => {
+      answerAll();
+      fixture.detectChanges();
+      expect(text()).toContain('Start with one rule on one symbol you know, such as SPY');
+      expect(text()).toContain('The first result shows what the rule made beside what buying and');
+      const form = element().querySelector<HTMLDetailsElement>('.tool details')!;
+      expect(form.open).toBe(false);
+      button('Set up a first test')!.click();
+      fixture.detectChanges();
+      expect(form.open).toBe(true);
+      expect(form.querySelector('app-words')!.textContent).toContain('100 bps is 1%');
+      expect(form.contains(document.activeElement)).toBe(true);
+
+      fixture = TestBed.createComponent(StrategiesComponent);
+      fixture.detectChanges();
+      answerAll({ '/api/v1/backtests/questions': { body: [asked] } });
+      fixture.detectChanges();
+      expect(text()).not.toContain('Start with one rule on one symbol');
+      expect(button('Set up a first test')).toBeUndefined();
     });
 
     it('a part that could not be asked has no figure at the top, and one symbol is no verdict', () => {
@@ -955,6 +1036,30 @@ describe('StrategiesComponent', () => {
       expect(text()).toContain('Could not load the symbols of that backtest');
       expect(text()).not.toContain('Loading its symbols');
       expect(rows()).toHaveLength(1);
+    });
+
+    it('a result explains the words it uses, and the day trader rule only when it is about one', () => {
+      const words = () =>
+        [...element().querySelectorAll('app-backtest-result app-words dt')].map((d) =>
+          d.textContent!.trim(),
+        );
+      const showRun = (body: object) => {
+        showing(asked);
+        open('Moving-average crossover');
+        backend.expectOne('/api/v1/backtests/3').flush(body);
+        fixture.detectChanges();
+      };
+      showRun({ ...run, dayTrades: 0, warnings: [] });
+      expect(words()).toEqual(
+        expect.arrayContaining(['Next-bar fill', 'Slippage', 'Largest drop']),
+      );
+      expect(words()).not.toContain('Pattern day trader rule');
+
+      fixture = TestBed.createComponent(StrategiesComponent);
+      fixture.detectChanges();
+      showRun({ ...run, dayTrades: 2, warnings: [] });
+      expect(words()).toContain('Pattern day trader rule');
+      expect(text()).toContain('FINRA replaced it on June 4, 2026');
     });
 
     it('a single backtest is asked about before it goes', () => {

@@ -24,6 +24,15 @@
       </div>
     </div>
   }
+  <app-words
+    [of]="
+      s.portfolio
+        ? ['slippage', 'commission', 'drawdown']
+        : s.whole.maxDrawdownPct != null
+          ? ['move', 'cost', 'afterCosts', 'outOfSample', 'drawdown']
+          : ['move', 'cost', 'afterCosts', 'outOfSample']
+    "
+  />
   @if (s.portfolio) {
     <app-sides-table [sides]="sides()" />
     <div class="buttons after">
@@ -56,9 +65,9 @@
           <tr>
             <th>Symbol</th>
             <th class="amount">Trades</th>
-            <th class="amount wide">Move</th>
-            <th class="amount wide">Cost</th>
-            <th class="amount">After costs</th>
+            <th class="amount wide" tabindex="0" [matTooltip]="words.move.means">Move</th>
+            <th class="amount wide" tabindex="0" [matTooltip]="words.cost.means">Cost</th>
+            <th class="amount" tabindex="0" [matTooltip]="words.afterCosts.means">After costs</th>
             <th
               class="amount"
               tabindex="0"

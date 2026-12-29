@@ -7,6 +7,7 @@ import { LoadState } from '../../core/load-state';
 import { StudyPooled, StudySummary, sizeOfList } from '../../core/study-models';
 import { counted } from '../../core/words';
 import { Side, SidesTableComponent } from './sides-table';
+import { WORDS, WordsComponent } from './strategy-words';
 import { SliceRow, SliceTableComponent, finePct } from './slice-table';
 
 const pooledRow = (p: StudyPooled): SliceRow => ({
@@ -28,11 +29,13 @@ const pooledRow = (p: StudyPooled): SliceRow => ({
     MatTooltipModule,
     SidesTableComponent,
     SliceTableComponent,
+    WordsComponent,
   ],
   templateUrl: './study-comparison.html',
   styleUrl: './study-comparison.scss',
 })
 export class StudyComparisonComponent {
+  protected readonly words = WORDS;
   private readonly api = inject(ApiClient);
 
   /** Any run of the study. */
