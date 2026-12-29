@@ -1,3 +1,7 @@
+@use '../../shared/row-menu';
+
+@include row-menu.row-menu;
+
 .status-line {
   margin: 0 0 12px;
 }

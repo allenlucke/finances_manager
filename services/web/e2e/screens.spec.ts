@@ -1,0 +1,232 @@
+import { expect, Page, test } from '@playwright/test';
+import resetDatabase from './reset-database';
+import { signIn } from './helpers';
+
+/**
+ * How the screens open: a few figures, one main thing, and the rest folded. The figures are worked
+ * out by hand from the few made-up rows entered here, and every screen is then read on a phone with
+ * every fold open.
+ */
+test.describe('What each screen opens on', () => {
+  test.beforeAll(() => resetDatabase());
+  test.afterAll(() => resetDatabase());
+
+  const now = new Date();
+  /** A day of a month counted back from this one, as "2026-11-05". */
+  const day = (monthsBack: number, d: number) => {
+    const at = new Date(now.getFullYear(), now.getMonth() - monthsBack, d);
+    return [at.getFullYear(), at.getMonth() + 1, at.getDate()]
+      .map((n) => String(n).padStart(2, '0'))
+      .join('-');
+  };
+  const send = (page: Page) => async (method: 'get' | 'post' | 'put', path: string, data?: any) => {
+    const token = (await page.context().cookies()).find((c) => c.name === 'XSRF-TOKEN')?.value;
+    const r = await page.request[method](`/api/v1${path}`, {
+      headers: { 'X-XSRF-TOKEN': token ?? '' },
+      ...(data?.multipart ? data : { data }),
+    });
+    expect(r.ok(), `${path}: ${await r.text()}`).toBe(true);
+    return r.json().catch(() => null);
+  };
+
+  /** What is wider than its own box at a phone's width, with everything unfolded. */
+  const tooWide = async (page: Page) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.evaluate(() =>
+      document.querySelectorAll('details').forEach((d) => ((d as HTMLDetailsElement).open = true)),
+    );
+    const wider = await page.evaluate(() =>
+      [document.documentElement, ...document.querySelectorAll('.table-scroll')]
+        .filter((e) => e.scrollWidth > e.clientWidth + 1)
+        .map((e) => e.className || e.tagName),
+    );
+    await page.setViewportSize({ width: 1280, height: 900 });
+    return wider;
+  };
+
+  test('tithing, import, markets, strategies, benefits, an account and the year', async ({
+    page,
+  }) => {
+    test.setTimeout(120_000);
+    await signIn(page);
+    const call = send(page);
+    const home = (await call('get', '/entities')).find((e: any) => e.kind === 'personal').id;
+    const account = async (name: string, accountType: string) =>
+      (await call('post', '/accounts', { name, accountType, ledgerEntityId: home })).id as number;
+    const checking = await account('Test checking', 'checking');
+    const house = await account('Test house', 'property');
+    const pay = (await call('post', '/categories', { name: 'Test pay', kind: 'income' })).id;
+    const tithe = (await call('post', '/categories', { name: 'Test tithe', kind: 'expense' })).id;
+    const row = (on: string, amount: string, direction: string, categoryId: number) =>
+      call('post', '/transactions', {
+        accountId: checking,
+        transactionDate: on,
+        amount,
+        direction,
+        categoryId,
+        description: `Row of ${on}`,
+      });
+    // Two finished months: 1,000 and 2,000 came in, and 250 was tithed. A tenth is 300.
+    await row(day(3, 5), '1000.00', 'credit', pay);
+    await row(day(2, 5), '2000.00', 'credit', pay);
+    await row(day(2, 9), '250.00', 'debit', tithe);
+    await call('put', '/giving', {
+      percent: '10',
+      startsOn: day(3, 1),
+      givingCategoryId: tithe,
+      incomeCategoryIds: [pay],
+      countWithdrawals: false,
+      exceptions: [],
+    });
+
+    await test.step('Tithing: the tithe, what was tithed and the difference', async () => {
+      await page.goto('/tithing');
+      const tiles = page.locator('.strip > div');
+      await expect(tiles).toHaveCount(3);
+      await expect(tiles.nth(0)).toContainText('Tithe$300.00');
+      await expect(tiles.nth(1)).toContainText('Tithed$250.00');
+      await expect(tiles.nth(2)).toContainText('Short$50.00');
+      expect(await tooWide(page)).toEqual([]);
+    });
+
+    await test.step('Import: a refusal stays, and the rest of a row is in its menu', async () => {
+      await page.goto('/import');
+      await page.getByRole('combobox', { name: 'Account' }).click();
+      await page.getByRole('option', { name: 'Test checking', exact: true }).click();
+      const choose = (name: string, text: string) =>
+        page
+          .getByLabel('Statement file')
+          .setInputFiles({ name, mimeType: 'text/csv', buffer: Buffer.from(text) });
+      await choose('hello.csv', 'hello\nworld\n');
+      await page.getByRole('button', { name: 'Import', exact: true }).click();
+      await expect(page.locator('.refused')).toContainText('No parser matches this file');
+
+      await choose('test.csv', `Date,Description,Amount\n${day(0, 1)},ZQX HARBOR,-41.17\n`);
+      await page.getByRole('button', { name: 'Import', exact: true }).click();
+      await expect(page.locator('.outcome .strip')).toContainText('Added1');
+      await expect(page.locator('.refused')).toHaveCount(0);
+      await page.getByRole('button', { name: 'More for ZQX HARBOR' }).click();
+      await expect(page.getByRole('menuitem')).not.toHaveCount(0);
+      await page.keyboard.press('Escape');
+      expect(await tooWide(page)).toEqual([]);
+
+      await page.goto('/new-files');
+      await expect(page.locator('.strip')).toContainText('Due for a new file');
+      expect(await tooWide(page)).toEqual([]);
+    });
+
+    await test.step('Markets: a waiting draft opens Orders, and it is confirmed as before', async () => {
+      await call('post', '/market/watchlist', { symbol: 'SPY' });
+      await call('post', '/market/quotes/refresh', {});
+      await page.goto('/markets');
+      await expect(page.locator('.strip')).toContainText('Draft orders0');
+      const orders = page.locator('app-orders-card details').first();
+      await expect(orders).not.toHaveAttribute('open');
+      await call('post', '/orders', { symbol: 'SPY', side: 'buy', quantity: '1' });
+      await page.reload();
+      await expect(page.locator('.strip')).toContainText('Draft orders1');
+      await expect(orders).toHaveAttribute('open');
+      await expect(orders.getByRole('button', { name: /^Confirm/ })).toBeVisible();
+      await expect(page.locator('.watched')).toContainText('fake');
+      expect(await tooWide(page)).toEqual([]);
+
+      await page.goto('/markets/SPY');
+      await expect(page.locator('.strip')).toContainText('Latest price');
+      await expect(page.locator('.strip')).toContainText('fake');
+      expect(await tooWide(page)).toEqual([]);
+    });
+
+    await test.step('Strategies: the doubts come first and holding is beside the return', async () => {
+      await call('post', '/backtests', {
+        kind: 'sma_cross',
+        symbol: 'T',
+        timeframe: '1Day',
+        start: '2025-01-02',
+        end: '2025-12-30',
+      });
+      await page.goto('/strategies');
+      await expect(page.locator('.page > .strip')).toContainText('Tests kept1');
+      await expect(page.locator('.drawn .bar')).toHaveCount(2);
+      await page.getByRole('button', { name: /^Show the results of Moving-average/ }).click();
+      const result = page.locator('app-backtest-result');
+      await expect(result.locator('.strip')).toContainText('Buy and hold, same bars');
+      const said = (await result.innerText()).replace(/\s+/g, ' ');
+      expect(said.indexOf('Read these before the numbers')).toBeGreaterThan(-1);
+      expect(said.indexOf('Read these before the numbers')).toBeLessThan(
+        said.indexOf('Buy and hold, same bars'),
+      );
+      await expect(result.locator('app-time-chart .line')).toBeVisible();
+      expect(await tooWide(page)).toEqual([]);
+    });
+
+    await test.step('Benefits: what they cost, and next year is mentioned', async () => {
+      const benefit = (kind: string, name: string, more: object) =>
+        call('post', '/benefits', { kind, name, startsOn: '2025-01-01', figures: [], ...more });
+      await benefit('medical', 'Test plan', { costAmount: '100.00', costPer: 'month' });
+      await benefit('dental', 'Test dental', { costAmount: '60.00', costPer: 'year' });
+      await benefit('vision', 'Test vision', {});
+      await benefit('medical', 'Test next plan', { startsOn: `${now.getFullYear() + 1}-01-01` });
+      await page.goto('/benefits');
+      const strip = page.locator('.strip');
+      await expect(strip).toContainText('$1,260.00');
+      await expect(strip).toContainText('1 of them has no cost on record and is not in that.');
+      await expect(strip).toContainText('In effect today3');
+      await expect(strip).toContainText('Starting later1');
+      // The keyboard goes to the question and, when it is put away, back to the menu it came from.
+      const more = page.getByRole('button', { name: 'More for Test dental' });
+      await more.click();
+      await page.getByRole('menuitem', { name: 'Remove it' }).click();
+      await expect(page.getByRole('region', { name: 'Confirm removing' })).toBeFocused();
+      await page.getByRole('button', { name: 'Keep it' }).click();
+      await expect(more).toBeFocused();
+      expect(await tooWide(page)).toEqual([]);
+    });
+
+    await test.step('Security: folded, with what to know about said on the fold', async () => {
+      await page.goto('/security');
+      await expect(page.getByLabel('Device name')).toBeVisible();
+      await expect(page.getByLabel('Current passphrase')).toBeHidden();
+      await expect(page.locator('.system summary')).toContainText(/\d things? to know about/);
+      expect(await tooWide(page)).toEqual([]);
+    });
+
+    await test.step("An account's page: steps for a stated value, and no empty chart", async () => {
+      const stated = (on: string, balance: string) =>
+        call('post', `/accounts/${house}/balance`, { balance, asOf: on });
+      await stated(day(6, 10), '200000.00');
+      await stated(day(3, 10), '210000.00');
+      await page.goto(`/accounts/${house}`);
+      await expect(page.locator('.over-time')).toContainText('holds until the next one');
+      const points = await page.locator('.over-time .line').getAttribute('points');
+      const at = points!.split(' ').map((p) => p.split(',').map(Number));
+      // Every stretch is level or upright.
+      expect(at.every(([x, y], i) => !i || x === at[i - 1][0] || y === at[i - 1][1])).toBe(true);
+
+      const still = await account('Test still', 'checking');
+      await call('post', '/transactions', {
+        accountId: still,
+        transactionDate: day(9, 5),
+        amount: '10.00',
+        direction: 'credit',
+        description: 'Long ago',
+      });
+      await page.setViewportSize({ width: 390, height: 844 });
+      await page.goto(`/accounts/${still}`);
+      await page.getByRole('heading', { name: 'Month by month' }).click();
+      await expect(page.locator('.months')).toContainText('so the drawing ends there');
+      await expect(page.locator('.months path.bar').last()).toBeInViewport();
+      expect(await tooWide(page)).toEqual([]);
+    });
+
+    await test.step('Year in review: only the years on record', async () => {
+      await page.goto('/reports');
+      await expect(page.locator('.strip .in')).toBeVisible();
+      const first = Number(day(9, 5).slice(0, 4));
+      const years = Array.from({ length: now.getFullYear() - first + 1 }, (_, i) =>
+        String(now.getFullYear() - i),
+      );
+      await page.getByRole('combobox', { name: 'Year' }).click();
+      await expect(page.getByRole('option')).toHaveText(years);
+    });
+  });
+});

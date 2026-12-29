@@ -44,6 +44,59 @@
       </mat-card-content>
     </mat-card>
   } @else {
+    <dl class="strip">
+      @if (prices.value()?.latest; as now) {
+        <div class="in price">
+          <dt>Latest price</dt>
+          <dd class="figure">{{ priceOf(now.price) }}</dd>
+          <dd>
+            <strong [class]="toneClass(now.changePct)">{{ pct(now.changePct) }}</strong>
+            {{
+              since({
+                changePct: now.changePct,
+                closeDate: now.closeDate,
+                crypto: prices.value()!.crypto,
+                previousCloseAt: now.previousCloseAt,
+              }) ?? (now.changePct === null ? '' : 'since the close before')
+            }}
+          </dd>
+          <dd>
+            As of {{ quoted(now.asOf, now.closeDate, now.source)
+            }}{{ now.closeDate ? '' : ', ' + age(now.asOf) }}. {{ now.behind }}
+          </dd>
+        </div>
+      }
+      @if (owned.value(); as o) {
+        @if (o.total && o.positions.length) {
+          <div class="kept">
+            <dt>What you own, by the positions file</dt>
+            <dd class="figure">{{ money(o.total.snapshotValue) }}</dd>
+            <dd>
+              {{
+                o.total.liveValue === null
+                  ? 'no value at a quote'
+                  : money(o.total.liveValue) + ' at the latest quote'
+              }}
+            </dd>
+          </div>
+        }
+      }
+      @if (prices.value(); as p) {
+        @if (p.high && p.low) {
+          <div class="looks">
+            <dt>52-week low and high</dt>
+            <dd class="figure">{{ priceOf(p.low.close) }} to {{ priceOf(p.high.close) }}</dd>
+            <dd>
+              {{ shortDate(p.low.date) }} and {{ shortDate(p.high.date) }}, by closing price.
+              @if (!p.yearIsWhole) {
+                The closes kept do not reach a full year back, so the year may have had others.
+              }
+            </dd>
+          </div>
+        }
+      }
+    </dl>
+
     <mat-card class="prices">
       <mat-card-header>
         <mat-card-title><h2 class="card-title">Price over time</h2></mat-card-title>
@@ -52,24 +105,7 @@
         @if (prices.error()) {
           <p class="state-error-inline" role="alert">{{ prices.error() }}</p>
         } @else if (prices.value(); as p) {
-          @if (p.latest; as now) {
-            <div class="latest">
-              <span class="figure">{{ priceOf(now.price) }}</span>
-              <span [class]="toneClass(now.changePct)">{{ pct(now.changePct) }}</span>
-              <span class="muted">{{
-                since({
-                  changePct: now.changePct,
-                  closeDate: now.closeDate,
-                  crypto: p.crypto,
-                  previousCloseAt: now.previousCloseAt,
-                }) ?? (now.changePct === null ? '' : 'since the close before')
-              }}</span>
-            </div>
-            <p class="muted small">
-              As of {{ quoted(now.asOf, now.closeDate, now.source)
-              }}{{ now.closeDate ? '' : ', ' + age(now.asOf) }}. {{ now.behind }}
-            </p>
-          } @else if (!p.cash) {
+          @if (!p.latest && !p.cash) {
             <p class="muted">{{ p.noQuote ?? 'No quote yet. Refresh prices to ask for one.' }}</p>
           }
 
@@ -119,30 +155,6 @@
                   No closing prices are kept from the last {{ r.label }}. Pick a longer stretch.
                 </p>
               }
-            }
-            @if (p.high && p.low) {
-              <dl class="stats">
-                <div>
-                  <dt>52-week high</dt>
-                  <dd>
-                    {{ priceOf(p.high.close) }}
-                    <span class="muted small">{{ shortDate(p.high.date) }}</span>
-                  </dd>
-                </div>
-                <div>
-                  <dt>52-week low</dt>
-                  <dd>
-                    {{ priceOf(p.low.close) }}
-                    <span class="muted small">{{ shortDate(p.low.date) }}</span>
-                  </dd>
-                </div>
-              </dl>
-              <p class="muted small">
-                By closing price.
-                @if (!p.yearIsWhole) {
-                  The closes kept do not reach a full year back, so the year may have had others.
-                }
-              </p>
             }
           }
           <p class="muted small history">
@@ -309,27 +321,18 @@
                     }}</span
                   ></span
                 >
-                <span class="does">
-                  <mat-slide-toggle
-                    [checked]="a.active"
-                    (change)="toggleAlert(a, $event.checked)"
-                    [aria-label]="(a.active ? 'Pause: ' : 'Resume: ') + describe(a)"
-                    [matTooltip]="
-                      a.active ? 'On. Switch off to pause it.' : 'Paused. Switch on to watch again.'
-                    "
-                  ></mat-slide-toggle>
-                  <button
-                    mat-icon-button
-                    type="button"
-                    (click)="deleteAlert(a)"
-                    [attr.aria-label]="'Remove: ' + describe(a)"
-                    matTooltip="Remove this alert"
+                <button
+                  mat-icon-button
+                  class="row-menu"
+                  type="button"
+                  [matMenuTriggerFor]="alertMenu"
+                  [matMenuTriggerData]="{ alert: a }"
+                  [attr.aria-label]="'More for ' + describe(a)"
+                >
+                  <mat-icon aria-hidden="true" fontSet="material-symbols-outlined"
+                    >more_vert</mat-icon
                   >
-                    <mat-icon aria-hidden="true" fontSet="material-symbols-outlined"
-                      >delete</mat-icon
-                    >
-                  </button>
-                </span>
+                </button>
               </div>
             } @empty {
               <p class="muted">No alerts on it yet.</p>
@@ -337,242 +340,275 @@
           } @else {
             <p class="muted">Loading its alerts.</p>
           }
-          <form
-            #alertF="ngForm"
-            [formGroup]="alertForm"
-            (ngSubmit)="addAlert(alertF)"
-            class="alert-form"
-          >
-            <mat-form-field appearance="outline" subscriptSizing="dynamic">
-              <mat-label>When it</mat-label>
-              <mat-select formControlName="rule">
-                @for (rule of rules; track rule.value) {
-                  <mat-option [value]="rule.value">{{ rule.label }}</mat-option>
-                }
-              </mat-select>
-            </mat-form-field>
-            <mat-form-field appearance="outline" subscriptSizing="dynamic">
-              <mat-label>{{
-                alertForm.controls.rule.value === 'pct_move' ? 'Percent' : 'Price'
-              }}</mat-label>
-              <input matInput formControlName="threshold" inputmode="decimal" placeholder="0.00" />
-            </mat-form-field>
-            <mat-form-field appearance="outline" subscriptSizing="dynamic" class="note">
-              <mat-label>Note</mat-label>
-              <input matInput formControlName="note" />
-            </mat-form-field>
-            <button mat-stroked-button type="submit" [disabled]="alertForm.invalid || saving()">
-              Set alert
-            </button>
-          </form>
+          <details class="set" [open]="alerts.value() !== null && mine().length === 0">
+            <summary>{{ mine().length ? 'Set another alert' : 'Set an alert' }}</summary>
+            <form
+              #alertF="ngForm"
+              [formGroup]="alertForm"
+              (ngSubmit)="addAlert(alertF)"
+              class="alert-form"
+            >
+              <mat-form-field appearance="outline" subscriptSizing="dynamic">
+                <mat-label>When it</mat-label>
+                <mat-select formControlName="rule">
+                  @for (rule of rules; track rule.value) {
+                    <mat-option [value]="rule.value">{{ rule.label }}</mat-option>
+                  }
+                </mat-select>
+              </mat-form-field>
+              <mat-form-field appearance="outline" subscriptSizing="dynamic">
+                <mat-label>{{
+                  alertForm.controls.rule.value === 'pct_move' ? 'Percent' : 'Price'
+                }}</mat-label>
+                <input
+                  matInput
+                  formControlName="threshold"
+                  inputmode="decimal"
+                  placeholder="0.00"
+                />
+              </mat-form-field>
+              <mat-form-field appearance="outline" subscriptSizing="dynamic" class="note">
+                <mat-label>Note</mat-label>
+                <input matInput formControlName="note" />
+              </mat-form-field>
+              <button mat-stroked-button type="submit" [disabled]="alertForm.invalid || saving()">
+                Set alert
+              </button>
+            </form>
+          </details>
         </mat-card-content>
       </mat-card>
+    </div>
 
-      <mat-card class="tested">
-        <mat-card-header>
-          <mat-card-title><h2 class="card-title">What has been tested on it</h2></mat-card-title>
-          <mat-card-subtitle
-            >Each rule beside buying and holding over the same days.</mat-card-subtitle
-          >
-        </mat-card-header>
+    <!-- Each opens itself when it has a failure to say, which nobody would unfold it to find. -->
+    <section class="below" aria-label="More about it">
+      <mat-card class="tested fold-card">
         <mat-card-content>
-          @if (tested.error()) {
-            <p class="state-error-inline" role="alert">{{ tested.error() }}</p>
-          } @else if (tested.isEmpty()) {
-            <p class="muted">
-              Nothing yet.
-              @if (!prices.value()?.crypto) {
-                A rule can be tried on <a routerLink="/strategies">Strategies</a>.
-              } @else {
-                Rules can be tried on shares and funds only.
-              }
-            </p>
-          } @else if (tested.value(); as tests) {
-            <ul class="plain">
-              @for (t of tests; track t.runId) {
-                <li class="line">
-                  <span
-                    ><a routerLink="/strategies" [queryParams]="{ run: t.runId }">{{
-                      ruleWords(t)
-                    }}</a>
-                    <span class="muted small"
-                      >{{ shortDate(t.start) }} to {{ shortDate(t.end) }},
-                      {{ counted(t.trades, 'trade') }}, {{ t.provider }} bars</span
-                    ></span
-                  >
-                  <span class="amount returns">
-                    <span>{{ pct(t.returnPct) }} the rule</span>
-                    <span>{{ pct(t.holdReturnPct) }} holding</span>
-                  </span>
-                </li>
-              }
-            </ul>
-          } @else {
-            <p class="muted">Loading what was tested.</p>
-          }
-        </mat-card-content>
-      </mat-card>
-
-      <mat-card class="about">
-        <mat-card-header>
-          <mat-card-title><h2 class="card-title">About it</h2></mat-card-title>
-        </mat-card-header>
-        <mat-card-content>
-          @if (about.error()) {
-            <p class="state-error-inline" role="alert">{{ about.error() }}</p>
-          } @else if (about.value(); as told) {
-            @if (told.says) {
-              <p class="muted">{{ told.says }}</p>
-            }
-            @if (told.outcome === 'found' && told.answer; as a) {
-              <dl class="facts">
-                @if (a.name) {
-                  <dt>Name</dt>
-                  <dd>{{ a.name }}</dd>
+          <details [open]="tested.error() !== null">
+            <summary>
+              <h2 class="card-title">What has been tested on it</h2>
+              &ngsp;<span class="muted">beside buying and holding over the same days</span>
+            </summary>
+            @if (tested.error()) {
+              <p class="state-error-inline" role="alert">{{ tested.error() }}</p>
+            } @else if (tested.isEmpty()) {
+              <p class="muted">
+                Nothing yet.
+                @if (!prices.value()?.crypto) {
+                  A rule can be tried on <a routerLink="/strategies">Strategies</a>.
+                } @else {
+                  Rules can be tried on shares and funds only.
                 }
-                @if (a.exchange) {
-                  <dt>Listed on</dt>
-                  <dd>{{ a.exchange }}</dd>
-                }
-                @if (classWords(a); as kind) {
-                  <dt>Kind</dt>
-                  <dd>{{ kind }}</dd>
-                }
-                @if (a.status) {
-                  <dt>Status</dt>
-                  <dd>{{ a.status }}</dd>
-                }
-                @if (a.tradable !== null) {
-                  <dt>Can be traded at Alpaca</dt>
-                  <dd>{{ a.tradable ? 'yes' : 'no' }}</dd>
-                }
-                @if (a.fractionable !== null) {
-                  <dt>Part of a share</dt>
-                  <dd>{{ a.fractionable ? 'can be bought' : 'cannot be bought' }}</dd>
-                }
-                @if (a.pricedFrom) {
-                  <dt>Priced since</dt>
-                  <dd>{{ shortDate(a.pricedFrom) }}</dd>
-                }
-              </dl>
-              @if (a.description) {
-                <p>{{ a.description }}</p>
-              }
-              <p class="muted small">
-                From {{ sourceName(a.source ?? '') }}, {{ shortMoment(told.answeredAt) }}.
               </p>
-            }
-            @if (told.notProvided) {
-              <p class="muted small limit">{{ told.notProvided }}</p>
-            }
-          } @else {
-            <p class="muted">Loading its details.</p>
-          }
-        </mat-card-content>
-      </mat-card>
-
-      <mat-card class="actions">
-        <mat-card-header>
-          <mat-card-title><h2 class="card-title">Dividends and splits</h2></mat-card-title>
-        </mat-card-header>
-        <mat-card-content>
-          @if (actions.error()) {
-            <p class="state-error-inline" role="alert">{{ actions.error() }}</p>
-          } @else if (actions.value(); as told) {
-            @if (told.says) {
-              <p class="muted">{{ told.says }}</p>
-            }
-            @if (told.answer; as a) {
-              @if (told.outcome === 'nothing_in_range') {
-                <p class="muted">None since {{ shortDate(a.since) }}.</p>
-              }
+            } @else if (tested.value(); as tests) {
               <ul class="plain">
-                @for (s of a.splits; track s.exDate) {
+                @for (t of tests; track t.runId) {
                   <li class="line">
                     <span
-                      >Split {{ s.newShares }} for {{ s.oldShares }}
-                      <span class="muted small">{{ shortDate(s.exDate) }}</span></span
-                    >
-                  </li>
-                }
-                @for (d of shownDividends(); track $index) {
-                  <li class="line">
-                    <span
-                      >{{ d.special ? 'Special dividend' : 'Dividend' }}
+                      ><a routerLink="/strategies" [queryParams]="{ run: t.runId }">{{
+                        ruleWords(t)
+                      }}</a>
                       <span class="muted small"
-                        >{{ shortDate(d.exDate)
-                        }}{{ d.payableDate ? ', paid ' + shortDate(d.payableDate) : '' }}</span
+                        >{{ shortDate(t.start) }} to {{ shortDate(t.end) }},
+                        {{ counted(t.trades, 'trade') }}, {{ t.provider }} bars</span
                       ></span
                     >
-                    <span class="amount">{{ '$' + d.amount }} a share</span>
-                  </li>
-                }
-              </ul>
-              @if (!allDividends() && a.dividends.length > shownDividends().length) {
-                <button mat-button type="button" (click)="allDividends.set(true)">
-                  Show all {{ counted(a.dividends.length, 'dividend') }}
-                </button>
-              }
-              @if (told.outcome === 'found' || told.outcome === 'nothing_in_range') {
-                <p class="muted small">
-                  Since {{ shortDate(a.since) }}, by the day a buyer stops getting it. From
-                  {{ sourceName(a.source ?? '') }}, {{ shortMoment(told.answeredAt) }}.
-                </p>
-              }
-            }
-          } @else {
-            <p class="muted">Loading its dividends and splits.</p>
-          }
-        </mat-card-content>
-      </mat-card>
-
-      <mat-card class="news">
-        <mat-card-header>
-          <mat-card-title><h2 class="card-title">News</h2></mat-card-title>
-          <mat-card-subtitle
-            >Headlines only. Each opens at the site that wrote it.</mat-card-subtitle
-          >
-        </mat-card-header>
-        <mat-card-content>
-          @if (news.error()) {
-            <p class="state-error-inline" role="alert">{{ news.error() }}</p>
-          } @else if (news.value(); as told) {
-            @if (told.says) {
-              <p class="muted">{{ told.says }}</p>
-            }
-            @if (told.answer; as a) {
-              @if (told.outcome === 'nothing_in_range') {
-                <p class="muted">No headlines since {{ shortDate(a.since) }}.</p>
-              }
-              <ul class="plain">
-                @for (h of a.articles; track $index) {
-                  <li class="line">
-                    <span>
-                      @if (h.url) {
-                        <a [href]="h.url" target="_blank" rel="noopener noreferrer">{{
-                          h.headline
-                        }}</a>
-                      } @else {
-                        {{ h.headline }}
-                      }
-                      <span class="muted small"
-                        >{{ h.source ? h.source + ', ' : '' }}{{ shortMoment(h.at) }}</span
-                      >
+                    <span class="amount returns">
+                      <span>{{ pct(t.returnPct) }} the rule</span>
+                      <span>{{ pct(t.holdReturnPct) }} holding</span>
                     </span>
                   </li>
                 }
               </ul>
-              @if (told.outcome === 'found' || told.outcome === 'nothing_in_range') {
+            } @else {
+              <p class="muted">Loading what was tested.</p>
+            }
+          </details>
+        </mat-card-content>
+      </mat-card>
+
+      <mat-card class="about fold-card">
+        <mat-card-content>
+          <details [open]="about.error() !== null || about.value()?.outcome === 'could_not_ask'">
+            <summary>
+              <h2 class="card-title">About it</h2>
+              &ngsp;<span class="muted">what it is and where it is listed</span>
+            </summary>
+            @if (about.error()) {
+              <p class="state-error-inline" role="alert">{{ about.error() }}</p>
+            } @else if (about.value(); as told) {
+              @if (told.says) {
+                <p class="muted">{{ told.says }}</p>
+              }
+              @if (told.outcome === 'found' && told.answer; as a) {
+                <dl class="facts">
+                  @if (a.name) {
+                    <dt>Name</dt>
+                    <dd>{{ a.name }}</dd>
+                  }
+                  @if (a.exchange) {
+                    <dt>Listed on</dt>
+                    <dd>{{ a.exchange }}</dd>
+                  }
+                  @if (classWords(a); as kind) {
+                    <dt>Kind</dt>
+                    <dd>{{ kind }}</dd>
+                  }
+                  @if (a.status) {
+                    <dt>Status</dt>
+                    <dd>{{ a.status }}</dd>
+                  }
+                  @if (a.tradable !== null) {
+                    <dt>Can be traded at Alpaca</dt>
+                    <dd>{{ a.tradable ? 'yes' : 'no' }}</dd>
+                  }
+                  @if (a.fractionable !== null) {
+                    <dt>Part of a share</dt>
+                    <dd>{{ a.fractionable ? 'can be bought' : 'cannot be bought' }}</dd>
+                  }
+                  @if (a.pricedFrom) {
+                    <dt>Priced since</dt>
+                    <dd>{{ shortDate(a.pricedFrom) }}</dd>
+                  }
+                </dl>
+                @if (a.description) {
+                  <p>{{ a.description }}</p>
+                }
                 <p class="muted small">
                   From {{ sourceName(a.source ?? '') }}, {{ shortMoment(told.answeredAt) }}.
                 </p>
               }
+              @if (told.notProvided) {
+                <p class="muted small limit">{{ told.notProvided }}</p>
+              }
+            } @else {
+              <p class="muted">Loading its details.</p>
             }
-          } @else {
-            <p class="muted">Loading its news.</p>
-          }
+          </details>
         </mat-card-content>
       </mat-card>
-    </div>
+
+      <mat-card class="actions fold-card">
+        <mat-card-content>
+          <details
+            [open]="actions.error() !== null || actions.value()?.outcome === 'could_not_ask'"
+          >
+            <summary>
+              <h2 class="card-title">Dividends and splits</h2>
+            </summary>
+            @if (actions.error()) {
+              <p class="state-error-inline" role="alert">{{ actions.error() }}</p>
+            } @else if (actions.value(); as told) {
+              @if (told.says) {
+                <p class="muted">{{ told.says }}</p>
+              }
+              @if (told.answer; as a) {
+                @if (told.outcome === 'nothing_in_range') {
+                  <p class="muted">None since {{ shortDate(a.since) }}.</p>
+                }
+                <ul class="plain">
+                  @for (s of a.splits; track s.exDate) {
+                    <li class="line">
+                      <span
+                        >Split {{ s.newShares }} for {{ s.oldShares }}
+                        <span class="muted small">{{ shortDate(s.exDate) }}</span></span
+                      >
+                    </li>
+                  }
+                  @for (d of shownDividends(); track $index) {
+                    <li class="line">
+                      <span
+                        >{{ d.special ? 'Special dividend' : 'Dividend' }}
+                        <span class="muted small"
+                          >{{ shortDate(d.exDate)
+                          }}{{ d.payableDate ? ', paid ' + shortDate(d.payableDate) : '' }}</span
+                        ></span
+                      >
+                      <span class="amount">{{ '$' + d.amount }} a share</span>
+                    </li>
+                  }
+                </ul>
+                @if (!allDividends() && a.dividends.length > shownDividends().length) {
+                  <button mat-button type="button" (click)="allDividends.set(true)">
+                    Show all {{ counted(a.dividends.length, 'dividend') }}
+                  </button>
+                }
+                @if (told.outcome === 'found' || told.outcome === 'nothing_in_range') {
+                  <p class="muted small">
+                    Since {{ shortDate(a.since) }}, by the day a buyer stops getting it. From
+                    {{ sourceName(a.source ?? '') }}, {{ shortMoment(told.answeredAt) }}.
+                  </p>
+                }
+              }
+            } @else {
+              <p class="muted">Loading its dividends and splits.</p>
+            }
+          </details>
+        </mat-card-content>
+      </mat-card>
+
+      <mat-card class="news fold-card">
+        <mat-card-content>
+          <details [open]="news.error() !== null || news.value()?.outcome === 'could_not_ask'">
+            <summary>
+              <h2 class="card-title">News</h2>
+              &ngsp;<span class="muted">headlines only, each at the site that wrote it</span>
+            </summary>
+            @if (news.error()) {
+              <p class="state-error-inline" role="alert">{{ news.error() }}</p>
+            } @else if (news.value(); as told) {
+              @if (told.says) {
+                <p class="muted">{{ told.says }}</p>
+              }
+              @if (told.answer; as a) {
+                @if (told.outcome === 'nothing_in_range') {
+                  <p class="muted">No headlines since {{ shortDate(a.since) }}.</p>
+                }
+                <ul class="plain">
+                  @for (h of a.articles; track $index) {
+                    <li class="line">
+                      <span>
+                        @if (h.url) {
+                          <a [href]="h.url" target="_blank" rel="noopener noreferrer">{{
+                            h.headline
+                          }}</a>
+                        } @else {
+                          {{ h.headline }}
+                        }
+                        <span class="muted small"
+                          >{{ h.source ? h.source + ', ' : '' }}{{ shortMoment(h.at) }}</span
+                        >
+                      </span>
+                    </li>
+                  }
+                </ul>
+                @if (told.outcome === 'found' || told.outcome === 'nothing_in_range') {
+                  <p class="muted small">
+                    From {{ sourceName(a.source ?? '') }}, {{ shortMoment(told.answeredAt) }}.
+                  </p>
+                }
+              }
+            } @else {
+              <p class="muted">Loading its news.</p>
+            }
+          </details>
+        </mat-card-content>
+      </mat-card>
+    </section>
   }
 </div>
+
+<mat-menu #alertMenu="matMenu">
+  <ng-template matMenuContent let-alert="alert">
+    <button mat-menu-item type="button" (click)="toggleAlert(alert, !alert.active)">
+      <mat-icon aria-hidden="true" fontSet="material-symbols-outlined">{{
+        alert.active ? 'pause' : 'play_arrow'
+      }}</mat-icon>
+      {{ alert.active ? 'Pause it' : 'Watch for it again' }}
+    </button>
+    <button mat-menu-item type="button" (click)="deleteAlert(alert)">
+      <mat-icon aria-hidden="true" fontSet="material-symbols-outlined">delete</mat-icon>
+      Remove this alert
+    </button>
+  </ng-template>
+</mat-menu>

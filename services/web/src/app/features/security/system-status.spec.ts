@@ -67,6 +67,8 @@ describe('SystemStatusComponent', () => {
     expect(text()).toContain('no channel (NTFY_URL is blank)');
     expect(text()).toContain('none yet: the first is taken once an account has a balance');
     expect(text()).toContain('none live');
+    expect((fixture.nativeElement as HTMLElement).querySelector('details')!.open).toBe(false);
+    expect(text()).toMatch(/System \d things to know about/);
     expect(
       (fixture.nativeElement as HTMLElement).querySelectorAll('.sr-only').length,
     ).toBeGreaterThan(0);
@@ -130,5 +132,6 @@ describe('SystemStatusComponent', () => {
     fixture.detectChanges();
 
     expect(text()).toContain('Could not ask the API how it is doing');
+    expect((fixture.nativeElement as HTMLElement).querySelector('details')!.open).toBe(true);
   });
 });

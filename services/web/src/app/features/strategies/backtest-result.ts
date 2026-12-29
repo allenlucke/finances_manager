@@ -8,11 +8,12 @@ import { MatSnackBar } from '@angular/material/snack-bar';
 import { MatTableModule } from '@angular/material/table';
 import { ApiClient } from '../../core/api';
 import { BacktestRun, StrategyInfo } from '../../core/models';
-import { barTime, money, shortDate } from '../../core/money';
+import { barTime, marketDay, money, shortDate } from '../../core/money';
 import { sizeOfList } from '../../core/study-models';
 import { counted } from '../../core/words';
 import { barsIn, drawdown, pct, pctClass } from './figures';
 import { StudyReportComponent } from './study-report';
+import { TimeChartComponent, TimePoint } from '../../shared/time-chart';
 
 /** A rule can trade every day for ten years, and the list is the last thing anybody reads. */
 const TRADES_FIRST = 10;
@@ -31,6 +32,7 @@ const TRADES_FIRST = 10;
     MatInputModule,
     MatTableModule,
     StudyReportComponent,
+    TimeChartComponent,
   ],
   templateUrl: './backtest-result.html',
   styleUrl: './backtest-result.scss',
@@ -91,6 +93,15 @@ export class BacktestResultComponent {
   );
   protected readonly moreTrades = computed(() => Math.max(0, this.trades().length - TRADES_FIRST));
 
+  /** The account at the last figure kept of each day, in the market's own days. */
+  protected readonly curve = computed<TimePoint[]>(() => {
+    const days = new Map<string, number>();
+    for (const p of this.run().result?.equity_curve ?? []) {
+      days.set(marketDay(p.ts), Number(p.equity));
+    }
+    return [...days].map(([asOf, amount]) => ({ asOf, amount }));
+  });
+
   constructor() {
     effect(() => {
       const run = this.run();
@@ -146,22 +157,5 @@ export class BacktestResultComponent {
 
   protected heldOutShare(run: BacktestRun): string {
     return `${Math.round(run.outOfSampleFraction * 100)}%`;
-  }
-
-  /** An SVG polyline of the equity curve, scaled to a 100×40 box. */
-  protected curvePoints(run: BacktestRun): string {
-    const curve = run.result?.equity_curve ?? [];
-    if (curve.length < 2) return '';
-    const values = curve.map((p) => Number(p.equity));
-    const min = Math.min(...values);
-    const max = Math.max(...values);
-    const span = max - min || 1;
-    return values
-      .map((v, i) => {
-        const x = (i / (values.length - 1)) * 100;
-        const y = 40 - ((v - min) / span) * 36 - 2;
-        return `${x.toFixed(2)},${y.toFixed(2)}`;
-      })
-      .join(' ');
   }
 }

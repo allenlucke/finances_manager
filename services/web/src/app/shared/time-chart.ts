@@ -69,6 +69,8 @@ export class TimeChartComponent {
   readonly valueName = input('Balance');
   readonly tone = input<Tone>('in');
   readonly height = input(200);
+  /** A figure that holds until the next one: a slope between two would be values nobody gave. */
+  readonly stepped = input(false);
   readonly solidFrom = input<string | null>(null);
   /** The first day of the lighter stretch, when what is before that is complete as well. */
   readonly lighterFrom = input<string | null>(null);
@@ -145,16 +147,16 @@ export class TimeChartComponent {
     return Math.max(0, this.points().findIndex((p) => p.asOf >= from) - 1);
   });
   protected readonly early = computed(() =>
-    this.thins() > 0 ? path(this.dots().slice(0, this.thins() + 1)) : '',
+    this.thins() > 0 ? this.path(this.dots().slice(0, this.thins() + 1)) : '',
   );
   /** The complete part, and the lighter part that runs up to its first point. */
   protected readonly line = computed(() => {
     const at = this.solid();
-    return at < 0 ? '' : path(this.dots().slice(at));
+    return at < 0 ? '' : this.path(this.dots().slice(at));
   });
   protected readonly lighter = computed(() => {
     const at = this.solid();
-    return at === 0 ? '' : path(this.dots().slice(this.thins(), at < 0 ? undefined : at + 1));
+    return at === 0 ? '' : this.path(this.dots().slice(this.thins(), at < 0 ? undefined : at + 1));
   });
   /** Filled only down to a zero that is on the axis: a fill to anywhere else overstates it. */
   protected readonly area = computed(() => {
@@ -162,7 +164,7 @@ export class TimeChartComponent {
     const dots = this.dots();
     if (low > 0 || high < 0 || dots.length < 2) return '';
     const zero = this.y(0);
-    return `${dots[0].x},${zero} ${path(dots)} ${dots.at(-1)!.x},${zero}`;
+    return `${dots[0].x},${zero} ${this.path(dots)} ${dots.at(-1)!.x},${zero}`;
   });
 
   protected readonly pointed = computed(() => {
@@ -192,6 +194,15 @@ export class TimeChartComponent {
       event.preventDefault();
       this.active.set(to);
     }
+  }
+
+  /** Point to point, or level until the next one and then straight up or down to it. */
+  private path(dots: { x: number; y: number }[]): string {
+    return dots
+      .map((d, i) =>
+        this.stepped() && i > 0 ? `${d.x},${dots[i - 1].y} ${d.x},${d.y}` : `${d.x},${d.y}`,
+      )
+      .join(' ');
   }
 
   private x(day: string): number {
@@ -270,8 +281,4 @@ function clear(a: Spot, b: Spot): boolean {
 
 function round(n: number): number {
   return Math.round(n * 100) / 100;
-}
-
-function path(dots: { x: number; y: number }[]): string {
-  return dots.map((d) => `${d.x},${d.y}`).join(' ');
 }

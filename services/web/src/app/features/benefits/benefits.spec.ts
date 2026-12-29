@@ -117,6 +117,19 @@ describe('BenefitsComponent', () => {
     fixture.detectChanges();
   }
 
+  /** What a benefit's own menu offers. The menu is drawn outside the screen's element. */
+  function choose(name: string, label: string): void {
+    press(`More for ${name}`);
+    [...document.querySelectorAll<HTMLButtonElement>('.mat-mdc-menu-panel button')]
+      .filter((b) => words(b) === label)
+      .at(-1)!
+      .click();
+    fixture.detectChanges();
+  }
+
+  const tiles = () =>
+    [...root.querySelectorAll('.strip > div')].map((t) => [...t.children].map((c) => words(c)));
+
   const addForm = () => root.querySelector('.fold-card:not(.ended) app-benefit-form')!;
   function submit(form: Element): void {
     form.querySelector('form')!.dispatchEvent(new Event('submit'));
@@ -159,14 +172,28 @@ describe('BenefitsComponent', () => {
 
   it('says what it costs a year, and what is not in that', () => {
     answer(everything);
-    expect(words()).toContain('These cost $2,462.40 a year from your pay.');
-    expect(words()).toContain('1 of them has no cost on record and is not in that.');
+    expect(tiles()).toEqual([
+      [
+        'Cost a year, from your pay',
+        '$2,462.40',
+        '1 of them has no cost on record and is not in that.',
+      ],
+      ['In effect today', '3'],
+      ['Starting later', '1', 'the first on Jan 1, 2027'],
+    ]);
+    // Largest first, and the one with no cost is not a bar of nothing.
+    expect([...root.querySelectorAll('app-category-bars li')].map((b) => words(b))).toEqual([
+      'Sample High Plan · Medical $2,402.40',
+      'Second Dental · Dental $60.00',
+    ]);
     expect(words()).toContain('A cost per paycheck is counted 24 times a year.');
   });
 
   it('with no cost on record it says so, and shows no zero', () => {
     answer(report([benefit({})], { withoutCost: 1 }));
     expect(words()).toContain('None of these has a cost on record.');
+    expect(tiles()).toEqual([['In effect today', '1']]);
+    expect(root.querySelector('app-category-bars')).toBeNull();
     expect(words()).not.toContain('is not in that');
     expect(words()).not.toContain('$0.00');
   });
@@ -181,6 +208,10 @@ describe('BenefitsComponent', () => {
   it('with only next year written down it does not say there is nothing', () => {
     answer(report([everything.benefits[3]], { upcoming: 1 }));
     expect(words()).toContain('Nothing on record is in effect today.');
+    expect(tiles()).toEqual([
+      ['In effect today', '0'],
+      ['Starting later', '1', 'the first on Jan 1, 2027'],
+    ]);
     expect(words()).toContain('Next Vision');
     expect(words()).not.toContain('No benefits are written down yet');
   });
@@ -266,7 +297,7 @@ describe('BenefitsComponent', () => {
 
   it('changes one in place, starting from what is on record', () => {
     answer(everything);
-    press('Change Sample High Plan');
+    choose('Sample High Plan', 'Change it');
     const form = root.querySelector('section[data-kind="medical"] app-benefit-form')!;
     expect(form.querySelector<HTMLInputElement>('[formControlName="costAmount"]')!.value).toBe(
       '100.10',
@@ -292,12 +323,12 @@ describe('BenefitsComponent', () => {
 
   it('asks before it removes one, and says when it could not', () => {
     answer(everything);
-    press('Remove Sample High Plan');
+    choose('Sample High Plan', 'Remove it');
     expect(words()).toContain('Remove Sample High Plan? This cannot be undone.');
     press('Keep it');
     expect(words()).not.toContain('This cannot be undone.');
 
-    press('Remove Sample High Plan');
+    choose('Sample High Plan', 'Remove it');
     press('Remove it');
     backend
       .expectOne({ method: 'DELETE', url: '/api/v1/benefits/1' })
@@ -335,11 +366,7 @@ describe('BenefitsComponent', () => {
   it('asks the assistant about one by name', () => {
     answer(everything);
     const assistant = TestBed.inject(Assistant);
-    root
-      .querySelector<HTMLButtonElement>(
-        '[aria-label="Ask about this: Sample High Plan (Medical)"]',
-      )!
-      .click();
+    choose('Sample High Plan', 'Ask about this');
     expect(assistant.draft()).toBe(
       'What does the record say about this benefit? "Sample High Plan (Medical)"',
     );

@@ -6,12 +6,43 @@
   @if (report.error()) {
     <p class="state-error-inline" role="alert">{{ report.error() }}</p>
   } @else if (report.value(); as r) {
+    @if (groups().length || upcoming().length) {
+      <dl class="strip">
+        @if (r.yearlyTotal !== null) {
+          <div class="out">
+            <dt>Cost a year, from your pay</dt>
+            <dd class="figure">{{ money(r.yearlyTotal) }}</dd>
+            @if (leftOut(); as sentence) {
+              <dd>{{ sentence }}</dd>
+            }
+          </div>
+        }
+        <div class="in">
+          <dt>In effect today</dt>
+          <dd class="figure">{{ current().length }}</dd>
+        </div>
+        @if (upcoming().length; as later) {
+          <div class="looks">
+            <dt>Starting later</dt>
+            <dd class="figure">{{ later }}</dd>
+            <dd>the first on {{ shortDate(firstLater()) }}</dd>
+          </div>
+        }
+      </dl>
+    }
     @if (groups().length) {
-      <mat-card>
+      <mat-card class="costs">
         <mat-card-content>
-          <p class="lead">{{ total() }}</p>
-          @if (leftOut(); as sentence) {
-            <p class="muted">{{ sentence }}</p>
+          @if (r.yearlyTotal === null) {
+            <p class="lead">None of these has a cost on record.</p>
+          }
+          @if (costs().length > 1) {
+            <h2>What each costs a year</h2>
+            <app-category-bars
+              label="What each benefit costs a year"
+              [bars]="costs()"
+              [table]="false"
+            />
           }
           @if (changingPaychecks()) {
             <form class="paychecks" [formGroup]="paychecks" (ngSubmit)="savePaychecks()">

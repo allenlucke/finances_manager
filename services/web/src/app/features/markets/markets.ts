@@ -1,4 +1,4 @@
-import { Component, computed, inject, signal } from '@angular/core';
+import { Component, computed, inject, signal, viewChild } from '@angular/core';
 import { FormBuilder, FormGroupDirective, ReactiveFormsModule, Validators } from '@angular/forms';
 import { clearAfterSave } from '../../core/forms';
 import { MatButtonModule } from '@angular/material/button';
@@ -8,7 +8,7 @@ import { MatIconModule } from '@angular/material/icon';
 import { MatInputModule } from '@angular/material/input';
 import { MatProgressBarModule } from '@angular/material/progress-bar';
 import { MatSelectModule } from '@angular/material/select';
-import { MatSlideToggleModule } from '@angular/material/slide-toggle';
+import { MatMenuModule } from '@angular/material/menu';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { MatTableModule } from '@angular/material/table';
 import { MatTooltipModule } from '@angular/material/tooltip';
@@ -54,7 +54,7 @@ const WATCHABLE = /^([A-Za-z][A-Za-z0-9.\-]{0,15}|[A-Za-z0-9]{2,10}\/[A-Za-z]{3,
     MatIconModule,
     MatTooltipModule,
     MatProgressBarModule,
-    MatSlideToggleModule,
+    MatMenuModule,
     OrdersCardComponent,
   ],
   templateUrl: './markets.html',
@@ -90,7 +90,7 @@ export class MarketsComponent {
   protected readonly since = since;
   protected readonly pct = pct;
 
-  protected readonly quoteColumns = ['symbol', 'price', 'change', 'asOf', 'actions'];
+  protected readonly quoteColumns = ['symbol', 'price', 'change', 'drawn', 'asOf', 'more'];
   protected readonly holdingColumns = [
     'account',
     'symbol',
@@ -99,7 +99,7 @@ export class MarketsComponent {
     'live',
     'quoteAsOf',
   ];
-  protected readonly alertColumns = ['symbol', 'rule', 'state', 'lastFired', 'actions'];
+  protected readonly alertColumns = ['symbol', 'rule', 'state', 'lastFired', 'more'];
   protected readonly eventColumns = ['firedAt', 'message', 'delivered'];
 
   protected readonly watchForm = this.forms.nonNullable.group({
@@ -123,6 +123,19 @@ export class MarketsComponent {
     () =>
       this.status.value()?.provider === 'fake' ||
       (this.quotes.value() ?? []).some((q) => q.source === 'fake'),
+  );
+
+  protected readonly alertsOpen = signal(false);
+  protected readonly heldCount = computed(() => this.quoteRows().filter((q) => q.held).length);
+  private readonly alertsOn = computed(() => (this.alerts.value() ?? []).filter((a) => a.active));
+  protected readonly onCount = computed(() => this.alertsOn().length);
+  protected readonly firedCount = computed(() => this.alertsOn().filter((a) => !a.armed).length);
+  private readonly orders = viewChild(OrdersCardComponent);
+  /** Null until the orders have loaded, and when they could not be: that is not "none". */
+  protected readonly orderDrafts = computed(() => this.orders()?.drafts() ?? null);
+  /** Half the track is the largest move on the list, so each is drawn against the others. */
+  private readonly largestMove = computed(() =>
+    Math.max(...this.quoteRows().map((q) => Math.abs(q.changePct ?? 0))),
   );
 
   protected readonly off = computed(() => {
@@ -263,6 +276,14 @@ export class MarketsComponent {
       error: () =>
         this.snackBar.open('Could not remove that alert.', undefined, { duration: 4000 }),
     });
+  }
+
+  protected moveWidth(pct: number): number {
+    return this.largestMove() ? (Math.abs(pct) / this.largestMove()) * 50 : 0;
+  }
+
+  protected stateClass(alert: PriceAlert): string {
+    return alert.active && !alert.armed ? 'attention' : 'muted';
   }
 
   protected pctClass(value: number | null): string {

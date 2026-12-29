@@ -11,6 +11,7 @@ import { MatCardModule } from '@angular/material/card';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatIconModule } from '@angular/material/icon';
 import { MatInputModule } from '@angular/material/input';
+import { MatMenuModule } from '@angular/material/menu';
 import { MatProgressBarModule } from '@angular/material/progress-bar';
 import { MatSelectModule } from '@angular/material/select';
 import { MatSlideToggleModule } from '@angular/material/slide-toggle';
@@ -63,6 +64,7 @@ type Detail = { status?: number; error?: { detail?: string | null } | null };
     MatIconModule,
     MatTooltipModule,
     MatProgressBarModule,
+    MatMenuModule,
     MatSlideToggleModule,
     StudiesCardComponent,
     StudyComparisonComponent,
@@ -166,9 +168,48 @@ export class StrategiesComponent {
     return symbols || together.length ? { symbols, portfolios: together } : null;
   });
 
+  /** How many of the tests that can be judged beat holding, by the same rule as the sentence. */
+  protected readonly judged = computed(() => {
+    const asked = (this.questions.value() ?? []).filter((q) => q.symbols > 1 || q.portfolio);
+    return asked.length
+      ? {
+          beat: asked.filter((q) => this.beatHolding(q)).length,
+          of: asked.length,
+          portfolios: asked.some((q) => q.portfolio),
+        }
+      : null;
+  });
+
+  private beatHolding(q: BacktestQuestion): boolean {
+    return q.portfolio ? q.beatHold > 0 : q.beatHold * 2 >= q.symbols;
+  }
+
+  /** One scale for every pair of bars, with zero always on it. */
+  private readonly range = computed(() => {
+    const all = (this.questions.value() ?? [])
+      .flatMap((q) => [q.medianReturnPct, q.medianBenchmarkReturnPct])
+      .map(Number);
+    const low = Math.min(0, ...all);
+    return { low, span: Math.max(0, ...all) - low || 1 };
+  });
+  protected readonly zeroAt = computed(() => (-this.range().low / this.range().span) * 100);
+
+  /** The rule's return and holding's, each a bar from zero. */
+  protected barsOf(q: BacktestQuestion): { of: string; left: number; width: number }[] {
+    const { low, span } = this.range();
+    return [
+      { of: 'rule', value: Number(q.medianReturnPct) },
+      { of: 'holding', value: Number(q.medianBenchmarkReturnPct) },
+    ].map(({ of, value }) => ({
+      of,
+      left: ((Math.min(0, value) - low) / span) * 100,
+      width: (Math.abs(value) / span) * 100,
+    }));
+  }
+
   private symbolVerdict(many: BacktestQuestion[]): string | null {
     if (!many.length) return null;
-    const good = many.filter((q) => q.beatHold * 2 >= q.symbols);
+    const good = many.filter((q) => this.beatHolding(q));
     if (!good.length) {
       return 'Nothing tested so far beat buying and holding on most symbols.';
     }

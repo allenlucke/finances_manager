@@ -1,8 +1,13 @@
-.grid {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 16px;
+@use '../../shared/row-menu';
+@use '../../shared/strip';
+
+.strip {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
 }
+
+@include strip.strip;
+@include strip.flows;
+@include row-menu.row-menu;
 
 .upload {
   display: flex;
@@ -10,15 +15,29 @@
   gap: 12px;
   align-items: start;
 
-  // In line with the field, not with the field and its hint.
   .file-picker {
-    margin-top: 8px;
+    min-height: 56px;
   }
 }
 
-.shares-only {
+.special {
   flex: 1 1 100%;
+  max-width: 760px;
 
+  p {
+    margin: 0 0 8px;
+  }
+
+  .caution {
+    color: var(--app-warn);
+  }
+}
+
+.refused {
+  margin: 12px 0 0;
+}
+
+.shares-only {
   // Under the words of the box and not under the box.
   p {
     margin: 0 0 0 40px;
@@ -54,45 +73,35 @@
   background: var(--mat-sys-surface-container-high);
 }
 
-.result--none {
-  opacity: 0.8;
-}
-
-.section {
-  margin-top: 16px;
-}
-
 .inline-select {
-  max-width: 180px;
+  display: block;
+  width: 100%;
+  max-width: 280px;
   font: var(--mat-sys-body-medium);
 }
 
-// The picker and both ways out of it on one line: each row was two lines tall for the last button.
-@media (min-width: 1000px) {
-  .mat-column-category {
-    width: 420px;
+// The category is what the list is for, so it has the room, and the date only what it needs.
+@media (min-width: 701px) {
+  .review {
+    .mat-column-date {
+      width: 124px;
+    }
+
+    .mat-column-category {
+      width: 320px;
+    }
   }
 }
 
-// On a phone the picker has the row to itself and the two ways out of it sit beneath.
 @media (max-width: 700px) {
   .upload mat-form-field {
     flex: 1 1 100%;
   }
 
-  .mat-column-category {
-    margin-top: 4px;
-
-    .inline-select {
-      display: block;
-      width: 100%;
-      max-width: none;
-      padding: 6px 0;
-    }
-
-    > .mat-mdc-button:first-of-type {
-      margin-left: -12px;
-    }
+  // The whole width: at a column's width a finger had to find it.
+  .inline-select {
+    max-width: none;
+    padding: 6px 0;
   }
 }
 
@@ -106,9 +115,25 @@
   color: var(--app-warn);
 }
 
-.note {
-  margin-top: 8px;
+.result.note {
+  align-items: start;
   border-left: 4px solid var(--app-warn);
+  background: var(--app-warn-container);
+  color: var(--app-on-warn-container);
+
+  > mat-icon {
+    flex: none;
+  }
+
+  > div,
+  > span {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .muted {
+    color: inherit;
+  }
 }
 
 .unlinked {
@@ -130,6 +155,9 @@
 .warnings {
   margin: 8px 0 4px;
   padding-left: 18px;
+}
+
+.history .warnings {
   font: var(--mat-sys-body-small);
 }
 
@@ -175,6 +203,6 @@
 }
 
 // The way to the rest of a list, under its last row.
-.more {
+.show-more {
   margin: 8px 0 0 -12px;
 }

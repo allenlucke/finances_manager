@@ -258,6 +258,7 @@ Z99990003,Example plan,PLANTRUST,MADE UP TRUST,30,$11.00,$330.00,$310.00,Cash
       mimeType: 'text/csv',
       buffer: Buffer.from(PLAN),
     });
+    await page.getByText('A PDF, or a brokerage history').click();
     await page.getByRole('checkbox', { name: 'Shares only' }).check();
     await page.getByRole('button', { name: 'Import', exact: true }).click();
     await expect(page.getByText('2 rows read for shares and prices.')).toBeVisible();

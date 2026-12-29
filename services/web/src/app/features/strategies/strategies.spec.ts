@@ -24,13 +24,31 @@ describe('StrategiesComponent', () => {
       .replace(/\s+/g, ' ')
       .trim();
   /** The innermost thing shown only sometimes that this is in, or null when it is on the screen. */
-  const hiddenAround = (found: Element | null | undefined) => found?.closest('[hidden]') ?? null;
+  const hiddenAround = (found: Element | null | undefined) =>
+    found?.closest('details:not([open])') ?? null;
   const open = (name: string) => {
     element()
       .querySelector<HTMLButtonElement>(`[aria-label^="Show the results of ${name}"]`)!
       .click();
     fixture.detectChanges();
   };
+  /** Opens or closes the part with this heading, as a click on its summary does. */
+  const fold = (name: string) =>
+    [...element().querySelectorAll('details')].find(
+      (d) => d.querySelector('summary h2')?.textContent?.trim() === name,
+    );
+  /** What a row's menu offers, by its words. The menu is drawn outside the screen's own element. */
+  const pick = (menu: string, label: string) => {
+    element().querySelector<HTMLButtonElement>(`[aria-label="${menu}"]`)!.click();
+    fixture.detectChanges();
+    [...document.querySelectorAll<HTMLButtonElement>('.mat-mdc-menu-panel button')]
+      .find((b) => b.textContent?.includes(label))!
+      .click();
+  };
+  const tiles = () =>
+    [...element().querySelectorAll('.page > .strip > div')].map((t) =>
+      [...t.children].map((c) => c.textContent?.replace(/\s+/g, ' ').trim()).join('|'),
+    );
   const button = (label: string) =>
     [...element().querySelectorAll('button')].find((b) => labelOf(b).startsWith(label));
 
@@ -317,18 +335,83 @@ describe('StrategiesComponent', () => {
       ]);
     });
 
+    it('opens on what was kept, how much of it beat holding, and what is saved', () => {
+      answerAll({
+        '/api/v1/backtests/questions': { body: [onFifty, asked] },
+        '/api/v1/strategies': { body: [saved] },
+      });
+      fixture.detectChanges();
+      expect(tiles()).toEqual([
+        'Tests kept|2|each a rule and its settings over one stretch of days',
+        `Beat buying and holding|${onFifty.beatHold * 2 >= onFifty.symbols ? 1 : 0} of 1|` +
+          'of the tests on more than one symbol. On half the symbols or more counts as beating it',
+        'Saved strategies|1|0 on, proposing drafts',
+      ]);
+    });
+
+    it('a part that could not be asked has no figure at the top, and one symbol is no verdict', () => {
+      answerAll({
+        '/api/v1/backtests/questions': { body: [asked] },
+        '/api/v1/strategies': { body: null, status: 500 },
+      });
+      fixture.detectChanges();
+      expect(tiles()).toEqual([
+        'Tests kept|1|each a rule and its settings over one stretch of days',
+      ]);
+    });
+
+    it('draws both returns of a test from one zero, the rule over holding', () => {
+      answerAll({
+        '/api/v1/backtests/questions': {
+          body: [
+            { ...asked, medianReturnPct: -10, medianBenchmarkReturnPct: 30 },
+            {
+              ...asked,
+              runId: 4,
+              start: '2024-01-02',
+              medianReturnPct: 10,
+              medianBenchmarkReturnPct: 0,
+            },
+          ],
+        },
+      });
+      fixture.detectChanges();
+      const bars = [...element().querySelectorAll('.drawn')].map((cell) =>
+        [...cell.querySelectorAll<HTMLElement>('i')].map((i) => [
+          i.className,
+          i.style.left,
+          i.style.width,
+        ]),
+      );
+      // From -10 to +30 is the whole width, so zero is a quarter of the way along.
+      expect(bars).toEqual([
+        [
+          ['rule', '0%', '25%'],
+          ['holding', '25%', '75%'],
+        ],
+        [
+          ['rule', '25%', '25%'],
+          ['holding', '25%', '0%'],
+        ],
+      ]);
+      expect(text()).toContain('Holding, over the same prices');
+    });
+
     it('keeps the forms closed until wanted, and what was typed when closed again', () => {
       answerAll();
       fixture.detectChanges();
       expect(heading('Run a backtest')).toBeDefined();
       expect(hiddenAround(heading('Run a backtest'))).not.toBeNull();
 
-      button('Show the test forms')!.click();
+      const forms = fold('Test something new')!;
+      forms.open = true;
+      forms.dispatchEvent(new Event('toggle'));
       fixture.detectChanges();
       expect(hiddenAround(heading('Run a backtest'))).toBeNull();
       component['form'].patchValue({ symbol: 'AAPL' });
 
-      button('Hide the test forms')!.click();
+      forms.open = false;
+      forms.dispatchEvent(new Event('toggle'));
       fixture.detectChanges();
       expect(hiddenAround(heading('Run a backtest'))).not.toBeNull();
       expect(component['form'].controls.symbol.value).toBe('AAPL');
@@ -449,7 +532,10 @@ describe('StrategiesComponent', () => {
     expect(body).toContain('Last 30%, held out');
     expect(body).toContain('-1.80%');
     expect(body).toContain('SMA10 crossed above SMA30');
-    expect(element().querySelector('polyline')?.getAttribute('points')).toContain('0.00,');
+    // The account drawn on a dollar axis, with its figures, and holding's return in the same breath.
+    expect(element().querySelector('app-time-chart polyline')).not.toBeNull();
+    expect(body).toContain('Sep 26, 2025$10,000.00');
+    expect(body).toContain('only where it ended: +8.25% over the same bars.');
     const name = element().querySelector<HTMLInputElement>('input[formcontrolname="name"]')!;
     expect(name.value).toBe('Moving-average crossover on AAPL');
     // It opened under its own line of the scoreboard, and only there.
@@ -500,6 +586,19 @@ describe('StrategiesComponent', () => {
     fixture.detectChanges();
 
     expect(text()).toContain('proposing drafts');
+  });
+
+  it('a saved strategy is removed from its menu, and a refusal opens the part and says so', () => {
+    answerAll({ '/api/v1/strategies': { body: [saved] } });
+    fixture.detectChanges();
+    expect(fold('Saved strategies')!.open).toBe(false);
+    pick('More for Fast cross', 'Remove this strategy');
+    const gone = backend.expectOne('/api/v1/strategies/4');
+    expect(gone.request.method).toBe('DELETE');
+    gone.flush(null, { status: 500, statusText: 'down' });
+    fixture.detectChanges();
+    expect(fold('Saved strategies')!.open).toBe(true);
+    expect(text()).toContain('Could not remove that strategy.');
   });
 
   it('evaluate now says what each strategy did, and points at the draft', () => {
@@ -851,7 +950,7 @@ describe('StrategiesComponent', () => {
       open('Moving-average crossover');
       backend.expectOne(runsOf(70)).flush([{ ...run, id: 70 }]);
       fixture.detectChanges();
-      element().querySelector<HTMLButtonElement>('[aria-label="Remove backtest of AAPL"]')!.click();
+      pick('More for the backtest of AAPL', 'Remove this backtest');
       const gone = backend.expectOne('/api/v1/backtests/70');
       expect(gone.request.method).toBe('DELETE');
       gone.flush(null);

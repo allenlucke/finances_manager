@@ -1,4 +1,4 @@
-import { Component, inject } from '@angular/core';
+import { Component, computed, inject, signal } from '@angular/core';
 import { MatButtonModule } from '@angular/material/button';
 import { MatCardModule } from '@angular/material/card';
 import { MatIconModule } from '@angular/material/icon';
@@ -21,6 +21,13 @@ import { SystemStatus } from '../../core/models';
 export class SystemStatusComponent {
   private readonly api = inject(ApiClient);
   protected readonly status = new LoadState<SystemStatus>('Could not ask the API how it is doing.');
+  protected readonly open = signal(false);
+  protected readonly counted = counted;
+  /** How many parts are marked for attention, said on the closed fold. */
+  protected readonly toKnow = computed(() => {
+    const s = this.status.value();
+    return s ? this.rows(s).filter((row) => row.state === 'warn').length : 0;
+  });
   protected readonly money = money;
   protected readonly shortMoment = shortMoment;
 

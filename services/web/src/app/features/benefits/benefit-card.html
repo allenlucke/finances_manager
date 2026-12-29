@@ -1,7 +1,7 @@
 @let b = benefit();
 @if (editing()) {
   <h3 class="name">Change {{ b.name }}</h3>
-  <app-benefit-form [benefit]="b" (saved)="saved($event)" (cancelled)="editing.set(false)" />
+  <app-benefit-form [benefit]="b" (saved)="saved($event)" (cancelled)="keepIt()" />
 } @else {
   <div class="head">
     <div class="who">
@@ -16,31 +16,32 @@
         <div class="muted">Covers {{ b.covers }}</div>
       }
     </div>
-    <div class="buttons">
-      <app-ask-about kind="benefit" [id]="b.id" [what]="b.name + ' (' + kindLabel(b.kind) + ')'" />
-      <button
-        mat-icon-button
-        type="button"
-        (click)="editing.set(true)"
-        [attr.aria-label]="'Change ' + b.name"
-        matTooltip="Change"
-      >
-        <mat-icon aria-hidden="true" fontSet="material-symbols-outlined">edit</mat-icon>
-      </button>
-      <button
-        mat-icon-button
-        type="button"
-        (click)="askToRemove()"
-        [attr.aria-label]="'Remove ' + b.name"
-        matTooltip="Remove"
-      >
-        <mat-icon aria-hidden="true" fontSet="material-symbols-outlined">delete</mat-icon>
-      </button>
-    </div>
+    <button
+      mat-icon-button
+      class="row-menu"
+      type="button"
+      [matMenuTriggerFor]="more"
+      [attr.aria-label]="'More for ' + b.name"
+    >
+      <mat-icon aria-hidden="true" fontSet="material-symbols-outlined">more_vert</mat-icon>
+    </button>
+    <mat-menu #more="matMenu">
+      <ng-template matMenuContent>
+        <button mat-menu-item type="button" (click)="change()">Change it</button>
+        <button
+          mat-menu-item
+          type="button"
+          (click)="assistant.askAbout('benefit', b.id, b.name + ' (' + kindLabel(b.kind) + ')')"
+        >
+          Ask about this
+        </button>
+        <button mat-menu-item type="button" (click)="askToRemove()">Remove it</button>
+      </ng-template>
+    </mat-menu>
   </div>
 
   @if (removing()) {
-    <div #removePanel class="panel" role="region" aria-label="Confirm removing" tabindex="-1">
+    <div class="panel" role="region" aria-label="Confirm removing" tabindex="-1">
       <p>
         <strong>Remove {{ b.name }}?</strong> This cannot be undone. If it has only ended, change it
         and give it a last day instead, and it stays on record.
@@ -51,7 +52,7 @@
       <button mat-flat-button type="button" [disabled]="busy()" (click)="remove()">
         Remove it
       </button>
-      <button mat-button type="button" (click)="removing.set(false)">Keep it</button>
+      <button mat-button type="button" (click)="keepIt()">Keep it</button>
     </div>
   }
 

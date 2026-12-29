@@ -1323,6 +1323,8 @@ export interface GivingReport {
   given: number;
   /** The share less what was given: positive is short, negative is ahead. */
   behind: number;
+  /** The same to the end of last month, which is how the screen opens. Null before a month has finished. */
+  closed: { through: string; due: number; behind: number } | null;
   /** Oldest first; empty when the plan does not count them. */
   withdrawals: GivingWithdrawal[];
   /** How many withdrawals are in none of the figures. */

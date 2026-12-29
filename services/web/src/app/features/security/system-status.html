@@ -1,35 +1,52 @@
-<mat-card class="system">
-  <mat-card-header>
-    <mat-card-title><h2 class="card-title">System</h2></mat-card-title>
-    <mat-card-subtitle
-      >Whether each part of the app is running. Look here first when something seems
-      stuck.</mat-card-subtitle
-    >
-  </mat-card-header>
+<mat-card class="fold-card system">
   <mat-card-content>
-    @if (status.error()) {
-      <p class="state-error-inline" role="alert">{{ status.error() }}</p>
-    } @else if (status.value(); as s) {
-      <p class="muted small">
-        As of {{ shortMoment(s.now) }}, zone {{ s.zone }}.
-        <button mat-button class="again" type="button" (click)="reload()" aria-label="Check again">
-          Check again
-        </button>
-      </p>
-      <dl class="facts">
-        @for (row of rows(s); track row.label) {
-          <div class="fact" [class]="'state-' + row.state">
-            <dt>
-              <span class="dot" aria-hidden="true"></span>
-              <span class="sr-only"
-                >{{ row.state === 'ok' ? 'ok' : row.state === 'off' ? 'off' : 'attention' }}:</span
-              >
-              {{ row.label }}
-            </dt>
-            <dd>{{ row.text }}</dd>
-          </div>
-        }
-      </dl>
-    }
+    <details
+      [open]="open() || status.error() !== null"
+      (toggle)="open.set($any($event.target).open)"
+    >
+      <summary>
+        <h2 class="card-title">System</h2>
+        &ngsp;<span [class]="toKnow() ? 'caution' : 'muted'">
+          @if (toKnow(); as n) {
+            {{ counted(n, 'thing') }} to know about
+          } @else {
+            whether each part of the app is running
+          }
+        </span>
+      </summary>
+      <p class="muted">Look here first when something seems stuck.</p>
+      @if (status.error()) {
+        <p class="state-error-inline" role="alert">{{ status.error() }}</p>
+      } @else if (status.value(); as s) {
+        <p class="muted small">
+          As of {{ shortMoment(s.now) }}, zone {{ s.zone }}.
+          <button
+            mat-button
+            class="again"
+            type="button"
+            (click)="reload()"
+            aria-label="Check again"
+          >
+            Check again
+          </button>
+        </p>
+        <dl class="facts">
+          @for (row of rows(s); track row.label) {
+            <div class="fact" [class]="'state-' + row.state">
+              <dt>
+                <span class="dot" aria-hidden="true"></span>
+                <span class="sr-only"
+                  >{{
+                    row.state === 'ok' ? 'ok' : row.state === 'off' ? 'off' : 'attention'
+                  }}:</span
+                >
+                {{ row.label }}
+              </dt>
+              <dd>{{ row.text }}</dd>
+            </div>
+          }
+        </dl>
+      }
+    </details>
   </mat-card-content>
 </mat-card>

@@ -1,3 +1,38 @@
+@use '../../shared/row-menu';
+@use '../../shared/strip';
+
+.strip {
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+
+  &:empty {
+    display: none;
+  }
+
+  strong {
+    font: var(--mat-sys-title-small);
+  }
+}
+
+@include strip.strip;
+@include strip.flows;
+@include row-menu.row-menu;
+
+.below {
+  margin-top: 16px;
+
+  .fold-card {
+    margin-bottom: 8px;
+  }
+}
+
+.set {
+  margin-top: 8px;
+
+  .alert-form {
+    margin-top: 4px;
+  }
+}
+
 // Two to a row where there is room, each pair one height: across the whole page a figure was a hand's
 // width from what it was the figure of.
 .parts {
@@ -16,17 +51,6 @@
 
 .small {
   font: var(--mat-sys-body-small);
-}
-
-.latest {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 4px 10px;
-
-  .figure {
-    font: var(--mat-sys-headline-medium);
-  }
 }
 
 // How far back, and what it did over each: the buttons are the summary too.
@@ -70,23 +94,6 @@
   &.on {
     border-color: var(--mat-sys-primary);
     box-shadow: inset 0 0 0 1px var(--mat-sys-primary);
-  }
-}
-
-.stats {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px 32px;
-  margin: 12px 0 4px;
-
-  dt {
-    color: var(--mat-sys-on-surface-variant);
-    font: var(--mat-sys-body-small);
-  }
-
-  dd {
-    margin: 0;
-    font: var(--mat-sys-title-medium);
   }
 }
 
@@ -166,12 +173,6 @@ h3 {
 .alert {
   align-items: center;
   padding: 6px 0;
-
-  .does {
-    display: flex;
-    flex: 0 0 auto;
-    align-items: center;
-  }
 }
 
 .facts {

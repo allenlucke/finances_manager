@@ -1,13 +1,21 @@
-.grid {
-  display: grid;
-  // One column: at half a page the watchlist cut its own "Stop watching" off at the card edge.
-  grid-template-columns: minmax(0, 1fr);
-  gap: 16px;
-  align-items: start;
+@use '../../shared/row-menu';
+@use '../../shared/strip';
+
+.strip {
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+
+  &:empty {
+    display: none;
+  }
 }
 
-.section {
-  margin-top: 16px;
+@include strip.strip;
+@include strip.flows;
+@include row-menu.row-menu;
+
+app-orders-card {
+  display: block;
+  margin-bottom: 16px;
 }
 
 .status-line {
@@ -39,58 +47,64 @@
   }
 }
 
-// On a phone the button is its icon, at the end of the row's two lines and not on a third. A row with
-// none leaves its place empty, so the prices stay in one column.
-.unwatch .mat-icon {
-  display: none;
+// A move from the middle: right and green for a rise, left and grey for a fall.
+.move {
+  position: relative;
+  display: block;
+  width: 120px;
+  height: 8px;
+  border-radius: 4px;
+  background:
+    linear-gradient(var(--mat-sys-outline), var(--mat-sys-outline)) center / 1px 100% no-repeat,
+    var(--mat-sys-surface-container-highest);
+
+  i {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 50%;
+    min-width: 2px;
+    border-radius: 0 4px 4px 0;
+    background: var(--series-kept);
+
+    &.down {
+      right: 50%;
+      left: auto;
+      border-radius: 4px 0 0 4px;
+      background: var(--series-due);
+    }
+  }
+}
+
+@media (min-width: 701px) {
+  .watched .mat-column-drawn {
+    width: 168px;
+  }
+}
+
+.attention {
+  color: var(--app-warn);
+}
+
+h3 {
+  margin: 24px 0 4px;
+  font: var(--mat-sys-title-small);
+}
+
+.add {
+  margin-top: 8px;
+
+  p {
+    margin: 0;
+  }
 }
 
 @media (max-width: 700px) {
-  .watched {
-    .mat-mdc-row {
-      grid-template-columns: minmax(0, 1fr) fit-content(55%) 40px;
-      column-gap: 8px;
-      padding: 6px 0;
-    }
-
-    .cell-actions {
-      order: 1;
-      grid-row: 1 / span 2;
-      grid-column: 3;
-      align-self: center;
-      justify-self: center;
-      overflow: visible;
-    }
-
-    .cell-side,
-    .cell-left {
-      grid-row: 2;
-    }
-
-    // Crypto says since when, which is a sentence.
-    .cell-side {
-      white-space: normal;
-    }
-  }
-
-  .unwatch {
-    min-width: 40px;
-    width: 40px;
-    height: 44px;
-    padding: 0;
-    color: var(--mat-sys-on-surface-variant);
-
-    .mat-icon {
-      display: block;
-      width: 20px;
-      height: 20px;
-      margin: 0;
-      font-size: 20px;
-    }
-
-    .words {
-      display: none;
-    }
+  // Crypto says since when, which is a sentence.
+  .watched .cell-side {
+    grid-column: 2 / -1;
+    max-width: 55vw;
+    white-space: normal;
   }
 }
 
@@ -100,9 +114,4 @@
 
 .failed {
   color: var(--mat-sys-error);
-}
-
-// The fake-data notice shares the error box's shape but is a caution, not a failure.
-.state-error.fake {
-  border-left-color: var(--app-warn);
 }

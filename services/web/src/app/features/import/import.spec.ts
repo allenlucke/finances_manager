@@ -105,6 +105,20 @@ describe('ImportComponent', () => {
     expect(positions.accept).not.toContain('pdf');
   });
 
+  const tiles = () =>
+    [...(fixture.nativeElement as HTMLElement).querySelectorAll('.outcome .strip > div')].map((d) =>
+      d.textContent?.replace(/\s+/g, ' ').trim(),
+    );
+  /** Opens the ⋮ of the row described so, and gives what it offers. */
+  const menuFor = (description: string) => {
+    (fixture.nativeElement as HTMLElement)
+      .querySelector<HTMLButtonElement>(`button[aria-label="More for ${description}"]`)!
+      .click();
+    fixture.detectChanges();
+    return [...document.querySelectorAll<HTMLButtonElement>('.mat-mdc-menu-panel button')];
+  };
+  const said = (e: Element) => e.querySelector('.mat-mdc-menu-item-text')?.textContent ?? '';
+
   it('renders every note the parser wrote about the file, as text', () => {
     component['lastResult'].set({
       ...applied,
@@ -116,6 +130,10 @@ describe('ImportComponent', () => {
     expect(text).toContain('2 notes from reading the file');
     expect(text).toContain("line 3: Unrecognized date 'nope'");
     expect(text).toContain('Windows-1252');
+    expect(tiles()[2]).toBe('Notes2');
+    expect(
+      (fixture.nativeElement as HTMLElement).querySelector('.outcome .strip .warn'),
+    ).not.toBeNull();
   });
 
   it('offers to say nothing happened beside a note that names a gap, and beside no other', () => {
@@ -148,6 +166,10 @@ describe('ImportComponent', () => {
 
     const text = (fixture.nativeElement as HTMLElement).textContent ?? '';
     expect(text).toContain('3 rows read');
+    expect(tiles()).toEqual(['Added2', 'Already here0', 'Notes0']);
+    expect(
+      (fixture.nativeElement as HTMLElement).querySelector('.outcome .strip .warn'),
+    ).toBeNull();
     expect(text).not.toMatch(/notes? from reading the file/);
   });
 
@@ -157,8 +179,9 @@ describe('ImportComponent', () => {
     fixture.detectChanges();
 
     const text = (fixture.nativeElement as HTMLElement).textContent ?? '';
-    expect(text).toContain('9 updated');
-    expect(text).not.toContain('already present');
+    expect(tiles()).toEqual(['New holdings0', 'Updated9', 'Notes0']);
+    expect(text).toContain('9 positions read.');
+    expect(text).not.toContain('Already here');
   });
 
   const submit = () =>
@@ -273,6 +296,70 @@ describe('ImportComponent', () => {
     expect(text).not.toContain('already present');
     expect(document.body.textContent).not.toContain('Nothing new.');
     expect(sharesOnlyBox().checked).toBe(false);
+  });
+
+  it('keeps the reason a file was refused beside the form until another is chosen', () => {
+    fixture.detectChanges();
+    const alert = () =>
+      (fixture.nativeElement as HTMLElement).querySelector('.statement [role="alert"]');
+    expect(alert()).toBeNull();
+    component['file'].set(aFile());
+    component['form'].controls.accountId.setValue(4);
+    component['upload']();
+    backend
+      .expectOne('/api/v1/imports')
+      .flush({ detail: 'No parser matches this file.' }, { status: 422, statusText: 'No' });
+    backend.match(() => true).forEach((r) => r.flush([]));
+    fixture.detectChanges();
+    expect(alert()?.textContent).toContain('No parser matches this file.');
+    // Once, and with nothing beside it that looks like a result.
+    expect(document.body.textContent?.match(/No parser matches this file\./g)).toHaveLength(1);
+    expect((fixture.nativeElement as HTMLElement).querySelector('.outcome')).toBeNull();
+    expect(past().open).toBe(false);
+
+    component['chooseFile']({ target: { files: [aFile()] } } as never);
+    fixture.detectChanges();
+    expect(alert()).toBeNull();
+  });
+
+  it('with no reason given it opens the history it sends the person to', () => {
+    fixture.detectChanges();
+    component['file'].set(aFile());
+    component['form'].controls.accountId.setValue(4);
+    component['upload']();
+    backend.expectOne('/api/v1/imports').flush(null, { status: 502, statusText: 'Bad' });
+    backend.match(() => true).forEach((r) => r.flush([]));
+    fixture.detectChanges();
+    expect(words(fixture.nativeElement)).toContain('Check the import history below');
+    expect(past().open).toBe(true);
+  });
+
+  const past = () =>
+    (fixture.nativeElement as HTMLElement).querySelector<HTMLDetailsElement>('.past details')!;
+
+  it('folds the past, counts what failed on it, and opens it when it could not be loaded', () => {
+    component['batches'].value.set([applied, { ...applied, id: 2, status: 'failed' }]);
+    fixture.detectChanges();
+    expect(past().open).toBe(false);
+    expect(words(past().querySelector('summary'))).toBe('Import history (2) 1 failed');
+    component['batches'].value.set([applied]);
+    component['batches'].error.set('Could not load import history.');
+    fixture.detectChanges();
+    expect(past().open).toBe(true);
+    expect(words(past().querySelector('summary'))).not.toContain('failed');
+  });
+
+  it('says what a PDF costs as soon as one is chosen', () => {
+    fixture.detectChanges();
+    const special = (fixture.nativeElement as HTMLElement).querySelector<HTMLDetailsElement>(
+      '.special',
+    )!;
+    expect(special.open).toBe(false);
+    expect(special.querySelector('.caution')).toBeNull();
+    component['file'].set(new File([''], 'March.PDF'));
+    fixture.detectChanges();
+    expect(special.open).toBe(true);
+    expect(words(special.querySelector('.caution'))).toContain('is counted twice');
   });
 
   it('leaves the box ticked when the server refused the file', () => {
@@ -505,6 +592,26 @@ describe('ImportComponent', () => {
     expect(text).toContain('80% right of 5 judged');
   });
 
+  it('a row has its category and one menu, and the menu says it is a transfer', () => {
+    component['reviewPage'].value.set(page([reviewRow(null)]));
+    fixture.detectChanges();
+    const row = (fixture.nativeElement as HTMLElement).querySelector('[data-row="7"]')!;
+    expect(row.querySelectorAll('button')).toHaveLength(1);
+    expect(row.querySelector('mat-select')?.getAttribute('aria-label')).toBe(
+      'Category for NETFLIX.COM',
+    );
+    const items = menuFor('NETFLIX.COM');
+    expect(items.map((i) => said(i).trim())).toEqual([
+      "It's a transfer, not spending",
+      'Set aside for later',
+    ]);
+    items[0].click();
+    const request = backend.expectOne('/api/v1/transactions/7/transfer');
+    expect(request.request.body).toEqual({ transfer: true });
+    request.flush({});
+    backend.match(() => true).forEach((r) => r.flush([]));
+  });
+
   it('a suggested transfer can be accepted or refused', () => {
     component['reviewPage'].value.set(
       page([
@@ -567,12 +674,9 @@ describe('ImportComponent', () => {
       ((fixture.nativeElement as HTMLElement).textContent ?? '').replace(/\s+/g, ' ');
     expect(text()).toContain('1 set aside for later, shown last');
     expect(text()).toContain('Note: Asked the credit union');
-    const buttons = [...(fixture.nativeElement as HTMLElement).querySelectorAll('button')];
-    expect(buttons.filter((b) => b.textContent?.trim() === 'Set aside')).toHaveLength(1);
-    const back = buttons.find((b) => b.textContent?.trim() === 'Bring back');
-    expect(back?.getAttribute('aria-label')).toBe('Bring back: Withdrawal');
-
-    back?.click();
+    const back = menuFor('Withdrawal').find((b) => said(b).includes('Bring back'));
+    expect(back).toBeDefined();
+    back!.click();
     const request = backend.expectOne('/api/v1/transactions/1/note');
     expect(request.request.body).toEqual({ setAside: false });
     request.flush({ ...row, setAside: false });
@@ -591,7 +695,6 @@ describe('ImportComponent', () => {
     fixture.detectChanges();
 
     expect(text()).not.toContain('set aside for later');
-    expect(text()).not.toContain('Bring back');
   });
 
   it('a new account is told what each list is for, with no score of nothing', () => {

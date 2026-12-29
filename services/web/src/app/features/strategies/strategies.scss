@@ -1,3 +1,20 @@
+@use '../../shared/row-menu' as menu;
+@use '../../shared/strip' as strip;
+
+@include strip.strip;
+@include strip.flows;
+@include menu.row-menu;
+
+@media (min-width: 701px) {
+  .strip {
+    grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  }
+}
+
+.caution {
+  color: var(--app-warn);
+}
+
 .small {
   font: var(--mat-sys-body-small);
 }
@@ -20,6 +37,12 @@
   > thead th {
     padding: 8px;
     text-align: left;
+
+    // In line with the words above the table.
+    &:first-child {
+      padding-left: 0;
+    }
+
     vertical-align: bottom;
     font: var(--mat-sys-title-small);
     border-bottom: 1px solid var(--mat-sys-outline-variant);
@@ -29,16 +52,19 @@
       white-space: normal;
     }
     &:nth-child(2) {
-      width: 17%;
+      width: 14%;
     }
     &:nth-child(3) {
       width: 11%;
     }
     &:nth-child(4),
     &:nth-child(5) {
-      width: 13%;
+      width: 12%;
     }
     &:nth-child(6) {
+      width: 15%;
+    }
+    &:nth-child(7) {
       width: 112px;
     }
   }
@@ -48,6 +74,10 @@
     vertical-align: top;
     border-bottom: 1px solid var(--mat-sys-outline-variant);
     overflow-wrap: anywhere;
+  }
+
+  > tbody > tr:not(.open, .evidence) > td:first-child {
+    padding-left: 0;
   }
 
   > tbody > tr.open > td {
@@ -71,6 +101,54 @@
     button {
       margin-top: -8px;
     }
+  }
+}
+
+// The rule's return over holding's, both from one zero. The figures are beside them.
+.pair {
+  position: relative;
+  display: grid;
+  gap: 2px;
+  padding: 4px 0;
+
+  .bar {
+    position: relative;
+    height: 8px;
+  }
+
+  i {
+    position: absolute;
+    inset-block: 0;
+    min-width: 2px;
+    border-radius: 2px;
+  }
+
+  b {
+    position: absolute;
+    inset-block: 0;
+    width: 1px;
+    background: var(--mat-sys-outline);
+  }
+}
+
+i.rule {
+  background: var(--series-in);
+}
+i.holding {
+  background: var(--series-due);
+}
+
+.key {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+
+  i {
+    display: inline-block;
+    width: 16px;
+    height: 8px;
+    margin-right: 4px;
+    border-radius: 2px;
   }
 }
 
@@ -157,6 +235,11 @@
       order: 1;
     }
 
+    > .drawn {
+      grid-column: 1 / -1;
+      order: 2;
+    }
+
     // Beside the name: on a line of its own it made every question a line taller.
     > .pick {
       position: absolute;
@@ -195,10 +278,6 @@
 }
 
 // --- The tools ------------------------------------------------------------------------------------
-.more {
-  margin-left: -12px;
-}
-
 .sub {
   font: var(--mat-sys-title-medium);
   margin: 16px 0 4px;

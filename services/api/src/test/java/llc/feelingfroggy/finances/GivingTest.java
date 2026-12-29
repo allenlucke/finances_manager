@@ -159,6 +159,11 @@ class GivingTest extends PostgresIntegrationTest {
         var items = api.get("/api/v1/digest/preview").body();
         assertThat(items).contains("Tithing is $12.70 short of 10% of what came in through "
             + second.format(DateTimeFormatter.ofPattern("MMMM", Locale.US)));
+        // The screen opens on the same three figures: 1,162.70 less 1,150 is 12.70.
+        var closed = report.get("closed");
+        assertThat(closed.get("through").asText()).isEqualTo(second.toString());
+        assertThat(money(closed, "due")).isEqualByComparingTo("1162.70");
+        assertThat(money(closed, "behind")).isEqualByComparingTo("12.70");
 
         // Giving the difference clears the sentence; giving more reads as ahead.
         row(thisMonth, "1000.00", "debit", "Church", tithing);
@@ -166,6 +171,21 @@ class GivingTest extends PostgresIntegrationTest {
         var after = api.get("/api/v1/giving").json();
         assertThat(money(after, "behind")).isEqualByComparingTo("-572.26");
         assertThat(after.get("summary").asText()).endsWith("$572.26 ahead.");
+        // What was given this month counts against the finished ones: 1,162.70 - 2,150 = -987.30.
+        assertThat(money(after.get("closed"), "behind")).isEqualByComparingTo("-987.30");
+    }
+
+    @Test
+    @DisplayName("before a month has finished there is no standing to the end of last month")
+    void nothingClosedInTheFirstMonth() {
+        long pay = category("Paycheck", "income", null);
+        long tithing = category("Tithing", "expense", null);
+        row(thisMonth, "1000.00", "credit", "Pay", pay);
+        var saved = api.putJson("/api/v1/giving", Map.of("percent", "10", "startsOn", thisMonth.toString(),
+            "givingCategoryId", tithing, "incomeCategoryIds", List.of(pay)));
+        assertThat(saved.status()).as(saved.body()).isEqualTo(200);
+        assertThat(money(saved.json(), "due")).isEqualByComparingTo("100.00");
+        assertThat(saved.json().get("closed").isNull()).isTrue();
     }
 
     @Test

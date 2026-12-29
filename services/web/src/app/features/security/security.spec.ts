@@ -14,6 +14,7 @@ describe('SecurityComponent', () => {
   let fixture: ReturnType<typeof TestBed.createComponent<SecurityComponent>>;
 
   const settle = () => new Promise((resolve) => setTimeout(resolve));
+  const component = () => fixture.componentInstance as unknown as Record<string, any>;
   const text = () => (fixture.nativeElement as HTMLElement).textContent ?? '';
 
   beforeEach(() => {
@@ -81,6 +82,44 @@ describe('SecurityComponent', () => {
     // As text, not a tooltip: the answer to "will I lose this" must reach keyboard and
     // screen-reader users too.
     expect(text()).toContain('bound to this device');
+  });
+
+  const fold = (name: string) =>
+    [...(fixture.nativeElement as HTMLElement).querySelectorAll('details')].find(
+      (d) => d.querySelector('h2')?.textContent?.trim() === name,
+    )!;
+
+  it('opens the form for a first passkey, and folds it once there is one', async () => {
+    fixture.detectChanges();
+    expect(fold('Add a passkey').open).toBe(false);
+    backend.expectOne('/api/v1/passkeys').flush([]);
+    await settle();
+    fixture.detectChanges();
+    expect(fold('Add a passkey').open).toBe(true);
+    expect(fold('Passphrase').open).toBe(false);
+
+    component()['items'].set([{ credentialId: 'abc', label: 'Laptop', created: '2026-09-01' }]);
+    fixture.detectChanges();
+    expect(fold('Add a passkey').open).toBe(false);
+  });
+
+  it('a passkey is removed from its menu', async () => {
+    const one = { created: '2026-09-01T00:00:00Z', lastUsed: null, backedUp: true };
+    backend.expectOne('/api/v1/passkeys').flush([
+      { ...one, credentialId: 'abc', label: 'Laptop' },
+      { ...one, credentialId: 'def', label: 'Phone' },
+    ]);
+    await settle();
+    fixture.detectChanges();
+    (fixture.nativeElement as HTMLElement)
+      .querySelector<HTMLButtonElement>('[aria-label="More for Phone"]')!
+      .click();
+    fixture.detectChanges();
+    const items = [...document.querySelectorAll<HTMLButtonElement>('.mat-mdc-menu-panel button')];
+    expect(items.map((b) => b.textContent?.trim())).toEqual(['Remove this passkey']);
+    const remove = vi.spyOn(component(), 'remove' as never).mockResolvedValue(undefined as never);
+    items[0].click();
+    expect(remove).toHaveBeenCalledWith(expect.objectContaining({ credentialId: 'def' }));
   });
 
   it('a mismatched new passphrase is said in text, and nothing is sent', () => {

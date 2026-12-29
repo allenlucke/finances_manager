@@ -20,67 +20,58 @@
     </div>
   }
 
-  <div class="headline">
+  <dl class="strip">
+    <div class="in">
+      <dt>Strategy</dt>
+      <dd class="figure">{{ pct(run.totalReturnPct) }}</dd>
+      <dd>{{ verdict() }}</dd>
+    </div>
+    <div class="looks">
+      <dt>{{ size() ? 'All ' + size() + ' equally, same bars' : 'Buy and hold, same bars' }}</dt>
+      <dd class="figure">{{ pct(run.benchmarkReturnPct) }}</dd>
+    </div>
+  </dl>
+  <dl class="rest">
     <div>
-      <div class="muted small">Strategy</div>
-      <div class="big" [class]="pctClass(run.totalReturnPct)">
-        {{ pct(run.totalReturnPct) }}
-      </div>
+      <dt>Largest drop</dt>
+      <dd>{{ drawdown(run.maxDrawdownPct) }}</dd>
     </div>
     <div>
-      <div class="muted small">
-        {{ size() ? 'All ' + size() + ' equally, same bars' : 'Buy and hold, same bars' }}
-      </div>
-      <div class="big" [class]="pctClass(run.benchmarkReturnPct)">
-        {{ pct(run.benchmarkReturnPct) }}
-      </div>
+      <dt>Final equity</dt>
+      <dd>{{ money(run.finalEquity) }}</dd>
     </div>
     <div>
-      <div class="muted small">Verdict</div>
-      <div>{{ verdict() }}</div>
-    </div>
-    <div>
-      <div class="muted small">Largest drop</div>
-      <div>{{ drawdown(run.maxDrawdownPct) }}</div>
-    </div>
-    <div>
-      <div class="muted small">Final equity</div>
-      <div>{{ money(run.finalEquity) }}</div>
-    </div>
-    <div>
-      <div class="muted small">Trades</div>
-      <div>
+      <dt>Trades</dt>
+      <dd>
         {{ run.trades }}
         @if (run.dayTrades) {
           <span class="muted small">({{ run.dayTrades }} same-day)</span>
         }
-      </div>
+      </dd>
     </div>
     <div>
-      <div class="muted small">Sharpe</div>
-      <div>{{ run.sharpe === null ? '—' : run.sharpe }}</div>
+      <dt>Sharpe</dt>
+      <dd>{{ run.sharpe === null ? '—' : run.sharpe }}</dd>
     </div>
-  </div>
+  </dl>
 
   @if (run.result; as body) {
-    @if (curvePoints(run); as points) {
-      <figure class="curve">
-        <svg
-          viewBox="0 0 100 40"
-          preserveAspectRatio="none"
-          role="img"
-          aria-labelledby="curve-title"
-        >
-          <title id="curve-title">
-            Equity from {{ money(run.initialCash) }} to {{ money(run.finalEquity) }}
-          </title>
-          <polyline [attr.points]="points" fill="none" stroke="currentColor" />
-        </svg>
-        <figcaption class="muted small">
-          Equity, {{ barTime(body.equity_curve[0].ts, run.timeframe) }} to
-          {{ barTime(body.equity_curve[body.equity_curve.length - 1].ts, run.timeframe) }}
-        </figcaption>
-      </figure>
+    @if (curve().length > 1) {
+      <h4 class="sub">What the strategy's account was worth</h4>
+      <app-time-chart
+        [label]="
+          'The strategy\'s account, from ' +
+          money(run.initialCash) +
+          ' to ' +
+          money(run.finalEquity)
+        "
+        [points]="curve()"
+        valueName="The strategy's account"
+      />
+      <p class="muted small">
+        At the end of each day kept. Holding's own path is not kept, only where it ended:
+        {{ pct(run.benchmarkReturnPct) }} over the same bars.
+      </p>
     }
 
     @if (body.in_sample && body.out_of_sample) {

@@ -80,10 +80,41 @@ describe('RefreshComponent', () => {
     expect(row('Wallet')).not.toContain('ending');
   });
 
+  const tiles = () =>
+    [...(fixture.nativeElement as HTMLElement).querySelectorAll('.strip > div')].map((d) => [
+      d.className,
+      d.textContent?.trim(),
+    ]);
+
+  it('counts every account once, and lists what is due first', () => {
+    const [due, ...rest] = plan.accounts;
+    backend.expectOne('/api/v1/refresh').flush({ ...plan, accounts: [...rest, due] });
+    fixture.detectChanges();
+    expect(tiles()).toEqual([
+      ['warn', 'Due for a new file1'],
+      ['kept', 'Up to date1'],
+      ['looks', 'Nothing brought in yet1'],
+    ]);
+    const names = [...(fixture.nativeElement as HTMLElement).querySelectorAll('tbody th')].map(
+      (th) => th.firstChild?.textContent?.trim(),
+    );
+    expect(names).toEqual(['Everyday Checking', 'Home Loan', 'Wallet']);
+  });
+
+  it('is no caution when nothing is due', () => {
+    backend
+      .expectOne('/api/v1/refresh')
+      .flush({ ...plan, due: false, accounts: plan.accounts.slice(1) });
+    fixture.detectChanges();
+    expect(tiles()[0]).toEqual(['looks', 'Due for a new file0']);
+  });
+
   it('copies the request and says so, and says so when the browser refuses', async () => {
     backend.expectOne('/api/v1/refresh').flush(plan);
     fixture.detectChanges();
     expect(text()).not.toContain('Copied');
+    const request = (fixture.nativeElement as HTMLElement).querySelector('details')!;
+    expect(request.open).toBe(false);
 
     const writeText = vi.fn().mockResolvedValue(undefined);
     Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
@@ -103,6 +134,8 @@ describe('RefreshComponent', () => {
     await Promise.resolve();
     fixture.detectChanges();
     expect(text()).toContain('would not copy it');
+    // The text it says to select is in sight.
+    expect(request.open).toBe(true);
     expect(text()).not.toContain('Copied.');
   });
 
@@ -119,6 +152,7 @@ describe('RefreshComponent', () => {
     expect(text()).toContain('Add an account');
     expect((fixture.nativeElement as HTMLElement).querySelector('textarea')).toBeNull();
     expect(text()).not.toContain('Copy the request');
+    expect(tiles()).toEqual([]);
   });
 
   it('a failed request is an error, never "nothing is due"', () => {
@@ -126,6 +160,7 @@ describe('RefreshComponent', () => {
     fixture.detectChanges();
     expect(text()).toContain('Could not work out what is due.');
     expect(text()).not.toContain('up to date');
+    expect(tiles()).toEqual([]);
     expect(text()).not.toContain('Copy the request');
   });
 });

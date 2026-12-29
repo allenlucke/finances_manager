@@ -290,9 +290,32 @@ describe('ReportsComponent', () => {
     flushMonths([month(`${year}-03`, 3000, 180.5)]);
     fixture.detectChanges();
     expect(textOf('.notes')).toBe(
-      `Records begin in March ${year}, so this is not a whole year. Nothing from ${year - 1} is on record to compare this with.`,
+      `Records begin in March ${year}, so this is not a whole year. ${year} is the only year on record, so there is nothing to compare it with.`,
     );
     expect(textOf('.strip')).not.toContain('than in');
+  });
+
+  it('offers the years that have records, and the last four when that could not be asked', () => {
+    const offered = () => {
+      root().querySelector<HTMLElement>('.pick mat-select')!.click();
+      fixture.detectChanges();
+      return [...document.querySelectorAll('mat-option')].map((o) => o.textContent?.trim());
+    };
+    flushEntities();
+    flushYear(review);
+    flushMonths([
+      month(`${year - 2}-11`, 0, 0, { onRecord: false }),
+      month(`${year - 1}-02`, 10, 5),
+      month(`${year}-01`, 10, 5),
+    ]);
+    fixture.detectChanges();
+    expect(offered()).toEqual([`${year}`, `${year - 1}`]);
+    expect(textOf('.notes')).not.toContain('only year on record');
+
+    component['months'].error.set('Could not load the months.');
+    component['months'].value.set(null);
+    fixture.detectChanges();
+    expect(component['years']()).toEqual([year, year - 1, year - 2, year - 3]);
   });
 
   it('a year with nothing on record is not a year of zeros', () => {

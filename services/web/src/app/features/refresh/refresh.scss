@@ -1,9 +1,14 @@
-mat-card {
-  margin-bottom: 16px;
+@use '../../shared/strip';
+
+.strip {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 
-.muted {
-  color: var(--mat-sys-on-surface-variant);
+@include strip.strip;
+@include strip.flows;
+
+mat-card {
+  margin-bottom: 16px;
 }
 
 .copy-row {

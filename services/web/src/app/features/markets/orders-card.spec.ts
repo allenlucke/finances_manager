@@ -28,6 +28,14 @@ describe('OrdersCardComponent', () => {
       .trim();
   const button = (label: string) =>
     [...element().querySelectorAll('button')].find((b) => labelOf(b).startsWith(label));
+  const menuItem = (label: string) => {
+    element().querySelector<HTMLButtonElement>('button[aria-label^="More for"]')!.click();
+    fixture.detectChanges();
+    return [...document.querySelectorAll<HTMLButtonElement>('.mat-mdc-menu-panel button')].find(
+      (b) => labelOf(b).startsWith(label),
+    )!;
+  };
+  const fold = () => element().querySelector('details')!;
   /** Clicks a submit button; the browser turns that into the form's submit, and so does the DOM here. */
   const submit = (label: string) => {
     const b = button(label)!;
@@ -121,6 +129,25 @@ describe('OrdersCardComponent', () => {
   });
 
   afterEach(() => backend.verify());
+
+  it('is folded until a draft waits, and what else a row can do is in its menu', () => {
+    answerAll({ '/api/v1/orders': { body: [{ ...draft, status: 'filled' }] } });
+    fixture.detectChanges();
+    expect(fold().open).toBe(false);
+    expect(menuItem('Cancel this order')).toBeUndefined();
+
+    component['reload']();
+    answerAll({ '/api/v1/orders': { body: [draft] } });
+    fixture.detectChanges();
+    expect(fold().open).toBe(true);
+    // Confirming stays a button of its own, and still asks for the symbol.
+    expect(button('Confirm')).toBeDefined();
+    menuItem('Cancel this order').click();
+    const request = backend.expectOne('/api/v1/orders/7/cancel');
+    expect(request.request.body).toEqual({ actor: 'person' });
+    request.flush({ ...draft, status: 'cancelled' });
+    answerAll();
+  });
 
   it('says trading is off, names the switch, and still lists the draft with its size', () => {
     answerAll({ '/api/v1/orders': { body: [draft] } });
@@ -304,7 +331,7 @@ describe('OrdersCardComponent', () => {
     });
     fixture.detectChanges();
 
-    button('History')!.click();
+    menuItem('Its history').click();
     backend.expectOne('/api/v1/orders/7/events').flush([
       {
         id: 1,
@@ -375,12 +402,13 @@ describe('OrdersCardComponent', () => {
     expect(text()).not.toContain('No orders yet');
   });
 
-  it('a broker that is not paper is an alarm in text', () => {
+  it('a broker that is not paper is an alarm in text, and is not folded away', () => {
     answerAll({
       '/api/v1/orders/status': { body: { ...on, broker: { ...on.broker, paper: false } } },
     });
     fixture.detectChanges();
 
+    expect(fold().open).toBe(true);
     expect(element().querySelector('[role="alert"]')?.textContent).toContain(
       'This broker is not a paper account',
     );

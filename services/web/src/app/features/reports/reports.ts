@@ -92,9 +92,18 @@ export class ReportsComponent {
     { initialValue: false },
   );
 
+  /** The years with records in the chosen books, newest first. Null until that is known. */
+  private readonly recorded = computed(() => {
+    const months = this.months.error() ? null : this.months.value()?.months;
+    if (!months) return null;
+    const years = months.filter((m) => m.onRecord).map((m) => Number(m.month.slice(0, 4)));
+    return [...new Set(years)].sort((a, b) => b - a);
+  });
+  /** What can be picked: the year on show is always there, or its own picker would be blank. */
   protected readonly years = computed(() => {
     const now = new Date().getFullYear();
-    return [now, now - 1, now - 2, now - 3];
+    const known = this.recorded() ?? [now, now - 1, now - 2, now - 3];
+    return [...new Set([this.year(), ...known])].sort((a, b) => b - a);
   });
   protected readonly income = computed(() =>
     (this.review.value()?.categories ?? [])
@@ -152,7 +161,9 @@ export class ReportsComponent {
       first && !first.month.endsWith('-01-01')
         ? `Records begin in ${monthLabel(first.month)}, so this is not a whole year.`
         : null,
-      this.compared()?.note,
+      this.recorded()?.length === 1 && this.recorded()![0] === year
+        ? `${year} is the only year on record, so there is nothing to compare it with.`
+        : this.compared()?.note,
     ]
       .filter(Boolean)
       .join(' ');
