@@ -112,6 +112,7 @@ describe('NotificationSettingsComponent', () => {
     fixture.detectChanges();
 
     expect(text()).toContain('Could not load the notification settings');
+    expect((fixture.nativeElement as HTMLElement).querySelector('details')!.open).toBe(true);
     expect((fixture.nativeElement as HTMLElement).querySelector('form')).toBeNull();
   });
 });

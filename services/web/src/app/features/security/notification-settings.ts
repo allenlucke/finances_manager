@@ -35,6 +35,7 @@ export class NotificationSettingsComponent {
   protected readonly settings = new LoadState<DigestSettings>(
     'Could not load the notification settings.',
   );
+  protected readonly open = signal(false);
   protected readonly saving = signal(false);
   protected readonly sending = signal(false);
   protected readonly notice = signal<string | null>(null);

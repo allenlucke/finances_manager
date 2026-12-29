@@ -1,3 +1,7 @@
+@use '../../shared/row-menu' as menu;
+
+@include menu.row-menu;
+
 .page {
   max-width: 900px;
 }
@@ -5,10 +9,6 @@
 .mat-mdc-cell {
   padding-top: 6px;
   padding-bottom: 6px;
-}
-
-.add {
-  margin-top: 16px;
 }
 
 form {
@@ -27,11 +27,8 @@ form mat-form-field {
   display: flex;
   align-items: center;
   gap: 8px;
-  color: var(--mat-sys-error);
-}
-
-.passphrase {
-  margin-top: 16px;
+  // Something to know about this browser, and nothing that failed.
+  color: var(--app-warn);
 }
 
 .passphrase-form {

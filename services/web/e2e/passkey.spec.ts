@@ -66,7 +66,8 @@ test.describe('Passkeys', () => {
       // Back to passphrase-only, so the rest of the suite is not locked behind this authenticator.
       await openSecurity(page);
       page.once('dialog', (dialog) => dialog.accept());
-      await page.getByRole('button', { name: 'Remove Virtual authenticator' }).click();
+      await page.getByRole('button', { name: 'More for Virtual authenticator' }).click();
+      await page.getByRole('menuitem', { name: 'Remove this passkey' }).click();
       await expect(page.getByText('No passkeys registered.')).toBeVisible();
     } finally {
       await cdp.send('WebAuthn.removeVirtualAuthenticator', { authenticatorId });

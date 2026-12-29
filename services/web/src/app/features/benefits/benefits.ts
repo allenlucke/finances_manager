@@ -8,10 +8,11 @@ import { MatProgressBarModule } from '@angular/material/progress-bar';
 import { ApiClient } from '../../core/api';
 import { LoadState } from '../../core/load-state';
 import { Benefit, BenefitReport } from '../../core/models';
-import { money } from '../../core/money';
+import { money, shortDate } from '../../core/money';
+import { CategoryBarsComponent } from '../../shared/category-bars';
 import { BenefitCardComponent } from './benefit-card';
 import { BenefitFormComponent } from './benefit-form';
-import { KINDS, refusal } from './benefit-words';
+import { KINDS, kindLabel, refusal } from './benefit-words';
 
 /**
  * Benefits and insurance, as a person wrote them down (D-28). It opens on what is in effect; adding
@@ -23,6 +24,7 @@ import { KINDS, refusal } from './benefit-words';
   imports: [
     BenefitCardComponent,
     BenefitFormComponent,
+    CategoryBarsComponent,
     MatButtonModule,
     MatCardModule,
     MatFormFieldModule,
@@ -48,24 +50,34 @@ export class BenefitsComponent {
   protected readonly savingPaychecks = signal(false);
   protected readonly paychecksProblem = signal<string | null>(null);
 
+  protected readonly money = money;
+  protected readonly shortDate = shortDate;
+  protected readonly current = computed(() => this.having('current'));
   protected readonly groups = computed(() => {
-    const current = this.having('current');
+    const current = this.current();
     return KINDS.map((k) => ({ ...k, benefits: current.filter((b) => b.kind === k.kind) })).filter(
       (group) => group.benefits.length > 0,
     );
   });
   protected readonly upcoming = computed(() => this.having('upcoming'));
+  protected readonly firstLater = computed(
+    () =>
+      this.upcoming()
+        .map((b) => b.startsOn)
+        .sort()[0],
+  );
+  /** The largest first. One with no cost on record is not a bar of nothing: the strip counts it. */
+  protected readonly costs = computed(() =>
+    this.current()
+      .filter((b) => b.yearlyCost !== null)
+      .map((b) => ({ key: b.id, name: b.name, note: kindLabel(b.kind), amount: b.yearlyCost! }))
+      .sort((a, b) => b.amount - a.amount),
+  );
   /** The latest to end first. */
   protected readonly ended = computed(() =>
     this.having('ended').sort((a, b) => (b.endsOn ?? '').localeCompare(a.endsOn ?? '')),
   );
 
-  protected readonly total = computed(() => {
-    const total = this.report.value()?.yearlyTotal ?? null;
-    return total === null
-      ? 'None of these has a cost on record.'
-      : `These cost ${money(total)} a year from your pay.`;
-  });
   /** What the total leaves out, or null when it leaves out nothing. */
   protected readonly leftOut = computed(() => {
     const r = this.report.value();

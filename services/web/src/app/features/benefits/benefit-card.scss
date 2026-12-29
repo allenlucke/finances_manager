@@ -1,3 +1,7 @@
+@use '../../shared/row-menu' as menu;
+
+@include menu.row-menu;
+
 :host {
   display: block;
 }
@@ -14,10 +18,9 @@
   overflow-wrap: anywhere;
 }
 
-.buttons {
-  display: flex;
+.row-menu {
   flex: 0 0 auto;
-  margin: -8px -8px 0 0;
+  margin: -6px -8px 0 0;
 }
 
 .name {

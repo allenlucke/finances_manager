@@ -6,6 +6,7 @@ import { MatCardModule } from '@angular/material/card';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatIconModule } from '@angular/material/icon';
 import { MatInputModule } from '@angular/material/input';
+import { MatMenuModule } from '@angular/material/menu';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { MatTableModule } from '@angular/material/table';
 import { MatTooltipModule } from '@angular/material/tooltip';
@@ -36,6 +37,7 @@ import { SystemStatusComponent } from './system-status';
     MatInputModule,
     MatButtonModule,
     MatIconModule,
+    MatMenuModule,
     MatTooltipModule,
   ],
   templateUrl: './security.html',
@@ -100,6 +102,10 @@ export class SecurityComponent {
 
   /** With none registered the account is single-factor; the page says so plainly — once it knows. */
   protected readonly twoFactor = computed(() => (this.items()?.length ?? 0) > 0);
+
+  /** The form for a first passkey is open; for another one it waits to be asked for. */
+  protected readonly addOpen = signal<boolean | null>(null);
+  protected readonly adding = computed(() => this.addOpen() ?? this.items()?.length === 0);
 
   protected readonly form = this.forms.nonNullable.group({
     label: ['', [Validators.required, Validators.maxLength(100)]],
