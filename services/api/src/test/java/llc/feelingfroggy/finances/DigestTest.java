@@ -138,6 +138,38 @@ class DigestTest extends PostgresIntegrationTest {
     }
 
     @Test
+    @DisplayName("the list is worst first, and a statement the ledger is over says so with the sign before the dollar")
+    void worstFirst() {
+        long checking = account("Everyday checking");
+        LocalDate today = LocalDate.now(java.time.ZoneId.of("America/Chicago"));
+        // The statement fell by $150.00 and the empty ledger did not.
+        jdbc.update("""
+            INSERT INTO statement (user_id, account_id, period_start, period_end, opening_balance, closing_balance)
+            VALUES ((SELECT id FROM app_user LIMIT 1), ?, ?, ?, 250.0000, 100.0000)
+            """, checking, today.minusDays(80), today.minusDays(50));
+        long groceries = api.postJson("/api/v1/categories", Map.of("name", "Groceries", "kind", "expense"))
+            .json().get("id").asLong();
+        api.postJson("/api/v1/targets", Map.of("categoryId", groceries, "ledgerEntityId", entityId,
+            "amount", "100", "cadence", "monthly", "effectiveFrom", today.withDayOfMonth(1).toString()));
+        api.postJson("/api/v1/transactions", Map.of("accountId", checking, "transactionDate", today.toString(),
+            "amount", "160.00", "direction", "debit", "description", "Big shop", "categoryId", groceries));
+        api.postJson("/api/v1/transactions", Map.of("accountId", checking, "transactionDate", today.toString(),
+            "amount", "12.00", "direction", "debit", "description", "Nobody sorted this"));
+
+        var items = api.get("/api/v1/digest/preview").json();
+
+        var texts = new java.util.ArrayList<String>();
+        var ranks = new java.util.ArrayList<Integer>();
+        items.forEach(i -> {
+            texts.add(i.get("text").asText());
+            ranks.add(java.util.List.of("high", "medium", "low").indexOf(i.get("severity").asText()));
+        });
+        assertThat(String.join(" | ", texts)).contains("by -$150.00").doesNotContain("$-");
+        assertThat(ranks).hasSizeGreaterThanOrEqualTo(3).isSorted();
+        assertThat(ranks).contains(0, 2);
+    }
+
+    @Test
     @DisplayName("what the ledger knows becomes sentences: a stale account, a mismatch, an over-target month")
     void ledgerItems() {
         long checking = account("Everyday checking");

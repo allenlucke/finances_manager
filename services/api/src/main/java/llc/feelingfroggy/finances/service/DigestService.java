@@ -189,6 +189,8 @@ public class DigestService {
         giving.shortfall(userId).ifPresent(s -> items.add(Found.of("giving", s.text(), "/tithing",
             Finding.sized("giving", "low", s.shortBy(), s.shortBy().movePointLeft(1), s.through()))));
         items.addAll(waitingForACategory(userId));
+        // Worst first. The sort is stable, so within one severity the order above stands.
+        items.sort(java.util.Comparator.comparingInt(f -> rank(f.item().severity())));
         return items;
     }
 
@@ -542,6 +544,15 @@ public class DigestService {
     private static String dollars(BigDecimal amount) {
         // With the thousands separator, as every screen writes money: "$1800.00" beside "$1,800.00"
         // on the same page read as two different habits.
-        return "$" + String.format(java.util.Locale.US, "%,.2f", amount);
+        // The sign goes before the dollar sign: "-$1,311.00", never "$-1,311.00".
+        return (amount.signum() < 0 ? "-$" : "$") + String.format(java.util.Locale.US, "%,.2f", amount.abs());
+    }
+
+    private static int rank(String severity) {
+        return switch (severity) {
+            case "high" -> 0;
+            case "medium" -> 1;
+            default -> 2;
+        };
     }
 }
