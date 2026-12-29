@@ -1,14 +1,42 @@
-import { Component, computed, ElementRef, inject, input, output, signal } from '@angular/core';
+import {
+  Component,
+  computed,
+  effect,
+  ElementRef,
+  inject,
+  input,
+  output,
+  signal,
+  untracked,
+} from '@angular/core';
 import { MatButtonModule } from '@angular/material/button';
 import { MatIconModule } from '@angular/material/icon';
 import { MatTableModule } from '@angular/material/table';
+import { ApiClient } from '../../core/api';
 import { booksLabel } from '../../core/books';
 import { LoadState } from '../../core/load-state';
-import { Category, LedgerEntity, SpendRow, Target } from '../../core/models';
-import { firstOfThisMonth, isoDate, money, monthLabel, sumMoney } from '../../core/money';
+import { Category, LedgerEntity, SpendingByCategory, SpendRow, Target } from '../../core/models';
+import {
+  firstOfThisMonth,
+  isoDate,
+  money,
+  monthLabel,
+  shortDate,
+  sumMoney,
+  today,
+} from '../../core/money';
 import { counted } from '../../core/words';
+import { ColumnChartComponent, ColumnMonth, ColumnSeries } from '../../shared/column-chart';
+import { SpendingDonutComponent } from '../../shared/spending-donut';
 import { BudgetBarComponent } from './budget-bar';
-import { budgetTable, monthTotals, MonthTotals, noTargetInMonth } from './budget-groups';
+import {
+  budgetTable,
+  monthsOn,
+  monthTotals,
+  MonthTotals,
+  noTargetInMonth,
+  stepMonth,
+} from './budget-groups';
 import { BudgetTableComponent, SavedOnRow } from './budget-table';
 
 /** How many months are on show before the earlier ones are asked for. */
@@ -27,11 +55,14 @@ const RECENT = 6;
     MatTableModule,
     BudgetBarComponent,
     BudgetTableComponent,
+    ColumnChartComponent,
+    SpendingDonutComponent,
   ],
   templateUrl: './budget-months.html',
   styleUrl: './budget-months.scss',
 })
 export class BudgetMonthsComponent {
+  private readonly api = inject(ApiClient);
   private readonly element = inject<ElementRef<HTMLElement>>(ElementRef);
 
   readonly spend = input.required<LoadState<SpendRow[]>>();
@@ -41,6 +72,8 @@ export class BudgetMonthsComponent {
   readonly entities = input.required<LedgerEntity[]>();
   readonly household = input.required<number | null>();
   readonly note = input.required<(category: Category, books: number) => string | null>();
+  /** Whether anybody is looking: what a month's chart needs is not asked for behind a closed fold. */
+  readonly open = input(false);
   readonly saved = output<SavedOnRow>();
   readonly changed = output<void>();
 
@@ -59,15 +92,10 @@ export class BudgetMonthsComponent {
 
   /** Newest first, with a month nothing happened in between two others a month like them. */
   protected readonly months = computed(() => {
-    const first = this.rows()
-      .map((row) => row.month)
-      .sort()[0];
     const own = this.rows().filter((row) => row.ledgerEntityId === this.mine());
-    const months: MonthTotals[] = [];
-    for (let month = this.thisMonth; first && month >= first; month = step(month, -1)) {
-      months.push(monthTotals(own, month, this.thisMonth));
-    }
-    return months;
+    return monthsOn(this.rows(), this.thisMonth).map((month) =>
+      monthTotals(own, month, this.thisMonth),
+    );
   });
 
   private readonly chosen = signal<string | null>(null);
@@ -90,6 +118,74 @@ export class BudgetMonthsComponent {
       : ['month', 'spent', 'received'],
   );
   protected readonly earlier = computed(() => this.months().length - this.listed().length);
+
+  protected readonly series: ColumnSeries[] = [
+    { name: 'Spent against monthly targets', tone: 'out' },
+  ];
+  /** The months of the table below it, oldest first, by the same figures. */
+  protected readonly bars = computed<ColumnMonth[]>(() =>
+    [...this.listed()].reverse().map((m) => ({
+      month: m.month,
+      values: [m.target === null ? m.spent : m.against],
+      mark: m.target,
+      hollow: m.target === null,
+      partial: m.underWay,
+    })),
+  );
+  /** A chart of nothing but zeros is an empty box. */
+  protected readonly anyBar = computed(() =>
+    this.bars().some((m) => m.values[0] !== 0 || (m.mark ?? null) !== null),
+  );
+  /** From when there is a plan to compare with, where that is not every month on show. */
+  protected readonly planSince = computed(() => {
+    const planned = this.listed().filter((m) => m.target !== null);
+    if (planned.length === this.listed().length) {
+      return null;
+    }
+    const all = 'A month without monthly targets shows all its spending, as an outline.';
+    if (planned.length) {
+      return `There is a monthly plan to compare with from ${monthLabel(planned.at(-1)!.month)}. ${all}`;
+    }
+    const first = this.targets()
+      .filter((t) => t.ledgerEntityId === this.mine() && t.cadence !== 'yearly')
+      .filter((t) => t.effectiveFrom > today() && this.isSpending(t.categoryId))
+      .map((t) => t.effectiveFrom)
+      .sort()[0];
+    return `None of these months had a monthly target, so there is nothing to compare them with yet and each outline is all that was spent. ${
+      first
+        ? `The first monthly target starts on ${shortDate(first)}.`
+        : 'Set one in the budget above and it is drawn here as a line.'
+    }`;
+  });
+
+  /** Where the chosen month went, by the one rule every such chart has. */
+  protected readonly spending = new LoadState<SpendingByCategory>(
+    'Could not load where the money went.',
+  );
+  protected readonly anyUnsorted = computed(() =>
+    (this.spending.value()?.categories ?? []).some((c) => c.categoryId === null),
+  );
+  private asked = '';
+
+  constructor() {
+    effect(() => {
+      const month = this.shown();
+      const books = this.household();
+      // The rows are read so that a category renamed here is renamed there.
+      if (!this.open() || month === null || books === null || this.spend().value() === null) {
+        return;
+      }
+      untracked(() => {
+        // Another month's figures must not sit there as this one's while it loads.
+        if (this.asked !== month) {
+          this.spending.clear();
+        }
+        this.asked = month;
+        const end = isoDate(new Date(Date.parse(`${stepMonth(month, 1)}T00:00:00`) - 1))!;
+        this.spending.run(this.api.spendingByCategory(month, end, {}, books));
+      });
+    });
+  }
 
   /** The finished months added up and shared out, and how many of them kept to their targets. */
   protected readonly finished = computed(() => {
@@ -138,8 +234,12 @@ export class BudgetMonthsComponent {
 
   /** The month so many away from the one on show, or null when there is none on record. */
   protected beside(by: number): string | null {
-    const month = step(this.shown()!, by);
+    const month = stepMonth(this.shown()!, by);
     return this.months().some((m) => m.month === month) ? month : null;
+  }
+
+  private isSpending(categoryId: number): boolean {
+    return this.categories().find((c) => c.id === categoryId)?.kind === 'expense';
   }
 
   protected noteIn(books: number): (category: Category) => string | null {
@@ -192,9 +292,4 @@ export class BudgetMonthsComponent {
       noTargetOpen: table.groups.every((g) => g.key === 'none' || g.key === 'income'),
     };
   }
-}
-
-function step(month: string, by: number): string {
-  const [year, number] = month.split('-').map(Number);
-  return isoDate(new Date(year, number - 1 + by, 1))!;
 }

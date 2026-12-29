@@ -89,6 +89,12 @@ test.describe('Funds that build up', () => {
     await expect(card).toContainText(`It has not begun. Its first year is ${year + 1}`);
     await expect(others).toBeHidden();
 
+    // The plan is 1,000 a year, with no income to hold it against. The one for next year is not in it.
+    const plan = page.locator('app-plan-donut');
+    await expect(plan).toContainText('Shares of the $1,000.00 planned for a year');
+    await expect(plan.locator('tbody tr')).toHaveText([/Test computers.*\$1,000\.00\s*100\.0%/]);
+    await expect(plan.locator('path.slice')).toHaveCount(1);
+
     // A month as it was: this one first in the list, and the one chosen in the budget's own groups.
     await page.getByText('Month by month', { exact: true }).click();
     const months = page.locator('mat-card.by-month');
@@ -97,5 +103,101 @@ test.describe('Funds that build up', () => {
     await expect(months.locator('.shown-month section.funds td.mat-column-left')).toContainText(
       '$750.00',
     );
+  });
+
+  test('the charts show the figures of the tables beside them', async ({ page }) => {
+    await resetDatabase();
+    await signIn(page);
+    const post = async (path: string, data: unknown) => {
+      const token = (await page.context().cookies()).find((c) => c.name === 'XSRF-TOKEN')?.value;
+      const r = await page.request.post(`/api/v1${path}`, {
+        data,
+        headers: { 'X-XSRF-TOKEN': token ?? '' },
+      });
+      expect(r.ok(), `${path}: ${await r.text()}`).toBe(true);
+      return r.json();
+    };
+    const first = (back: number) => {
+      const now = new Date();
+      const day = new Date(now.getFullYear(), now.getMonth() - back, 1);
+      return `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, '0')}-01`;
+    };
+    const entities = await (await page.request.get('/api/v1/entities')).json();
+    const books = entities.find((e: { kind: string }) => e.kind === 'personal').id;
+    const checking = await post('/accounts', {
+      name: 'Everyday checking',
+      accountType: 'checking',
+      ledgerEntityId: books,
+    });
+    const food = await post('/categories', { name: 'Test food', kind: 'expense' });
+    const pay = await post('/categories', { name: 'Test pay', kind: 'income' });
+    // 400, then 500 from last month; 1,000 a month coming in.
+    for (const [category, amount, from] of [
+      [food.id, '400.00', first(2)],
+      [food.id, '500.00', first(1)],
+      [pay.id, '1000.00', first(2)],
+    ]) {
+      await post('/targets', {
+        categoryId: category,
+        ledgerEntityId: books,
+        amount,
+        cadence: 'monthly',
+        effectiveFrom: from,
+      });
+    }
+    for (const [back, amount, category] of [
+      [3, '300.00', food.id],
+      [2, '450.00', food.id],
+      [1, '450.00', food.id],
+      [1, '50.00', null],
+    ]) {
+      await post('/transactions', {
+        accountId: checking.id,
+        ...(category === null ? {} : { categoryId: category }),
+        transactionDate: first(back as number),
+        amount,
+        direction: 'debit',
+        description: `Store ${back} ${amount}`,
+      });
+    }
+
+    await goTo(page, 'Budget', 'Where the plan goes');
+    // 500 x 12 of 1,000 x 12, and the other half is not planned.
+    const plan = page.locator('app-plan-donut');
+    await expect(plan.locator('tbody tr')).toHaveText([
+      /Test food.*\$500\.00 a month.*\$6,000\.00\s*50\.0%/s,
+      /Not planned\s*\$6,000\.00\s*50\.0%/,
+    ]);
+    await expect(plan.locator('tfoot')).toContainText('$12,000.00');
+    await expect(plan.getByLabel('Not planned: $6,000.00, 50.0% of expected income')).toBeVisible();
+
+    await page.getByText('Month by month', { exact: true }).click();
+    const months = page.locator('mat-card.by-month');
+    const chart = months.locator('app-column-chart');
+    // By the arrow keys, from the oldest: no target, 50 over the old one, 50 under the new.
+    await chart.locator('.chart-scroll svg').focus();
+    await page.keyboard.press('Home');
+    await expect(chart.locator('[aria-live]')).toContainText('All spending, no target $300.00.');
+    await page.keyboard.press('ArrowRight');
+    await expect(chart.locator('[aria-live]')).toContainText('$450.00. Monthly targets $400.00.');
+    await page.keyboard.press('ArrowRight');
+    await expect(chart.locator('[aria-live]')).toContainText('$450.00. Monthly targets $500.00.');
+    const rows = months.locator('.months tr.mat-mdc-row');
+    await expect(rows.nth(1)).toContainText(/\$500\.00.*\$450\.00.*\$50\.00/s);
+    await expect(rows.nth(2)).toContainText(/\$400\.00.*\$450\.00.*\$50\.00\s*over/s);
+    // Last month's donut has what nobody has sorted yet, and the table goes by category.
+    const donut = months.locator('app-spending-donut');
+    await expect(donut.locator('tbody tr')).toHaveText([
+      /Test food\s*\$450\.00\s*90\.0%/,
+      /Uncategorized\s*\$50\.00\s*10\.0%/,
+    ]);
+
+    const one = page.locator('mat-card.one-category');
+    await one.locator('summary').click();
+    await one.getByRole('combobox', { name: 'Category' }).click();
+    await page.getByRole('option', { name: 'Test food' }).click();
+    await expect(one).toContainText('Within its monthly target in 1 of 2 finished months.');
+    await expect(one.locator('line.mark')).toHaveCount(3);
+    await expect(one.locator('tr.mat-mdc-row').nth(2)).toContainText(/\$400\.00.*\$50\.00\s*over/s);
   });
 });

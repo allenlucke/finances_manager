@@ -3,7 +3,8 @@ import { TestBed } from '@angular/core/testing';
 import { Subject, of, throwError } from 'rxjs';
 import { LoadState } from '../core/load-state';
 import { CategorySpending, SpendingByCategory } from '../core/models';
-import { SpendingDonutComponent, colours } from './spending-donut';
+import { colours } from './donut';
+import { SpendingDonutComponent } from './spending-donut';
 
 /** The donut and the table that is its legend, read from the DOM. */
 describe('SpendingDonutComponent', () => {

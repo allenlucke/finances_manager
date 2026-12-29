@@ -54,6 +54,16 @@ p {
   font-weight: 500;
 }
 
+.chart-title,
+.went {
+  margin: 16px 0 8px;
+  font: var(--mat-sys-title-small);
+}
+
+.month-donut {
+  margin-bottom: 24px;
+}
+
 .how-it-went {
   max-width: none;
 }
@@ -138,6 +148,26 @@ p {
 
     .cell-side {
       color: var(--mat-sys-on-surface-variant);
+    }
+
+    // The two figures the chart draws on a line of their own, over all that moved.
+    .mat-mdc-cell.mat-column-against {
+      order: 2;
+      grid-column: 1;
+    }
+
+    .mat-mdc-cell.mat-column-target {
+      order: 3;
+      grid-column: 2;
+      justify-self: end;
+    }
+
+    .mat-mdc-cell.cell-left {
+      order: 4;
+    }
+
+    .mat-mdc-cell.cell-side {
+      order: 5;
     }
   }
 

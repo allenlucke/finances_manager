@@ -33,6 +33,7 @@ describe('BudgetPlanComponent', () => {
       sentence:
         '$500.00 a month in 2 monthly targets, and $1,800.00 a year in 2 yearly ones: $7,800.00 a year.',
       setAside: null,
+      categories: [],
     },
     income: {
       basis: 'received',

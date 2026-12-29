@@ -8,6 +8,8 @@
 
   <app-budget-plan [plan]="plan" [day]="planDay()" (dayChange)="showPlan($event)" />
 
+  <app-plan-donut [plan]="plan" />
+
   <mat-card class="categories">
     <mat-card-header>
       <mat-card-title><h2 class="card-title">Your budget</h2></mat-card-title>
@@ -81,9 +83,13 @@
     <mat-card class="by-month fold-card">
       <mat-card-content>
         <!-- Open when it has a failure to say, which nobody would unfold it to find. -->
-        <details [open]="spend.error() !== null">
+        <details
+          [open]="monthsOpen() || spend.error() !== null"
+          (toggle)="monthsOpen.set($any($event.target).open)"
+        >
           <summary><h2 class="card-title">Month by month</h2></summary>
           <app-budget-months
+            [open]="monthsOpen()"
             [spend]="spend"
             [targets]="targets.value() ?? []"
             [categories]="sortedCategories()"
@@ -92,6 +98,18 @@
             [note]="noteFor"
             (saved)="targetSaved($event.row, $event.set, '.by-month')"
             (changed)="reload()"
+          />
+        </details>
+      </mat-card-content>
+    </mat-card>
+    <mat-card class="one-category fold-card">
+      <mat-card-content>
+        <details>
+          <summary><h2 class="card-title">One category against its target</h2></summary>
+          <app-budget-category
+            [spend]="spend"
+            [targets]="targets.value() ?? []"
+            [household]="householdId()"
           />
         </details>
       </mat-card-content>
@@ -249,10 +267,12 @@
       <mat-card-content>
         <!-- Open when it has a failure to say, which nobody would unfold it to find. -->
         <details [open]="targets.error() !== null">
-          <summary><h2 class="card-title">Previous and upcoming targets</h2></summary>
+          <summary><h2 class="card-title">Targets that have ended or start later</h2></summary>
           <p class="muted">
-            Optional: set one only where you want to spend differently than you have been. What is
-            in effect for the household is in the budget above.
+            Changing a target never rewrites the past: the old amount ends, the new one starts, and
+            each month is judged by the amount in effect then. The ones that have ended and the ones
+            that have not started are here, and so are any in other sets of books. What is in effect
+            now is in the budget above.
           </p>
           @if (targets.error()) {
             <p class="state-error-inline" role="alert">{{ targets.error() }}</p>

@@ -1,6 +1,6 @@
 <p class="muted about">
   Card payments and transfers are excluded; they are not spending. What has no category yet is in
-  none of these figures.
+  none of these figures but the chart of where one month went.
 </p>
 @if (spend().error()) {
   <p class="state-error-inline" role="alert">{{ spend().error() }}</p>
@@ -22,6 +22,20 @@
         }
         An average finished month: {{ money(f.spent) }} spent, {{ money(f.received) }} received.
       </p>
+    }
+    @if (anyBar()) {
+      <h3 class="chart-title">Planned against spent</h3>
+      <app-column-chart
+        label="Spent against the monthly targets, each month"
+        [series]="series"
+        [months]="bars()"
+        markName="Monthly targets"
+        hollowName="All spending, no target"
+        [table]="false"
+      />
+      @if (planSince(); as since) {
+        <p class="muted since">{{ since }}</p>
+      }
     }
     <table
       mat-table
@@ -52,7 +66,13 @@
       </ng-container>
       <ng-container matColumnDef="target">
         <th mat-header-cell *matHeaderCellDef class="amount">Monthly targets</th>
-        <td mat-cell *matCellDef="let row" class="amount cell-wide">
+        <td
+          mat-cell
+          *matCellDef="let row"
+          class="amount"
+          [class.cell-none]="row.target === null"
+          data-label="Targets"
+        >
           {{ row.target === null ? 'None set' : money(row.target) }}
         </td>
       </ng-container>
@@ -66,7 +86,13 @@
       </ng-container>
       <ng-container matColumnDef="against">
         <th mat-header-cell *matHeaderCellDef class="amount">Spent against them</th>
-        <td mat-cell *matCellDef="let row" class="amount cell-wide">
+        <td
+          mat-cell
+          *matCellDef="let row"
+          class="amount"
+          [class.cell-none]="row.target === null"
+          data-label="Against them"
+        >
           {{ row.target === null ? '' : money(row.against) }}
         </td>
       </ng-container>
@@ -140,6 +166,23 @@
       }
       @if (d.noSpending) {
         <p class="muted">Nothing was spent under a category in {{ monthLabel(d.month) }}.</p>
+      }
+      <!-- Without the books there is nothing to ask for, and the screen has said they did not load. -->
+      @if (household() !== null) {
+        <h4 class="went">
+          Where it went in {{ monthLabel(d.month) }}{{ isPast() ? '' : ', so far' }}
+        </h4>
+        <app-spending-donut
+          class="month-donut"
+          [state]="spending"
+          [label]="'Spending by category, ' + monthLabel(d.month) + (isPast() ? '' : ' so far')"
+          empty="There is no spending to chart."
+          >Only the household's books.
+          @if (anyUnsorted()) {
+            Uncategorized is in this chart and in no figure of the table below, which goes by
+            category.
+          }
+        </app-spending-donut>
       }
       <app-budget-table
         class="mine"

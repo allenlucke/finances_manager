@@ -6,12 +6,27 @@ p {
 .strip {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 16px;
+  gap: 12px;
   margin: 4px 0 12px;
 
-  > div + div {
-    padding-left: 16px;
-    border-left: 1px solid var(--mat-sys-outline-variant);
+  // Blue is money in, on every screen. What is planned and what is left over have no colour of their
+  // own, and more than comes in has the colour of a caution.
+  > div {
+    padding: 10px 16px;
+    background: var(--mat-sys-secondary-container);
+    border-radius: 8px;
+  }
+
+  > .in {
+    background: color-mix(in srgb, var(--series-in) 22%, transparent);
+  }
+
+  > .answer {
+    background: var(--mat-sys-surface-container-highest);
+  }
+
+  > .warn {
+    background: var(--app-warn-container);
   }
 }
 
@@ -55,20 +70,14 @@ dd {
   // One to a line, each figure at the edge the amounts below it stand at.
   .strip {
     grid-template-columns: minmax(0, 1fr);
-    gap: 0;
+    gap: 6px;
 
     > div {
       display: flex;
       gap: 12px;
       align-items: baseline;
       justify-content: space-between;
-      padding: 8px 0;
-    }
-
-    > div + div {
-      padding-left: 0;
-      border-top: 1px solid var(--mat-sys-outline-variant);
-      border-left: 0;
+      padding: 8px 12px;
     }
   }
 

@@ -8,9 +8,11 @@ import java.time.format.DateTimeFormatter;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.stream.Collectors;
 import llc.feelingfroggy.finances.domain.Cadence;
 import llc.feelingfroggy.finances.domain.CategoryKind;
@@ -43,8 +45,23 @@ public class BudgetPlanService {
     public record SetAside(int count, BigDecimal perYear, String sentence) {
     }
 
-    /** @param setAside null when no target builds up. What a fund carried in is not in any of it */
-    public record Spending(int count, BigDecimal perYear, List<Part> parts, String sentence, SetAside setAside) {
+    /**
+     * One category's target for spending, as entered and for a year.
+     *
+     * @param carriesForward it is a fund; what it carried in is not in {@code perYear}
+     * @param position       its place among all categories by everything ever spent, which picks its colour;
+     *                       null when nothing ever was
+     */
+    public record Planned(Long categoryId, String name, Cadence cadence, BigDecimal amount, BigDecimal perYear,
+                          boolean carriesForward, Integer position) {
+    }
+
+    /**
+     * @param setAside   null when no target builds up. What a fund carried in is not in any of it
+     * @param categories every one of the targets, the largest first; they add up to {@code perYear}
+     */
+    public record Spending(int count, BigDecimal perYear, List<Part> parts, String sentence, SetAside setAside,
+                           List<Planned> categories) {
     }
 
     /**
@@ -128,7 +145,7 @@ public class BudgetPlanService {
         String span = months == YEAR ? "the last 12 full months"
             : months == 1 ? "the one full month on record" : "the " + months + " full months on record";
 
-        Spending spending = spending(expenses);
+        Spending spending = spending(expenses, positions(userId));
         Income income = income(incomes, moved(userId, books, CategoryKind.INCOME, first, thisMonth), months, span, from,
             thisMonth.minusMonths(1));
         // Nothing planned is not a plan that leaves everything over.
@@ -174,11 +191,32 @@ public class BudgetPlanService {
             : count + " targets start later, the first on " + Dates.date(first) + ". They are not in this plan.");
     }
 
-    private static Spending spending(List<Target> expenses) {
+    private static Spending spending(List<Target> expenses, Map<Long, Integer> positions) {
         List<Part> parts = parts(expenses);
         BigDecimal perYear = perYear(parts);
         return new Spending(expenses.size(), perYear, parts, expenses.isEmpty()
-            ? "No spending has a target." : words(parts, perYear), setAside(expenses));
+            ? "No spending has a target." : words(parts, perYear), setAside(expenses), planned(expenses, positions));
+    }
+
+    private static List<Planned> planned(List<Target> expenses, Map<Long, Integer> positions) {
+        return expenses.stream()
+            .map(t -> new Planned(t.getCategory().getId(), t.getCategory().getName(), t.getCadence(), t.getAmount(),
+                aYear(t.getAmount(), t.getCadence()), t.isCarriesForward(), positions.get(t.getCategory().getId())))
+            .sorted(Comparator.comparing(Planned::perYear).reversed().thenComparing(Planned::name)).toList();
+    }
+
+    /** The same places the spending donut takes its colours from. */
+    private Map<Long, Integer> positions(Long userId) {
+        var positions = new HashMap<Long, Integer>();
+        jdbc.query("SELECT category_id, position FROM v_category_position WHERE user_id = ?",
+            rs -> {
+                positions.put(rs.getLong("category_id"), rs.getInt("position"));
+            }, userId);
+        return positions;
+    }
+
+    private static BigDecimal aYear(BigDecimal amount, Cadence cadence) {
+        return amount.multiply(BigDecimal.valueOf(cadence.timesAYear()));
     }
 
     private static SetAside setAside(List<Target> expenses) {
@@ -200,8 +238,7 @@ public class BudgetPlanService {
                 .map(Target::getAmount).toList();
             if (!amounts.isEmpty()) {
                 BigDecimal amount = sum(amounts);
-                parts.add(new Part(cadence, amounts.size(), amount,
-                    amount.multiply(BigDecimal.valueOf(cadence.timesAYear()))));
+                parts.add(new Part(cadence, amounts.size(), amount, aYear(amount, cadence)));
             }
         }
         return parts;

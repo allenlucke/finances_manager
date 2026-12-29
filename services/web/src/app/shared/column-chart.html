@@ -1,10 +1,19 @@
 <figure class="chart">
-  @if (series().length > 1 || anyPartial()) {
+  @if (series().length > 1 || anyPartial() || anyMark() || anyHollow()) {
     <div class="legend">
-      @if (series().length > 1) {
+      @if (!allHollow() && (series().length > 1 || anyMark() || anyHollow())) {
         @for (s of series(); track s.name) {
           <span><i [class]="'swatch tone-' + s.tone" aria-hidden="true"></i>{{ s.name }}</span>
         }
+      }
+      @if (anyHollow()) {
+        <span
+          ><i [class]="'swatch hollow tone-' + series()[0].tone" aria-hidden="true"></i
+          >{{ hollowName() }}</span
+        >
+      }
+      @if (anyMark()) {
+        <span><i class="mark-key" aria-hidden="true"></i>{{ markName() }}</span>
       }
       @if (anyPartial()) {
         <span class="muted">Fainter: the month so far</span>
@@ -52,13 +61,22 @@
             (pointerenter)="point(i)"
             (pointerdown)="point(i)"
           />
-          <g [class.partial]="c.partial">
+          <g [class.partial]="c.partial" [class.hollow]="c.hollow">
             @for (bar of c.bars; track $index) {
               @if (bar.path) {
                 <path [attr.class]="'bar tone-' + bar.tone" [attr.d]="bar.path" />
               }
             }
           </g>
+          @if (c.mark !== null) {
+            <line
+              class="mark"
+              [attr.x1]="c.middle - c.markHalf"
+              [attr.x2]="c.middle + c.markHalf"
+              [attr.y1]="c.markY"
+              [attr.y2]="c.markY"
+            />
+          }
           <text class="month" [attr.x]="c.middle" [attr.y]="height() - 6">{{ c.tick }}</text>
         }
         <line class="baseline" x1="0" [attr.x2]="wide()" [attr.y1]="zero()" [attr.y2]="zero()" />
@@ -71,7 +89,14 @@
           <span class="tip-row">
             <i [class]="'key tone-' + s.tone"></i>
             <strong>{{ money(p.values[i]) }}</strong>
-            <span>{{ s.name }}</span>
+            <span>{{ nameIn(s, p.hollow) }}</span>
+          </span>
+        }
+        @if (p.mark !== null) {
+          <span class="tip-row">
+            <i class="mark-key"></i>
+            <strong>{{ money(p.mark) }}</strong>
+            <span>{{ markName() }}</span>
           </span>
         }
       </div>
@@ -80,7 +105,10 @@
       @if (pointed(); as p) {
         {{ p.name }}:
         @for (s of series(); track s.name; let i = $index) {
-          {{ s.name }} {{ money(p.values[i]) }}.
+          {{ nameIn(s, p.hollow) }} {{ money(p.values[i]) }}.
+        }
+        @if (p.mark !== null) {
+          {{ markName() }} {{ money(p.mark) }}.
         }
       }
     </span>
@@ -96,6 +124,9 @@
               @for (s of series(); track s.name) {
                 <th scope="col" class="amount">{{ s.name }}</th>
               }
+              @if (anyMark()) {
+                <th scope="col" class="amount">{{ markName() }}</th>
+              }
             </tr>
           </thead>
           <tbody>
@@ -104,6 +135,9 @@
                 <th scope="row">{{ c.name }}</th>
                 @for (value of c.values; track $index) {
                   <td class="amount">{{ money(value) }}</td>
+                }
+                @if (anyMark()) {
+                  <td class="amount">{{ money(c.mark) }}</td>
                 }
               </tr>
             }

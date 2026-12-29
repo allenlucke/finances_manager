@@ -13,6 +13,34 @@
   gap: 32px 48px;
 }
 
+// The colour of its kind: on the line under its name, the mark before it and the bars on its rows.
+.monthly {
+  --accent: var(--budget-monthly);
+}
+
+.yearly {
+  --accent: var(--budget-yearly);
+}
+
+.funds {
+  --accent: var(--budget-funds);
+}
+
+.income,
+.idleIncome {
+  --accent: var(--series-in);
+}
+
+.group-head h3::before {
+  content: '';
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  margin-right: 8px;
+  border-radius: 2px;
+  background: var(--accent, var(--mat-sys-outline));
+}
+
 .group-head {
   display: flex;
   flex-wrap: wrap;
@@ -20,7 +48,7 @@
   align-items: baseline;
   justify-content: space-between;
   padding-bottom: 8px;
-  border-bottom: 2px solid var(--mat-sys-outline);
+  border-bottom: 2px solid var(--accent, var(--mat-sys-outline));
 }
 
 h3 {

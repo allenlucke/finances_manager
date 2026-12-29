@@ -361,8 +361,11 @@ export class ApiClient {
     from: string,
     to: string,
     filter: LedgerFilter = {},
+    /** One set of books. Without it, every one but those held for someone else. */
+    ledgerEntityId: number | null = null,
   ): Observable<SpendingByCategory> {
-    const params = narrowed(new HttpParams().set('from', from).set('to', to), filter);
+    let params = narrowed(new HttpParams().set('from', from).set('to', to), filter);
+    if (ledgerEntityId !== null) params = params.set('ledgerEntityId', ledgerEntityId);
     return this.http.get<SpendingByCategory>(`${this.base}/reports/spending-by-category`, {
       params,
     });

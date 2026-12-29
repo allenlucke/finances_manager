@@ -36,7 +36,8 @@ import {
 } from '../../core/models';
 import { counted } from '../../core/words';
 import { CategoryBar, CategoryBarsComponent } from '../../shared/category-bars';
-import { PickedCategory, SpendingDonutComponent } from '../../shared/spending-donut';
+import { PickedCategory } from '../../shared/donut';
+import { SpendingDonutComponent } from '../../shared/spending-donut';
 import { TimeChartComponent } from '../../shared/time-chart';
 import { QuietStretchesComponent } from '../findings/quiet-stretches';
 import { HoldingsTableComponent } from '../accounts/holdings-table';

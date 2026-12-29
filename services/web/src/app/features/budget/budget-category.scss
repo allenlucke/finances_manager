@@ -1,0 +1,38 @@
+@use 'rows';
+
+:host {
+  display: block;
+}
+
+@include rows.left;
+
+mat-form-field {
+  width: 320px;
+  max-width: 100%;
+  margin: 4px 0 16px;
+}
+
+p {
+  max-width: 760px;
+  margin: 0 0 8px;
+}
+
+h3 {
+  margin: 16px 0 4px;
+  font: var(--mat-sys-title-small);
+}
+
+table {
+  margin-top: 8px;
+  background: transparent;
+}
+
+.small {
+  font: var(--mat-sys-body-small);
+}
+
+@media (max-width: 700px) {
+  .desk {
+    display: none;
+  }
+}

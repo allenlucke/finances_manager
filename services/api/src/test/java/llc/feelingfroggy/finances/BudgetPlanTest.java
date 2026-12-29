@@ -102,6 +102,24 @@ class BudgetPlanTest extends PostgresIntegrationTest {
         return lines;
     }
 
+    /** "Groceries 4806.00 monthly", in the order given. */
+    private static List<String> planned(JsonNode plan) {
+        var lines = new ArrayList<String>();
+        for (var c : plan.get("spending").get("categories")) {
+            lines.add(c.get("name").asText() + " " + money(c, "perYear").setScale(2).toPlainString() + " "
+                + c.get("cadence").asText());
+        }
+        return lines;
+    }
+
+    private static BigDecimal addedUp(JsonNode plan) {
+        var sum = BigDecimal.ZERO;
+        for (var c : plan.get("spending").get("categories")) {
+            sum = sum.add(money(c, "perYear"));
+        }
+        return sum;
+    }
+
     @Test
     @DisplayName("every cadence, a split, a refund, a transfer, other books and held books, worked by hand")
     void aYearByHand() {
@@ -176,6 +194,14 @@ class BudgetPlanTest extends PostgresIntegrationTest {
         assertThat(monthly.get("cadence").asText()).isEqualTo("monthly");
         assertThat(money(monthly, "amount")).isEqualByComparingTo("500.50");
         assertThat(money(monthly, "perYear")).isEqualByComparingTo("6006.00");
+        // 400.50 x 12, 25 x 52, 100 x 12, 1,200 and 600 as they are, 90 x 4; one that ended is not among them.
+        assertThat(planned(p)).containsExactly("Groceries 4806.00 monthly", "Lessons 1300.00 weekly",
+            "Computer equipment 1200.00 yearly", "Fuel 1200.00 monthly", "Gifts 600.00 yearly", "Water 360.00 quarterly");
+        assertThat(addedUp(p)).isEqualByComparingTo("9466.00");
+        // A colour goes by what was ever spent in any books, never by the plan: clothes 945, the vet 325, then
+        // groceries 167.40. Nothing was ever spent on lessons.
+        assertThat(p.get("spending").get("categories").get(0).get("position").asInt()).isEqualTo(3);
+        assertThat(p.get("spending").get("categories").get(1).get("position").isNull()).isTrue();
 
         assertThat(p.get("income").get("basis").asText()).isEqualTo("received");
         assertThat(money(p.get("income"), "perYear")).isEqualByComparingTo("60000.00");
@@ -297,6 +323,7 @@ class BudgetPlanTest extends PostgresIntegrationTest {
         fund(vehicles, "5000.00", thisMonth.withDayOfYear(1).minusYears(3));
         var p = plan("");
         assertThat(money(p.get("spending"), "perYear")).isEqualByComparingTo("5600.00");
+        assertThat(planned(p)).containsExactly("Vehicles 5000.00 yearly", "Gifts 600.00 yearly");
         assertThat(p.get("spending").get("setAside").get("sentence").asText()).isEqualTo("Of that, $5,000.00 a year is "
             + "set aside in 1 fund that builds up from year to year (Vehicles).");
 
@@ -304,6 +331,9 @@ class BudgetPlanTest extends PostgresIntegrationTest {
         fund(computers, "1200.50", thisMonth);
         p = plan("");
         assertThat(money(p.get("spending"), "perYear")).isEqualByComparingTo("6800.50");
+        assertThat(addedUp(p)).isEqualByComparingTo("6800.50");
+        assertThat(p.get("spending").get("categories").get(0).get("carriesForward").asBoolean()).isTrue();
+        assertThat(p.get("spending").get("categories").get(2).get("carriesForward").asBoolean()).isFalse();
         var aside = p.get("spending").get("setAside");
         assertThat(aside.get("count").asInt()).isEqualTo(2);
         assertThat(money(aside, "perYear")).isEqualByComparingTo("6200.50");
@@ -325,6 +355,7 @@ class BudgetPlanTest extends PostgresIntegrationTest {
 
         var p = plan("");
         assertThat(p.get("targetCount").asInt()).isZero();
+        assertThat(p.get("spending").get("categories")).isEmpty();
         assertThat(p.get("when").asText()).isEqualTo("No target is in effect today.");
         assertThat(p.get("difference").isNull()).isTrue();
         assertThat(p.get("verdict").asText()).isEqualTo("With no target in effect there is no plan to add up.");

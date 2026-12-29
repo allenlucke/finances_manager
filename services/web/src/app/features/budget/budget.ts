@@ -56,10 +56,12 @@ import {
   upcomingTarget,
   YEARLY_MEANS,
 } from '../../core/targets';
+import { BudgetCategoryComponent } from './budget-category';
 import { BudgetMonthsComponent } from './budget-months';
 import { BudgetPlanComponent } from './budget-plan';
 import { BudgetTable, budgetTable, idleTable, noTargetByPlan, usedIn } from './budget-groups';
 import { BudgetTableComponent, SavedOnRow } from './budget-table';
+import { PlanDonutComponent } from './plan-donut';
 import { StartBudgetComponent, StartedBudget } from './start-budget';
 import { SavedTarget, TargetCellComponent } from './target-cell';
 
@@ -95,6 +97,8 @@ const dollars: ValidatorFn = (control) =>
     TargetCellComponent,
     BudgetTableComponent,
     BudgetMonthsComponent,
+    BudgetCategoryComponent,
+    PlanDonutComponent,
   ],
   templateUrl: './budget.html',
   styleUrl: './budget.scss',
@@ -142,6 +146,7 @@ export class BudgetComponent {
   protected readonly noTargetOpen = signal(false);
   /** The categories these books do not use: open once one has been added, so it is not lost. */
   protected readonly idleOpen = signal(false);
+  protected readonly monthsOpen = signal(false);
   /** The start of the 12 full months before this one, which is as far back as the screen asks. */
   private readonly since = isoDate(
     new Date(new Date().getFullYear() - 1, new Date().getMonth(), 1),
