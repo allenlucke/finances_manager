@@ -282,7 +282,8 @@ either: it runs on the Mac with `make assistant`, and only `services/api` calls 
   D-28) It is in no total of the ledger. Never add a field for a member, policy or account number;
   `BenefitService` refuses nine digits in a row in any text. A benefit with no cost on record is left out
   of the yearly total and counted, never taken as zero. One that has not started is "starting later" and
-  is always mentioned: next year's plans are written down before next year. `BenefitTest`.
+  is always mentioned: next year's plans are written down before next year. The screen opens on those three:
+  the cost, how many are in effect, and how many start later. `BenefitTest`, `benefits.spec.ts`.
 - **Books held for someone else are in no total that speaks for the household.** (V22) Money given
   to the children is tracked in books of kind `held`. Those books keep their own row everywhere,
   and the net worth total, the combined month, "all books" in the year and over time, targets,
@@ -406,7 +407,8 @@ either: it runs on the Mac with `make assistant`, and only `services/api` calls 
 - **A year is compared like for like, or in words.** The Year's three figures are the year's own.
   `compareYears` holds only its finished months against the same ones of the year before, says which, and says
   when there is nothing to compare with. The months under the donut are Money over time's and add up to
-  the figures above. A year with nothing on record is a sentence, never $0.00. `compare-years.spec.ts` works
+  the figures above. A year with nothing on record is a sentence, never $0.00. The picker has the years on
+  record in the chosen books. `compare-years.spec.ts` works
   it by hand; `reports.spec.ts`, `e2e/year.spec.ts`.
 - **Accounts are grouped by kind, and a total never mixes whose money it is.** Books held for someone else are
   each a group of their own, after the rest and in none of the figures above them. When the sets of books did
@@ -415,7 +417,26 @@ either: it runs on the Mac with `make assistant`, and only `services/api` calls 
 - **An account's page opens on its balance and why, then its main thing.** For one that is spent from, that is
   where it went and its rows; for an investment account, what it holds; for the rest, its balance over time.
   Months, balances on record, files, earlier numbers, quiet stretches and what its history calls things are
-  folds, and one with a failure to say opens itself. `account.spec.ts`.
+  folds, and one with a failure to say opens itself. A balance that is only ever stated, as a house's is, is
+  drawn in steps from the day it was stated. The month chart ends with the last month something moved, and
+  says so, because a phone opens on the newest months. `account.spec.ts`, `e2e/screens.spec.ts`.
+- **Tithing opens on three figures to the end of last month.** The tithe, what was tithed, and the difference,
+  from `closed` in `GivingService`, which is also what the digest's sentence uses. The month under way is one
+  line under them, in the server's words. Everything paid so far counts, this month's too. `GivingTest`,
+  `e2e/screens.spec.ts`.
+- **A refused import stays on the screen until the next try.** It is said under the form that was refused, in
+  the parser's words, never in a message that goes away. What a file brought in is three figures with its
+  notes in full, and a note is amber. New files counts what is due from `RefreshService` and judges nothing.
+  `import.spec.ts`, `refresh.spec.ts`.
+- **Markets is what is followed, the alerts and the drafts, and Orders opens itself.** Orders is folded only
+  when no draft waits, nothing failed and the broker is paper. Confirm is on the row and cancel is in its
+  menu. A symbol's page is its price, what is owned by the positions file and its range, then the graph; what
+  could not be asked opens its own fold. A figure whose request failed has no tile. `markets.spec.ts`,
+  `orders-card.spec.ts`, `symbol.spec.ts`.
+- **A rule's return is drawn over holding's, from one zero on one scale.** Neither has a colour that says good or
+  bad: the rule is blue and holding is grey, and a gain that trails holding is not green. An opened result has its
+  doubts, then the two returns side by side. The path of its account is drawn alone, because holding's is not
+  kept, and the sentence under it says where holding ended. `strategies.spec.ts`.
 - **A month under way is not a month.** Money over time marks the current month incomplete, draws
   it fainter, and leaves it out of every average: three weeks of December is not a cheap December.
   What was kept is income less spending, and a transfer is neither, so money moved to savings or a
