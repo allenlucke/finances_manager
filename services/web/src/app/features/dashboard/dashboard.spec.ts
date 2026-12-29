@@ -31,7 +31,10 @@ describe('DashboardComponent', () => {
     backend = TestBed.inject(HttpTestingController);
   });
 
-  afterEach(() => backend.verify());
+  afterEach(() => {
+    backend.verify();
+    sessionStorage.clear();
+  });
 
   const nothingYet = {
     banks: {
@@ -1287,6 +1290,86 @@ describe('DashboardComponent', () => {
       [['/transactions'], { queryParams: { categoryId: 5, from, to } }],
       [['/transactions'], { queryParams: { uncategorized: true, from, to } }],
     ]);
+  });
+
+  const showPeriod = (name: string) => {
+    host().querySelector<HTMLElement>('.period .mat-mdc-select-trigger')!.click();
+    fixture.detectChanges();
+    const options = [...document.querySelectorAll<HTMLElement>('mat-option')];
+    options.find((o) => words(o) === name)!.click();
+    fixture.detectChanges();
+  };
+  const spendingAsked = () =>
+    backend.expectOne((r) => r.url.startsWith('/api/v1/reports/spending-by-category'));
+
+  it('where the money went can cover another period, and the headline stays this month', async () => {
+    const go = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
+    answerAll({
+      '/api/v1/reports/spending-by-category': ok(spending([[5, 'Groceries', 430]])),
+    });
+    fixture.detectChanges();
+    const card = () => words(host().querySelector('.this-month'));
+    const notBeside = 'Targets are held against the month under way';
+    // The select shows its choice a moment after it is drawn.
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(card()).toContain('This month so far');
+    expect(card()).toContain('No spending target is in effect this month.');
+    expect(card()).not.toContain(notBeside);
+
+    const lastYear = new Date().getFullYear() - 1;
+    showPeriod('Last year');
+    const asked = spendingAsked();
+    expect(asked.request.urlWithParams).toContain(`from=${lastYear}-01-01`);
+    expect(asked.request.urlWithParams).toContain(`to=${lastYear}-12-31`);
+    // Not this month's figures under last year's name while it loads.
+    expect(card()).not.toContain('$430.00');
+    asked.flush(spending([[4, 'Fuel', 900]]));
+    fixture.detectChanges();
+    expect(card()).toContain(`${lastYear}. Pick a category to see its transactions.`);
+    expect(card()).toContain('Fuel$900.00');
+    expect(card()).toContain(notBeside);
+    expect(host().querySelector('.this-month .no-budget a')?.getAttribute('href')).toBe('/budget');
+    expect(host().querySelector('app-budget-watch')).toBeNull();
+    expect(words(tile('month').querySelector('dt'))).toContain('so far');
+    expect(words(tile('month').querySelector('.figure'))).toBe('$430.00');
+    host().querySelector<HTMLButtonElement>('app-spending-donut tbody .pick')!.click();
+    expect(go.mock.calls[0][1]?.queryParams).toEqual({
+      categoryId: 4,
+      from: `${lastYear}-01-01`,
+      to: `${lastYear}-12-31`,
+    });
+
+    // Back to this month: nothing is asked again, and the budget is beside it.
+    showPeriod('This month so far');
+    expect(card()).toContain('Groceries$430.00');
+    expect(card()).not.toContain(notBeside);
+  });
+
+  it('a period with nothing says so in words, a failed one does not, and the choice is kept', () => {
+    answerAll();
+    const lastYear = new Date().getFullYear() - 1;
+    const card = () => words(host().querySelector('.this-month'));
+    const nothing = `No spending is on record for ${lastYear}.`;
+    showPeriod('Last year');
+    spendingAsked().flush(spending([]));
+    fixture.detectChanges();
+    expect(card()).toContain(nothing);
+    expect(card()).not.toContain('Nothing has been spent this month yet.');
+
+    // Coming back to the screen in the same tab.
+    fixture = TestBed.createComponent(DashboardComponent);
+    fixture.detectChanges();
+    const both = backend.match((r) => r.url.startsWith('/api/v1/reports/spending-by-category'));
+    expect(both).toHaveLength(2);
+    // The rest of the screen is not what this is about.
+    backend.match(() => true);
+    both[0].flush(spending([[5, 'Groceries', 430]]));
+    both[1].flush(null, { status: 500, statusText: 'Error' });
+    fixture.detectChanges();
+    expect(card()).toContain('Could not load where the money went.');
+    expect(card()).not.toContain(nothing);
+    expect(words(tile('month').querySelector('.figure'))).toBe('$430.00');
   });
 
   it('spending that failed, is still loading, and is nothing are three different things', () => {
