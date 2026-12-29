@@ -153,6 +153,12 @@ describe('SpendingDonutComponent', () => {
     expect(refunds.root.querySelector('svg')).toBeNull();
     TestBed.resetTestingModule();
 
+    // More came back in the held books than went out: said that way round, never "-$35.00 spent".
+    const credit = draw(report([category(3, 'Travel', 80)], { heldForOthers: -35 }));
+    expect(credit.text()).toContain('left out: $35.00 more came back in them than was spent.');
+    expect(credit.text()).not.toContain('-$35.00');
+    TestBed.resetTestingModule();
+
     const failed = draw(null);
     failed.state.run(new Subject<SpendingByCategory>());
     failed.fixture.detectChanges();

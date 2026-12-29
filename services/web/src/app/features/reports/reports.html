@@ -39,143 +39,204 @@
     <p class="state-error-inline" role="alert">{{ entities.error() }}</p>
   }
 
+  @if (review.loading()) {
+    <mat-progress-bar mode="indeterminate" aria-label="Loading the year"></mat-progress-bar>
+  }
   @if (review.error()) {
     <p class="state-error-inline" role="alert">{{ review.error() }}</p>
   } @else if (review.value(); as r) {
-    @if (r.uncategorizedCount > 0) {
-      <div class="state-error" role="status">
-        <mat-icon aria-hidden="true" fontSet="material-symbols-outlined">rule</mat-icon>
-        <div>
-          <strong>
-            {{ counted(r.uncategorizedCount, 'transaction') }} worth
-            {{ money(r.uncategorizedOut) }} out
-            @if (r.uncategorizedIn > 0) {
-              and {{ money(r.uncategorizedIn) }} in
-            }
-            {{ r.uncategorizedCount === 1 ? 'is' : 'are' }} still uncategorized.
-          </strong>
-          <span class="muted">
-            {{ r.uncategorizedCount === 1 ? 'It is' : 'They are' }} in none of the figures below.
-            The review queue is on the <a routerLink="/import">Import</a> screen.
-          </span>
-        </div>
-      </div>
-    }
-
-    <section class="headline-row">
-      <mat-card>
-        <mat-card-content>
-          <div class="muted">Income, {{ r.year }}, {{ scope() }}</div>
-          <div class="headline" [class]="toneClass(r.income)">{{ money(r.income) }}</div>
-        </mat-card-content>
-      </mat-card>
-      <mat-card>
-        <mat-card-content>
-          <div class="muted">Spending</div>
-          <div class="headline" [class]="toneClass(-r.expenses)">{{ money(-r.expenses) }}</div>
-          <div class="muted small">Transfers are not spending and are not here.</div>
-        </mat-card-content>
-      </mat-card>
-      <mat-card>
-        <mat-card-content>
-          <div class="muted">Net</div>
-          <div class="headline" [class]="toneClass(r.net)">
-            {{ money(r.net) }}
+    @if (unknown()) {
+      <!-- Before the first record nobody knows; $0.00 would say nothing was earned or spent. -->
+      <p class="unknown">
+        Nothing is on record for {{ r.entityName ?? 'these books' }} in {{ r.year }}. Pick another
+        year, or bring in a statement on the <a routerLink="/import">Import</a> screen.
+      </p>
+    } @else {
+      @if (r.uncategorizedCount > 0) {
+        <div class="state-error" role="status">
+          <mat-icon aria-hidden="true" fontSet="material-symbols-outlined">rule</mat-icon>
+          <div>
+            <strong>
+              {{ counted(r.uncategorizedCount, 'transaction') }} worth
+              {{ money(r.uncategorizedOut) }} out
+              @if (r.uncategorizedIn > 0) {
+                and {{ money(r.uncategorizedIn) }} in
+              }
+              {{ r.uncategorizedCount === 1 ? 'is' : 'are' }} still uncategorized.
+            </strong>
+            <span>
+              {{ r.uncategorizedCount === 1 ? 'It is' : 'They are' }} in none of the figures below
+              but the chart of where it went, which has the money out as Uncategorized. The review
+              queue is on the <a routerLink="/import">Import</a> screen.
+            </span>
           </div>
-        </mat-card-content>
-      </mat-card>
-    </section>
+        </div>
+      }
 
-    <div class="grid">
-      <mat-card>
+      <dl class="strip">
+        <div class="in">
+          <dt>Came in, {{ yearWords() }}</dt>
+          <dd class="figure">{{ money(r.income) }}</dd>
+          @if (compared()?.income; as words) {
+            <dd>{{ words }}</dd>
+          }
+        </div>
+        <div class="out">
+          <dt>Spent, {{ yearWords() }}</dt>
+          <dd class="figure">{{ money(r.expenses) }}</dd>
+          @if (compared()?.spending; as words) {
+            <dd>{{ words }}</dd>
+          }
+        </div>
+        <div class="kept">
+          <dt>Kept, {{ yearWords() }}</dt>
+          <dd class="figure">{{ money(r.net) }}</dd>
+          @if (compared()?.kept; as words) {
+            <dd>{{ words }}</dd>
+          }
+        </div>
+      </dl>
+      @if (notes(); as words) {
+        <p class="muted notes">{{ words }}</p>
+      }
+
+      <mat-card class="where">
         <mat-card-header>
-          <mat-card-title><h2 class="card-title">Spending by category</h2></mat-card-title>
-          <mat-card-subtitle
-            >Where the money went this year, largest first. Refunds reduce their
-            category.</mat-card-subtitle
+          <mat-card-title><h2 class="card-title">Where it went</h2></mat-card-title>
+        </mat-card-header>
+        <mat-card-content>
+          <app-spending-donut
+            [state]="spending"
+            [label]="'Spending by category, ' + yearWords()"
+            [empty]="'Nothing was spent in ' + r.year + '.'"
+            [pickable]="r.ledgerEntityId === null"
+            (picked)="openCategory($event)"
+            >{{
+              r.ledgerEntityId === null ? 'Pick a category to see its transactions.' : ''
+            }}</app-spending-donut
           >
+        </mat-card-content>
+      </mat-card>
+
+      <mat-card class="by-month">
+        <mat-card-header>
+          <mat-card-title><h2 class="card-title">Month by month</h2></mat-card-title>
+          <mat-card-subtitle>
+            Transfers are neither income nor spending, so money moved to savings or investments is
+            part of what was kept.
+          </mat-card-subtitle>
         </mat-card-header>
         <mat-card-content>
-          @if (expenses().length === 0) {
-            <p class="muted">
-              No categorized spending in {{ r.year }}. It fills in as money going out is given a
-              category on the <a routerLink="/transactions">Transactions</a> screen.
-            </p>
-          } @else {
-            <ng-container
-              [ngTemplateOutlet]="byCategory"
-              [ngTemplateOutletContext]="{
-                label: 'Spending by category, ' + r.year,
-                bars: expenseBars(),
-                tone: 'out',
-                rows: expenses(),
-                word: 'Spent',
-              }"
+          @if (months.error()) {
+            <p class="state-error-inline" role="alert">{{ months.error() }}</p>
+          } @else if (ofYear().length) {
+            <app-money-months
+              [label]="'Money in, money out and what was kept, each month of ' + r.year"
+              [months]="ofYear()"
+              [foot]="total()"
             />
+          } @else {
+            <p class="muted">Adding up the months.</p>
           }
         </mat-card-content>
       </mat-card>
 
-      <mat-card>
-        <mat-card-header>
-          <mat-card-title><h2 class="card-title">Income by category</h2></mat-card-title>
-          <mat-card-subtitle>Where the money came from this year.</mat-card-subtitle>
-        </mat-card-header>
-        <mat-card-content>
-          @if (income().length === 0) {
-            <p class="muted">
-              No categorized income in {{ r.year }}. It fills in as money coming in is given a
-              category.
-            </p>
-          } @else {
-            <ng-container
-              [ngTemplateOutlet]="byCategory"
-              [ngTemplateOutletContext]="{
-                label: 'Income by category, ' + r.year,
-                bars: incomeBars(),
-                tone: 'in',
-                rows: income(),
-                word: 'Received',
-              }"
-            />
-          }
-        </mat-card-content>
-      </mat-card>
-    </div>
+      <section class="below" aria-label="More">
+        <mat-card class="fold-card came">
+          <mat-card-content>
+            <details>
+              <summary><h2 class="card-title">Where it came from</h2></summary>
+              @if (income().length === 0) {
+                <p class="muted">
+                  No categorized income in {{ r.year }}. It fills in as money coming in is given a
+                  category.
+                </p>
+              } @else {
+                <ng-container
+                  [ngTemplateOutlet]="byCategory"
+                  [ngTemplateOutletContext]="{
+                    label: 'Income by category, ' + r.year,
+                    bars: incomeBars(),
+                    tone: 'in',
+                    rows: income(),
+                    word: 'Received',
+                  }"
+                />
+              }
+            </details>
+          </mat-card-content>
+        </mat-card>
+        <mat-card class="fold-card every">
+          <mat-card-content>
+            <details>
+              <summary>
+                <h2 class="card-title">Every spending category</h2>
+                &ngsp;<span class="muted">with how many transactions are in each</span>
+              </summary>
+              @if (expenses().length === 0) {
+                <p class="muted">
+                  No categorized spending in {{ r.year }}. It fills in as money going out is given a
+                  category on the <a routerLink="/transactions">Transactions</a> screen.
+                </p>
+              } @else {
+                <ng-container
+                  [ngTemplateOutlet]="byCategory"
+                  [ngTemplateOutletContext]="{
+                    label: 'Every spending category, ' + r.year,
+                    bars: expenseBars(),
+                    tone: 'out',
+                    rows: expenses(),
+                    word: 'Spent',
+                  }"
+                />
+              }
+            </details>
+          </mat-card-content>
+        </mat-card>
+      </section>
+    }
   }
 
-  <mat-card class="paid">
-    <mat-card-header>
-      <mat-card-title><h2 class="card-title">Paid for the business from home</h2></mat-card-title>
-      <mat-card-subtitle>
-        Purchases on personal accounts that you moved to a business's books, all years. For your
-        records and your tax preparer.
-      </mat-card-subtitle>
-    </mat-card-header>
+  <!-- Of every year, so it is here whatever the year above has or could not load. -->
+  <mat-card class="paid fold-card">
     <mat-card-content>
-      @if (paid.error()) {
-        <p class="state-error-inline" role="alert">{{ paid.error() }}</p>
-      } @else if (paid.isEmpty()) {
+      <!-- Open when it has a failure to say, which nobody would unfold it to find. -->
+      <details
+        [open]="paidOpen() || paid.error() !== null"
+        (toggle)="paidOpen.set($any($event.target).open)"
+      >
+        <summary>
+          <h2 class="card-title">Paid for the business from home</h2>
+          &ngsp;<span class="muted">all years</span>
+        </summary>
         <p class="muted">
-          None yet. On <a routerLink="/transactions">Transactions</a>, change a personal purchase's
-          books to the business and it is counted here.
+          Purchases on personal accounts that you moved to a business's books. For your records and
+          your tax preparer.
         </p>
-      } @else {
-        @for (row of paid.value() ?? []; track row.ledgerEntityId) {
-          <p>
-            <strong>{{ row.name }}: {{ money(row.total) }}</strong> across
-            {{ counted(row.count, 'transaction') }}
-            <span class="muted">
-              @for (y of row.years; track y.year) {
-                · {{ y.year }}: {{ money(y.total) }}
-              }
-            </span>
+        @if (paid.error()) {
+          <p class="state-error-inline" role="alert">{{ paid.error() }}</p>
+        } @else if (paid.isEmpty()) {
+          <p class="muted">
+            None yet. On <a routerLink="/transactions">Transactions</a>, change a personal
+            purchase's books to the business and it is counted here.
+          </p>
+        } @else {
+          @for (row of paid.value() ?? []; track row.ledgerEntityId) {
+            <p>
+              <strong>{{ row.name }}: {{ money(row.total) }}</strong> across
+              {{ counted(row.count, 'transaction') }}
+              <span class="muted">
+                @for (y of row.years; track y.year) {
+                  · {{ y.year }}: {{ money(y.total) }}
+                }
+              </span>
+            </p>
+          }
+          <p class="muted small">
+            Refunds are taken off. This is a record of what you put in, not money owed to you.
           </p>
         }
-        <p class="muted small">
-          Refunds are taken off. This is a record of what you put in, not money owed to you.
-        </p>
-      }
+      </details>
     </mat-card-content>
   </mat-card>
 </div>

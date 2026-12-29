@@ -7,24 +7,39 @@ import { MatButtonModule } from '@angular/material/button';
 import { MatCardModule } from '@angular/material/card';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatIconModule } from '@angular/material/icon';
+import { MatProgressBarModule } from '@angular/material/progress-bar';
 import { MatSelectModule } from '@angular/material/select';
 import { MatTableModule } from '@angular/material/table';
 import { MatTooltipModule } from '@angular/material/tooltip';
-import { RouterLink } from '@angular/router';
+import { Router, RouterLink } from '@angular/router';
 import { map } from 'rxjs';
 import { ApiClient } from '../../core/api';
 import { allBooksLabel, booksLabel } from '../../core/books';
 import { counted } from '../../core/words';
 import { LoadState } from '../../core/load-state';
-import { money, toneClass } from '../../core/money';
-import { CategoryYear, LedgerEntity, PaidForBusiness, YearReview } from '../../core/models';
+import { money, monthLabel, sumMoney } from '../../core/money';
+import {
+  CategoryYear,
+  LedgerEntity,
+  OverTime,
+  PaidForBusiness,
+  SpendingByCategory,
+  YearReview,
+} from '../../core/models';
 import { CategoryBar, CategoryBarsComponent } from '../../shared/category-bars';
+import { PickedCategory } from '../../shared/donut';
+import { MoneyMonthsComponent, MonthsFoot } from '../../shared/money-months';
+import { SpendingDonutComponent } from '../../shared/spending-donut';
 import { ScreenContext } from '../../core/screen-context';
+import { compareYears } from './compare-years';
 
 /**
- * A year in review, per set of books or all of them: what came in and went out by category,
- * transfers excluded, and what is still uncategorized said before the totals — a year total that
+ * A year in review, per set of books or all of them: what came in, was spent and was kept, where it
+ * went, and its months. What is still uncategorized is said before the totals: a year total that
  * quietly omits its review queue is the "cheap month" bug at annual scale.
+ *
+ * <p>The three figures are the year's own; the chart of where it went is the one every screen has, with
+ * its own request; the months are those of Money over time, and the year before is read from them.
  */
 @Component({
   selector: 'app-reports',
@@ -39,6 +54,9 @@ import { ScreenContext } from '../../core/screen-context';
     MatSelectModule,
     MatButtonModule,
     MatIconModule,
+    MatProgressBarModule,
+    MoneyMonthsComponent,
+    SpendingDonutComponent,
     MatTooltipModule,
   ],
   templateUrl: './reports.html',
@@ -46,9 +64,16 @@ import { ScreenContext } from '../../core/screen-context';
 })
 export class ReportsComponent {
   private readonly api = inject(ApiClient);
+  private readonly router = inject(Router);
 
   protected readonly entities = new LoadState<LedgerEntity[]>('Could not load the sets of books.');
   protected readonly review = new LoadState<YearReview>('Could not load the year.');
+  protected readonly spending = new LoadState<SpendingByCategory>(
+    'Could not load spending by category.',
+  );
+  /** Every month on record for the chosen books: the year's own, and the year before to compare. */
+  protected readonly months = new LoadState<OverTime>('Could not load the months.');
+  protected readonly paidOpen = signal(false);
   protected readonly paid = new LoadState<PaidForBusiness[]>(
     'Could not work out what was paid for the business.',
   );
@@ -56,7 +81,6 @@ export class ReportsComponent {
   protected readonly entityId = signal<number | null>(null);
   protected readonly money = money;
   protected readonly counted = counted;
-  protected readonly toneClass = toneClass;
   protected readonly booksLabel = booksLabel;
   protected readonly allBooksLabel = allBooksLabel;
   protected readonly columns = ['name', 'count', 'amount'];
@@ -82,6 +106,58 @@ export class ReportsComponent {
     (this.review.value()?.categories ?? []).filter((c) => c.kind === 'expense'),
   );
 
+  /** The months, once they are of the books the figures are of: the two answers come separately. */
+  private readonly everyMonth = computed(() => {
+    const months = this.months.value();
+    const review = this.review.value();
+    if (this.months.error() || !months || !review) return null;
+    return months.ledgerEntityId === review.ledgerEntityId ? months.months : null;
+  });
+  protected readonly ofYear = computed(() =>
+    (this.everyMonth() ?? []).filter(
+      (m) => m.onRecord && m.month.startsWith(`${this.review.value()?.year}-`),
+    ),
+  );
+  /** The months are in and none of them is of this year. Not known is not nothing. */
+  protected readonly unknown = computed(
+    () => this.everyMonth() !== null && this.ofYear().length === 0,
+  );
+  protected readonly yearWords = computed(() => {
+    const year = this.review.value()?.year;
+    return year === new Date().getFullYear() ? `${year} so far` : `${year}`;
+  });
+  protected readonly total = computed<MonthsFoot>(() => {
+    const add = (figure: 'income' | 'spending' | 'kept') =>
+      sumMoney(this.ofYear().map((m) => m[figure]));
+    return {
+      name: `All of ${this.yearWords()}`,
+      income: add('income'),
+      spending: add('spending'),
+      kept: add('kept'),
+    };
+  });
+  protected readonly compared = computed(() => {
+    const months = this.everyMonth();
+    const year = this.review.value()?.year;
+    return months && year ? compareYears(months, year) : null;
+  });
+  /** What the figures leave unsaid: a year that starts late, and what it is compared with. */
+  protected readonly notes = computed(() => {
+    const year = this.review.value()?.year;
+    if (this.months.error()) {
+      return `The months did not load, so there is nothing to compare with ${(year ?? 0) - 1}.`;
+    }
+    const first = this.ofYear()[0];
+    return [
+      first && !first.month.endsWith('-01-01')
+        ? `Records begin in ${monthLabel(first.month)}, so this is not a whole year.`
+        : null,
+      this.compared()?.note,
+    ]
+      .filter(Boolean)
+      .join(' ');
+  });
+
   protected readonly expenseBars = computed(() => this.bars(this.expenses()));
   protected readonly incomeBars = computed(() => this.bars(this.income()));
 
@@ -95,6 +171,7 @@ export class ReportsComponent {
     }));
     this.entities.run(this.api.entities());
     this.reload();
+    this.loadMonths();
     this.paid.run(this.api.paidForBusiness());
   }
 
@@ -116,7 +193,27 @@ export class ReportsComponent {
   }
 
   protected reload(): void {
-    this.review.run(this.api.yearReview(this.year(), this.entityId()));
+    const year = this.year();
+    this.review.run(this.api.yearReview(year, this.entityId()));
+    this.spending.run(
+      this.api.spendingByCategory(`${year}-01-01`, `${year}-12-31`, {}, this.entityId()),
+    );
+  }
+
+  private loadMonths(): void {
+    this.months.run(this.api.overTime('all', this.entityId()));
+  }
+
+  /** A slice or its row: the year's transactions in that category. */
+  protected openCategory({ category }: PickedCategory): void {
+    const year = this.review.value()?.year;
+    void this.router.navigate(['/transactions'], {
+      queryParams: {
+        ...(category === 'none' ? { uncategorized: true } : { categoryId: category }),
+        from: `${year}-01-01`,
+        to: `${year}-12-31`,
+      },
+    });
   }
 
   protected setYear(year: number): void {
@@ -127,15 +224,10 @@ export class ReportsComponent {
   protected setEntity(id: number | null): void {
     this.entityId.set(id);
     this.reload();
+    this.loadMonths();
   }
 
   protected csvHref(): string {
     return this.api.yearCsvHref(this.year(), this.entityId());
-  }
-
-  protected scope(): string {
-    const r = this.review.value();
-    const held = (this.entities.value() ?? []).some((entity) => entity.kind === 'held');
-    return r?.entityName ?? (held ? 'all but held for others' : 'all sets of books');
   }
 }
