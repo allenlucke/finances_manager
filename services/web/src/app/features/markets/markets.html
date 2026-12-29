@@ -17,7 +17,35 @@
     <mat-progress-bar mode="indeterminate" aria-label="Refreshing quotes"></mat-progress-bar>
   }
 
-  <!-- Status first: whether there is any market data at all, and whether it is real. -->
+  <dl class="strip">
+    @if (quotes.value(); as all) {
+      <div class="in">
+        <dt>Prices followed</dt>
+        <dd class="figure">{{ all.length }}</dd>
+        <dd>{{ heldCount() }} of them held</dd>
+      </div>
+    }
+    @if (alerts.value()) {
+      <div [class]="firedCount() ? 'warn' : 'looks'">
+        <dt>Alerts on</dt>
+        <dd class="figure">{{ onCount() }}</dd>
+        <dd>
+          {{
+            firedCount() ? firedCount() + ' fired, and still past its line' : 'none past its line'
+          }}
+        </dd>
+      </div>
+    }
+    @if (orderDrafts() !== null) {
+      <div class="looks">
+        <dt>Draft orders</dt>
+        <dd class="figure">{{ orderDrafts() }}</dd>
+        <dd>{{ orderDrafts() ? 'waiting for you, and not sent' : 'nothing waiting for you' }}</dd>
+      </div>
+    }
+  </dl>
+
+  <!-- Then the status: whether there is any market data at all, and whether it is real. -->
   @if (status.error()) {
     <p class="state-error-inline" role="alert">{{ status.error() }}</p>
   } @else if (status.value(); as status) {
@@ -67,105 +95,121 @@
     }
   }
 
-  <div class="grid">
-    <mat-card>
-      <mat-card-header>
-        <mat-card-title><h2 class="card-title">Watchlist</h2></mat-card-title>
-        <mat-card-subtitle
-          >Prices you want to keep an eye on: the latest one and the day's move. What you own is
-          here too. Click a symbol to see its price over the years and what you own of it. For
-          crypto, type the pair: BTC/USD.</mat-card-subtitle
-        >
-      </mat-card-header>
-      <mat-card-content>
-        @if (watchlist.error()) {
-          <p class="state-error-inline" role="alert">
-            {{ watchlist.error() }}
-          </p>
-        }
-        @if (quotes.error()) {
-          <p class="state-error-inline" role="alert">{{ quotes.error() }}</p>
-        } @else if (quotes.isEmpty()) {
-          <p class="muted">Nothing watched yet. Add a symbol, or import a positions file.</p>
-        } @else if (quotes.value()) {
-          <div class="table-scroll">
-            <table mat-table class="watched phone-list" [dataSource]="quoteRows()">
-              <tr mat-header-row *matHeaderRowDef="quoteColumns"></tr>
-              <tr mat-row *matRowDef="let row; columns: quoteColumns"></tr>
+  <mat-card class="watching">
+    <mat-card-header>
+      <mat-card-title><h2 class="card-title">Watchlist</h2></mat-card-title>
+      <mat-card-subtitle
+        >The latest price and the day's move, of what you watch and what you own. Click a symbol to
+        see its price over the years and what you own of it.</mat-card-subtitle
+      >
+    </mat-card-header>
+    <mat-card-content>
+      @if (watchlist.error()) {
+        <p class="state-error-inline" role="alert">
+          {{ watchlist.error() }}
+        </p>
+      }
+      @if (quotes.error()) {
+        <p class="state-error-inline" role="alert">{{ quotes.error() }}</p>
+      } @else if (quotes.isEmpty()) {
+        <p class="muted">Nothing watched yet. Add a symbol, or import a positions file.</p>
+      } @else if (quotes.value()) {
+        <div class="table-scroll">
+          <table mat-table class="watched phone-list with-menu" [dataSource]="quoteRows()">
+            <tr mat-header-row *matHeaderRowDef="quoteColumns"></tr>
+            <tr mat-row *matRowDef="let row; columns: quoteColumns"></tr>
 
-              <ng-container matColumnDef="symbol">
-                <th mat-header-cell *matHeaderCellDef>Symbol</th>
-                <td mat-cell *matCellDef="let row" class="cell-main">
-                  <a class="name-link" [routerLink]="['/markets', row.symbol]"
-                    ><strong>{{ row.symbol }}</strong></a
-                  >
-                  @if (row.crypto) {
-                    <span class="muted"> · crypto</span>
-                  }
-                  @if (row.name) {
-                    <span class="muted"> {{ row.name }}</span>
-                  }
-                  @if (row.held) {
-                    <span class="muted"> · held</span>
-                  }
-                </td>
-              </ng-container>
-              <ng-container matColumnDef="price">
-                <th mat-header-cell *matHeaderCellDef class="amount">Last</th>
-                <td mat-cell *matCellDef="let row" class="amount cell-figure">
-                  {{ row.price === null ? '—' : money(row.price) }}
-                </td>
-              </ng-container>
-              <ng-container matColumnDef="change">
-                <th mat-header-cell *matHeaderCellDef class="amount">Today</th>
-                <td
-                  mat-cell
-                  *matCellDef="let row"
-                  [class]="pctClass(row.changePct)"
-                  class="cell-side"
-                  [class.cell-none]="row.noPriceNote"
-                  [attr.data-label]="row.closeDate || row.crypto ? null : 'Today'"
+            <ng-container matColumnDef="symbol">
+              <th mat-header-cell *matHeaderCellDef>Symbol</th>
+              <td mat-cell *matCellDef="let row" class="cell-main">
+                <a class="name-link" [routerLink]="['/markets', row.symbol]"
+                  ><strong>{{ row.symbol }}</strong></a
                 >
-                  {{ pct(row.changePct) }}
-                  @if (since(row); as since) {
-                    <span class="muted">{{ since }}</span>
-                  }
-                </td>
-              </ng-container>
-              <ng-container matColumnDef="asOf">
-                <th mat-header-cell *matHeaderCellDef>As of</th>
-                <td mat-cell *matCellDef="let row" class="muted cell-left">
-                  @if (row.asOf) {
-                    {{ quoted(row.asOf, row.closeDate, row.source) }}
-                  } @else {
-                    {{ row.noPriceNote ?? 'no quote yet' }}
-                  }
-                </td>
-              </ng-container>
-              <ng-container matColumnDef="actions">
-                <th mat-header-cell *matHeaderCellDef></th>
-                <td mat-cell *matCellDef="let row" class="cell-actions">
-                  @if (row.watched) {
-                    <button
-                      mat-button
-                      class="unwatch"
-                      type="button"
-                      (click)="unwatch(row)"
-                      [disabled]="watchlist.error() !== null"
-                      [attr.aria-label]="'Stop watching ' + row.symbol"
+                @if (row.crypto) {
+                  <span class="muted"> · crypto</span>
+                }
+                @if (row.name) {
+                  <span class="muted"> {{ row.name }}</span>
+                }
+                @if (row.held) {
+                  <span class="muted"> · held</span>
+                }
+              </td>
+            </ng-container>
+            <ng-container matColumnDef="price">
+              <th mat-header-cell *matHeaderCellDef class="amount">Last</th>
+              <td mat-cell *matCellDef="let row" class="amount cell-figure">
+                {{ row.price === null ? '—' : money(row.price) }}
+              </td>
+            </ng-container>
+            <ng-container matColumnDef="drawn">
+              <th mat-header-cell *matHeaderCellDef>
+                <span class="visually-hidden">The move, drawn</span>
+              </th>
+              <td mat-cell *matCellDef="let row" class="cell-wide">
+                @if (row.changePct !== null) {
+                  <!-- The figure beside it says this in words. -->
+                  <span class="move" aria-hidden="true"
+                    ><i
+                      [class.down]="row.changePct < 0"
+                      [style.width.%]="moveWidth(row.changePct)"
+                    ></i
+                  ></span>
+                }
+              </td>
+            </ng-container>
+            <ng-container matColumnDef="change">
+              <th mat-header-cell *matHeaderCellDef class="amount">Today</th>
+              <td
+                mat-cell
+                *matCellDef="let row"
+                [class]="pctClass(row.changePct)"
+                class="cell-side"
+                [class.cell-none]="row.noPriceNote"
+                [attr.data-label]="row.closeDate || row.crypto ? null : 'Today'"
+              >
+                {{ pct(row.changePct) }}
+                @if (since(row); as since) {
+                  <span class="muted">{{ since }}</span>
+                }
+              </td>
+            </ng-container>
+            <ng-container matColumnDef="asOf">
+              <th mat-header-cell *matHeaderCellDef>As of</th>
+              <td mat-cell *matCellDef="let row" class="muted cell-left">
+                @if (row.asOf) {
+                  {{ quoted(row.asOf, row.closeDate, row.source) }}
+                } @else {
+                  {{ row.noPriceNote ?? 'no quote yet' }}
+                }
+              </td>
+            </ng-container>
+            <ng-container matColumnDef="more">
+              <th mat-header-cell *matHeaderCellDef><span class="visually-hidden">More</span></th>
+              <td mat-cell *matCellDef="let row" class="menu-cell">
+                @if (row.watched) {
+                  <button
+                    mat-icon-button
+                    class="row-menu"
+                    type="button"
+                    [matMenuTriggerFor]="watchMenu"
+                    [matMenuTriggerData]="{ row }"
+                    [attr.aria-label]="'More for ' + row.symbol"
+                  >
+                    <mat-icon aria-hidden="true" fontSet="material-symbols-outlined"
+                      >more_vert</mat-icon
                     >
-                      <mat-icon aria-hidden="true" fontSet="material-symbols-outlined"
-                        >visibility_off</mat-icon
-                      >
-                      <span class="words">Stop watching</span>
-                    </button>
-                  }
-                </td>
-              </ng-container>
-            </table>
-          </div>
-        }
+                  </button>
+                }
+              </td>
+            </ng-container>
+          </table>
+        </div>
+      }
 
+      <details class="add" [open]="quotes.isEmpty()">
+        <summary>Watch another symbol</summary>
+        <p class="muted">For crypto, type the pair: BTC/USD.</p>
         <form
           #watchF="ngForm"
           [formGroup]="watchForm"
@@ -192,155 +236,10 @@
             Watch
           </button>
         </form>
-      </mat-card-content>
-    </mat-card>
-
-    <mat-card>
-      <mat-card-header>
-        <mat-card-title><h2 class="card-title">Price alerts</h2></mat-card-title>
-        <mat-card-subtitle>
-          Be told when a price crosses a line. An alert fires once, then waits until the condition
-          is false before it can fire again.
-        </mat-card-subtitle>
-      </mat-card-header>
-      <mat-card-content>
-        @if (alerts.error()) {
-          <p class="state-error-inline" role="alert">{{ alerts.error() }}</p>
-        } @else if (alerts.isEmpty()) {
-          <p class="muted">No alerts yet. Set one below to be told when a price crosses a line.</p>
-        } @else if (alerts.value()) {
-          <div class="table-scroll">
-            <table mat-table class="phone-list" [dataSource]="alerts.value()!">
-              <tr mat-header-row *matHeaderRowDef="alertColumns"></tr>
-              <tr mat-row *matRowDef="let row; columns: alertColumns"></tr>
-
-              <ng-container matColumnDef="symbol">
-                <th mat-header-cell *matHeaderCellDef>Symbol</th>
-                <td mat-cell *matCellDef="let row" class="cell-main">
-                  <a class="name-link" [routerLink]="['/markets', row.symbol]"
-                    ><strong>{{ row.symbol }}</strong></a
-                  >
-                  @if (row.crypto) {
-                    <span class="muted"> · crypto</span>
-                  }
-                </td>
-              </ng-container>
-              <ng-container matColumnDef="rule">
-                <th mat-header-cell *matHeaderCellDef>Condition</th>
-                <td mat-cell *matCellDef="let row" class="cell-left">
-                  {{ describe(row) }}
-                  @if (row.note) {
-                    <span class="muted"> · {{ row.note }}</span>
-                  }
-                </td>
-              </ng-container>
-              <ng-container matColumnDef="state">
-                <th
-                  mat-header-cell
-                  *matHeaderCellDef
-                  tabindex="0"
-                  matTooltip="Armed means it is watching. Once it fires it waits until the condition is false before it can fire again."
-                >
-                  State
-                </th>
-                <td mat-cell *matCellDef="let row" class="muted" data-label="State:">
-                  @if (!row.active) {
-                    paused
-                  } @else if (row.armed) {
-                    armed
-                  } @else {
-                    fired, and re-arms when the condition clears
-                  }
-                </td>
-              </ng-container>
-              <ng-container matColumnDef="lastFired">
-                <th mat-header-cell *matHeaderCellDef>Last fired</th>
-                <td
-                  mat-cell
-                  *matCellDef="let row"
-                  class="muted nowrap cell-side"
-                  data-label="Last fired:"
-                >
-                  {{ row.lastFiredAt ? shortMoment(row.lastFiredAt) : 'never' }}
-                </td>
-              </ng-container>
-              <ng-container matColumnDef="actions">
-                <th mat-header-cell *matHeaderCellDef></th>
-                <td mat-cell *matCellDef="let row" class="row-actions cell-figure">
-                  <mat-slide-toggle
-                    [checked]="row.active"
-                    (change)="toggleAlert(row, $event.checked)"
-                    [aria-label]="(row.active ? 'Pause ' : 'Resume ') + row.symbol + ' alert'"
-                    [matTooltip]="
-                      row.active
-                        ? 'On. Switch off to pause it.'
-                        : 'Paused. Switch on to watch again.'
-                    "
-                  ></mat-slide-toggle>
-                  <button
-                    mat-icon-button
-                    type="button"
-                    (click)="deleteAlert(row)"
-                    [attr.aria-label]="'Remove ' + row.symbol + ' alert'"
-                    matTooltip="Remove this alert"
-                  >
-                    <mat-icon aria-hidden="true" fontSet="material-symbols-outlined"
-                      >delete</mat-icon
-                    >
-                  </button>
-                </td>
-              </ng-container>
-            </table>
-          </div>
-        }
-
-        <form
-          #alertF="ngForm"
-          [formGroup]="alertForm"
-          (ngSubmit)="addAlert(alertF)"
-          class="inline-form"
-        >
-          <mat-form-field appearance="outline" class="symbol">
-            <mat-label>Symbol</mat-label>
-            <input
-              matInput
-              formControlName="symbol"
-              placeholder="AAPL or BTC/USD"
-              autocapitalize="characters"
-            />
-            @if (alertForm.controls.symbol.hasError('pattern')) {
-              <mat-error>A ticker (AAPL) or a crypto pair (BTC/USD)</mat-error>
-            }
-          </mat-form-field>
-          <mat-form-field appearance="outline" class="rule">
-            <mat-label>When it</mat-label>
-            <mat-select formControlName="rule">
-              @for (rule of rules; track rule.value) {
-                <mat-option [value]="rule.value">{{ rule.label }}</mat-option>
-              }
-            </mat-select>
-          </mat-form-field>
-          <mat-form-field appearance="outline" class="threshold">
-            <mat-label>{{
-              alertForm.controls.rule.value === 'pct_move' ? 'Percent' : 'Price'
-            }}</mat-label>
-            <input matInput formControlName="threshold" inputmode="decimal" placeholder="0.00" />
-          </mat-form-field>
-          <mat-form-field appearance="outline" class="note">
-            <mat-label>Note</mat-label>
-            <input matInput formControlName="note" placeholder="take profit" />
-          </mat-form-field>
-          <button mat-stroked-button type="submit" [disabled]="alertForm.invalid || saving()">
-            Set alert
-          </button>
-        </form>
-      </mat-card-content>
-    </mat-card>
-  </div>
-
-  <app-orders-card />
-
-  <mat-card class="section">
+      </details>
+    </mat-card-content>
+  </mat-card>
+  <mat-card class="holdings">
     <mat-card-header>
       <mat-card-title><h2 class="card-title">Holdings at last quote</h2></mat-card-title>
       <mat-card-subtitle>
@@ -447,52 +346,215 @@
     </mat-card-content>
   </mat-card>
 
-  <mat-card class="section">
-    <mat-card-header>
-      <mat-card-title><h2 class="card-title">Alert history</h2></mat-card-title>
-      <mat-card-subtitle>Every firing, and whether the notification got through</mat-card-subtitle>
-    </mat-card-header>
+  <mat-card class="alerts fold-card">
     <mat-card-content>
-      @if (events.error()) {
-        <p class="state-error-inline" role="alert">{{ events.error() }}</p>
-      } @else if (events.isEmpty()) {
-        <p class="muted">No alert has fired yet. Each one is kept here when it does.</p>
-      } @else if (events.value()) {
-        <div class="table-scroll">
-          <table mat-table class="phone-list" [dataSource]="events.value()!">
-            <tr mat-header-row *matHeaderRowDef="eventColumns"></tr>
-            <tr mat-row *matRowDef="let row; columns: eventColumns"></tr>
+      <!-- Open when it has a failure to say, which nobody would unfold it to find. -->
+      <details
+        [open]="alertsOpen() || alerts.error() !== null || events.error() !== null"
+        (toggle)="alertsOpen.set($any($event.target).open)"
+      >
+        <summary>
+          <h2 class="card-title">Price alerts</h2>
+          &ngsp;<span class="muted">be told when a price crosses a line</span>
+        </summary>
+        <p class="muted">
+          An alert fires once, then waits until the condition is false before it can fire again.
+        </p>
+        @if (alerts.error()) {
+          <p class="state-error-inline" role="alert">{{ alerts.error() }}</p>
+        } @else if (alerts.isEmpty()) {
+          <p class="muted">No alerts yet. Set one below to be told when a price crosses a line.</p>
+        } @else if (alerts.value()) {
+          <div class="table-scroll">
+            <table mat-table class="phone-list with-menu" [dataSource]="alerts.value()!">
+              <tr mat-header-row *matHeaderRowDef="alertColumns"></tr>
+              <tr mat-row *matRowDef="let row; columns: alertColumns"></tr>
 
-            <ng-container matColumnDef="firedAt">
-              <th mat-header-cell *matHeaderCellDef>When</th>
-              <td mat-cell *matCellDef="let row" class="muted nowrap cell-left">
-                {{ shortMoment(row.firedAt) }}
-              </td>
-            </ng-container>
-            <ng-container matColumnDef="message">
-              <th mat-header-cell *matHeaderCellDef>Alert</th>
-              <td mat-cell *matCellDef="let row" class="cell-main">{{ row.message }}</td>
-            </ng-container>
-            <ng-container matColumnDef="delivered">
-              <th
-                mat-header-cell
-                *matHeaderCellDef
-                tabindex="0"
-                matTooltip="Whether the message got to your phone"
-              >
-                Delivered
-              </th>
-              <td mat-cell *matCellDef="let row" class="muted" data-label="Delivered:">
-                @if (row.delivered) {
-                  yes
-                } @else {
-                  <span class="failed">no</span>: {{ row.deliveryError }}
-                }
-              </td>
-            </ng-container>
-          </table>
-        </div>
-      }
+              <ng-container matColumnDef="symbol">
+                <th mat-header-cell *matHeaderCellDef>Symbol</th>
+                <td mat-cell *matCellDef="let row" class="cell-main">
+                  <a class="name-link" [routerLink]="['/markets', row.symbol]"
+                    ><strong>{{ row.symbol }}</strong></a
+                  >
+                  @if (row.crypto) {
+                    <span class="muted"> · crypto</span>
+                  }
+                </td>
+              </ng-container>
+              <ng-container matColumnDef="rule">
+                <th mat-header-cell *matHeaderCellDef>Condition</th>
+                <td mat-cell *matCellDef="let row" class="cell-left">
+                  {{ describe(row) }}
+                  @if (row.note) {
+                    <span class="muted"> · {{ row.note }}</span>
+                  }
+                </td>
+              </ng-container>
+              <ng-container matColumnDef="state">
+                <th
+                  mat-header-cell
+                  *matHeaderCellDef
+                  tabindex="0"
+                  matTooltip="Armed means it is watching. Once it fires it waits until the condition is false before it can fire again."
+                >
+                  State
+                </th>
+                <td mat-cell *matCellDef="let row" data-label="State:" [class]="stateClass(row)">
+                  @if (!row.active) {
+                    paused
+                  } @else if (row.armed) {
+                    armed
+                  } @else {
+                    fired, and re-arms when the condition clears
+                  }
+                </td>
+              </ng-container>
+              <ng-container matColumnDef="lastFired">
+                <th mat-header-cell *matHeaderCellDef>Last fired</th>
+                <td
+                  mat-cell
+                  *matCellDef="let row"
+                  class="muted nowrap cell-side"
+                  data-label="Last fired:"
+                >
+                  {{ row.lastFiredAt ? shortMoment(row.lastFiredAt) : 'never' }}
+                </td>
+              </ng-container>
+              <ng-container matColumnDef="more">
+                <th mat-header-cell *matHeaderCellDef><span class="visually-hidden">More</span></th>
+                <td mat-cell *matCellDef="let row" class="menu-cell">
+                  <button
+                    mat-icon-button
+                    class="row-menu"
+                    type="button"
+                    [matMenuTriggerFor]="alertMenu"
+                    [matMenuTriggerData]="{ row }"
+                    [attr.aria-label]="'More for ' + row.symbol + ' alert'"
+                  >
+                    <mat-icon aria-hidden="true" fontSet="material-symbols-outlined"
+                      >more_vert</mat-icon
+                    >
+                  </button>
+                </td>
+              </ng-container>
+            </table>
+          </div>
+        }
+
+        <form
+          #alertF="ngForm"
+          [formGroup]="alertForm"
+          (ngSubmit)="addAlert(alertF)"
+          class="inline-form"
+        >
+          <mat-form-field appearance="outline" class="symbol">
+            <mat-label>Symbol</mat-label>
+            <input
+              matInput
+              formControlName="symbol"
+              placeholder="AAPL or BTC/USD"
+              autocapitalize="characters"
+            />
+            @if (alertForm.controls.symbol.hasError('pattern')) {
+              <mat-error>A ticker (AAPL) or a crypto pair (BTC/USD)</mat-error>
+            }
+          </mat-form-field>
+          <mat-form-field appearance="outline" class="rule">
+            <mat-label>When it</mat-label>
+            <mat-select formControlName="rule">
+              @for (rule of rules; track rule.value) {
+                <mat-option [value]="rule.value">{{ rule.label }}</mat-option>
+              }
+            </mat-select>
+          </mat-form-field>
+          <mat-form-field appearance="outline" class="threshold">
+            <mat-label>{{
+              alertForm.controls.rule.value === 'pct_move' ? 'Percent' : 'Price'
+            }}</mat-label>
+            <input matInput formControlName="threshold" inputmode="decimal" placeholder="0.00" />
+          </mat-form-field>
+          <mat-form-field appearance="outline" class="note">
+            <mat-label>Note</mat-label>
+            <input matInput formControlName="note" placeholder="take profit" />
+          </mat-form-field>
+          <button mat-stroked-button type="submit" [disabled]="alertForm.invalid || saving()">
+            Set alert
+          </button>
+        </form>
+        <h3>Alert history</h3>
+        <p class="muted">Every firing, and whether the notification got through.</p>
+        @if (events.error()) {
+          <p class="state-error-inline" role="alert">{{ events.error() }}</p>
+        } @else if (events.isEmpty()) {
+          <p class="muted">No alert has fired yet. Each one is kept here when it does.</p>
+        } @else if (events.value()) {
+          <div class="table-scroll">
+            <table mat-table class="phone-list" [dataSource]="events.value()!">
+              <tr mat-header-row *matHeaderRowDef="eventColumns"></tr>
+              <tr mat-row *matRowDef="let row; columns: eventColumns"></tr>
+
+              <ng-container matColumnDef="firedAt">
+                <th mat-header-cell *matHeaderCellDef>When</th>
+                <td mat-cell *matCellDef="let row" class="muted nowrap cell-left">
+                  {{ shortMoment(row.firedAt) }}
+                </td>
+              </ng-container>
+              <ng-container matColumnDef="message">
+                <th mat-header-cell *matHeaderCellDef>Alert</th>
+                <td mat-cell *matCellDef="let row" class="cell-main">{{ row.message }}</td>
+              </ng-container>
+              <ng-container matColumnDef="delivered">
+                <th
+                  mat-header-cell
+                  *matHeaderCellDef
+                  tabindex="0"
+                  matTooltip="Whether the message got to your phone"
+                >
+                  Delivered
+                </th>
+                <td mat-cell *matCellDef="let row" class="muted" data-label="Delivered:">
+                  @if (row.delivered) {
+                    yes
+                  } @else {
+                    <span class="failed">no</span>: {{ row.deliveryError }}
+                  }
+                </td>
+              </ng-container>
+            </table>
+          </div>
+        }
+      </details>
     </mat-card-content>
   </mat-card>
+
+  <app-orders-card />
 </div>
+
+<mat-menu #watchMenu="matMenu">
+  <ng-template matMenuContent let-row="row">
+    <button
+      mat-menu-item
+      type="button"
+      (click)="unwatch(row)"
+      [disabled]="watchlist.error() !== null"
+    >
+      <mat-icon aria-hidden="true" fontSet="material-symbols-outlined">visibility_off</mat-icon>
+      Stop watching
+    </button>
+  </ng-template>
+</mat-menu>
+
+<mat-menu #alertMenu="matMenu">
+  <ng-template matMenuContent let-row="row">
+    <button mat-menu-item type="button" (click)="toggleAlert(row, !row.active)">
+      <mat-icon aria-hidden="true" fontSet="material-symbols-outlined">{{
+        row.active ? 'pause' : 'play_arrow'
+      }}</mat-icon>
+      {{ row.active ? 'Pause it' : 'Watch for it again' }}
+    </button>
+    <button mat-menu-item type="button" (click)="deleteAlert(row)">
+      <mat-icon aria-hidden="true" fontSet="material-symbols-outlined">delete</mat-icon>
+      Remove this alert
+    </button>
+  </ng-template>
+</mat-menu>

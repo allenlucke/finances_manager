@@ -1,9 +1,10 @@
-import { Component, inject, signal } from '@angular/core';
+import { Component, computed, inject, signal } from '@angular/core';
 import { FormBuilder, FormGroupDirective, ReactiveFormsModule, Validators } from '@angular/forms';
 import { clearAfterSave } from '../../core/forms';
 import { MatButtonModule } from '@angular/material/button';
 import { MatCardModule } from '@angular/material/card';
 import { MatFormFieldModule } from '@angular/material/form-field';
+import { MatMenuModule } from '@angular/material/menu';
 import { MatIconModule } from '@angular/material/icon';
 import { MatInputModule } from '@angular/material/input';
 import { MatSelectModule } from '@angular/material/select';
@@ -45,6 +46,7 @@ type Detail = { status?: number; error?: { detail?: string | null } | null };
     MatSelectModule,
     MatButtonModule,
     MatIconModule,
+    MatMenuModule,
     MatTooltipModule,
   ],
   templateUrl: './orders-card.html',
@@ -70,7 +72,7 @@ export class OrdersCardComponent {
 
   protected readonly money = money;
   protected readonly shortMoment = shortMoment;
-  protected readonly columns = ['when', 'order', 'notional', 'status', 'actions'];
+  protected readonly columns = ['when', 'order', 'notional', 'status', 'actions', 'more'];
 
   protected readonly proposeForm = this.forms.nonNullable.group({
     symbol: ['', [Validators.required, Validators.pattern(/^[A-Za-z][A-Za-z0-9.\-]{0,15}$/)]],
@@ -92,6 +94,22 @@ export class OrdersCardComponent {
   protected get fillPrice() {
     return this.placedForm.controls.fillPrice;
   }
+
+  protected readonly open = signal(false);
+  /** Drafts nobody has confirmed. Null while the orders are not known. */
+  readonly drafts = computed(
+    () => this.orders.value()?.filter((o) => o.status === 'draft').length ?? null,
+  );
+  protected readonly mustShow = computed(() => {
+    const broker = this.status.value()?.broker;
+    return (
+      !!this.drafts() ||
+      this.orders.error() !== null ||
+      this.status.error() !== null ||
+      this.notice() !== null ||
+      (!!broker?.available && !broker.paper)
+    );
+  });
 
   constructor() {
     this.reload();

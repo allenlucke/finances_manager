@@ -376,6 +376,11 @@ summary {
     font-weight: 500;
   }
 
+  // The quieter grey is chosen against a card, not against these.
+  .muted {
+    color: inherit;
+  }
+
   &[role='alert'] {
     border-left-color: var(--mat-sys-error);
     background: var(--mat-sys-error-container, #fde7e7);

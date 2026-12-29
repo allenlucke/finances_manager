@@ -120,6 +120,98 @@ describe('MarketsComponent', () => {
     expect(text()).toContain('alerts are recorded but not pushed anywhere');
   });
 
+  const menuOf = (what: string) => {
+    (fixture.nativeElement as HTMLElement)
+      .querySelector<HTMLButtonElement>(`button[aria-label="More for ${what}"]`)!
+      .click();
+    fixture.detectChanges();
+    return [...document.querySelectorAll<HTMLButtonElement>('.mat-mdc-menu-panel button')];
+  };
+  const tiles = () =>
+    [...(fixture.nativeElement as HTMLElement).querySelectorAll('.strip > div')].map((d) => [
+      d.className,
+      (d.textContent ?? '').replace(/\s+/g, ' ').trim(),
+    ]);
+  const fold = (name: string) =>
+    (fixture.nativeElement as HTMLElement).querySelector<HTMLDetailsElement>(`.${name} details`)!;
+  const firedAlert = {
+    id: 1,
+    securityId: 1,
+    symbol: 'AAPL',
+    rule: 'above',
+    threshold: 190,
+    active: true,
+    armed: false,
+    lastFiredAt: '2026-09-25T15:05:00Z',
+    note: null,
+  };
+
+  it('opens on what is followed, the alerts that are on and the drafts waiting', () => {
+    answerAll({
+      '/api/v1/market/quotes': {
+        body: [
+          { ...aapl, held: false },
+          { ...aapl, securityId: 2, symbol: 'VTI', held: true },
+        ],
+      },
+      '/api/v1/market/alerts': { body: [firedAlert, { ...firedAlert, id: 2, active: false }] },
+    });
+    fixture.detectChanges();
+    expect(tiles()).toEqual([
+      ['in', 'Prices followed21 of them held'],
+      ['warn', 'Alerts on1 1 fired, and still past its line'],
+      ['looks', 'Draft orders0nothing waiting for you'],
+    ]);
+  });
+
+  it('a figure that could not be loaded is left out, never nought', () => {
+    answerAll({
+      '/api/v1/market/quotes': { body: null, status: 500 },
+      '/api/v1/market/alerts': { body: null, status: 500 },
+      '/api/v1/orders': { body: null, status: 500 },
+    });
+    fixture.detectChanges();
+    expect(tiles()).toEqual([]);
+    // Both folds have something to say, so both are open.
+    expect(fold('alerts').open).toBe(true);
+    expect(fold('orders').open).toBe(true);
+  });
+
+  it('the alerts and the orders are folded while neither needs anything', () => {
+    answerAll();
+    fixture.detectChanges();
+    expect(fold('alerts').open).toBe(false);
+    expect(fold('orders').open).toBe(false);
+  });
+
+  it('draws each move from the middle, against the largest, and pauses an alert from its menu', () => {
+    answerAll({
+      '/api/v1/market/quotes': {
+        body: [
+          { ...aapl, changePct: 4 },
+          { ...aapl, securityId: 2, symbol: 'VTI', changePct: -1 },
+          { ...aapl, securityId: 3, symbol: 'NEW', changePct: null },
+        ],
+      },
+      '/api/v1/market/alerts': { body: [firedAlert] },
+    });
+    fixture.detectChanges();
+    const bars = [...(fixture.nativeElement as HTMLElement).querySelectorAll('.move i')].map(
+      (b) => [(b as HTMLElement).style.width, b.className],
+    );
+    expect(bars).toEqual([
+      ['50%', ''],
+      ['12.5%', 'down'],
+    ]);
+    menuOf('AAPL alert')
+      .find((b) => b.textContent?.includes('Pause it'))!
+      .click();
+    const request = backend.expectOne('/api/v1/market/alerts/1/active');
+    expect(request.request.body).toEqual({ active: false });
+    request.flush({ ...firedAlert, active: false });
+    answerAll();
+  });
+
   it('says market data is off, in text, and disables the refresh', () => {
     answerAll({
       '/api/v1/market/status': {
@@ -467,9 +559,7 @@ describe('MarketsComponent', () => {
 
     expect(text()).toContain('AAPL');
     expect(text()).toContain('Could not load the watchlist.');
-    const stop = [...(fixture.nativeElement as HTMLElement).querySelectorAll('button')].find((b) =>
-      b.textContent?.includes('Stop watching'),
-    );
+    const stop = menuOf('AAPL').find((b) => b.textContent?.includes('Stop watching'));
     expect(stop?.disabled).toBe(true);
   });
 

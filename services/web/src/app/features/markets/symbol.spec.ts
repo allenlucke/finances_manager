@@ -223,6 +223,52 @@ describe('SymbolComponent', () => {
     expect(text()).not.toContain('Loading');
   });
 
+  const strip = () =>
+    (element().querySelector('.strip')?.textContent ?? '').replace(/\s+/g, ' ').trim();
+  const isOpen = (name: string) =>
+    element().querySelector<HTMLDetailsElement>(`mat-card.${name} details`)!.open;
+
+  it('opens on the price, what is owned by the file and by the quote, and the year', () => {
+    open();
+    expect(strip()).toBe('');
+    answer();
+    expect(strip()).toContain('Latest price$126.50');
+    expect(strip()).toContain('52-week low and high$100.00 to $130.00');
+    expect(strip()).toContain('Dec 23, 2025 and Jun 23, 2026, by closing price.');
+    expect(strip()).toContain(
+      'What you own, by the positions file$1,200.00 $1,265.00 at the latest quote',
+    );
+    expect(['tested', 'about', 'actions', 'news'].map(isOpen)).toEqual([
+      false,
+      false,
+      false,
+      false,
+    ]);
+  });
+
+  it('a part a source could not be asked for is open, and one it does not have is not', () => {
+    open();
+    part('about', {
+      symbol: 'AAPL',
+      outcome: 'could_not_ask',
+      says: 'Alpaca could not be asked just now.',
+      answeredAt: null,
+      answer: null,
+      notProvided: null,
+    });
+    part('news', {
+      symbol: 'AAPL',
+      outcome: 'not_in_plan',
+      says: 'The plan does not cover news.',
+      answeredAt: null,
+      answer: null,
+      notProvided: null,
+    });
+    expect(isOpen('about')).toBe(true);
+    expect(isOpen('news')).toBe(false);
+    answer();
+  });
+
   const failures: [string, string, string, string][] = [
     ['prices', `${PARTS}prices`, 'Could not load the prices.', 'Closing prices are kept'],
     ['owned', `${PARTS}owned`, 'Could not load what you own of it.', 'You do not own any'],
@@ -239,6 +285,7 @@ describe('SymbolComponent', () => {
       answer({ [url]: FAILS });
       expect(card(name)).toContain(says);
       expect(card(name)).not.toContain(not);
+      if (['tested', 'about', 'actions', 'news'].includes(name)) expect(isOpen(name)).toBe(true);
       expect(element().querySelectorAll('[role="alert"]')).toHaveLength(1);
     },
   );
@@ -247,11 +294,11 @@ describe('SymbolComponent', () => {
     it('is a moment with its time, its source and how far behind it can be', () => {
       open();
       answer();
-      expect(card('prices')).toContain('$126.50');
-      expect(card('prices')).toContain('+1.20%');
-      expect(card('prices')).toMatch(/As of Dec 24, 2026, \d+:00 (AM|PM) · Alpaca/);
-      expect(card('prices')).toContain('asked every 5 minutes');
-      expect(card('prices')).not.toContain('As of close of');
+      expect(strip()).toContain('$126.50');
+      expect(strip()).toContain('+1.20%');
+      expect(strip()).toMatch(/As of Dec 24, 2026, \d+:00 (AM|PM) · Alpaca/);
+      expect(strip()).toContain('asked every 5 minutes');
+      expect(strip()).not.toContain('As of close of');
       expect(text()).not.toContain('made up');
     });
 
@@ -261,9 +308,9 @@ describe('SymbolComponent', () => {
         ...prices,
         latest: { ...latest, closeDate: '2026-12-23', source: 'tiingo' },
       });
-      expect(card('prices')).toContain('As of close of Dec 23, 2026 · Tiingo.');
-      expect(card('prices')).toContain('that day');
-      expect(card('prices')).not.toMatch(/(minute|hour|day)s? old/);
+      expect(strip()).toContain('As of close of Dec 23, 2026 · Tiingo.');
+      expect(strip()).toContain('that day');
+      expect(strip()).not.toMatch(/(minute|hour|day)s? old/);
       answer();
     });
 
@@ -273,8 +320,6 @@ describe('SymbolComponent', () => {
       expect(card('prices')).toContain(
         '+25.00% from the close of Dec 23, 2025 ($100.00) to the close of Dec 23, 2026 ($125.00).',
       );
-      expect(card('prices')).toContain('52-week high $130.00 Jun 23, 2026');
-      expect(card('prices')).toContain('52-week low $100.00 Dec 23, 2025');
       expect(card('prices')).not.toContain('do not reach back');
 
       button('5 years')!.click();
@@ -341,7 +386,7 @@ describe('SymbolComponent', () => {
       open();
       part('prices', { ...prices, latest: { ...latest, source: 'fake' } });
       expect(text()).toContain('Some of this is made up.');
-      expect(card('prices')).toContain('· fake');
+      expect(strip()).toContain('· fake');
       answer();
     });
   });
@@ -479,10 +524,21 @@ describe('SymbolComponent', () => {
       expect(card('alerts')).toContain('rises above $210.50');
     });
 
+    const choose = (what: string) => {
+      element()
+        .querySelector<HTMLButtonElement>('[aria-label="More for rises above $200.00"]')!
+        .click();
+      fixture.detectChanges();
+      [...document.querySelectorAll<HTMLButtonElement>('.mat-mdc-menu-panel button')]
+        .find((b) => b.textContent?.includes(what))!
+        .click();
+      fixture.detectChanges();
+    };
+
     it('pauses one and removes one', () => {
       open();
       answer();
-      element().querySelector<HTMLButtonElement>('.alerts button[role="switch"]')!.click();
+      choose('Pause it');
       const paused = backend.expectOne(`${ALERTS}/9/active`);
       expect(paused.request.body).toEqual({ active: false });
       paused.flush({ ...alert, active: false });
@@ -490,9 +546,7 @@ describe('SymbolComponent', () => {
       expect(card('alerts')).toContain('paused');
       expect(card('alerts')).not.toContain('armed');
 
-      element()
-        .querySelector<HTMLButtonElement>('[aria-label="Remove: rises above $200.00"]')!
-        .click();
+      choose('Remove this alert');
       backend.expectOne((r) => r.method === 'DELETE' && r.url === `${ALERTS}/9`).flush(null);
       answer({ [ALERTS]: [] });
       expect(card('alerts')).toContain('No alerts on it yet.');
