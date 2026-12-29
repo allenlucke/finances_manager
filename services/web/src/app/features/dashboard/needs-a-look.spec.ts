@@ -1,18 +1,30 @@
 import { TestBed } from '@angular/core/testing';
+import { By } from '@angular/platform-browser';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
-import { provideZonelessChangeDetection } from '@angular/core';
+import { Component, provideZonelessChangeDetection } from '@angular/core';
 import { provideRouter } from '@angular/router';
 import { today } from '../../core/money';
 import { DueReminders } from '../reminders/due-reminders';
 import { Assistant } from '../../core/assistant';
-import { NeedsALookComponent } from './needs-a-look';
+import { LookState } from './look-state';
+import { DashboardPart, NeedsALookComponent } from './needs-a-look';
+import { RemindersComponent } from './reminders';
+
+/** The card and the reminders that feed it, sharing one list as they do on the dashboard. */
+@Component({
+  imports: [NeedsALookComponent, RemindersComponent],
+  providers: [LookState],
+  template: `<app-needs-a-look (showPart)="asked.push($event)" /><app-reminders />`,
+})
+class BothComponent {
+  readonly asked: DashboardPart[] = [];
+}
 
 /** The dashboard's list is the push's list; both are sentences, and a failure is never "nothing". */
 describe('NeedsALookComponent', () => {
   let backend: HttpTestingController;
-  let fixture: ReturnType<typeof TestBed.createComponent<NeedsALookComponent>>;
-  let component: Record<string, any>;
+  let fixture: ReturnType<typeof TestBed.createComponent<BothComponent>>;
 
   const element = () => fixture.nativeElement as HTMLElement;
   const text = () => (element().textContent ?? '').replace(/\s+/g, ' ');
@@ -25,6 +37,9 @@ describe('NeedsALookComponent', () => {
       .trim();
   const button = (label: string) =>
     [...element().querySelectorAll('button')].find((b) => labelOf(b).startsWith(label));
+
+  const reminderForm = () =>
+    fixture.debugElement.query(By.directive(RemindersComponent)).componentInstance['form'];
 
   type Answer = { body: unknown; status?: number };
   function answerAll(overrides: Partial<Record<string, Answer>> = {}, connected = true) {
@@ -60,8 +75,8 @@ describe('NeedsALookComponent', () => {
         provideRouter([]),
       ],
     });
-    fixture = TestBed.createComponent(NeedsALookComponent);
-    component = fixture.componentInstance as unknown as Record<string, any>;
+    fixture = TestBed.createComponent(BothComponent);
+    fixture.detectChanges();
     backend = TestBed.inject(HttpTestingController);
   });
 
@@ -97,12 +112,103 @@ describe('NeedsALookComponent', () => {
     expect(text()).not.toContain('Nothing needs a look');
   });
 
+  const finding = (severity: string, n: number) => ({
+    kind: 'stale',
+    severity,
+    text: `Example account ${n}: nothing imported`,
+    link: '/import',
+    key: `stale:${n}`,
+  });
+  const items = (within: string) =>
+    [...element().querySelectorAll(`${within} li .text`)].map((e) => e.textContent);
+
+  it('folds the low ones under their count only beside something that matters more', () => {
+    const low = [2, 3, 4].map((n) => finding('low', n));
+    answerAll({
+      '/api/v1/digest/preview': { body: [low[0], finding('medium', 1), ...low.slice(1)] },
+    });
+    fixture.detectChanges();
+    expect(items('app-needs-a-look .mat-mdc-card-content > .items')).toEqual([
+      'Example account 1: nothing imported',
+    ]);
+    const fold = element().querySelector<HTMLDetailsElement>('details.lesser')!;
+    expect(fold.open).toBe(false);
+    expect(fold.querySelector('summary')?.textContent).toBe('3 more, all low');
+    expect(items('details.lesser')).toEqual(low.map((i) => i.text));
+
+    // Only low ones, or few of them, are read where they stand.
+    for (const body of [low, [finding('high', 1), ...low.slice(1)]]) {
+      fixture = TestBed.createComponent(BothComponent);
+      fixture.detectChanges();
+      answerAll({ '/api/v1/digest/preview': { body } });
+      fixture.detectChanges();
+      expect(element().querySelector('details.lesser')).toBeNull();
+      expect(items('app-needs-a-look')).toHaveLength(3);
+    }
+  });
+
+  it('an item about this screen opens its part, and does not link to the screen it is on', () => {
+    const at = (kind: string, key: string) => ({
+      kind,
+      severity: 'high',
+      text: `About ${key}`,
+      link: '/dashboard',
+      key,
+    });
+    answerAll({
+      '/api/v1/digest/preview': {
+        body: [at('reconciliation', 'reconciliation:4'), at('reminder', 'reminder:1')],
+      },
+    });
+    fixture.detectChanges();
+    expect(element().querySelector('a[href="/dashboard"]')).toBeNull();
+    labelled('Go to the statements on this screen')!.click();
+    labelled('Go to the reminders on this screen')!.click();
+    expect(fixture.componentInstance.asked).toEqual(['statements', 'reminders']);
+  });
+
+  it('the reminders are folded, and say how many wait and when the next is due', () => {
+    const r = {
+      title: 'Estimated taxes',
+      notes: null,
+      cadence: 'once',
+      leadDays: 3,
+      amount: null,
+      active: true,
+      lastDoneOn: null,
+    };
+    answerAll({
+      '/api/v1/reminders': {
+        body: [
+          { ...r, id: 1, dueOn: '2199-02-01' },
+          { ...r, id: 2, dueOn: '2199-01-06' },
+          { ...r, id: 3, dueOn: '2020-01-01', active: false },
+        ],
+      },
+    });
+    fixture.detectChanges();
+    const fold = () => element().querySelector<HTMLDetailsElement>('.reminders details')!;
+    const summary = () => fold().querySelector('summary')!.textContent!.replace(/\s+/g, ' ').trim();
+    expect(fold().open).toBe(false);
+    expect(summary()).toBe('Reminders 2 waiting, the next due Jan 6, 2199');
+
+    // A failure is not left where nobody would unfold it, and is not "none waiting".
+    fixture = TestBed.createComponent(BothComponent);
+    fixture.detectChanges();
+    answerAll({ '/api/v1/reminders': { body: null, status: 500 } });
+    fixture.detectChanges();
+    expect(fold().open).toBe(true);
+    expect(summary()).toBe('Reminders');
+    expect(text()).toContain('Could not load reminders.');
+  });
+
   it('says so when nothing needs a look, and a failed request is a sentence instead', () => {
     answerAll();
     fixture.detectChanges();
     expect(text()).toContain('Nothing needs a look');
 
-    fixture = TestBed.createComponent(NeedsALookComponent);
+    fixture = TestBed.createComponent(BothComponent);
+    fixture.detectChanges();
     answerAll({ '/api/v1/digest/preview': { body: null, status: 500 } });
     fixture.detectChanges();
     expect(text()).toContain('Could not work out what needs a look');
@@ -135,7 +241,8 @@ describe('NeedsALookComponent', () => {
     expect(button('Send to my phone')).toBeDefined();
     expect(text()).toContain('The same list the daily digest sends');
 
-    fixture = TestBed.createComponent(NeedsALookComponent);
+    fixture = TestBed.createComponent(BothComponent);
+    fixture.detectChanges();
     answerAll({}, false);
     fixture.detectChanges();
     expect(button('Send to my phone')).toBeUndefined();
@@ -159,7 +266,7 @@ describe('NeedsALookComponent', () => {
   it('adds a reminder with the amount as a string, and shows when it is due', () => {
     answerAll();
     fixture.detectChanges();
-    component['form'].setValue({
+    reminderForm().setValue({
       title: 'Estimated taxes',
       dueOn: '2026-10-15',
       cadence: 'quarterly',

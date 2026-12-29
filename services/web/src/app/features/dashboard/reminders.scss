@@ -1,0 +1,57 @@
+.list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+
+  li {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 0;
+    border-bottom: 1px solid var(--mat-sys-outline-variant);
+
+    &:last-child {
+      border-bottom: none;
+    }
+  }
+
+  .main {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+
+  .done {
+    opacity: 0.75;
+  }
+}
+
+// Late is a caution. Nothing failed.
+.overdue {
+  color: var(--app-warn);
+}
+
+.inline-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: center;
+  margin-top: 16px;
+
+  .title {
+    flex: 1 1 200px;
+  }
+  .date {
+    width: 165px;
+  }
+  .cadence,
+  .lead {
+    width: 150px;
+  }
+  .amount {
+    width: 130px;
+  }
+}
+
+.small {
+  font: var(--mat-sys-body-small);
+}

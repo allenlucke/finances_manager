@@ -2,7 +2,7 @@
   <div class="trend">
     <section class="panel main" data-line="net-worth">
       <div class="top">
-        <h2 class="name">Net worth over time</h2>
+        <h2 class="card-title">Net worth over time</h2>
         @if (ranges().length) {
           <mat-button-toggle-group
             [value]="range()"
@@ -70,38 +70,44 @@
       @if (history().known.apart; as apart) {
         <p class="says apart">{{ apart.sentence }}</p>
       }
-      @if (history().known.leavesOut; as caption) {
-        <p class="says leaves-out">{{ caption }}</p>
-      }
       @if (history().known.span; as span) {
         <p class="says muted">{{ span }}</p>
       }
-      @if (joiners().length) {
-        <details class="joined" [open]="fewJoiners()">
-          <summary>Where each account's records begin</summary>
-          <p class="says muted">
-            Each account is counted from the first day of the oldest statement, file or stated
-            balance it has here, which is not when it was opened. Importing an older file can move
-            that day back.
-            @if (anyOpened()) {
-              One that says when it opened is counted from that day, as nothing until its first
-              money.
-            } @else {
-              If you know when one opened, say so on the
-              <a routerLink="/accounts">Accounts</a> screen.
-            }
-          </p>
-          <ul>
-            <li>
-              {{ shortDate(history().known.startsOn) }}: starts with
-              @for (j of startedWith(); track j.accountId; let last = $last) {
-                {{ startedLine(j) }}{{ last ? '' : ',' }}
+      @if (joiners().length || history().known.leavesOut) {
+        <details class="joined">
+          <summary>
+            Where each account's records begin{{
+              history().known.leavesOut ? ', and who the line leaves out before then' : ''
+            }}
+          </summary>
+          @if (history().known.leavesOut; as caption) {
+            <p class="says leaves-out">{{ caption }}</p>
+          }
+          @if (joiners().length) {
+            <p class="says muted">
+              Each account is counted from the first day of the oldest statement, file or stated
+              balance it has here, which is not when it was opened. Importing an older file can move
+              that day back.
+              @if (anyOpened()) {
+                One that says when it opened is counted from that day, as nothing until its first
+                money.
+              } @else {
+                If you know when one opened, say so on the
+                <a routerLink="/accounts">Accounts</a> screen.
               }
-            </li>
-            @for (j of joiners(); track j.accountId) {
-              <li>{{ shortDate(j.asOf) }}: {{ joinedLine(j) }}</li>
-            }
-          </ul>
+            </p>
+            <ul>
+              <li>
+                {{ shortDate(history().known.startsOn) }}: starts with
+                @for (j of startedWith(); track j.accountId; let last = $last) {
+                  {{ startedLine(j) }}{{ last ? '' : ',' }}
+                }
+              </li>
+              @for (j of joiners(); track j.accountId) {
+                <li>{{ shortDate(j.asOf) }}: {{ joinedLine(j) }}</li>
+              }
+            </ul>
+          }
         </details>
       }
       <details class="how">
@@ -116,84 +122,115 @@
         </p>
         <p class="says muted">Each graph has its own dollar scale.</p>
       </details>
-      @for (note of history().notes; track note) {
-        <p class="says muted">{{ note }}</p>
+      <ng-container
+        [ngTemplateOutlet]="said"
+        [ngTemplateOutletContext]="{ notes: history().notes }"
+      />
+      @if (rows().length) {
+        <details class="figures">
+          <summary>Show the figures</summary>
+          <div class="rows" tabindex="0" role="group" aria-label="Net worth over time, the figures">
+            <table>
+              <thead>
+                <tr>
+                  <th scope="col">Day</th>
+                  <th scope="col" class="amount">
+                    {{ history().known.apart ? 'Without property' : 'What is known' }}
+                  </th>
+                  <th scope="col" class="amount">Net worth</th>
+                  <th scope="col" class="amount">Bank accounts and cards</th>
+                  @if (history().investments?.points?.length) {
+                    <th scope="col" class="amount">Investments</th>
+                  }
+                </tr>
+              </thead>
+              <tbody>
+                @for (row of rows(); track row.asOf) {
+                  <tr>
+                    <td>{{ shortDate(row.asOf) }}</td>
+                    <td class="amount">{{ money(row.known) }}</td>
+                    <td class="amount">{{ money(row.netWorth) }}</td>
+                    <td class="amount">{{ money(row.banks) }}</td>
+                    @if (history().investments?.points?.length) {
+                      <td class="amount">{{ money(row.investments) }}</td>
+                    }
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        </details>
       }
     </section>
-    @if (properties().length) {
-      <section class="panel main" data-line="property">
-        <h2 class="name">Property and what is owed on it</h2>
-        @for (p of properties(); track p.name) {
-          <app-lines-chart
-            [label]="p.name + ' over time'"
-            [series]="p.series"
-            [from]="a.from"
-            [to]="a.to"
-          />
-          <p class="says muted">{{ p.says }}</p>
-        }
-      </section>
-    }
-    @for (p of panels(); track p.key) {
-      <section class="panel" [attr.data-line]="p.key">
-        <h2 class="name">{{ p.name }}</h2>
-        @if (within(p.line).length) {
-          <app-time-chart
-            [label]="p.name"
-            valueName="Total"
-            [points]="within(p.line)"
-            [from]="a.from"
-            [to]="a.to"
-            [height]="170"
-            [table]="false"
-          />
-          <p class="says muted">{{ p.line.span }}</p>
-        }
-        <p class="says muted">{{ p.line.startReason }}</p>
-        @for (note of p.notes; track note) {
-          <p class="says muted">{{ note }}</p>
-          @if (gapFor(note); as gap) {
-            <app-quiet-gap [gap]="gap" (changed)="changed.emit()" />
-          }
-        }
-      </section>
-    }
   </div>
-  @if (rows().length) {
-    <details class="figures">
-      <summary>Show the figures</summary>
-      <div class="rows" tabindex="0" role="group" aria-label="Net worth over time, the figures">
-        <table>
-          <thead>
-            <tr>
-              <th scope="col">Day</th>
-              <th scope="col" class="amount">
-                {{ history().known.apart ? 'Without property' : 'What is known' }}
-              </th>
-              <th scope="col" class="amount">Net worth</th>
-              <th scope="col" class="amount">Bank accounts and cards</th>
-              @if (history().investments?.points?.length) {
-                <th scope="col" class="amount">Investments</th>
-              }
-            </tr>
-          </thead>
-          <tbody>
-            @for (row of rows(); track row.asOf) {
-              <tr>
-                <td>{{ shortDate(row.asOf) }}</td>
-                <td class="amount">{{ money(row.known) }}</td>
-                <td class="amount">{{ money(row.netWorth) }}</td>
-                <td class="amount">{{ money(row.banks) }}</td>
-                @if (history().investments?.points?.length) {
-                  <td class="amount">{{ money(row.investments) }}</td>
-                }
-              </tr>
-            }
-          </tbody>
-        </table>
-      </div>
-    </details>
-  }
+  <details class="parts">
+    <summary>
+      {{ partNames() }}
+      @if (history().gaps.length; as n) {
+        &ngsp;<span class="caution">{{ counted(n, 'question') }} to answer</span>
+      }
+    </summary>
+    <div class="trend">
+      @if (properties().length) {
+        <section class="panel main" data-line="property">
+          <h3 class="name">Property and what is owed on it</h3>
+          @for (p of properties(); track p.name) {
+            <app-lines-chart
+              [label]="p.name + ' over time'"
+              [series]="p.series"
+              [from]="a.from"
+              [to]="a.to"
+            />
+            <p class="says muted">{{ p.says }}</p>
+          }
+        </section>
+      }
+      @for (p of panels(); track p.key) {
+        <section class="panel" [attr.data-line]="p.key">
+          <h3 class="name">{{ p.name }}</h3>
+          @if (within(p.line).length) {
+            <app-time-chart
+              [label]="p.name"
+              valueName="Total"
+              [points]="within(p.line)"
+              [from]="a.from"
+              [to]="a.to"
+              [height]="170"
+              [table]="false"
+            />
+            <p class="says muted">{{ p.line.span }}</p>
+          }
+          <p class="says muted">{{ p.line.startReason }}</p>
+          @if (p.filling) {
+            <p class="says muted">{{ p.filling }}</p>
+          }
+          <ng-container [ngTemplateOutlet]="said" [ngTemplateOutletContext]="{ notes: p.notes }" />
+        </section>
+      }
+    </div>
+  </details>
 } @else {
+  <h2 class="card-title">Net worth over time</h2>
   <p class="says muted">{{ history().known.startReason }}</p>
 }
+
+<!-- A few notes are read where they stand. More of them fold under how many there are. -->
+<ng-template #said let-notes="notes">
+  @if (notes.length > few) {
+    <details class="notes">
+      <summary>{{ notes.length }} notes about this line</summary>
+      <ng-container [ngTemplateOutlet]="list" [ngTemplateOutletContext]="{ notes }" />
+    </details>
+  } @else {
+    <ng-container [ngTemplateOutlet]="list" [ngTemplateOutletContext]="{ notes }" />
+  }
+</ng-template>
+
+<ng-template #list let-notes="notes">
+  @for (note of notes; track note) {
+    <p class="says muted">{{ note }}</p>
+    @if (gapFor(note); as gap) {
+      <app-quiet-gap [gap]="gap" (changed)="changed.emit()" />
+    }
+  }
+</ng-template>

@@ -309,7 +309,7 @@ either: it runs on the Mac with `make assistant`, and only `services/api` calls 
   line per part. `SplitTest` works
   a month by hand.
 - **"Where it went" is one figure from one place.** `SpendingController` over `v_spending_line` is the
-  only source of the spending donut on Transactions, on an account and for a month on the Budget screen:
+  only source of the spending donut on the Dashboard, Transactions, an account and for a month on the Budget screen:
   transfers are out, a refund comes off its own category, a split goes to its parts, and books held for
   someone else are left out unless their account or their books are what is named. `SpendingDonut` says
   what goes in it and `Donut` draws it. A category that came to nothing or
@@ -374,6 +374,16 @@ either: it runs on the Mac with `make assistant`, and only `services/api` calls 
 - **Each kind of target has its colour on the Budget screen** (`--budget-monthly`, `--budget-yearly`,
   `--budget-funds`, and blue for income), on its heading and its bars. Over is still amber, whatever the
   kind. A new colour is checked with the others on both cards before it is used.
+- **The Dashboard is three figures, then three things, then folds.** Net worth with what is kept apart, the
+  month so far beside the household's monthly targets, and how many things need a look. Under them what
+  needs a look, where the month's money went, and net worth over time. Statements that do not match,
+  accounts and reminders are folded, and a fold opens itself when it has a failure to say. The month is the
+  donut's own total from `SpendingController`. The budget there is only what is over or nearly used (nine
+  tenths gone and some left), as figures and a bar, and one line counts the rest. How far over is said by
+  `DigestService` in Needs a look and by nothing else on the screen. Low items beside worse ones, and three
+  or more notes under a graph, fold under their count. Each card has its own request and says its own
+  failure; there is no banner for all of them. `dashboard.spec.ts`, `needs-a-look.spec.ts`,
+  `e2e/dashboard.spec.ts`.
 - **A month under way is not a month.** Money over time marks the current month incomplete, draws
   it fainter, and leaves it out of every average: three weeks of December is not a cheap December.
   What was kept is income less spending, and a transfer is neither, so money moved to savings or a

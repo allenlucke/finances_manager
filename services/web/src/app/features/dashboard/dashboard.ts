@@ -1,18 +1,32 @@
-import { Component, computed, inject, signal } from '@angular/core';
+import {
+  Component,
+  ElementRef,
+  Injector,
+  afterNextRender,
+  computed,
+  inject,
+  signal,
+} from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { MatButtonModule } from '@angular/material/button';
 import { MatCardModule } from '@angular/material/card';
-import { MatDividerModule } from '@angular/material/divider';
 import { MatIconModule } from '@angular/material/icon';
 import { MatProgressBarModule } from '@angular/material/progress-bar';
 import { MatTableModule } from '@angular/material/table';
 import { MatTooltipModule } from '@angular/material/tooltip';
-import { RouterLink } from '@angular/router';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { ApiClient } from '../../core/api';
-import { LoadState, RELOAD } from '../../core/load-state';
+import { LoadState } from '../../core/load-state';
 import { counted } from '../../core/words';
-import { NeedsALookComponent } from './needs-a-look';
-import { CategoryBar, CategoryBarsComponent } from '../../shared/category-bars';
+import { PickedCategory } from '../../shared/donut';
+import { SpendingDonutComponent } from '../../shared/spending-donut';
+import { BudgetBarComponent } from '../budget/budget-bar';
+import { monthTotals } from '../budget/budget-groups';
+import { BudgetWatchComponent } from './budget-watch';
+import { LookState } from './look-state';
+import { DashboardPart, NeedsALookComponent } from './needs-a-look';
 import { NetWorthHistoryComponent } from './net-worth-history';
+import { RemindersComponent } from './reminders';
 import {
   amountClass,
   firstOfThisMonth,
@@ -22,20 +36,20 @@ import {
   shortDate,
   today,
 } from '../../core/money';
-import { yearStanding } from '../../core/targets';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import {
   Account,
   LedgerEntity,
-  MonthlyTotalsRow,
   NetWorthRow,
   ReconciliationRow,
   SpendRow,
+  SpendingByCategory,
   WorkedHistory,
 } from '../../core/models';
 
 /**
- * Net worth, account balances, this month's spending, and anything that fails to reconcile.
+ * Three figures, then what needs doing, how the month is going and what everything comes to, then the
+ * rest folded away.
  *
  * <p>Every request has its own load state. The first version held bare arrays and rendered the
  * empty state when a request failed — "No accounts yet. Add one" on a 500 — and turned a missing
@@ -45,13 +59,15 @@ import {
 @Component({
   selector: 'app-dashboard',
   imports: [
-    CategoryBarsComponent,
+    BudgetBarComponent,
+    BudgetWatchComponent,
     NeedsALookComponent,
     NetWorthHistoryComponent,
+    RemindersComponent,
+    SpendingDonutComponent,
     MatCardModule,
     MatTableModule,
     MatIconModule,
-    MatDividerModule,
     MatProgressBarModule,
     MatButtonModule,
     MatTooltipModule,
@@ -59,10 +75,15 @@ import {
   ],
   templateUrl: './dashboard.html',
   styleUrl: './dashboard.scss',
+  providers: [LookState],
 })
 export class DashboardComponent {
   private readonly api = inject(ApiClient);
   private readonly snackBar = inject(MatSnackBar);
+  private readonly router = inject(Router);
+  private readonly injector = inject(Injector);
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
+  protected readonly look = inject(LookState);
 
   /**
    * The moment this dashboard last loaded. A `computed` over a bare `new Date()` evaluates once
@@ -77,9 +98,11 @@ export class DashboardComponent {
   protected readonly history = new LoadState<WorkedHistory>(
     'Could not load the net worth history.',
   );
-  protected readonly spend = new LoadState<SpendRow[]>('Could not load spending.');
-  protected readonly totals = new LoadState<MonthlyTotalsRow[]>(
-    "Could not load the month's totals.",
+  /** The month by category, against its targets. */
+  protected readonly spend = new LoadState<SpendRow[]>('Could not load the budget.');
+  /** Where the month's money went: the one source of every such chart. */
+  protected readonly spending = new LoadState<SpendingByCategory>(
+    'Could not load where the money went.',
   );
   protected readonly reconciliation = new LoadState<ReconciliationRow[]>(
     'Could not check statements.',
@@ -87,12 +110,19 @@ export class DashboardComponent {
 
   protected readonly money = money;
   protected readonly counted = counted;
-  protected readonly reload = RELOAD;
   protected readonly shortDate = shortDate;
   protected readonly amountClass = amountClass;
 
   protected readonly monthStart = computed(() => firstOfThisMonth(this.now()));
   protected readonly currentMonthLabel = computed(() => monthLabel(this.monthStart()));
+  protected readonly monthEnd = computed(() => {
+    const now = this.now();
+    return isoDate(new Date(now.getFullYear(), now.getMonth() + 1, 0))!;
+  });
+  /** "Day 28 of 31", so that most of a target gone can be read for what it is. */
+  protected readonly dayOfMonth = computed(
+    () => `Day ${this.now().getDate()} of ${Number(this.monthEnd().slice(8))}`,
+  );
 
   /**
    * The combined figure is the row with no entity; see v_net_worth. Null, not
@@ -134,58 +164,50 @@ export class DashboardComponent {
     return `Held for others: ${money(amount)}${where}, kept apart from the figure above.`;
   });
 
-  /** What the headline is made of, so held books are not among them: these add up to it. */
-  protected readonly perEntity = computed(() =>
-    (this.netWorth.value() ?? [])
-      .filter((row) => row.ledgerEntityId !== null && !this.isHeld(row.ledgerEntityId))
-      .map((row) => ({
-        name: this.entities.value()?.find((e) => e.id === row.ledgerEntityId)?.name ?? 'Unknown',
-        netWorth: row.netWorth,
-      })),
-  );
+  /**
+   * What the headline is made of, so held books are not among them: these add up to it. Nothing until
+   * it is known which books are held, and nothing for one set of books, which is the headline.
+   */
+  protected readonly perEntity = computed(() => {
+    const entities = this.entities.value();
+    // A figure from before a failed refresh is not today's.
+    if (entities === null || this.netWorth.error()) return [];
+    const rows = (this.netWorth.value() ?? [])
+      .map((row) => ({ row, entity: entities.find((e) => e.id === row.ledgerEntityId) }))
+      .filter(({ entity }) => entity && entity.kind !== 'held')
+      .map(({ row, entity }) => ({ name: entity!.name, netWorth: row.netWorth }));
+    return rows.length > 1 ? rows : [];
+  });
 
   protected readonly activeAccounts = computed(() =>
     (this.accounts.value() ?? []).filter((a) => a.active),
   );
 
-  protected readonly thisMonth = computed(() => {
+  /** The household's monthly targets added up, as the Budget screen adds them. Null with none. */
+  protected readonly planned = computed(() => {
+    const rows = this.spend.value();
+    const home = this.entities.value()?.find((entity) => entity.kind === 'personal');
+    if (rows === null || !home || this.spend.error()) return null;
     const month = this.monthStart();
-    return (this.spend.value() ?? [])
-      .filter((row) => row.month === month && row.categoryKind === 'expense')
-      .sort((a, b) => b.netAmount - a.netAmount);
+    const totals = monthTotals(
+      rows.filter((row) => row.ledgerEntityId === home.id),
+      month,
+      month,
+    );
+    return totals.target === null ? null : { ...totals, target: totals.target };
   });
 
-  /** A bar a category, each leading to the month's transactions in it. */
-  protected readonly spendingBars = computed<CategoryBar[]>(() => {
-    const now = this.now();
-    const query = {
-      from: this.monthStart(),
-      to: isoDate(new Date(now.getFullYear(), now.getMonth() + 1, 0)),
-    };
-    return this.thisMonth().map((row) => ({
-      key: `${row.categoryId}-${row.ledgerEntityId}`,
-      name: row.categoryName,
-      // A yearly target draws no line across one month's bar; how the year stands is said instead.
-      note:
-        [this.otherBooks(row.ledgerEntityId), yearStanding(row)].filter(Boolean).join(' · ') ||
-        null,
-      amount: Number(row.netAmount),
-      target: row.targetAmount ? Number(row.targetAmount) : null,
-      link: '/transactions',
-      query: { categoryId: row.categoryId, ...query },
-    }));
+  /** "1 high, 8 medium, 6 low", leaving out what there is none of. */
+  protected readonly lookParts = computed(() => {
+    const items = this.look.items.value() ?? [];
+    return ['high', 'medium', 'low']
+      .map((severity) => ({ severity, n: items.filter((i) => i.severity === severity).length }))
+      .filter(({ n }) => n > 0)
+      .map(({ severity, n }) => `${n} ${severity}`)
+      .join(', ');
   });
-
-  /**
-   * The month's denominator: everything that moved, not only what has a category. The spending
-   * card below lists categorized rows, so a month that is mostly still in the review queue looked
-   * cheap here with nothing to say so. The combined row (no entity) is the one to show.
-   */
-  protected readonly thisMonthTotals = computed(
-    () =>
-      this.totals
-        .value()
-        ?.find((row) => row.ledgerEntityId === null && row.month === this.monthStart()) ?? null,
+  protected readonly lookMatters = computed(() =>
+    (this.look.items.value() ?? []).some((item) => item.severity !== 'low'),
   );
 
   /** Only statements that disagree with the ledger are worth surfacing. */
@@ -193,27 +215,53 @@ export class DashboardComponent {
     (this.reconciliation.value() ?? []).filter((row) => Number(row.difference) !== 0),
   );
 
-  protected readonly anyError = computed(() =>
-    [this.accounts, this.entities, this.netWorth, this.spend, this.totals, this.reconciliation]
-      .map((state) => state.error())
-      .filter((message): message is string => message !== null)
-      // Said once under the list, not at the end of every line of it.
-      .map((message) => message.replace(` ${RELOAD}`, '')),
+  protected readonly loading = computed(() =>
+    [this.accounts, this.netWorth, this.spend, this.spending, this.look.items].some((state) =>
+      state.loading(),
+    ),
   );
 
-  protected readonly loading = computed(
-    () => this.accounts.loading() || this.netWorth.loading() || this.spend.loading(),
-  );
+  /** The parts that are folded away, and whether each is open. */
+  protected readonly open = {
+    statements: signal(false),
+    accounts: signal(false),
+    reminders: signal(false),
+  };
 
   protected readonly accountColumns = ['name', 'type', 'balance'];
 
   constructor() {
     this.load();
+    // "Open" in the dialog of what is due leads to the reminders here.
+    inject(ActivatedRoute)
+      .fragment.pipe(takeUntilDestroyed())
+      .subscribe((fragment) => fragment === 'reminders' && this.show(fragment));
+  }
+
+  /** Unfolds a part and goes to it. */
+  protected show(part: DashboardPart): void {
+    this.open[part].set(true);
+    afterNextRender(
+      () => this.host.querySelector(`.${part}`)?.scrollIntoView?.({ block: 'start' }),
+      { injector: this.injector },
+    );
+  }
+
+  /** A slice or its row: the month's transactions in that category. */
+  protected openCategory({ category }: PickedCategory): void {
+    void this.router.navigate(['/transactions'], {
+      queryParams: {
+        ...(category === 'none' ? { uncategorized: true } : { categoryId: category }),
+        from: this.monthStart(),
+        to: this.monthEnd(),
+      },
+    });
   }
 
   /** Reloads everything and moves the clock, so the month label and filter follow the calendar. */
   protected refresh(): void {
     this.now.set(new Date());
+    this.look.load();
     this.load();
   }
 
@@ -225,7 +273,7 @@ export class DashboardComponent {
     this.loadHistory();
     this.reconciliation.run(this.api.reconciliation());
     this.spend.run(this.api.spendVsTarget(this.monthStart(), today(this.now())));
-    this.totals.run(this.api.monthlyTotals(this.monthStart(), today(this.now())));
+    this.spending.run(this.api.spendingByCategory(this.monthStart(), this.monthEnd()));
     this.accounts.run(this.api.accounts());
   }
 
@@ -247,16 +295,6 @@ export class DashboardComponent {
       error: () =>
         this.snackBar.open('Could not remove that checkpoint.', undefined, { duration: 4000 }),
     });
-  }
-
-  /** Whose books a row is in when they are not the household's: two can each have the category. */
-  private otherBooks(id: number): string | null {
-    const entity = this.entities.value()?.find((candidate) => candidate.id === id);
-    return entity && entity.kind !== 'personal' ? entity.name : null;
-  }
-
-  private isHeld(id: number): boolean {
-    return this.entities.value()?.find((entity) => entity.id === id)?.kind === 'held';
   }
 
   protected accountName(id: number): string {

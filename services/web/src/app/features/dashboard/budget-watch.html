@@ -1,0 +1,52 @@
+<h3>Against the budget</h3>
+@if (spend().error()) {
+  <p class="state-error-inline" role="alert">{{ spend().error() }}</p>
+} @else if (entities().error()) {
+  <p class="state-error-inline" role="alert">{{ entities().error() }}</p>
+} @else if (standing(); as s) {
+  @if (s.total === 0) {
+    <p class="muted">
+      No spending target is in effect this month. <a routerLink="/budget">Set one on the budget</a>.
+    </p>
+  } @else {
+    @for (group of s.groups; track group.key) {
+      <h4 [class]="group.key">
+        @if (group.key === 'over') {
+          <mat-icon aria-hidden="true" fontSet="material-symbols-outlined">warning</mat-icon>
+        }
+        {{ group.name }}
+      </h4>
+      <ul [attr.data-group]="group.key">
+        @for (row of group.rows; track row.key) {
+          <li [class]="row.kind">
+            <span class="name">
+              {{ row.name }} <span class="muted small">{{ row.period }}</span>
+            </span>
+            <span class="amount">
+              {{ money(row.against) }} <span class="muted">of {{ money(row.had) }}</span>
+            </span>
+            @if (group.key === 'over') {
+              <!-- What was planned in the colour of its kind, and what is past it in amber. -->
+              <div class="past" aria-hidden="true">
+                @if (row.had > 0) {
+                  <span [style.width.%]="(row.had / row.against) * 100"></span>
+                }
+              </div>
+            } @else {
+              <app-budget-bar [spent]="row.against" [left]="row.left" />
+            }
+          </li>
+        }
+      </ul>
+    }
+    <p class="rest">
+      @if (s.rest === s.total) {
+        {{ s.total === 1 ? 'The one target is' : 'All ' + s.total + ' targets are' }} within what
+        was planned.
+      } @else if (s.rest > 0) {
+        {{ counted(s.rest, 'other target is', 'other targets are') }} within what was planned.
+      }
+      <a routerLink="/budget">Open the budget</a>
+    </p>
+  }
+}

@@ -1,17 +1,11 @@
-.stack {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 16px;
-}
-
-.items,
-.list {
+.items {
   list-style: none;
   margin: 0;
   padding: 0;
 
   li {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: 8px;
     padding: 6px 0;
@@ -21,9 +15,9 @@
       border-bottom: none;
     }
   }
-}
 
-.items {
+  // Grey, amber round the edge, solid amber. None of them is red: these are cautions, and red is for
+  // something that failed.
   .dot {
     width: 10px;
     height: 10px;
@@ -31,12 +25,14 @@
     flex: 0 0 auto;
     background: var(--mat-sys-outline);
   }
-  .sev-high .dot {
-    background: var(--mat-sys-error);
-  }
   .sev-medium .dot {
+    background: none;
+    border: 2px solid var(--app-warn);
+  }
+  .sev-high .dot {
     background: var(--app-warn);
   }
+
   // Colour never carries meaning alone: the word is there too, visually small.
   .sev-word {
     font: var(--mat-sys-label-small);
@@ -45,12 +41,22 @@
     width: 4.5em;
     flex: 0 0 auto;
   }
+  .sev-high .sev-word {
+    color: var(--app-warn);
+  }
+
   .text {
     flex: 1 1 0;
     min-width: 0;
+    overflow-wrap: anywhere;
   }
-  li {
-    flex-wrap: wrap;
+}
+
+.lesser {
+  border-top: 1px solid var(--mat-sys-outline-variant);
+
+  summary {
+    color: var(--mat-sys-on-surface-variant);
   }
 }
 
@@ -65,53 +71,13 @@
     order: -1;
     flex-basis: 100%;
   }
-  .items li > a {
+  .items .go {
     margin-left: auto;
   }
-}
-
-.list .main {
-  flex: 1 1 auto;
-}
-
-.list .done {
-  opacity: 0.75;
-}
-
-.overdue {
-  color: var(--mat-sys-error);
 }
 
 .toolbar {
   display: flex;
   justify-content: flex-end;
   margin-top: 8px;
-}
-
-.inline-form {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 12px;
-  align-items: center;
-  margin-top: 16px;
-
-  .title {
-    flex: 1 1 200px;
-  }
-  .date {
-    width: 165px;
-  }
-  .cadence {
-    width: 150px;
-  }
-  .lead {
-    width: 150px;
-  }
-  .amount {
-    width: 130px;
-  }
-}
-
-.small {
-  font: var(--mat-sys-body-small);
 }
