@@ -35,11 +35,38 @@ import org.springframework.stereotype.Service;
 @Service
 public class RecurringService {
 
-    /** One recurring thing, with its evidence. */
+    /**
+     * One recurring thing, with its evidence.
+     *
+     * @param missing what to say about one that did not come when it should have; null for any other
+     */
     public record Series(String key, String label, String accountName, String direction, String cadence,
                          BigDecimal typicalAmount, boolean amountVaries, BigDecimal lastAmount,
                          LocalDate lastDate, LocalDate nextExpected, int occurrences, String status,
-                         Ending ending) {
+                         Ending ending, Missing missing) {
+
+        private Series withMissing(Missing said) {
+            return new Series(key, label, accountName, direction, cadence, typicalAmount, amountVaries, lastAmount,
+                lastDate, nextExpected, occurrences, status, ending, said);
+        }
+
+        /** The same finding until it has been seen again and then goes missing again. */
+        HiddenFindings.Finding missingFinding() {
+            return HiddenFindings.Finding.of("missing_charge:" + key, "medium", lastDate);
+        }
+
+        private String missingText() {
+            return label + " (" + dollars(typicalAmount) + " " + cadence + ") has not appeared since "
+                + Dates.date(lastDate) + "; expected around " + Dates.date(nextExpected);
+        }
+    }
+
+    /**
+     * One that did not come, in the sentence every screen says it with.
+     *
+     * @param hidden the person's answer, while it still holds; null when it is not hidden
+     */
+    public record Missing(String key, String text, Hidden hidden) {
     }
 
     /**
@@ -237,6 +264,15 @@ public class RecurringService {
             return h == null || !h.covers(a.finding()) ? a : new Anomaly(a.kind(), a.severity(), a.text(), a.date(),
                 a.key(), a.amount(), new Hidden(h.note(), h.hiddenBy(), h.hiddenAt()));
         });
+        series.replaceAll(s -> {
+            if (!"missing".equals(s.status())) {
+                return s;
+            }
+            var finding = s.missingFinding();
+            var h = hidden.get(finding.key());
+            return s.withMissing(new Missing(finding.key(), s.missingText(), h == null || !h.covers(finding) ? null
+                : new Hidden(h.note(), h.hiddenBy(), h.hiddenAt())));
+        });
 
         // The rate, not the window: what the found outflows add up to per month at their cadence.
         BigDecimal monthlyOut = BigDecimal.ZERO;
@@ -423,7 +459,7 @@ public class RecurringService {
         String label = mostCommon(group.stream().map(r -> r.merchant() != null && !r.merchant().isBlank()
             ? r.merchant() : r.description()).toList());
         return new Series(key, label, last.accountName(), last.direction(), cadence, typical, varies,
-            last.amount().setScale(2, RoundingMode.HALF_UP), last.date(), next, dates.size(), status, ending);
+            last.amount().setScale(2, RoundingMode.HALF_UP), last.date(), next, dates.size(), status, ending, null);
     }
 
     /** Not arriving any more, whether it has just been missed or has stopped: in no forecast. */

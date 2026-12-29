@@ -228,12 +228,8 @@ public class DigestService {
             }
         }
         for (var s : report.series()) {
-            if ("missing".equals(s.status())) {
-                // Comes back when it has been seen again and then goes missing again.
-                items.add(Found.of("missing_charge", s.label() + " (" + dollars(s.typicalAmount()) + " "
-                    + s.cadence() + ") has not appeared since " + Dates.date(s.lastDate()) + "; expected around "
-                    + Dates.date(s.nextExpected()), "/cashflow",
-                    Finding.of("missing_charge:" + s.key(), "medium", s.lastDate())));
+            if (s.missing() != null) {
+                items.add(Found.of("missing_charge", s.missing().text(), "/cashflow", s.missingFinding()));
             }
         }
         if (report.runwayWeeks() != null && report.runwayWeeks().compareTo(new BigDecimal("4")) < 0) {

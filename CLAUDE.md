@@ -384,6 +384,14 @@ either: it runs on the Mac with `make assistant`, and only `services/api` calls 
   or more notes under a graph, fold under their count. Each card has its own request and says its own
   failure; there is no banner for all of them. `dashboard.spec.ts`, `needs-a-look.spec.ts`,
   `e2e/dashboard.spec.ts`.
+- **Cash flow is three figures, then what looks wrong, then what is coming, then the list in a fold.** What
+  is expected in and out comes from the report's own totals, and the weeks under them are its expected
+  rows added up, so they come to the same. A series is on the screen once: what is missing is under
+  Looks wrong, first, with the server's sentence, and is not in the list until it is hidden there. What a
+  week holds is said when it is pointed at, never listed again. `Series.missing` in `RecurringService` has
+  the sentence, the key and whether it is hidden, and `DigestService` says the same one. An answer that
+  is not taken is a line at the top, and the figures stay. `CashflowTest`, `cashflow.spec.ts`,
+  `coming-weeks.spec.ts`, `e2e/cashflow.spec.ts`.
 - **A month under way is not a month.** Money over time marks the current month incomplete, draws
   it fainter, and leaves it out of every average: three weeks of December is not a cheap December.
   What was kept is income less spending, and a transfer is neither, so money moved to savings or a

@@ -1,0 +1,65 @@
+// The figures a screen opens with: tinted tiles in a row, and on a phone a line each. The tint of
+// each tile and how the row is shared out are the screen's own.
+@mixin strip {
+  .strip {
+    display: grid;
+    gap: 12px;
+    margin: 0 0 16px;
+
+    > div {
+      padding: 12px 16px;
+      border-radius: 12px;
+    }
+
+    // Grey, and amber only while something in it is a caution.
+    .looks {
+      background: var(--mat-sys-surface-container-highest);
+    }
+    .warn {
+      background: var(--app-warn-container);
+
+      dt,
+      dd {
+        color: var(--app-on-warn-container);
+      }
+    }
+  }
+
+  dt {
+    color: var(--mat-sys-on-surface-variant);
+  }
+
+  dd {
+    margin: 4px 0 0;
+    font: var(--mat-sys-body-small);
+  }
+
+  .figure {
+    margin: 0;
+    font: var(--mat-sys-headline-medium);
+    font-variant-numeric: tabular-nums;
+  }
+
+  @media (max-width: 700px) {
+    .strip {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 8px;
+
+      > div {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto;
+        gap: 0 12px;
+        align-items: baseline;
+        padding: 10px 12px;
+      }
+    }
+
+    dd:not(.figure) {
+      grid-column: 1 / -1;
+    }
+
+    .figure {
+      font: var(--mat-sys-title-large);
+    }
+  }
+}
