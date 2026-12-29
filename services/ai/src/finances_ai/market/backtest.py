@@ -6,7 +6,7 @@ Position size is whole shares, all-in. Buy and hold over the same bars is comput
 costs and always reported beside the strategy. The last part of the period is held back and
 scored separately, so a strategy tuned to the first part shows itself. And the result carries a
 list of warnings a person is meant to read: fake bars, too few trades, buy-and-hold won, the
-in-sample half beat the out-of-sample half, the pattern day trader rule.
+in-sample half beat the out-of-sample half, what trading within one day asks of an account.
 
 Money — cash, equity, P&L — is ``Decimal`` throughout. The one float is the Sharpe ratio, a
 dimensionless statistic.
@@ -55,10 +55,15 @@ PRICE = Decimal("0.0001")
 MAX_POINTS = 500
 MAX_TRADES = 500
 FEW_TRADES = 30
-PDT_NOTE = (
-    "{n} opened and closed in the same session. Under $25,000 of equity a margin "
-    "account is limited to three day trades per five business days (FINRA's pattern day trader "
-    "rule); a cash account is not, but its proceeds must settle before they can be reused."
+# FINRA Regulatory Notice 26-10: in effect June 4, 2026, and a firm may phase it in until
+# October 20, 2027. Runs kept from before carry the old sentence; the web says so beside it.
+DAY_TRADE_NOTE = (
+    "{n} opened and closed in the same session. In a margin account that uses intraday margin: "
+    "if the day's trading leaves a deficit, it has to be covered as promptly as possible. FINRA "
+    "put this in place of the $25,000 minimum and the count of day trades on June 4, 2026, but a "
+    "broker may still be on the old rule until October 20, 2027, so ask the broker. In a cash "
+    "account the limit is settled money: what a sale brings in has to settle before it is used "
+    "again."
 )
 
 
@@ -292,7 +297,7 @@ def standing_doubts(
             f"period did not carry to the last {held}%. Overfitting is the usual reason."
         )
     if metrics.day_trades > 0:
-        warnings.append(PDT_NOTE.format(n=_count(metrics.day_trades, "round trip")))
+        warnings.append(DAY_TRADE_NOTE.format(n=_count(metrics.day_trades, "round trip")))
     if request.slippage_bps == 0:
         warnings.append("Zero slippage assumed; real fills are worse.")
     return warnings

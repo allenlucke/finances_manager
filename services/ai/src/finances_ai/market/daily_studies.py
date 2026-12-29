@@ -22,7 +22,7 @@ from datetime import date, datetime
 from decimal import Decimal
 
 from finances_ai.market.backtest import (
-    PDT_NOTE,
+    DAY_TRADE_NOTE,
     BacktestError,
     _count,
     _thin,
@@ -406,7 +406,9 @@ def _handling(kind: str, provider: str, holes: int) -> list[str]:
     if kind == "turn_of_month":
         out.append("Trading days are counted on the exchange's calendar, so a holiday is not one.")
     if kind == "overnight_hold":
-        out.append("The mirror buys and sells within one day. " + PDT_NOTE.format(n="Every trade"))
+        out.append(
+            "The mirror buys and sells within one day. " + DAY_TRADE_NOTE.format(n="Every trade")
+        )
     if holes:
         out.append(f"{_count(holes, 'trading day')} had no bar and could not be traded.")
     return out

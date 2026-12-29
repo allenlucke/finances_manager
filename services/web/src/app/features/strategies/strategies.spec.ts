@@ -1147,7 +1147,7 @@ describe('StrategiesComponent', () => {
       expect(rows()).toHaveLength(1);
     });
 
-    it('a result explains the words it uses, and the day trader rule only when it is about one', () => {
+    it('a result explains the words it uses, and trading within one day only when it did', () => {
       const words = () =>
         [...element().querySelectorAll('app-backtest-result app-words dt')].map((d) =>
           d.textContent!.trim(),
@@ -1162,13 +1162,23 @@ describe('StrategiesComponent', () => {
       expect(words()).toEqual(
         expect.arrayContaining(['Next-bar fill', 'Slippage', 'Largest drop']),
       );
-      expect(words()).not.toContain('Pattern day trader rule');
+      expect(words()).not.toContain('Trading within one day');
 
       fixture = TestBed.createComponent(StrategiesComponent);
       fixture.detectChanges();
       showRun({ ...run, dayTrades: 2, warnings: [] });
-      expect(words()).toContain('Pattern day trader rule');
-      expect(text()).toContain('FINRA replaced it on June 4, 2026');
+      expect(words()).toContain('Trading within one day');
+      expect(text()).toContain('A cash account was never under that rule');
+      expect(text()).not.toContain('That is the old rule');
+
+      // One kept from before still has its old sentence, and what has changed is said after it.
+      fixture = TestBed.createComponent(StrategiesComponent);
+      fixture.detectChanges();
+      const old =
+        'Under $25,000 of equity a margin account is limited to three day trades per five business days.';
+      showRun({ ...run, dayTrades: 0, warnings: [old] });
+      expect(words()).toContain('Trading within one day');
+      expect(text()).toContain(`${old} That is the old rule: FINRA replaced it on June 4, 2026`);
     });
 
     it('a single backtest is asked about before it goes', () => {

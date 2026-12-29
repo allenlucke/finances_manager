@@ -491,7 +491,7 @@ class BacktestTrade(BaseModel):
     return_pct: Decimal | None = None
     reason_in: str
     reason_out: str | None = None
-    # Opened and closed in the same New York session: what the pattern day trader rule counts.
+    # Opened and closed in the same New York session, which a margin account answers for.
     same_day: bool = False
 
 
@@ -533,7 +533,7 @@ class BacktestResult(BaseModel):
     equity_curve: list[EquityPoint]
     trades: list[BacktestTrade]
     # The honesty notes: fake bars, too few trades, buy-and-hold won, in-sample beat out-of-sample,
-    # the pattern day trader rule. Never empty when any of them applies.
+    # what trading within one day asks of an account. Never empty when any of them applies.
     warnings: list[str] = Field(default_factory=list)
     # Only from a day study: the edge beside its cost, and by calendar year.
     study: StudyReport | None = None

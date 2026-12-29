@@ -480,8 +480,9 @@ either: it runs on the Mac with `make assistant`, and only `services/api` calls 
   bar's open, charges slippage and commission, sizes in whole shares, computes buy and hold over
   the same bars with the same costs, holds the last part of the period out of sample, and returns
   warnings a person is meant to read first — fake bars, too few trades, buy-and-hold won,
-  in-sample beat out-of-sample, the pattern day trader rule. Never show a strategy's return
-  without the buy-and-hold return beside it. A live strategy turns a signal into a *draft*
+  in-sample beat out-of-sample, what trading within one day asks of an account (intraday margin since
+  FINRA's rule of June 4, 2026; some brokers keep the old $25,000 rule until October 20, 2027, so the
+  warning says to ask). Never show a strategy's return without the buy-and-hold return beside it. A live strategy turns a signal into a *draft*
   through the order pipeline and tells the person; it never confirms, sends or fills. The one
   thing found while building: an intraday exit signalled on a session's last bar filled the next
   morning under the next-open rule, so the opening-range breakout exits on the second-to-last bar.

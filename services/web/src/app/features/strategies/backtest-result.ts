@@ -12,7 +12,14 @@ import { BacktestRun, StrategyInfo } from '../../core/models';
 import { barTime, marketDay, money, shortDate } from '../../core/money';
 import { sizeOfList } from '../../core/study-models';
 import { counted } from '../../core/words';
-import { WORDS, WordsComponent, leadWords, ruleInWords } from './strategy-words';
+import {
+  WORDS,
+  WordsComponent,
+  aboutOneDay,
+  asKept,
+  leadWords,
+  ruleInWords,
+} from './strategy-words';
 import { barsIn, drawdown, pct, pctClass } from './figures';
 import { ReturnBar, ReturnBarsComponent, rangeOf } from './return-bars';
 import { StudyReportComponent } from './study-report';
@@ -57,6 +64,7 @@ export class BacktestResultComponent {
   readonly saved = output<void>();
 
   protected readonly notice = signal<string | null>(null);
+  protected readonly asKept = asKept;
   protected readonly drawdownMeans = WORDS.drawdown.means;
   protected readonly does = computed(() => ruleInWords(this.run().kind, this.info()));
   /** The words this result uses, and no others. */
@@ -70,9 +78,7 @@ export class BacktestResultComponent {
       'sharpe',
       ...(result?.in_sample ? (['inSample', 'outOfSample'] as const) : []),
       ...(result?.study ? (['move', 'cost', 'afterCosts'] as const) : []),
-      ...(dayTrades || this.run().warnings.some((w) => w.includes('day trader'))
-        ? (['dayTrader'] as const)
-        : []),
+      ...(dayTrades || this.run().warnings.some(aboutOneDay) ? (['dayTrader'] as const) : []),
     ];
   });
   protected readonly saving = signal(false);

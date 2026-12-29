@@ -3,6 +3,7 @@ import { StudyReport, StudySlice, sizeOfList } from '../../core/study-models';
 import { shortDate } from '../../core/money';
 import { counted } from '../../core/words';
 import { Side, SidesTableComponent } from './sides-table';
+import { asKept } from './strategy-words';
 import { SliceRow, SliceTableComponent } from './slice-table';
 
 const row = (s: StudySlice): SliceRow => ({
@@ -72,7 +73,7 @@ const row = (s: StudySlice): SliceRow => ({
     <h4>How the prices were handled</h4>
     <ul>
       @for (line of study().handling; track line) {
-        <li>{{ line }}</li>
+        <li>{{ asKept(line) }}</li>
       }
     </ul>
   `,
@@ -91,6 +92,7 @@ const row = (s: StudySlice): SliceRow => ({
   `,
 })
 export class StudyReportComponent {
+  protected readonly asKept = asKept;
   readonly study = input.required<StudyReport>();
   protected readonly parts = computed(() =>
     [this.study().whole, this.study().in_sample, this.study().out_of_sample]

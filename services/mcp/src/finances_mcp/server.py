@@ -639,8 +639,9 @@ def run_backtest(
         out_of_sample_fraction: the last part of the period held back and scored separately.
 
     Read ``warnings`` first and repeat them to the person: fake bars, too few trades, buy and
-    hold won, in-sample beat out-of-sample, the pattern day trader rule. A backtest is a claim,
-    not a forecast; never present its return without the buy-and-hold return beside it.
+    hold won, in-sample beat out-of-sample, what trading within one day asks of an account. A
+    backtest is a claim, not a forecast; never present its return without the buy-and-hold return
+    beside it.
     """
     body = {
         "kind": kind,

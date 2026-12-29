@@ -8,7 +8,7 @@ import { LoadState } from '../../core/load-state';
 import { StudyPooled, StudySummary, sizeOfList } from '../../core/study-models';
 import { counted } from '../../core/words';
 import { Side, SidesTableComponent } from './sides-table';
-import { WORDS, WordsComponent } from './strategy-words';
+import { WORDS, WordsComponent, asKept } from './strategy-words';
 import { LEADS_FROM, SymbolLeadsComponent, points } from './symbol-leads';
 import { SliceRow, SliceTableComponent, finePct } from './slice-table';
 
@@ -40,6 +40,7 @@ const pooledRow = (p: StudyPooled): SliceRow => ({
 })
 export class StudyComparisonComponent {
   protected readonly words = WORDS;
+  protected readonly asKept = asKept;
   private readonly api = inject(ApiClient);
 
   /** Any run of the study. */

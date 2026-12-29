@@ -45,6 +45,21 @@ export function leadWords(beat: number): string {
   return `${beat === 1 ? 'It' : 'Each'} is a lead worth testing further, not a result.`;
 }
 
+/** The sentence tests carried before June 4, 2026's rule was written in, and still carry if kept. */
+const OLD_DAY_RULE = 'limited to three day trades per five business days';
+
+/** A test's warning as it was kept, and what has changed since where something has. */
+export function asKept(warning: string): string {
+  return warning.includes(OLD_DAY_RULE)
+    ? `${warning} That is the old rule: FINRA replaced it on June 4, 2026, and a broker may stay on it until October 20, 2027, so ask the broker.`
+    : warning;
+}
+
+/** Whether a warning is about buying and selling within one day, in either rule's words. */
+export function aboutOneDay(warning: string): boolean {
+  return warning.includes(OLD_DAY_RULE) || warning.includes('intraday margin');
+}
+
 export const WORDS = {
   tested: {
     term: 'Tested on',
@@ -103,9 +118,9 @@ export const WORDS = {
   cost: { term: 'Cost', means: 'What slippage and commission took from the average trade.' },
   afterCosts: { term: 'After costs', means: 'The average trade once its costs are taken off.' },
   dayTrader: {
-    term: 'Pattern day trader rule',
+    term: 'Trading within one day',
     means:
-      'It limited a margin account under $25,000 to three trades opened and closed the same day in any five business days. FINRA replaced it on June 4, 2026, and brokers have until October 20, 2027 to change over, so ask the broker which rule it follows. The warning on a test still names the old one.',
+      "In a margin account the broker works out whether the day's trading left an intraday margin deficit. It has to be covered as promptly as possible, and a practice of covering late, with one still open after the fifth business day, brings a 90-day restriction on opening or adding to short positions or debit balances. A deficit up to the lesser of $1,000 or 5% of equity does not count toward a practice. FINRA put this in place of the pattern day trader rule on June 4, 2026. A broker may still be on the old one, with its $25,000 minimum, until October 20, 2027, so ask the broker. A cash account was never under that rule: there, trades wait for settlement.",
   },
 } satisfies Record<string, Word>;
 

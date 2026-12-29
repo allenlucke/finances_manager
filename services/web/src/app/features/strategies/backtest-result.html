@@ -16,7 +16,7 @@
         <strong>Read these before the numbers.</strong>
         <ul>
           @for (w of run.warnings; track $index) {
-            <li>{{ w }}</li>
+            <li>{{ asKept(w) }}</li>
           }
         </ul>
       </div>
