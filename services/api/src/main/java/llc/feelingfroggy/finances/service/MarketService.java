@@ -54,6 +54,7 @@ public class MarketService {
     private final PriceLookupService lookups;
     private final JdbcTemplate jdbc;
     private final Clock clock;
+    private final OfficialCloseService officialCloses;
 
     private volatile Instant lastRefreshAt;
     private volatile String lastRefreshOutcome;
@@ -61,7 +62,9 @@ public class MarketService {
     public MarketService(MarketDataClient marketData, SecurityRepository securities,
                          WatchlistRepository watchlist, QuoteRepository quotes,
                          PriceAlertRepository alerts, AlertEventRepository events,
-                         Notifier notifier, PriceLookupService lookups, JdbcTemplate jdbc, Clock clock) {
+                         Notifier notifier, PriceLookupService lookups, JdbcTemplate jdbc, Clock clock,
+                         OfficialCloseService officialCloses) {
+        this.officialCloses = officialCloses;
         this.marketData = marketData;
         this.securities = securities;
         this.watchlist = watchlist;
@@ -199,6 +202,8 @@ public class MarketService {
             stored++;
         }
         int fired = evaluateAlerts(userId);
+        // After the alerts, which go by trades.
+        warnings.addAll(officialCloses.fill(userId, response));
         lastRefreshAt = Instant.now(clock);
         String from = sources(response);
         lastRefreshOutcome = response.quotes().size() + " quotes from " + from

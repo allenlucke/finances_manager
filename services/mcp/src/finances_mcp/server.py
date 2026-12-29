@@ -363,7 +363,8 @@ def quotes() -> Any:
     presented as a market price. ``asOf`` is the vendor's timestamp for the trade.
 
     When ``closeDate`` is set the price is that day's close and not a live price: a mutual fund
-    has only one price a day. Say "at the close of" that date, and that ``changePct`` is that
+    has only one price a day, and a share shows its official close from the evening until the
+    market next opens. Say "at the close of" that date, and that ``changePct`` is that
     day's move, not today's. ``noPriceNote`` is set when no source carries the symbol. That is a
     fact about the symbol, not a failure.
 
@@ -397,8 +398,8 @@ def holdings_at_market() -> Any:
     The second is a moment; the first is what the broker asserted. Account balances and net worth
     use the snapshot and never the quote — say so if asked why the two differ.
 
-    ``quoteCloseDate`` is set when the quote is a day's closing price (a mutual fund) and not a
-    live one: name the date. ``quoteSource`` says who gave it. When ``noPriceNote`` is set nobody
+    ``quoteCloseDate`` is set when the quote is a day's closing price (a mutual fund, or a share
+    while the market is shut) and not a live one: name the date. ``quoteSource`` says who gave it. When ``noPriceNote`` is set nobody
     prices the holding, a plan's own trust fund for example: ``liveValue`` is null and the
     snapshot value is the only one there is. Repeat the note and do not call it an error.
     """

@@ -410,6 +410,23 @@ earlier answer, with its date and the reason, and is tried again in an hour.
 *Closes are drawn in today's shares,* divided by every split since, or a 10 for 1 split reads as a loss
 of nine tenths. Trades are listed with the shares and prices of their day.
 
+**Addendum: a share's official close (V45, 2026-12-29).** After the bell each share showed the time of its
+own last trade on IEX, at a price that could be a few cents from the close everybody quotes, beside funds
+that say "close of" a day.
+
+*Where it comes from.* `GET /market/official-closes` in the AI service reads Alpaca's daily bars on the
+consolidated `sip` feed, for every share in one request and once more for splits. The closes kept for past
+holdings (`daily_close`) would have cost nothing and are not it: they are IEX's last trade of the day. The
+free plan gives the consolidated feed for everything but the last 15 minutes, and Alpaca does not document
+when a daily bar is final, so a day is asked for once its evening is over, at 8:16 pm in New York, as a
+study's is. Between the bell and then the last trade stays, labelled as it was.
+
+*Kept apart* (`official_close`). Alerts and orders read the newest row of `quote`, and a close arriving in
+the evening is not a trade that crossed a line. So an alert can stand unfired beside a close that is past
+it. The view that says what is shown picks the close until something trades in a later day's regular
+session. A close that could not be asked for says nothing about the share, and is asked for again in an
+hour.
+
 ### D-19 — Strategies and backtests: a backtest is a claim, and a strategy proposes
 *Decided 2026-09-26 with Allen ("go to town on all your ideas"), building on D-18.*
 

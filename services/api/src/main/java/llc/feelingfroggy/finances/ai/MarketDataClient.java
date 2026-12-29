@@ -12,6 +12,7 @@ import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientResponseException;
+import org.springframework.web.util.UriBuilder;
 
 /**
  * Quotes from the Python service's market-data provider (M7a).
@@ -105,6 +106,16 @@ public class MarketDataClient {
         }
     }
 
+    /**
+     * What each share closed at on the last finished trading day. Shares only: a fund's quote is its
+     * close already, and a coin has no closing bell. A source that could not be asked is an exception
+     * here, and says nothing about any symbol.
+     */
+    public OfficialCloses officialCloses(List<String> symbols) {
+        return get("/market/official-closes", uri -> uri.queryParam("symbols", String.join(",", symbols)),
+            OfficialCloses.class);
+    }
+
     /** What a symbol is. A source that could not be asked is an outcome of the answer, as for closes. */
     public SymbolAbout about(String symbol, boolean second) {
         return part("about", symbol, second, SymbolAbout.class);
@@ -121,12 +132,14 @@ public class MarketDataClient {
     }
 
     private <T> T part(String part, String symbol, boolean second, Class<T> type) {
+        return get("/market/symbols/" + part,
+            uri -> uri.queryParam("symbol", symbol).queryParam("second", second), type);
+    }
+
+    private <T> T get(String path, java.util.function.UnaryOperator<UriBuilder> query, Class<T> type) {
         try {
             T response = restClient.get()
-                .uri(uriBuilder -> uriBuilder.path("/market/symbols/" + part)
-                    .queryParam("symbol", symbol)
-                    .queryParam("second", second)
-                    .build())
+                .uri(uriBuilder -> query.apply(uriBuilder.path(path)).build())
                 .retrieve()
                 .body(type);
             if (response == null) {
@@ -166,10 +179,19 @@ public class MarketDataClient {
     /**
      * @param secondSource who is asked for what the provider lacks; null when nobody is
      * @param notCarried symbols every source there is answered about and none has
+     * @param closedDay the newest trading day whose official close can be asked for; null when the
+     *     service does not say
      */
     public record QuotesResponse(String provider, List<WireQuote> quotes, List<String> warnings,
                                  @JsonProperty("second_source") String secondSource,
-                                 @JsonProperty("not_carried") List<String> notCarried) {
+                                 @JsonProperty("not_carried") List<String> notCarried,
+                                 @JsonProperty("closed_day") LocalDate closedDay) {
+
+        public QuotesResponse(String provider, List<WireQuote> quotes, List<String> warnings,
+                              String secondSource, List<String> notCarried) {
+            this(provider, quotes, warnings, secondSource, notCarried, null);
+        }
+
         public List<String> safeNotCarried() {
             return notCarried == null ? List.of() : notCarried;
         }
@@ -195,6 +217,20 @@ public class MarketDataClient {
                          LocalDate closeDate, String source) {
             this(symbol, price, previousClose, null, asOf, closeDate, source);
         }
+    }
+
+    /**
+     * Mirrors {@code finances_ai.models.OfficialClosesResponse}.
+     *
+     * @param asOf when the exchange closed that day
+     */
+    public record OfficialCloses(LocalDate day, @JsonProperty("as_of") Instant asOf, List<OfficialClose> closes,
+                                 List<String> warnings) {
+    }
+
+    /** @param previousClose the close before it; null across a split */
+    public record OfficialClose(String symbol, BigDecimal close,
+                                @JsonProperty("previous_close") BigDecimal previousClose, String source) {
     }
 
     /**

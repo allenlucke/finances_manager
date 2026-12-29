@@ -40,9 +40,11 @@ from finances_ai.market import (
     backtest_bars,
     broker_from_env,
     catalog_entry,
+    closed_day,
     daily_closes,
     describe_second_source,
     evaluate,
+    official_closes,
     provider_from_env,
     quotes_with_fallback,
     refuse_a_study,
@@ -61,6 +63,7 @@ from finances_ai.models import (
     EvaluateRequest,
     EvaluateResult,
     MarketStatus,
+    OfficialClosesResponse,
     OrderRequest,
     ParseResult,
     PositionsResult,
@@ -314,7 +317,37 @@ def market_quotes(
         warnings=warnings,
         second_source=fallback.name if fallback else None,
         not_carried=not_carried,
+        closed_day=closed_day(),
     )
+
+
+@app.get("/market/official-closes", response_model=OfficialClosesResponse)
+def market_official_closes(
+    symbols: str = Query(description="Comma-separated share tickers, e.g. AAPL,MSFT"),
+) -> OfficialClosesResponse:
+    """What each share closed at on the last finished trading day, and the close before it.
+
+    502 when it could not be asked, which says nothing about any symbol: the caller keeps the last
+    trade it has. A share with no close that day is a warning.
+    """
+    wanted = [s for s in symbols.split(",") if s.strip()]
+    if not wanted:
+        raise HTTPException(status_code=422, detail="No symbols given")
+    if len(wanted) > 200:
+        raise HTTPException(status_code=422, detail="At most 200 symbols per request")
+    provider = _provider_or_refuse()
+    try:
+        found = official_closes(provider, wanted)
+    except MarketDataError as exc:
+        logger.warning("official closes: %s", exc)
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+    logger.info(
+        "official closes provider=%s asked=%d answered=%d",
+        provider.name,
+        len(wanted),
+        len(found.closes),
+    )
+    return found
 
 
 @app.get("/market/closes", response_model=ClosesResponse)

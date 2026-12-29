@@ -488,6 +488,136 @@ class MarketTest extends PostgresIntegrationTest {
             .startsWith("No price source carries this.");
     }
 
+    /** Monday December 28, 2026, 4:00 pm in New York. */
+    private static final Instant BELL = Instant.parse("2026-12-28T21:00:00Z");
+    private static final LocalDate MONDAY = LocalDate.of(2026, 12, 28);
+
+    private void vendorSays(LocalDate closedDay, WireQuote... quotes) {
+        when(marketData.quotes(any(), any())).thenReturn(
+            new QuotesResponse("alpaca", List.of(quotes), List.of(), null, List.of(), closedDay));
+    }
+
+    private static WireQuote tradeAt(String symbol, String price, String asOf) {
+        return new WireQuote(symbol, new BigDecimal(price), new BigDecimal("100.00"), Instant.parse(asOf), null, "alpaca");
+    }
+
+    private void officialClose(String symbol, String close, String previous) {
+        when(marketData.officialCloses(any())).thenReturn(new MarketDataClient.OfficialCloses(MONDAY, BELL,
+            List.of(new MarketDataClient.OfficialClose(symbol, new BigDecimal(close), new BigDecimal(previous), "alpaca")),
+            List.of()));
+    }
+
+    private String shown(String symbol) {
+        var row = row("/api/v1/market/quotes", symbol);
+        return new BigDecimal(row.get("price").asText()).stripTrailingZeros().toPlainString() + " "
+            + (row.get("closeDate").isNull() ? row.get("asOf").asText() : "close of " + row.get("closeDate").asText());
+    }
+
+    @Test
+    @DisplayName("a share shows its official close from when the day is over until the next session's first trade")
+    void officialCloseOfAShare() {
+        hold("AAPL", "2", "200.00");
+        // During Monday's session, and after it while its close is not out: the last trade, with its time.
+        vendorSays(LocalDate.of(2026, 12, 24), tradeAt("AAPL", "101.00", "2026-12-28T19:34:00Z"));
+        when(marketData.officialCloses(any())).thenReturn(new MarketDataClient.OfficialCloses(
+            LocalDate.of(2026, 12, 24), Instant.parse("2026-12-24T18:00:00Z"), List.of(
+                new MarketDataClient.OfficialClose("AAPL", new BigDecimal("99.90"), new BigDecimal("99.00"), "alpaca")), List.of()));
+        refresh();
+        assertThat(shown("AAPL")).isEqualTo("101 2026-12-28T19:34:00Z");
+
+        // The evening is over. A trade after the bell is newer than the close and does not push it aside.
+        vendorSays(MONDAY, tradeAt("AAPL", "101.40", "2026-12-28T21:37:00Z"));
+        officialClose("AAPL", "101.07", "100.00");
+        assertThat(refresh().status()).isEqualTo(200);
+        assertThat(shown("AAPL")).isEqualTo("101.07 close of 2026-12-28");
+        var quote = row("/api/v1/market/quotes", "AAPL");
+        assertThat(Instant.parse(quote.get("asOf").asText())).isEqualTo(BELL);
+        assertThat(quote.get("source").asText()).isEqualTo("alpaca");
+        // Against the close before: 101.07 over 100.00.
+        assertThat(new BigDecimal(quote.get("changePct").asText())).isEqualByComparingTo("1.07");
+        var holding = row("/api/v1/market/holdings", "AAPL");
+        assertThat(holding.get("quoteCloseDate").asText()).isEqualTo("2026-12-28");
+        assertThat(new BigDecimal(holding.get("liveValue").asText())).isEqualByComparingTo("202.14");
+        assertThat(api.get("/api/v1/market/symbols/prices?symbol=AAPL").body()).contains("The official close, from every US exchange");
+
+        // A price is not money: the balance is the file's.
+        assertThat(jdbc.queryForObject("SELECT balance FROM v_account_balance WHERE account_id = ?",
+            BigDecimal.class, brokerageId)).isEqualByComparingTo("200.00");
+
+        // 8:00 am the next day is not the session. 9:31 am is.
+        vendorSays(MONDAY, tradeAt("AAPL", "102.00", "2026-12-29T13:00:00Z"));
+        refresh();
+        assertThat(shown("AAPL")).isEqualTo("101.07 close of 2026-12-28");
+        vendorSays(MONDAY, tradeAt("AAPL", "102.50", "2026-12-29T14:31:00Z"));
+        refresh();
+        assertThat(shown("AAPL")).isEqualTo("102.5 2026-12-29T14:31:00Z");
+        // Tuesday's close could not be had: the newest trade stays, and never Monday's close again.
+        vendorSays(MONDAY, tradeAt("AAPL", "102.70", "2026-12-30T13:00:00Z"));
+        refresh();
+        assertThat(shown("AAPL")).isEqualTo("102.7 2026-12-30T13:00:00Z");
+
+        // Asked for once for Thursday and once for Monday, over six refreshes.
+        verify(marketData, org.mockito.Mockito.times(2)).officialCloses(List.of("AAPL"));
+    }
+
+    @Test
+    @DisplayName("a close that could not be asked for leaves the last trade, says so once, and is tried again in an hour")
+    void officialCloseNotHad() {
+        hold("AAPL", "2", "200.00");
+        vendorSays(MONDAY, tradeAt("AAPL", "101.00", "2026-12-28T19:34:00Z"));
+        when(marketData.officialCloses(any())).thenThrow(
+            new llc.feelingfroggy.finances.ai.AiServiceClient.AiServiceException("Alpaca answered 503 for the official closes"));
+
+        assertThat(refresh().json().get("warnings").toString()).contains(
+            "The official closes of Dec 28, 2026 could not be asked for, so last trades are shown.", "503");
+        assertThat(shown("AAPL")).isEqualTo("101 2026-12-28T19:34:00Z");
+        assertThat(row("/api/v1/market/quotes", "AAPL").get("noPriceNote").isNull()).isTrue();
+        assertThat(jdbc.queryForObject("SELECT outcome FROM price_lookup", String.class)).isEqualTo("trade");
+
+        assertThat(refresh().json().get("warnings")).isEmpty();
+        verify(marketData, org.mockito.Mockito.times(1)).officialCloses(any());
+        jdbc.update("UPDATE price_lookup SET official_asked_at = official_asked_at - INTERVAL '1 hour'");
+        org.mockito.Mockito.doReturn(new MarketDataClient.OfficialCloses(MONDAY, BELL, List.of(
+            new MarketDataClient.OfficialClose("AAPL", new BigDecimal("101.07"), null, "alpaca")), List.of()))
+            .when(marketData).officialCloses(any());
+        refresh();
+        assertThat(shown("AAPL")).isEqualTo("101.07 close of 2026-12-28");
+        // No close before it to compare with, as across a split: no move is claimed.
+        assertThat(row("/api/v1/market/quotes", "AAPL").get("changePct").isNull()).isTrue();
+    }
+
+    @Test
+    @DisplayName("a fund and a coin are never asked for an official close, and a fake one says fake")
+    void officialCloseIsForShares() {
+        hold("VFINX", "10", "1400.00");
+        api.postJson("/api/v1/market/watchlist", Map.of("symbol", "ZZC/USD"));
+        api.postJson("/api/v1/market/watchlist", Map.of("symbol", "MSFT"));
+        vendorSays(MONDAY, close("VFINX", "141.92", "141.07", MONDAY), tradeAt("ZZC/USD", "20.00", "2026-12-29T03:00:00Z"),
+            quote("MSFT", "412.05", "415.60", "2026-12-28T19:00:00Z"));
+        when(marketData.officialCloses(any())).thenReturn(new MarketDataClient.OfficialCloses(MONDAY, BELL, List.of(
+            new MarketDataClient.OfficialClose("MSFT", new BigDecimal("412.20"), new BigDecimal("415.60"), "fake")), List.of()));
+
+        refresh();
+
+        verify(marketData).officialCloses(List.of("MSFT"));
+        assertThat(row("/api/v1/market/quotes", "MSFT").get("source").asText()).isEqualTo("fake");
+        assertThat(shown("ZZC/USD")).isEqualTo("20 2026-12-29T03:00:00Z");
+        assertThat(shown("VFINX")).isEqualTo("141.92 close of 2026-12-28");
+        assertThat(row("/api/v1/market/quotes", "VFINX").get("source").asText()).isEqualTo("tiingo");
+    }
+
+    @Test
+    @DisplayName("an alert still goes by trades: an official close across its line does not fire it")
+    void officialCloseFiresNothing() {
+        api.postJson("/api/v1/market/alerts", Map.of("symbol", "AAPL", "rule", "above", "threshold", "101.05"));
+        vendorSays(MONDAY, tradeAt("AAPL", "101.00", "2026-12-28T20:59:00Z"));
+        officialClose("AAPL", "101.07", "100.00");
+        assertThat(refresh().json().get("alertsFired").asInt()).isZero();
+        assertThat(refresh().json().get("alertsFired").asInt()).isZero();
+        vendorSays(MONDAY, tradeAt("AAPL", "101.10", "2026-12-28T21:20:00Z"));
+        assertThat(refresh().json().get("alertsFired").asInt()).isEqualTo(1);
+    }
+
     @Test
     @DisplayName("a corrected close replaces the one published first")
     void correctedClose() {

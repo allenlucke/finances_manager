@@ -595,25 +595,53 @@ CROSS JOIN LATERAL (
 -- Market (M7a). A price is not money: nothing here touches the ledger or a balance.
 -- ---------------------------------------------------------------------------------------------
 
--- The newest quote per security, with today's move against the previous close.
+-- What is shown as each security's latest price, with the move against the close before.
+--
+-- The newest quote, unless the official close of the newest finished day (V45) stands in its place: it does
+-- until something trades in the regular session of a later day. So a trade after the bell or before the next
+-- open does not push the close aside, and during the session it is the last trade. A fund's quote is a day's
+-- close already and a coin has no official one, so neither is touched. Alerts and orders read `quote`.
 CREATE OR REPLACE VIEW v_latest_quote AS
-SELECT DISTINCT ON (security_id)
-       id AS quote_id,
+WITH newest AS (
+    SELECT DISTINCT ON (security_id) *
+    FROM quote ORDER BY security_id, as_of DESC, id DESC
+), closed AS (
+    SELECT DISTINCT ON (security_id) *
+    FROM official_close ORDER BY security_id, close_date DESC
+), shown AS (
+    SELECT q.id, q.user_id, q.security_id,
+           CASE WHEN c.id IS NULL THEN q.as_of ELSE c.as_of END                   AS as_of,
+           CASE WHEN c.id IS NULL THEN q.price ELSE c.price END                   AS price,
+           CASE WHEN c.id IS NULL THEN q.previous_close ELSE c.previous_close END AS previous_close,
+           CASE WHEN c.id IS NULL THEN q.source ELSE c.source END                 AS source,
+           CASE WHEN c.id IS NULL THEN q.close_date ELSE c.close_date END         AS close_date,
+           q.previous_close_at,
+           c.id IS NOT NULL                                                       AS official
+    FROM newest q
+    LEFT JOIN closed c ON c.security_id = q.security_id AND q.close_date IS NULL
+         AND NOT EXISTS (
+             SELECT 1 FROM quote later
+             WHERE later.security_id = c.security_id AND later.as_of > c.as_of
+               AND (later.as_of AT TIME ZONE 'America/New_York')::date > c.close_date
+               AND (later.as_of AT TIME ZONE 'America/New_York')::time >= TIME '09:30')
+)
+SELECT id AS quote_id,
        user_id,
        security_id,
        as_of,
-       price,
-       previous_close,
-       source,
+       price::NUMERIC(19,6) AS price,
+       previous_close::NUMERIC(19,6) AS previous_close,
+       source::VARCHAR(30) AS source,
        CASE WHEN previous_close IS NULL OR previous_close = 0 THEN NULL
             ELSE ((price - previous_close) / previous_close * 100)::NUMERIC(9,4)
        END AS change_pct,
        -- Set when the price is a day's close and not a trade (V25).
        close_date,
        -- When the close it is compared with was, for what trades around the clock (V31).
-       previous_close_at
-FROM quote
-ORDER BY security_id, as_of DESC, id DESC;
+       previous_close_at,
+       -- The close is the exchange's for a share (V45), and not a fund's one price a day.
+       official
+FROM shown;
 
 
 -- Each position in the latest snapshot, valued two ways: as the positions file said, and at the

@@ -522,6 +522,13 @@ either: it runs on the Mac with `make assistant`, and only `services/api` calls 
   provider says so on every row. An alert on a symbol implies quoting that symbol: the first
   refresh asked only for watched and held symbols, and an alert on anything else could never fire.
   `MarketTest` pins all of it.
+- **A share shows its official close once the day is over, and an alert never reads it.** (V45) From 8:16 pm
+  in New York until the next session's first trade, `v_latest_quote` gives the close from the consolidated
+  feed, labelled "close of" its day, with the move from the close before it. During the session, and until
+  the close is had, it is the last trade with its time. `OfficialCloseService` asks for all the shares in one
+  go, once a day, and again in an hour for what did not come; it never spends the second source. The close
+  is kept in `official_close`, never in `quote`, which alerts and orders read, and never in `daily_close`,
+  whose IEX prices value past days. `MarketTest`, `test_official.py`.
 - **"Could not ask" is never "does not have it".** Mutual funds come from a second price source, a
   free plan with an hourly limit. A clean no from both sources backs a symbol off for days and the
   holding says nobody prices it; a refusal, a timeout or an unreadable answer is a warning and is
