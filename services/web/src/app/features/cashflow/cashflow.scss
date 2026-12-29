@@ -3,17 +3,10 @@
 
 .strip {
   grid-template-columns: 1fr 1fr 1fr;
-
-  // The colours the chart below draws them in.
-  .in {
-    background: color-mix(in srgb, var(--series-in) 22%, var(--mat-sys-surface));
-  }
-  .out {
-    background: color-mix(in srgb, var(--series-out) 20%, var(--mat-sys-surface));
-  }
 }
 
 @include strip.strip;
+@include strip.flows;
 @include items.items;
 
 .doubt {

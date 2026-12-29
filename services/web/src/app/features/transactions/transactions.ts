@@ -21,7 +21,7 @@ import { ApiClient } from '../../core/api';
 import { Assistant } from '../../core/assistant';
 import { booksLabel } from '../../core/books';
 import { LoadState } from '../../core/load-state';
-import { isoDate, money, shortDate } from '../../core/money';
+import { amountClass, isoDate, money, shortDate } from '../../core/money';
 import {
   Account,
   Category,
@@ -34,6 +34,9 @@ import {
 import { SpendingDonutComponent } from '../../shared/spending-donut';
 import { focusOnce } from '../../shared/focus';
 import { ScreenContext } from '../../core/screen-context';
+
+/** The two fields a part of a split cannot do without. */
+type PartField = 'category' | 'amount';
 
 /** The ledger: browse a date range, add entries, recategorize, delete, and undo a delete. */
 @Component({
@@ -105,12 +108,7 @@ export class TransactionsComponent {
   protected readonly shortDate = shortDate;
   protected readonly booksLabel = booksLabel;
   protected readonly byId = (_: number, row: Transaction) => row.id;
-  /**
-   * Money in is green. Money out is nearly every row, and red is for a failure: it is said by its
-   * minus sign.
-   */
-  protected readonly ledgerClass = (amount: number) =>
-    amount > 0 ? 'amount amount--positive' : 'amount';
+  protected readonly amountClass = amountClass;
 
   protected readonly rows = computed(() => this.ledger.value()?.content ?? []);
   protected readonly total = computed(() => this.ledger.value()?.totalElements ?? 0);
@@ -125,6 +123,9 @@ export class TransactionsComponent {
   protected readonly booksRow = signal<number | null>(null);
   /** The row being split, and the parts as typed so far. Amounts stay strings: no rounding. */
   protected readonly splitRow = signal<number | null>(null);
+  /** The fields somebody has been in and left, and whether they have tried to save. */
+  private readonly splitLeft = signal<{ part: number; field: PartField }[]>([]);
+  private readonly splitTried = signal(false);
   protected readonly splitDraft = signal<
     { categoryId: number | null; amount: string; ledgerEntityId: number | null }[]
   >([]);
@@ -578,6 +579,8 @@ export class TransactionsComponent {
     this.splitDraft.set(
       parts.length ? parts : [{ categoryId: null, amount: '', ledgerEntityId: null }],
     );
+    this.splitLeft.set([]);
+    this.splitTried.set(false);
     this.noteRow.set(null);
     this.correctRow.set(null);
     this.splitRow.set(row.id);
@@ -593,6 +596,12 @@ export class TransactionsComponent {
 
   protected removePart(index: number): void {
     this.splitDraft.update((parts) => parts.filter((_, i) => i !== index));
+    // The parts after it move up one, and what was left empty in each goes with it.
+    this.splitLeft.update((left) =>
+      left
+        .filter((l) => l.part !== index)
+        .map((l) => (l.part > index ? { ...l, part: l.part - 1 } : l)),
+    );
   }
 
   protected setPart(
@@ -609,15 +618,39 @@ export class TransactionsComponent {
   }
 
   /**
-   * What is wrong with the parts as typed, in words, or null when they can be saved. The server
-   * holds the same rules; this is so the sentence appears before the click, not after.
+   * What to say is wrong. A field nobody has got to yet is not wrong: it is said once somebody has
+   * left it, or has tried to save.
    */
   protected splitProblem(row: Transaction): string | null {
+    const problem = this.splitWrong(row);
+    const unfinished = problem?.unfinished;
+    if (!problem || (unfinished && !this.splitTried() && !this.hasLeft(unfinished))) return null;
+    return problem.text;
+  }
+
+  protected leavePart(part: number, field: PartField): void {
+    this.splitLeft.update((left) => [...left, { part, field }]);
+  }
+
+  private hasLeft({ part, field }: { part: number; field: PartField }): boolean {
+    return this.splitLeft().some((l) => l.part === part && l.field === field);
+  }
+
+  /**
+   * What is wrong with the parts as typed, or null when they can be saved. The server holds the same
+   * rules; this is so the sentence appears before the request, not after.
+   */
+  private splitWrong(
+    row: Transaction,
+  ): { text: string; unfinished?: { part: number; field: PartField } } | null {
     let carved = 0;
     const seen = new Set<string>();
-    for (const part of this.splitDraft()) {
+    for (const [i, part] of this.splitDraft().entries()) {
       if (part.categoryId === null) {
-        return 'Choose a category for each part.';
+        return {
+          text: 'Choose a category for each part.',
+          unfinished: { part: i, field: 'category' },
+        };
       }
       // Books that are the row's own are no books of the part's.
       const elsewhere =
@@ -626,20 +659,28 @@ export class TransactionsComponent {
           : 0;
       const key = `${part.categoryId}:${elsewhere}`;
       if (!elsewhere && part.categoryId === row.categoryId) {
-        return `${this.categoryName(row.categoryId)} keeps whatever the parts leave, so it is not listed as a part.`;
+        return {
+          text: `${this.categoryName(row.categoryId)} keeps whatever the parts leave, so it is not listed as a part.`,
+        };
       }
       if (seen.has(key)) {
-        return `${this.categoryName(part.categoryId)} is listed twice.`;
+        return { text: `${this.categoryName(part.categoryId)} is listed twice.` };
       }
       seen.add(key);
       const cents = TransactionsComponent.cents(part.amount);
       if (cents === null || cents === 0) {
-        return 'Each part needs an amount in dollars and cents, above zero.';
+        return {
+          text: 'Each part needs an amount in dollars and cents, above zero.',
+          // Words where an amount goes are wrong as soon as they are typed.
+          ...(part.amount.trim() ? {} : { unfinished: { part: i, field: 'amount' as const } }),
+        };
       }
       carved += cents;
     }
     if (this.splitDraft().length && carved >= Math.round(row.amount * 100)) {
-      return `The parts must leave something for ${this.categoryName(row.categoryId)}. To move all of it, change the category instead.`;
+      return {
+        text: `The parts must leave something for ${this.categoryName(row.categoryId)}. To move all of it, change the category instead.`,
+      };
     }
     return null;
   }
@@ -654,7 +695,8 @@ export class TransactionsComponent {
   }
 
   protected saveSplit(row: Transaction): void {
-    if (this.splitProblem(row)) {
+    this.splitTried.set(true);
+    if (this.splitWrong(row)) {
       return;
     }
     const parts = this.splitDraft().map((p) => ({

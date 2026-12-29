@@ -1028,7 +1028,8 @@ def recurring_charges(days: int = 30) -> Any:
     expected in the next ``days`` with totals in and out; the monthly rate of what recurs, the
     liquid cash on hand and the runway in weeks; ``forecast``, that cash on each day of the window
     as the expected charges come, and ``lowest``, the first day it is at its lowest (both without
-    one-off spending, so not a promise; empty and null with no cash); anomalies (possible double
+    one-off spending, so not a promise; empty and null with no cash); ``shortfall``, a sentence when
+    the expected charges come to more than the cash on hand, else null; anomalies (possible double
     charges, amounts far from usual; ``hidden`` on one the person has already answered); and the
     series the person has muted. Nothing is declared by hand; transfers are left out, and so are
     books held for someone else."""

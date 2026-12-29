@@ -130,11 +130,13 @@ public class RecurringService {
      * @param forecast that cash at the end of each day of the window, today first, with what is
      *     expected taken off or added on its day; empty when there is no cash to start from
      * @param lowest the lowest of them, the first such day when there are several; null with none
+     * @param shortfall when that is below zero, by how much and why, in a sentence; null otherwise
      */
     public record Report(List<Series> series, List<Expected> upcoming, List<Anomaly> anomalies,
                          BigDecimal expectedOut, BigDecimal expectedIn, int days,
                          BigDecimal monthlyRecurringOut, BigDecimal liquidCash, BigDecimal runwayWeeks,
-                         List<Muted> muted, List<Balance> forecast, Balance lowest) {
+                         List<Muted> muted, List<Balance> forecast, Balance lowest,
+                         String shortfall) {
     }
 
     /** What the cash on hand would come to at the end of a day. */
@@ -295,11 +297,34 @@ public class RecurringService {
         }
         List<Balance> forecast = liquid == null || liquid.signum() <= 0 ? List.of()
             : forecast(today, horizon, liquid, upcoming);
+        Balance lowest = forecast.stream().min(Comparator.comparing(Balance::amount)).orElse(null);
         var mutedList = muted.entrySet().stream().map(e -> new Muted(e.getKey(), e.getValue())).toList();
         return new Report(series, upcoming, anomalies, out.setScale(2, RoundingMode.HALF_UP),
             in.setScale(2, RoundingMode.HALF_UP), days, monthlyOut,
             liquid == null ? BigDecimal.ZERO : liquid.setScale(2, RoundingMode.HALF_UP), runway, mutedList,
-            forecast, forecast.stream().min(Comparator.comparing(Balance::amount)).orElse(null));
+            forecast, lowest, shortfall(liquid, lowest, upcoming));
+    }
+
+    /** The expected charges come to more than there is: said with each figure that makes it so. */
+    private static String shortfall(BigDecimal cash, Balance lowest, List<Expected> upcoming) {
+        if (lowest == null || lowest.amount().signum() >= 0) {
+            return null;
+        }
+        BigDecimal out = BigDecimal.ZERO;
+        BigDecimal in = BigDecimal.ZERO;
+        for (Expected e : upcoming) {
+            if (e.date().isAfter(lowest.date())) {
+                continue;
+            }
+            if ("debit".equals(e.direction())) {
+                out = out.add(e.amount());
+            } else {
+                in = in.add(e.amount());
+            }
+        }
+        return "By " + Dates.date(lowest.date()) + " the expected charges come to " + dollars(out) + ", which is "
+            + dollars(lowest.amount().negate()) + " more than the " + dollars(cash) + " of cash on hand"
+            + (in.signum() > 0 ? " and the " + dollars(in) + " expected in by then." : ".");
     }
 
     /** @param upcoming in the order of their dates, none before {@code today} or after {@code horizon} */

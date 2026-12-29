@@ -302,6 +302,7 @@
                           #partCategory
                           class="note-input part-category"
                           [attr.aria-label]="'Category for part ' + ($index + 1)"
+                          (blur)="leavePart($index, 'category')"
                           (change)="
                             setPart($index, {
                               categoryId: partCategory.value ? +partCategory.value : null,
@@ -350,6 +351,7 @@
                           inputmode="decimal"
                           placeholder="0.00"
                           [value]="part.amount"
+                          (blur)="leavePart($index, 'amount')"
                           (input)="setPart($index, { amount: partAmount.value })"
                           [attr.aria-label]="'Amount for part ' + ($index + 1)"
                         />
@@ -517,7 +519,7 @@
                 mat-cell
                 *matCellDef="let row"
                 class="cell-figure"
-                [class]="ledgerClass(row.signedAmount)"
+                [class]="amountClass(row.signedAmount)"
               >
                 {{ money(row.signedAmount) }}
               </td>
@@ -592,7 +594,7 @@
                 <td
                   mat-cell
                   *matCellDef="let row"
-                  [class]="ledgerClass(row.signedAmount)"
+                  [class]="amountClass(row.signedAmount)"
                   class="cell-figure"
                 >
                   {{ money(row.signedAmount) }}

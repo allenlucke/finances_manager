@@ -63,6 +63,7 @@ import {
   TargetProposal,
   Transaction,
   QuietStretch,
+  SecurityNames,
   WorkedHistory,
   WorkedLine,
   YearReview,
@@ -226,6 +227,11 @@ export class ApiClient {
       to,
       note,
     });
+  }
+
+  /** What brokerage histories call their securities, in every account. */
+  securityNames(): Observable<SecurityNames> {
+    return this.http.get<SecurityNames>(`${this.base}/security-names`);
   }
 
   quietStretches(accountId: number): Observable<QuietStretch[]> {

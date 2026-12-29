@@ -430,9 +430,6 @@ describe('TransactionsComponent', () => {
     component['categories'].value.set(cats);
     showRows([{ ...store, splits: [], remainder: 212.4 }]);
     choose('Big store', 'Split across categories');
-    expect(screenText()).toContain('Choose a category for each part.');
-    expect(button('Save split')?.disabled).toBe(true);
-
     component['setPart'](0, { categoryId: 4, amount: '45.00' });
     component['addPart']();
     component['setPart'](1, { categoryId: 5, amount: '30' });
@@ -455,6 +452,45 @@ describe('TransactionsComponent', () => {
       .flush({ content: [], totalElements: 0, totalPages: 0, number: 0, size: 200 });
     fixture.detectChanges();
     expect(screenText()).not.toContain('Save split');
+  });
+
+  it('says a part is unfinished only once a field was left or a save was tried', () => {
+    component['categories'].value.set(cats);
+    showRows([{ ...store, splits: [], remainder: 212.4 }]);
+    const NAME = 'Choose a category for each part.';
+    const AMOUNT = 'Each part needs an amount in dollars and cents, above zero.';
+    const editor = () => (fixture.nativeElement as HTMLElement).querySelector('.split-editor')!;
+    const leave = (field: string) => {
+      editor().querySelector(field)!.dispatchEvent(new Event('blur'));
+      fixture.detectChanges();
+    };
+    choose('Big store', 'Split across categories');
+    expect(editor().querySelector('[role="alert"]')).toBeNull();
+    expect(screenText()).not.toContain(NAME);
+    expect(button('Save split')?.disabled).toBe(false);
+
+    // Tried: it says so, and nothing was sent.
+    button('Save split')?.click();
+    fixture.detectChanges();
+    expect(editor().querySelector('[role="alert"]')?.textContent).toContain(NAME);
+    backend.expectNone('/api/v1/transactions/7/split');
+
+    // Opened again, it has forgotten that. Leaving the category says so; the amount is not reached yet.
+    choose('Big store', 'Split across categories');
+    expect(editor().querySelector('[role="alert"]')).toBeNull();
+    leave('.part-category');
+    expect(screenText()).toContain(NAME);
+    component['setPart'](0, { categoryId: 4 });
+    fixture.detectChanges();
+    expect(editor().querySelector('[role="alert"]')).toBeNull();
+    leave('.part-amount');
+    expect(screenText()).toContain(AMOUNT);
+
+    // Taken away, it takes what was said of it along.
+    component['addPart']();
+    component['removePart'](0);
+    fixture.detectChanges();
+    expect(editor().querySelector('[role="alert"]')).toBeNull();
   });
 
   it('refuses parts that leave nothing, name a category twice, or are not money, before anything is sent', () => {
@@ -679,7 +715,7 @@ describe('TransactionsComponent', () => {
       ...(fixture.nativeElement as HTMLElement).querySelectorAll('.ledger td.mat-column-amount'),
     ];
     expect(out.textContent).toContain('-$300.00');
-    expect(out.classList).not.toContain('amount--negative');
+    expect(out.className).not.toContain('amount--');
     expect(back.classList).toContain('amount--positive');
   });
 

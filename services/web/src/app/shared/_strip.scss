@@ -63,3 +63,16 @@
     }
   }
 }
+
+// What came in, what went out and what was kept, in the colours the charts draw them in.
+@mixin flows {
+  .strip .in {
+    background: color-mix(in srgb, var(--series-in) 22%, var(--mat-sys-surface));
+  }
+  .strip .out {
+    background: color-mix(in srgb, var(--series-out) 20%, var(--mat-sys-surface));
+  }
+  .strip .kept {
+    background: color-mix(in srgb, var(--series-kept) 20%, var(--mat-sys-surface));
+  }
+}

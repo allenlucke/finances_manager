@@ -1,4 +1,5 @@
 import { Component, computed, input } from '@angular/core';
+import { toneClass } from '../../core/money';
 
 /** One line of a study table: average move per trade, what it cost, and what was left. */
 export interface SliceRow {
@@ -26,9 +27,7 @@ function wholePct(value: number | string): string {
 }
 
 function tone(value: number | string | null): string {
-  const n = Number(value);
-  if (value === null || Number.isNaN(n) || n === 0) return '';
-  return n > 0 ? 'amount--positive' : 'amount--negative';
+  return value === null ? '' : toneClass(Number(value));
 }
 
 @Component({

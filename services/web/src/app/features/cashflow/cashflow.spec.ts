@@ -28,6 +28,9 @@ describe('CashflowComponent', () => {
       { date: '2026-10-25', amount: -50.93 },
     ],
     lowest: { date: '2026-10-20', amount: -50.93 } as { date: string; amount: number } | null,
+    shortfall:
+      'By Oct 20, 2026 the expected charges come to $135.49, which is $50.93 more than the $84.56 of cash on hand.' as
+        string | null,
     muted: [{ key: 'z', label: 'CORNER COFFEE' }],
     series: [
       {
@@ -502,7 +505,8 @@ describe('CashflowComponent', () => {
       { across: 100, dollars: -51 },
     ]);
     expect(card.querySelector('.mark-name')?.textContent?.trim()).toBe('Lowest, -$50.93');
-    expect(said()).toContain('Lowest on Oct 20, 2026: -$50.93, which is less than you have.');
+    expect(said()).toContain(report.shortfall);
+    expect(said()).not.toContain('Lowest on');
     expect(said()).toContain('One-off spending is not in it');
     const svg = card.querySelector('svg')!;
     svg.dispatchEvent(new KeyboardEvent('keydown', { key: 'Home' }));
@@ -511,8 +515,23 @@ describe('CashflowComponent', () => {
     expect(card.querySelector('.tip')?.textContent).toContain('NETFLIX.COM -$15.49');
   });
 
+  it('names the lowest day, and nothing about a shortfall, when there is enough', () => {
+    flush({ ...report, lowest: { date: '2026-10-20', amount: 12.5 }, shortfall: null });
+    fixture.detectChanges();
+    const card = (fixture.nativeElement as HTMLElement).querySelector('.forecast')!;
+    expect(card.textContent!.replace(/\s+/g, ' ')).toContain('Lowest on Oct 20, 2026: $12.50.');
+    expect(card.querySelector('.short')).toBeNull();
+  });
+
   it('with no cash on hand says so instead of drawing a line along zero', () => {
-    flush({ ...report, liquidCash: 0, runwayWeeks: null, forecast: [], lowest: null });
+    flush({
+      ...report,
+      liquidCash: 0,
+      runwayWeeks: null,
+      forecast: [],
+      lowest: null,
+      shortfall: null,
+    });
     fixture.detectChanges();
     const card = (fixture.nativeElement as HTMLElement).querySelector('.forecast')!;
     expect(card.querySelector('svg')).toBeNull();

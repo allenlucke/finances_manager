@@ -257,6 +257,36 @@ class CashflowTest extends PostgresIntegrationTest {
         assertThat(new BigDecimal(report.get("expectedIn").asText())).isEqualByComparingTo("200.00");
         assertThat(new BigDecimal(report.get("expectedOut").asText())).isEqualByComparingTo("240.00");
         assertThat(new BigDecimal(report.get("forecast").get(30).get("amount").asText())).isEqualByComparingTo("60.00");
+        // At its lowest there is still 10.00, so nothing is short.
+        assertThat(report.get("shortfall").isNull()).isTrue();
+    }
+
+    @Test
+    @DisplayName("when the expected charges come to more than the cash on hand, it says so with every figure")
+    void shortfall() {
+        // 60.00 out every week, next in four days and then on days 11, 18 and 25. 100.00 on hand.
+        for (int days : List.of(24, 17, 10, 3)) {
+            debit(today.minusDays(days), "60.00", "CORNER GROCER");
+        }
+        assertThat(api.postJson("/api/v1/accounts/" + checking + "/balance",
+            Map.of("balance", "100.00", "asOf", today.toString())).status()).isEqualTo(200);
+
+        // 100.00 less four times 60.00 is 140.00 below nothing, on day 25.
+        var report = api.get("/api/v1/cashflow?days=30").json();
+        assertThat(new BigDecimal(report.get("lowest").get("amount").asText())).isEqualByComparingTo("-140.00");
+        assertThat(report.get("shortfall").asText()).isEqualTo("By "
+            + llc.feelingfroggy.finances.domain.Dates.date(today.plusDays(25))
+            + " the expected charges come to $240.00, which is $140.00 more than the $100.00 of cash on hand.");
+
+        // 20.00 in every week, on days 6, 13, 20 and 27: three of them by day 25, and the fourth is after it.
+        for (int days : List.of(22, 15, 8, 1)) {
+            assertThat(api.postJson("/api/v1/transactions", Map.of("accountId", checking, "transactionDate",
+                today.minusDays(days).toString(), "amount", "20.00", "direction", "credit", "description",
+                "LESSONS PAID")).status()).isEqualTo(201);
+        }
+        assertThat(api.get("/api/v1/cashflow?days=30").json().get("shortfall").asText()).endsWith(
+            " the expected charges come to $240.00, which is $80.00 more than the $100.00 of cash on hand"
+                + " and the $60.00 expected in by then.");
     }
 
     @Test
