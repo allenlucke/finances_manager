@@ -489,6 +489,11 @@ export interface ReconciliationRow {
   difference: number;
   reconciled: boolean;
   /**
+   * Set when the statements beside it cancel its difference to the cent: money dated either side of a
+   * closing day, and nothing missing. It is its account's sentence, the same on each of them.
+   */
+  datedNote?: string | null;
+  /**
    * `opening_balance`: computed from the statement's own starting figure, so a difference is a
    * real discrepancy. `full_history`: computed by summing everything ever, so a difference may
    * only mean the account's early history was never imported.

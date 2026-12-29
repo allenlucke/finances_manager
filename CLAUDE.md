@@ -127,6 +127,12 @@ either: it runs on the Mac with `make assistant`, and only `services/api` calls 
   sends nothing. `ask-first.spec.ts`, `screens.spec.ts`.
 - **An order is one thing.** A limit order has a limit price and a market order has none; `TradeOrder`
   refuses either the other way round. `TradingTest.anOrderIsOneThing`.
+- **Statements that differ only by dates are one sentence, and the one that nothing explains is its own
+  line.** `StatementMatchService` is the only place that says which is which, and the digest and the
+  dashboard's fold both read it. A run of 2 to 4 statements in a row, none missing between, that comes to
+  nothing to the cent is money dated either side of a closing day. Runs are taken from the oldest, the
+  shortest first, and a statement is in one at most. None is marked reconciled. Hidden, the sentence comes
+  back when another statement is left over or the ones left are off by more. `StatementMatchTest`.
 - **A failed request is never an empty state.** Four screens used to render "No accounts yet.
   Add one" when the accounts request failed, and the dashboard turned a missing net worth into
   `$0.00`. For someone with years of statements that is the worst possible message. Every request

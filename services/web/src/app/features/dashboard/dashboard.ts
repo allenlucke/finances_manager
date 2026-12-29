@@ -224,10 +224,20 @@ export class DashboardComponent {
     (this.look.items.value() ?? []).some((item) => item.severity !== 'low'),
   );
 
-  /** Only statements that disagree with the ledger are worth surfacing. */
+  /** Only statements that disagree with the ledger are worth surfacing, one by one. */
   protected readonly unreconciled = computed(() =>
-    (this.reconciliation.value() ?? []).filter((row) => Number(row.difference) !== 0),
+    (this.reconciliation.value() ?? []).filter(
+      (row) => Number(row.difference) !== 0 && !row.datedNote,
+    ),
   );
+  /** The ones that differ only by dates, an account at a time under the sentence that says so. */
+  protected readonly dated = computed(() => {
+    const accounts = new Map<string, ReconciliationRow[]>();
+    for (const row of this.reconciliation.value() ?? []) {
+      if (row.datedNote) accounts.set(row.datedNote, [...(accounts.get(row.datedNote) ?? []), row]);
+    }
+    return [...accounts].map(([note, rows]) => ({ note, rows }));
+  });
 
   protected readonly loading = computed(() =>
     [

@@ -130,7 +130,7 @@
   </div>
 
   <section class="below" aria-label="More">
-    @if (unreconciled().length || reconciliation.error()) {
+    @if (unreconciled().length || dated().length || reconciliation.error()) {
       <mat-card class="statements fold-card">
         <mat-card-content>
           <!-- Open when it has a failure to say, which nobody would unfold it to find. -->
@@ -198,6 +198,25 @@
                     Remove checkpoint
                   </button>
                 </span>
+              </div>
+            }
+            @for (account of dated(); track account.rows[0].accountId) {
+              <div class="dated">
+                <p>{{ account.note }}</p>
+                <details>
+                  <summary class="muted">
+                    {{ counted(account.rows.length, 'statement') }}, each with its figure
+                  </summary>
+                  <ul>
+                    @for (row of account.rows; track row.statementId) {
+                      <li>
+                        <span>Period ending {{ shortDate(row.periodEnd) }}</span>
+                        &ngsp;
+                        <span class="amount">{{ money(row.difference) }}</span>
+                      </li>
+                    }
+                  </ul>
+                </details>
               </div>
             }
           </details>

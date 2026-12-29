@@ -289,6 +289,55 @@ describe('DashboardComponent', () => {
     expect(text()).toContain('earlier history was never imported');
   });
 
+  it('lists the statements that differ only by dates under one sentence, apart from the ones that do not match', () => {
+    const note =
+      'Blue card: 2 statements differ from the ledger only by purchases dated either side of a ' +
+      'closing day, Jan 2026 to Feb 2026. Together they come to nothing.';
+    const row = {
+      accountId: 7,
+      periodStart: '2026-01-01',
+      closingBalance: 100,
+      computedBalance: 90,
+      reconciled: false,
+      baseline: 'opening_balance',
+    };
+    const pair = [
+      { ...row, statementId: 2, periodEnd: '2026-02-28', difference: -171.9, datedNote: note },
+      { ...row, statementId: 1, periodEnd: '2026-01-31', difference: 171.9, datedNote: note },
+    ];
+    const alone = {
+      ...row,
+      statementId: 3,
+      periodEnd: '2026-03-31',
+      difference: 16,
+      datedNote: null,
+    };
+    answerAll({ '/api/v1/reports/reconciliation': ok([alone, ...pair]) });
+    fixture.detectChanges();
+
+    const fold = () => host().querySelector('.statements')!;
+    // Only the one that does not match is counted, and it alone can be reviewed.
+    expect(words(fold().querySelector('summary'))).toBe('Statements that do not match 1');
+    expect(fold().querySelectorAll('.alert-row')).toHaveLength(1);
+    expect(words(fold()).split(note)).toHaveLength(2);
+    expect(words(fold().querySelector('.dated details'))).toBe(
+      '2 statements, each with its figure Period ending Feb 28, 2026 -$171.90' +
+        'Period ending Jan 31, 2026 $171.90',
+    );
+
+    fixture = TestBed.createComponent(DashboardComponent);
+    answerAll({ '/api/v1/reports/reconciliation': ok(pair) });
+    fixture.detectChanges();
+    expect(words(fold().querySelector('summary'))).toBe('Statements that do not match');
+    expect(words(fold())).not.toContain('missing, duplicated');
+    expect(words(fold())).toContain(note);
+
+    fixture = TestBed.createComponent(DashboardComponent);
+    answerAll({ '/api/v1/reports/reconciliation': ok([{ ...alone, difference: 0 }]) });
+    fixture.detectChanges();
+    expect(host().querySelector('.statements')).toBeNull();
+  });
+
   it('offers to remove a checkpoint, and reloads the report when it is gone', () => {
     answerAll({
       '/api/v1/reports/reconciliation': ok([

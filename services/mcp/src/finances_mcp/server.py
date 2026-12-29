@@ -227,7 +227,9 @@ def reconciliation() -> Any:
     A non-zero ``difference`` means a transaction is missing, duplicated, or has the wrong amount —
     it is the strongest signal that an import went wrong. ``baseline`` says whether the computed
     figure started from the statement's own opening balance (a difference is real) or summed the
-    whole history (a difference may only mean earlier history was never imported).
+    whole history (a difference may only mean earlier history was never imported). ``datedNote`` is
+    set when the statements beside one cancel its difference to the cent: money dated either side of
+    a closing day, and nothing missing. Say that sentence once for the account, not each statement.
     """
     return _guard(lambda: client().get("/api/v1/reports/reconciliation"))
 

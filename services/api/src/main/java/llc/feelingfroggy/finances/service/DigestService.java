@@ -72,10 +72,12 @@ public class DigestService {
     private final GivingService giving;
     private final RefreshService refresh;
     private final HiddenFindings hiddenFindings;
+    private final StatementMatchService statements;
 
     public DigestService(JdbcTemplate jdbc, ReminderRepository reminders, RecurringService recurring,
                          Notifier notifier, Clock clock, GivingService giving, RefreshService refresh,
-                         HiddenFindings hiddenFindings) {
+                         HiddenFindings hiddenFindings, StatementMatchService statements) {
+        this.statements = statements;
         this.hiddenFindings = hiddenFindings;
         this.giving = giving;
         this.refresh = refresh;
@@ -265,21 +267,27 @@ public class DigestService {
         return Found.of(a.kind(), a.text(), "/cashflow", a.finding());
     }
 
-    /** Comes back when the difference is any other amount: every cent of it is a row not found. */
+    /**
+     * One no neighbour explains comes back when the difference is any other amount: every cent of it is a row
+     * not found. An account's sentence about dates comes back when another statement is left over, or when
+     * the ones left over differ by more. More statements that differ only by dates are the same finding.
+     */
     private List<Found> mismatchedStatements(Long userId) {
-        return jdbc.query("""
-            SELECT r.statement_id, a.name, r.period_end, r.difference
-            FROM v_statement_reconciliation r JOIN account a ON a.id = r.account_id
-            WHERE r.user_id = ? AND r.difference <> 0 AND r.baseline IN ('opening_balance', 'previous_checkpoint')
-              AND r.reconciled_at IS NULL
-            ORDER BY r.period_end DESC
-            """,
-            (rs, i) -> Found.of("reconciliation",
-                rs.getString("name") + ": the statement ending " + Dates.date(rs.getObject("period_end", LocalDate.class))
-                    + " disagrees with the ledger by " + dollars(rs.getBigDecimal("difference")),
-                "/dashboard", Finding.of("reconciliation:" + rs.getLong("statement_id"), "high",
-                    rs.getBigDecimal("difference").stripTrailingZeros().toPlainString())),
-            userId);
+        var items = new ArrayList<Found>();
+        var report = statements.report(userId);
+        for (var s : report.unmatched()) {
+            items.add(Found.of("reconciliation",
+                s.accountName() + ": the statement ending " + Dates.date(s.end()) + " disagrees with the ledger by "
+                    + dollars(s.difference()),
+                "/dashboard", Finding.of("reconciliation:" + s.id(), "high",
+                    s.difference().stripTrailingZeros().toPlainString())));
+        }
+        for (var d : report.dated()) {
+            items.add(Found.of("reconciliation", d.text(), "/dashboard",
+                Finding.sized("reconciliation-dated:" + d.accountId(), "low", StatementMatchService.total(d.left()),
+                    BigDecimal.ZERO, d.left().stream().map(StatementMatchService.Statement::id).toArray())));
+        }
+        return items;
     }
 
     /** Comes back when the order's status changes. The hours a draft has waited are the same wait. */
