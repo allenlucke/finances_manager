@@ -1,14 +1,18 @@
 import { NgTemplateOutlet } from '@angular/common';
 import { Component, computed, input, output, signal } from '@angular/core';
 import { MatButtonToggleModule } from '@angular/material/button-toggle';
+import { MatFormFieldModule } from '@angular/material/form-field';
+import { MatSelectModule } from '@angular/material/select';
 import { RouterLink } from '@angular/router';
 import { money, shortDate, sumMoney } from '../../core/money';
 import { HistoryGap, JoinedAccount, WorkedHistory, WorkedLine } from '../../core/models';
 import { counted } from '../../core/words';
-import { addDays, daysBetween, roughMoney } from '../../shared/chart-scale';
+import { addDays, daysBetween, hostWidth, roughMoney } from '../../shared/chart-scale';
 import { DaySeries, LinesChartComponent } from '../../shared/lines-chart';
 import { QuietGapComponent } from '../findings/quiet-gap';
+import { rememberChoice, rememberedChoice } from '../../shared/tab-choice';
 import { TimeChartComponent, TimeMarker } from '../../shared/time-chart';
+import { RANGES, Range, SHORTEST, nearestDay, rangeStart } from './net-worth-range';
 
 /** One of the two smaller lines: a chart of its own, on the time axis they all share. */
 interface Panel {
@@ -25,6 +29,11 @@ interface Panel {
 const NAMED = 4;
 /** The most notes read without being asked for. */
 const FEW = 2;
+/** The width the choices need to stand in a row. */
+const ROW = 600;
+const KEY = 'dashboard.net-worth-range';
+
+const max = (a: string, b: string) => (a > b ? a : b);
 
 const signed = (amount: number) => `${amount < 0 ? '' : '+'}${money(amount)}`;
 
@@ -117,6 +126,8 @@ function parts(j: JoinedAccount): string {
   selector: 'app-net-worth-history',
   imports: [
     MatButtonToggleModule,
+    MatFormFieldModule,
+    MatSelectModule,
     NgTemplateOutlet,
     RouterLink,
     LinesChartComponent,
@@ -135,8 +146,10 @@ export class NetWorthHistoryComponent {
   protected readonly shortDate = shortDate;
   protected readonly counted = counted;
   protected readonly few = FEW;
-  /** How many days back to show, or null for all of it. */
-  protected readonly range = signal<number | null>(null);
+  /** Room for the choices in a row. On a phone they are a menu. */
+  private readonly width = hostWidth();
+  protected readonly inARow = computed(() => this.width() >= ROW);
+  protected readonly range = signal<Range>(rememberedChoice(KEY, RANGES, 'all'));
 
   /** First and last day over every line; null when none has a point. */
   private readonly whole = computed(() => {
@@ -152,22 +165,28 @@ export class NetWorthHistoryComponent {
       .sort();
     return days.length === 0 ? null : { from: days[0], to: days[days.length - 1] };
   });
-  /** Only the stretches shorter than what there is: a button that changes nothing is a riddle. */
   protected readonly ranges = computed(() => {
     const whole = this.whole();
-    const long = whole ? daysBetween(whole.from, whole.to) : 0;
-    const shorter = [
-      { days: 91, name: '3 months' },
-      { days: 365, name: '1 year' },
-    ].filter((r) => r.days < long);
-    return shorter.length ? [...shorter, { days: null, name: 'All' }] : [];
+    return whole && daysBetween(whole.from, whole.to) > SHORTEST ? RANGES : [];
+  });
+  /** The first day the chosen range asks for, or null when it asks for everything. */
+  private readonly askedFrom = computed(() => {
+    const whole = this.whole();
+    return whole && this.ranges().length ? rangeStart(this.range(), whole.to) : null;
   });
   protected readonly axis = computed(() => {
     const whole = this.whole();
-    const range = this.range();
-    if (!whole || range === null) return whole;
-    const from = addDays(whole.to, -range);
-    return { from: from > whole.from ? from : whole.from, to: whole.to };
+    const asked = this.askedFrom();
+    if (!whole || asked === null) return whole;
+    const days = this.history().known.points.map((p) => p.asOf);
+    return { from: days.length ? nearestDay(asked, days) : max(asked, whole.from), to: whole.to };
+  });
+  /** Said when the range goes back past the line's first day, which is then where it is drawn from. */
+  protected readonly reachesPast = computed(() => {
+    const asked = this.askedFrom();
+    const first = this.history().known.points[0]?.asOf;
+    if (asked === null || first === undefined || first <= asked) return null;
+    return `That goes back to ${shortDate(asked)}, and the line begins on ${shortDate(first)}. It is drawn from there.`;
   });
 
   protected readonly known = computed(() => this.within(this.history().known));
@@ -323,6 +342,11 @@ export class NetWorthHistoryComponent {
       return { name: group.name, series, says };
     }),
   );
+
+  protected choose(range: Range): void {
+    this.range.set(range);
+    rememberChoice(KEY, range);
+  }
 
   protected gapFor(note: string): HistoryGap | null {
     return this.history().gaps.find((gap) => gap.note === note) ?? null;

@@ -1,4 +1,5 @@
 import { isoDate, monthLabel } from '../../core/money';
+import { rememberChoice, rememberedChoice } from '../../shared/tab-choice';
 
 export type Period = 'this-month' | 'last-month' | 'three-months' | 'this-year' | 'last-year';
 
@@ -77,19 +78,6 @@ export function stretchOf(period: Period, now: Date): Stretch {
 const KEY = 'dashboard.spending-period';
 
 /** The period last looked at in this tab. A browser that keeps nothing starts on this month. */
-export function rememberedPeriod(): Period {
-  try {
-    const kept = sessionStorage.getItem(KEY);
-    return PERIODS.find((p) => p.value === kept)?.value ?? 'this-month';
-  } catch {
-    return 'this-month';
-  }
-}
+export const rememberedPeriod = (): Period => rememberedChoice(KEY, PERIODS, 'this-month');
 
-export function rememberPeriod(period: Period): void {
-  try {
-    sessionStorage.setItem(KEY, period);
-  } catch {
-    // Only a convenience: the choice still holds while the screen is open.
-  }
-}
+export const rememberPeriod = (period: Period): void => rememberChoice(KEY, period);

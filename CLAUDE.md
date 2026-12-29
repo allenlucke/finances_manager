@@ -220,6 +220,10 @@ either: it runs on the Mac with `make assistant`, and only `services/api` calls 
   net worth, because nobody knows what was owned then. With only debts ever on record there is no line,
   and the net worth line has none either. An account that says when it opened is something owned from
   that day, as nothing. `NetWorthHistoryTest.onlyADebtAtFirst`, `onlyDebtsEver`, `onlyADebtUntilOneOpened`.
+- **The Dashboard is three figures, net worth over time, what needs a look beside where the money went,
+  then folds.** How far back the net worth graph goes only chooses which days are drawn, never what is
+  in a line. It is drawn from the figure nearest the day asked for, and a range that goes back past the
+  line says so under it. The choice is kept for the tab. `dashboard.spec.ts`.
 - **Property is beside the line of what is known, never in it.** A house has a value on the
   few days somebody stated one, so in a line over time it can only be a wall. Every `property`
   account and every debt tied to one is in `known.apart` with today's balance and the day it was

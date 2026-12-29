@@ -66,6 +66,31 @@
     </div>
   </dl>
 
+  <mat-card class="net-worth">
+    <mat-card-content>
+      @if (history.error()) {
+        <h2 class="card-title">Net worth over time</h2>
+        <p class="state-error-inline" role="alert">{{ history.error() }}</p>
+      } @else if (history.value(); as worked) {
+        <app-net-worth-history [history]="worked" (changed)="loadHistory()" />
+      } @else {
+        <h2 class="card-title">Net worth over time</h2>
+        <p class="muted">Working out the past days.</p>
+      }
+      @if (perEntity().length) {
+        <p class="entity-split">
+          Today's {{ money(combined()) }} is
+          @for (entity of perEntity(); track entity.name; let last = $last) {
+            <span class="nowrap">{{ entity.name }} {{ money(entity.netWorth) }}</span
+            >{{ last ? '.' : ', ' }}
+          }
+        </p>
+      } @else if (entities.error()) {
+        <p class="state-error-inline" role="alert">{{ entities.error() }}</p>
+      }
+    </mat-card-content>
+  </mat-card>
+
   <div class="columns">
     <app-needs-a-look (showPart)="show($event)" />
 
@@ -103,31 +128,6 @@
       </mat-card-content>
     </mat-card>
   </div>
-
-  <mat-card class="net-worth">
-    <mat-card-content>
-      @if (history.error()) {
-        <h2 class="card-title">Net worth over time</h2>
-        <p class="state-error-inline" role="alert">{{ history.error() }}</p>
-      } @else if (history.value(); as worked) {
-        <app-net-worth-history [history]="worked" (changed)="loadHistory()" />
-      } @else {
-        <h2 class="card-title">Net worth over time</h2>
-        <p class="muted">Working out the past days.</p>
-      }
-      @if (perEntity().length) {
-        <p class="entity-split">
-          Today's {{ money(combined()) }} is
-          @for (entity of perEntity(); track entity.name; let last = $last) {
-            <span class="nowrap">{{ entity.name }} {{ money(entity.netWorth) }}</span
-            >{{ last ? '.' : ', ' }}
-          }
-        </p>
-      } @else if (entities.error()) {
-        <p class="state-error-inline" role="alert">{{ entities.error() }}</p>
-      }
-    </mat-card-content>
-  </mat-card>
 
   <section class="below" aria-label="More">
     @if (unreconciled().length || reconciliation.error()) {

@@ -809,30 +809,91 @@ describe('DashboardComponent', () => {
     expect(tip()).toContain('Includes only Checking and Example brokerage');
   });
 
-  it('offers a shorter stretch only when there is a longer one, for every graph at once', () => {
+  /** The same history, with a figure at the end of January and one in September. */
+  const long = () => {
+    const older = [
+      { asOf: '2026-01-31', amount: 500 },
+      { asOf: '2026-09-30', amount: 700 },
+    ];
+    return {
+      ...worked,
+      banks: { ...worked.banks, points: [...older, ...worked.banks.points] },
+      known: { ...worked.known, points: [...older, ...worked.known.points] },
+    };
+  };
+  const choices = () => [
+    ...host().querySelectorAll<HTMLButtonElement>('.net-worth mat-button-toggle button'),
+  ];
+  const chooseRange = (name: string) => {
+    choices()
+      .find((b) => words(b) === name)!
+      .click();
+    fixture.detectChanges();
+  };
+
+  it('offers how far back to show once there is more than a month, for every graph at once', () => {
     answerAll({ '/api/v1/reports/net-worth/worked-history': ok(worked) });
     fixture.detectChanges();
     expect(host().querySelector('.net-worth mat-button-toggle-group')).toBeNull();
 
-    const older = { asOf: '2026-01-31', amount: 500 };
-    const long = {
-      ...worked,
-      banks: { ...worked.banks, points: [older, ...worked.banks.points] },
-      known: { ...worked.known, points: [older, ...worked.known.points] },
-    };
     component['refresh']();
-    answerAll({ '/api/v1/reports/net-worth/worked-history': ok(long) });
+    answerAll({ '/api/v1/reports/net-worth/worked-history': ok(long()) });
     fixture.detectChanges();
-    const choices = [...host().querySelectorAll('.net-worth mat-button-toggle button')];
-    expect(choices.map((b) => b.textContent?.trim())).toEqual(['3 months', 'All']);
-    expect(line('banks')).toHaveLength(4);
+    expect(choices().map(words)).toEqual([
+      '1 month',
+      '3 months',
+      '6 months',
+      'This year',
+      '1 year',
+      'All',
+    ]);
+    expect(line('banks')).toHaveLength(5);
 
-    (choices[0] as HTMLButtonElement).click();
-    fixture.detectChanges();
+    chooseRange('1 month');
     expect(line('banks')).toHaveLength(3);
     expect(readLine(panel('net-worth'), 'polyline.lighter')).toHaveLength(4);
+    expect(host().querySelector('.reaches-past')).toBeNull();
+    // Three months back is September 11: the month's end nearest it is where the graph begins.
+    chooseRange('3 months');
+    expect(line('banks')).toHaveLength(4);
+    expect(host().querySelector('.reaches-past')).toBeNull();
     // The table still has all of it.
     expect(host().querySelector('.figures')?.textContent).toContain('Jan 31, 2026');
+  });
+
+  it('a range that goes back past the line says so, draws no empty stretch, and is kept', () => {
+    answerAll({ '/api/v1/reports/net-worth/worked-history': ok(long()) });
+    fixture.detectChanges();
+    chooseRange('1 year');
+    const said = () => words(host().querySelector('.reaches-past'));
+    expect(said()).toBe(
+      'That goes back to Dec 11, 2025, and the line begins on Jan 31, 2026. It is drawn from there.',
+    );
+    expect(readLine(panel('net-worth'), 'polyline.lighter')![0]).toEqual({
+      across: 0,
+      dollars: 500,
+    });
+    chooseRange('This year');
+    expect(said()).toContain('That goes back to Jan 1, 2026,');
+    chooseRange('All');
+    expect(host().querySelector('.reaches-past')).toBeNull();
+    chooseRange('6 months');
+
+    // Coming back to the screen in the same tab.
+    fixture = TestBed.createComponent(DashboardComponent);
+    answerAll({ '/api/v1/reports/net-worth/worked-history': ok(long()) });
+    fixture.detectChanges();
+    expect(words(host().querySelector('.net-worth .mat-button-toggle-checked'))).toBe('6 months');
+  });
+
+  it('net worth over time comes before what needs a look and where the money went', () => {
+    answerAll({ '/api/v1/reports/net-worth/worked-history': ok(worked) });
+    fixture.detectChanges();
+    expect([...host().querySelectorAll('h2')].map(words).slice(0, 3)).toEqual([
+      'Net worth over time',
+      'Needs a look',
+      'Where the money went',
+    ]);
   });
 
   it('draws the banks on the same time axis, and says from when each is known and why', () => {

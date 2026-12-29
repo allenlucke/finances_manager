@@ -52,7 +52,7 @@ import {
 } from '../../core/models';
 
 /**
- * Three figures, then what needs doing, how the month is going and what everything comes to, then the
+ * Three figures, then net worth over time, then what needs doing beside where the money went, then the
  * rest folded away.
  *
  * <p>Every request has its own load state. The first version held bare arrays and rendered the
