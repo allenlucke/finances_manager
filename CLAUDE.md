@@ -575,6 +575,13 @@ either: it runs on the Mac with `make assistant`, and only `services/api` calls 
 - **Passkey settings must reach the container.** `WEBAUTHN_RP_ID`, `WEBAUTHN_ALLOWED_ORIGINS` and
   `COOKIE_SECURE` are passed through compose and set per stack; the e2e stack on 4201 needs its
   own origins or no ceremony can succeed there.
+- **A section's colour says what its figures are.** The `accent-` classes in `styles.scss` put a square
+  before a card's title: blue for what is owned or came in, orange for what was spent, green for what was
+  kept or is held, purple for what is planned, asked for or tested, amber only while something in it needs
+  a look. A card for setting something up, or with both money in and money out in it, has none.
+- **What a recurring charge comes to in a month is worked out once, in the API.** `Series.perMonth` is to
+  the cent and `monthlyRecurringOut` is those added up, so the chart on Cash flow, its total and the weeks
+  the cash covers agree. Money in, and what is missing or has stopped, has none. `CashflowTest.perMonth`.
 - **A screen is not checked until someone has looked at it on a phone.** Every suite was green
   while the phone nav showed three overlapping links of twelve, the ledger hid its amounts behind a
   sideways scroll, and money columns were left-aligned in every table (Material's cell rule

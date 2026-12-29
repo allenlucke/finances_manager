@@ -1195,6 +1195,8 @@ export interface RecurringSeries {
   ending: RecurringEnding | null;
   /** What to say of one that did not come when it should have; null for any other. */
   missing: { key: string; text: string; hidden: HiddenAnswer | null } | null;
+  /** What it comes to in a month. Null for money in, and for one that is missing or has stopped. */
+  perMonth: number | null;
 }
 
 export interface ExpectedCharge {

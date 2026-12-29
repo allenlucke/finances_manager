@@ -80,7 +80,7 @@
     </dl>
 
     @if (invests()) {
-      <mat-card class="holdings">
+      <mat-card class="holdings accent-green">
         <mat-card-header>
           <mat-card-title><h2 class="card-title">Holdings</h2></mat-card-title>
           @if (holdings.value()?.length) {
@@ -119,7 +119,7 @@
 
     <div class="columns">
       @if (showsSpending()) {
-        <mat-card class="spending">
+        <mat-card class="spending accent-orange">
           <mat-card-header>
             <mat-card-title><h2 class="card-title">Where it went</h2></mat-card-title>
           </mat-card-header>
@@ -306,7 +306,7 @@
             </details>
           </mat-card-content>
         </mat-card>
-        <mat-card class="checkpoints fold-card">
+        <mat-card class="checkpoints fold-card accent-blue">
           <mat-card-content>
             <details>
               <summary>
@@ -511,7 +511,7 @@
 </div>
 
 <ng-template #overTime let-a>
-  <mat-card class="over-time">
+  <mat-card class="over-time accent-blue">
     <mat-card-header>
       <mat-card-title><h2 class="card-title">Balance over time</h2></mat-card-title>
     </mat-card-header>

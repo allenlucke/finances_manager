@@ -26,7 +26,7 @@
       </div>
     }
     @if (alerts.value()) {
-      <div [class]="firedCount() ? 'warn' : 'looks'">
+      <div [class]="firedCount() ? 'warn' : onCount() ? 'planned' : 'looks'">
         <dt>Alerts on</dt>
         <dd class="figure">{{ onCount() }}</dd>
         <dd>
@@ -37,7 +37,7 @@
       </div>
     }
     @if (orderDrafts() !== null) {
-      <div class="looks">
+      <div [class]="orderDrafts() ? 'planned' : 'looks'">
         <dt>Draft orders</dt>
         <dd class="figure">{{ orderDrafts() }}</dd>
         <dd>{{ orderDrafts() ? 'waiting for you, and not sent' : 'nothing waiting for you' }}</dd>
@@ -95,7 +95,7 @@
     }
   }
 
-  <mat-card class="watching">
+  <mat-card class="watching accent-blue">
     <mat-card-header>
       <mat-card-title><h2 class="card-title">Watchlist</h2></mat-card-title>
       <mat-card-subtitle
@@ -239,7 +239,7 @@
       </details>
     </mat-card-content>
   </mat-card>
-  <mat-card class="holdings">
+  <mat-card class="holdings accent-green">
     <mat-card-header>
       <mat-card-title><h2 class="card-title">Holdings at last quote</h2></mat-card-title>
       <mat-card-subtitle>
@@ -346,7 +346,7 @@
     </mat-card-content>
   </mat-card>
 
-  <mat-card class="alerts fold-card">
+  <mat-card class="alerts fold-card accent-purple">
     <mat-card-content>
       <!-- Open when it has a failure to say, which nobody would unfold it to find. -->
       <details

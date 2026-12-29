@@ -72,6 +72,10 @@
   .strip .out {
     background: color-mix(in srgb, var(--series-out) 20%, var(--mat-sys-surface));
   }
+  // What is planned or asked for: a target, an alert, an order not sent.
+  .strip .planned {
+    background: color-mix(in srgb, var(--budget-monthly) 20%, var(--mat-sys-surface));
+  }
   .strip .kept {
     background: color-mix(in srgb, var(--series-kept) 20%, var(--mat-sys-surface));
   }

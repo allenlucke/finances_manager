@@ -9,11 +9,11 @@ p {
   gap: 12px;
   margin: 4px 0 12px;
 
-  // Blue is money in, on every screen. What is planned and what is left over have no colour of their
-  // own, and more than comes in has the colour of a caution.
+  // Blue is money in, on every screen. What is planned is the purple the targets below are
+  // drawn in. What is left over has no colour of its own, and more than comes in has the colour of a caution.
   > div {
     padding: 10px 16px;
-    background: var(--mat-sys-secondary-container);
+    background: color-mix(in srgb, var(--budget-monthly) 22%, transparent);
     border-radius: 8px;
   }
 

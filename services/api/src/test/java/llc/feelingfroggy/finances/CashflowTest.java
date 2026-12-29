@@ -138,6 +138,11 @@ class CashflowTest extends PostgresIntegrationTest {
         // How a payee always bills is not a mistake; an old double charge is still on this screen.
         assertThat(anomalies.toString()).doesNotContain("TEE SHIRT STALL");
         assertThat(anomalies.toString()).contains("Possible duplicate: OLD BAKERY for $8.00");
+        // In a month: Netflix 15.49, power 120.00 at its usual amount. What is missing or stopped is in neither.
+        assertThat(new BigDecimal(netflix.get("perMonth").asText())).isEqualByComparingTo("15.49");
+        assertThat(new BigDecimal(powerSeries.get("perMonth").asText())).isEqualByComparingTo("120.00");
+        assertThat(gymSeries.get("perMonth").isNull()).isTrue();
+        assertThat(byLabel.get("WEEKLY READER MAGAZINE").get("perMonth").isNull()).isTrue();
         assertThat(anomalies.toString()).contains("CITY POWER & LIGHT was $310.00 on " + power.format(SAID)
             + ", usually about $120.00");
 
@@ -221,6 +226,28 @@ class CashflowTest extends PostgresIntegrationTest {
         var digest = api.get("/api/v1/digest/preview").json().toString();
         assertThat(digest).contains("Cash on hand ($84.56) covers about " + weeks.toPlainString()
             + " weeks of recurring charges at $135.49 a month");
+    }
+
+    @Test
+    @DisplayName("each charge says what it comes to in a month, and the monthly rate is those added up")
+    void perMonth() {
+        // 10.00 a week is 520.00 a year, 43.33 a month. 5.00 every two weeks is 130.00 a year, 10.83 a month.
+        for (int w = 5; w >= 0; w--) {
+            debit(today.minusDays(3).minusWeeks(w), "10.00", "PIANO LESSONS");
+            debit(today.minusDays(4).minusWeeks(2L * w), "5.00", "LAWN SERVICE");
+        }
+        // 100.00 a quarter is 33.33 a month.
+        for (int q = 3; q >= 0; q--) {
+            debit(today.minusDays(5).minusMonths(3L * q), "100.00", "WATER OFFICE");
+        }
+        var report = api.get("/api/v1/cashflow").json();
+        var each = new java.util.HashMap<String, BigDecimal>();
+        report.get("series").forEach(s -> each.put(s.get("label").asText(), new BigDecimal(s.get("perMonth").asText())));
+        assertThat(each).as(report.toString()).hasSize(3)
+            .containsEntry("PIANO LESSONS", new BigDecimal("43.33"))
+            .containsEntry("LAWN SERVICE", new BigDecimal("10.83"))
+            .containsEntry("WATER OFFICE", new BigDecimal("33.33"));
+        assertThat(new BigDecimal(report.get("monthlyRecurringOut").asText())).isEqualByComparingTo("87.49");
     }
 
     @Test

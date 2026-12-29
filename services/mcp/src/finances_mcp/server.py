@@ -399,9 +399,10 @@ def holdings_at_market() -> Any:
     use the snapshot and never the quote — say so if asked why the two differ.
 
     ``quoteCloseDate`` is set when the quote is a day's closing price (a mutual fund, or a share
-    while the market is shut) and not a live one: name the date. ``quoteSource`` says who gave it. When ``noPriceNote`` is set nobody
-    prices the holding, a plan's own trust fund for example: ``liveValue`` is null and the
-    snapshot value is the only one there is. Repeat the note and do not call it an error.
+    while the market is shut) and not a live one: name the date. ``quoteSource`` says who gave it.
+    When ``noPriceNote`` is set nobody prices the holding, a plan's own trust fund for example:
+    ``liveValue`` is null and the snapshot value is the only one there is. Repeat the note and do
+    not call it an error.
     """
     return _guard(lambda: client().get("/api/v1/market/holdings"))
 

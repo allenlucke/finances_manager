@@ -97,7 +97,7 @@
       }
     </dl>
 
-    <mat-card class="prices">
+    <mat-card class="prices accent-blue">
       <mat-card-header>
         <mat-card-title><h2 class="card-title">Price over time</h2></mat-card-title>
       </mat-card-header>
@@ -179,7 +179,7 @@
     </mat-card>
 
     <div class="grid parts">
-      <mat-card class="owned">
+      <mat-card class="owned accent-green">
         <mat-card-header>
           <mat-card-title><h2 class="card-title">What you own of it</h2></mat-card-title>
           <mat-card-subtitle
@@ -298,7 +298,7 @@
         </mat-card-content>
       </mat-card>
 
-      <mat-card class="alerts">
+      <mat-card class="alerts accent-purple">
         <mat-card-header>
           <mat-card-title><h2 class="card-title">Price alerts</h2></mat-card-title>
           <mat-card-subtitle
@@ -382,7 +382,7 @@
 
     <!-- Each opens itself when it has a failure to say, which nobody would unfold it to find. -->
     <section class="below" aria-label="More about it">
-      <mat-card class="tested fold-card">
+      <mat-card class="tested fold-card accent-purple">
         <mat-card-content>
           <details [open]="tested.error() !== null">
             <summary>

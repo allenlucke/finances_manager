@@ -38,16 +38,18 @@ public class RecurringService {
     /**
      * One recurring thing, with its evidence.
      *
+     * @param perMonth what it comes to in a month at its cadence, to the cent; null for money in, and for
+     *     one that is missing or has stopped, because neither is in the monthly rate
      * @param missing what to say about one that did not come when it should have; null for any other
      */
     public record Series(String key, String label, String accountName, String direction, String cadence,
                          BigDecimal typicalAmount, boolean amountVaries, BigDecimal lastAmount,
                          LocalDate lastDate, LocalDate nextExpected, int occurrences, String status,
-                         Ending ending, Missing missing) {
+                         Ending ending, Missing missing, BigDecimal perMonth) {
 
         private Series withMissing(Missing said) {
             return new Series(key, label, accountName, direction, cadence, typicalAmount, amountVaries, lastAmount,
-                lastDate, nextExpected, occurrences, status, ending, said);
+                lastDate, nextExpected, occurrences, status, ending, said, perMonth);
         }
 
         /** The same finding until it has been seen again and then goes missing again. */
@@ -124,7 +126,7 @@ public class RecurringService {
 
     /**
      * @param monthlyRecurringOut what the found series add up to per month at their cadence,
-     *     missing ones excluded — a rate, independent of the window
+     *     missing ones excluded — a rate, independent of the window, and each one's own added up
      * @param liquidCash the positive balances of checking, savings and cash accounts
      * @param runwayWeeks how many weeks that cash covers the monthly rate; null without both
      * @param forecast that cash at the end of each day of the window, today first, with what is
@@ -279,11 +281,10 @@ public class RecurringService {
         // The rate, not the window: what the found outflows add up to per month at their cadence.
         BigDecimal monthlyOut = BigDecimal.ZERO;
         for (Series s : series) {
-            if ("debit".equals(s.direction()) && !lapsed(s)) {
-                monthlyOut = monthlyOut.add(s.typicalAmount().multiply(perMonth(s.cadence())));
+            if (s.perMonth() != null) {
+                monthlyOut = monthlyOut.add(s.perMonth());
             }
         }
-        monthlyOut = monthlyOut.setScale(2, RoundingMode.HALF_UP);
         BigDecimal liquid = jdbc.queryForObject("""
             SELECT COALESCE(SUM(balance), 0) FROM v_account_balance
             WHERE user_id = ? AND account_type IN ('checking', 'savings', 'cash') AND balance > 0
@@ -484,7 +485,9 @@ public class RecurringService {
         String label = mostCommon(group.stream().map(r -> r.merchant() != null && !r.merchant().isBlank()
             ? r.merchant() : r.description()).toList());
         return new Series(key, label, last.accountName(), last.direction(), cadence, typical, varies,
-            last.amount().setScale(2, RoundingMode.HALF_UP), last.date(), next, dates.size(), status, ending, null);
+            last.amount().setScale(2, RoundingMode.HALF_UP), last.date(), next, dates.size(), status, ending, null,
+            "debit".equals(last.direction()) && !lapsed(status)
+                ? typical.multiply(perMonth(cadence)).setScale(2, RoundingMode.HALF_UP) : null);
     }
 
     /** Not arriving any more, whether it has just been missed or has stopped: in no forecast. */

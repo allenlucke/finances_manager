@@ -1,4 +1,4 @@
-<mat-card class="orders fold-card">
+<mat-card class="orders fold-card accent-purple">
   <mat-card-content>
     <!-- Open when a draft waits for a person, and when it has something wrong to say. -->
     <details [open]="open() || mustShow()" (toggle)="open.set($any($event.target).open)">

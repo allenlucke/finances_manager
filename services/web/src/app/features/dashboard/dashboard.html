@@ -66,7 +66,7 @@
     </div>
   </dl>
 
-  <mat-card class="net-worth">
+  <mat-card class="net-worth accent-blue">
     <mat-card-content>
       @if (history.error()) {
         <h2 class="card-title">Net worth over time</h2>
@@ -94,7 +94,7 @@
   <div class="columns">
     <app-needs-a-look (showPart)="show($event)" />
 
-    <mat-card class="this-month">
+    <mat-card class="this-month accent-orange">
       <mat-card-header>
         <mat-card-title><h2 class="card-title">Where the money went</h2></mat-card-title>
         <mat-card-subtitle
@@ -131,7 +131,7 @@
 
   <section class="below" aria-label="More">
     @if (unreconciled().length || dated().length || reconciliation.error()) {
-      <mat-card class="statements fold-card">
+      <mat-card class="statements fold-card" [class.accent-amber]="unreconciled().length">
         <mat-card-content>
           <!-- Open when it has a failure to say, which nobody would unfold it to find. -->
           <details
@@ -224,7 +224,7 @@
       </mat-card>
     }
 
-    <mat-card class="accounts fold-card">
+    <mat-card class="accounts fold-card accent-blue">
       <mat-card-content>
         <!-- With no account yet, adding one is the thing to do. -->
         <details
