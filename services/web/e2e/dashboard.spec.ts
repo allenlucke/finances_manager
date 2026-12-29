@@ -108,9 +108,15 @@ test.describe('Dashboard', () => {
     await expect(page.locator('app-dashboard')).not.toContainText('Test pets');
 
     // Another period: the donut and its transactions follow, the headline and the budget do not.
+    // The card draws again when a late answer lands, and that closes an open menu: open it again.
     const show = async (period: string) => {
-      await page.getByRole('combobox', { name: 'Show' }).click();
-      await page.getByRole('option', { name: period }).click();
+      const option = page.getByRole('option', { name: period });
+      await expect(async () => {
+        if (!(await option.isVisible())) {
+          await page.getByRole('combobox', { name: 'Show' }).click();
+        }
+        await option.click({ timeout: 2000 });
+      }).toPass();
     };
     const before = new Date(now.getFullYear(), now.getMonth() - 1, 10);
     const lastMonth = `${before.getFullYear()}-${String(before.getMonth() + 1).padStart(2, '0')}`;
