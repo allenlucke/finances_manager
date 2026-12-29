@@ -1,4 +1,5 @@
-import { Component, computed, inject, signal } from '@angular/core';
+import { NgTemplateOutlet } from '@angular/common';
+import { Component, ElementRef, Injector, computed, inject, signal } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
@@ -6,6 +7,7 @@ import { MatCardModule } from '@angular/material/card';
 import { MatCheckboxModule } from '@angular/material/checkbox';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatIconModule } from '@angular/material/icon';
+import { MatMenuModule } from '@angular/material/menu';
 import { MatProgressBarModule } from '@angular/material/progress-bar';
 import { MatSelectModule } from '@angular/material/select';
 import { MatSnackBar } from '@angular/material/snack-bar';
@@ -30,6 +32,7 @@ import {
 import { amountClass, money, shortDate, shortMoment } from '../../core/money';
 import { QuietGapComponent } from '../findings/quiet-gap';
 import { AskAboutComponent } from '../../shared/ask-about';
+import { focusOnce } from '../../shared/focus';
 
 const REVIEW_FIRST = 10;
 const BATCHES_FIRST = 5;
@@ -44,6 +47,8 @@ const BATCHES_FIRST = 5;
 @Component({
   selector: 'app-import',
   imports: [
+    NgTemplateOutlet,
+    MatMenuModule,
     ReactiveFormsModule,
     RouterLink,
     MatCardModule,
@@ -65,6 +70,8 @@ export class ImportComponent {
   private readonly api = inject(ApiClient);
   private readonly forms = inject(FormBuilder);
   private readonly snackBar = inject(MatSnackBar);
+  private readonly injector = inject(Injector);
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
 
   // Behind LoadState like the rest of the screen. Bare `.subscribe()` calls with no error branch
   // left the account select empty and the create-accounts button disabled with no sentence
@@ -107,6 +114,10 @@ export class ImportComponent {
   });
   private readonly olderBatches = computed(() => (this.batches.value() ?? []).slice(BATCHES_FIRST));
   protected readonly moreBatches = computed(() => this.olderBatches().length);
+  protected readonly failedCount = computed(
+    () => (this.batches.value() ?? []).filter((b) => b.status === 'failed').length,
+  );
+  protected readonly pastOpen = signal(false);
   protected readonly olderFailed = computed(
     () => this.olderBatches().filter((b) => b.status === 'failed').length,
   );
@@ -117,6 +128,13 @@ export class ImportComponent {
   protected readonly file = signal<File | null>(null);
   protected readonly positionsFile = signal<File | null>(null);
   protected readonly busy = signal(false);
+  protected readonly positionsOpen = signal(false);
+  protected readonly specialOpen = signal(false);
+  protected readonly isPdf = computed(() => /\.pdf$/i.test(this.file()?.name ?? ''));
+  /** Why the last file was not taken, beside the button that sent it, until another is chosen. */
+  protected readonly refused = signal<{ kind: 'statement' | 'positions'; why: string } | null>(
+    null,
+  );
   protected readonly lastResult = signal<ImportResult | null>(null);
   /**
    * Which upload produced `lastResult`. Both uploads write it, and both the result card and the
@@ -142,7 +160,7 @@ export class ImportComponent {
   protected readonly amountClass = amountClass;
 
   protected readonly batchColumns = ['started', 'filename', 'status', 'applied', 'duplicates'];
-  protected readonly reviewColumns = ['date', 'description', 'amount', 'category'];
+  protected readonly reviewColumns = ['date', 'description', 'amount', 'category', 'more'];
 
   /**
    * Starts as nothing chosen, and nothing is chosen for the person: the first account in the list
@@ -186,6 +204,8 @@ export class ImportComponent {
     return result.gaps.find((gap) => gap.note === warning) ?? null;
   }
 
+  protected readonly byId = (_: number, row: Transaction) => row.id;
+
   protected accountName(id: number | null): string {
     if (id === null) return '—';
     return this.accountList().find((account) => account.id === id)?.name ?? '—';
@@ -196,6 +216,7 @@ export class ImportComponent {
     this.statementInput = input;
     this.file.set(input.files?.[0] ?? null);
     this.lastResult.set(null);
+    this.refused.set(null);
   }
 
   protected choosePositions(event: Event): void {
@@ -203,6 +224,7 @@ export class ImportComponent {
     this.positionsInput = input;
     this.positionsFile.set(input.files?.[0] ?? null);
     this.lastResult.set(null);
+    this.refused.set(null);
   }
 
   protected upload(): void {
@@ -211,6 +233,7 @@ export class ImportComponent {
       return;
     }
     this.busy.set(true);
+    this.refused.set(null);
 
     const { accountId: account, sharesOnly } = this.form.getRawValue();
     this.api.importStatement(account === 'file' ? null : account, chosen, sharesOnly).subscribe({
@@ -237,7 +260,10 @@ export class ImportComponent {
       },
       error: (error: { status?: number; error?: { detail?: string } }) => {
         this.busy.set(false);
-        this.snackBar.open(failureMessage(error), undefined, { duration: 7000 });
+        this.lastResult.set(null);
+        this.refused.set({ kind: 'statement', why: failureMessage(error) });
+        // No reason came back, so the sentence sends them to the history: it has to be in sight.
+        if (!error.error?.detail) this.pastOpen.set(true);
         this.reload();
       },
     });
@@ -250,6 +276,7 @@ export class ImportComponent {
       return;
     }
     this.busy.set(true);
+    this.refused.set(null);
 
     this.api.importPositions(chosen).subscribe({
       next: (result) => {
@@ -269,7 +296,10 @@ export class ImportComponent {
       },
       error: (error: { status?: number; error?: { detail?: string } }) => {
         this.busy.set(false);
-        this.snackBar.open(failureMessage(error), undefined, { duration: 7000 });
+        this.lastResult.set(null);
+        this.refused.set({ kind: 'positions', why: failureMessage(error) });
+        // No reason came back, so the sentence sends them to the history: it has to be in sight.
+        if (!error.error?.detail) this.pastOpen.set(true);
         this.reload();
       },
     });
@@ -330,7 +360,7 @@ export class ImportComponent {
 
   protected categorize(row: Transaction, categoryId: number | null): void {
     this.api.categorize(row.id, categoryId).subscribe({
-      next: () => this.reload(),
+      next: () => this.reloadFrom(row),
       error: () => {
         this.snackBar.open('Could not set the category.', undefined, { duration: 4000 });
         this.reload();
@@ -377,7 +407,7 @@ export class ImportComponent {
   /** Money moving between the person's own accounts, or their word that it is not. */
   protected markTransfer(row: Transaction, transfer: boolean): void {
     this.api.setTransfer(row.id, transfer).subscribe({
-      next: () => this.reload(),
+      next: () => this.reloadFrom(row),
       error: (error: { error?: { detail?: string | null } | null }) =>
         this.snackBar.open(error?.error?.detail || 'Could not change that.', undefined, {
           duration: 5000,
@@ -391,7 +421,7 @@ export class ImportComponent {
    */
   protected setAside(row: Transaction, setAside: boolean): void {
     this.api.setNote(row.id, { setAside }).subscribe({
-      next: () => this.reload(),
+      next: () => this.reloadFrom(row),
       error: (error: { error?: { detail?: string | null } | null }) =>
         this.snackBar.open(error?.error?.detail || 'Could not change that.', undefined, {
           duration: 5000,
@@ -406,11 +436,33 @@ export class ImportComponent {
     return `${s.categoryName ?? s.suggestedName} (${Math.round(s.confidence * 100)}%, ${who})`;
   }
 
-  private reload(): void {
+  /**
+   * Loads the queue again after a row was answered, and leaves the keyboard on the category of the
+   * row that took its place, so one after another can be sorted without going back to the top.
+   */
+  private reloadFrom(row: Transaction): void {
+    const place = Math.max(
+      0,
+      this.shownReview().findIndex((r) => r.id === row.id),
+    );
+    this.reload(() =>
+      focusOnce(this.injector, () => {
+        // Somebody who has gone on to something else is left there.
+        const now = document.activeElement;
+        if (now && now !== document.body && !now.closest('[data-row]')) return null;
+        const next = this.shownReview()[Math.min(place, this.shownReview().length - 1)];
+        return next
+          ? this.host.querySelector<HTMLElement>(`[data-row="${next.id}"] .inline-select`)
+          : null;
+      }),
+    );
+  }
+
+  private reload(thenReview?: () => void): void {
     this.batches.run(this.api.imports());
     // The queue is only ever uncategorized, non-transfer rows: an uncategorized transfer is
     // correct, not pending.
-    this.reviewPage.run(this.api.needsReview(0, 100));
+    this.reviewPage.run(this.api.needsReview(0, 100), thenReview);
     this.stats.run(this.api.categorizationStats());
   }
 }

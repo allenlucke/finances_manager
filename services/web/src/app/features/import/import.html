@@ -1,61 +1,63 @@
 <div class="page">
   <h1 class="page-title">Import</h1>
 
-  <div class="grid">
-    <mat-card>
-      <mat-card-header>
-        <mat-card-title><h2 class="card-title">Statement</h2></mat-card-title>
-        <mat-card-subtitle
-          >Bring in what your bank or card gives you to download: CSV, OFX, QFX or PDF. Importing
-          the same file twice is safe.</mat-card-subtitle
+  <mat-card class="statement">
+    <mat-card-header>
+      <mat-card-title><h2 class="card-title">Statement</h2></mat-card-title>
+      <mat-card-subtitle
+        >Bring in what your bank or card gives you to download: CSV, OFX, QFX or PDF. Importing the
+        same file twice is safe.</mat-card-subtitle
+      >
+    </mat-card-header>
+    <mat-card-content>
+      @if (busy()) {
+        <mat-progress-bar mode="indeterminate" aria-label="Importing"></mat-progress-bar>
+      }
+
+      @if (referenceError()) {
+        <p class="state-error-inline" role="alert">{{ referenceError() }}</p>
+      }
+      <form [formGroup]="form" (ngSubmit)="upload()" class="upload">
+        <mat-form-field appearance="outline" floatLabel="always" subscriptSizing="dynamic">
+          <mat-label>Account</mat-label>
+          <mat-select formControlName="accountId" placeholder="Choose one">
+            <mat-option value="file">Let the file say</mat-option>
+            @for (account of accountList(); track account.id) {
+              <mat-option [value]="account.id"
+                >{{ account.name }}{{ account.mask ? ' (ending ' + account.mask + ')' : '' }}
+              </mat-option>
+            }
+          </mat-select>
+        </mat-form-field>
+
+        <div class="file-picker">
+          <button mat-stroked-button type="button" (click)="fileInput.click()">
+            <mat-icon aria-hidden="true" fontSet="material-symbols-outlined">upload_file</mat-icon>
+            Choose file
+          </button>
+          <input
+            #fileInput
+            type="file"
+            accept=".csv,.ofx,.qfx,.pdf,text/csv,application/pdf"
+            hidden
+            (change)="chooseFile($event)"
+            aria-label="Statement file"
+          />
+          <span class="muted">{{ file()?.name ?? 'No file chosen' }}</span>
+        </div>
+        <details
+          class="special"
+          [open]="specialOpen() || isPdf() || form.controls.sharesOnly.value"
+          (toggle)="specialOpen.set($any($event.target).open)"
         >
-      </mat-card-header>
-      <mat-card-content>
-        @if (busy()) {
-          <mat-progress-bar mode="indeterminate" aria-label="Importing"></mat-progress-bar>
-        }
-
-        @if (referenceError()) {
-          <p class="state-error-inline" role="alert">{{ referenceError() }}</p>
-        }
-        <form [formGroup]="form" (ngSubmit)="upload()" class="upload">
-          <mat-form-field appearance="outline" floatLabel="always" subscriptSizing="dynamic">
-            <mat-label>Account</mat-label>
-            <mat-select formControlName="accountId" placeholder="Choose one">
-              <mat-option value="file">Let the file say</mat-option>
-              @for (account of accountList(); track account.id) {
-                <mat-option [value]="account.id"
-                  >{{ account.name }}{{ account.mask ? ' (ending ' + account.mask + ')' : '' }}
-                </mat-option>
-              }
-            </mat-select>
-            <mat-hint
-              >Let the file say is for a brokerage history, which names its own accounts</mat-hint
-            >
-          </mat-form-field>
-
-          <div class="file-picker">
-            <button mat-stroked-button type="button" (click)="fileInput.click()">
-              <mat-icon aria-hidden="true" fontSet="material-symbols-outlined"
-                >upload_file</mat-icon
-              >
-              Choose file
-            </button>
-            <input
-              #fileInput
-              type="file"
-              accept=".csv,.ofx,.qfx,.pdf,text/csv,application/pdf"
-              hidden
-              (change)="chooseFile($event)"
-              aria-label="Statement file"
-            />
-            <span class="muted">{{ file()?.name ?? 'No file chosen' }}</span>
-          </div>
-          <p class="muted">
+          <summary class="muted">A PDF, or a brokerage history</summary>
+          <p [class.caution]="isPdf()">
             Use a PDF only for months the bank no longer offers as a file. It words a purchase
             differently, so a month brought in both ways is counted twice. A scan cannot be read.
           </p>
-
+          <p>
+            A brokerage history names its own accounts: choose "Let the file say" as the account.
+          </p>
           <div class="shares-only">
             <mat-checkbox formControlName="sharesOnly" aria-describedby="shares-only-hint"
               >Shares only</mat-checkbox
@@ -65,93 +67,69 @@
               another file: its shares and prices are kept, and no transactions are added.
             </p>
           </div>
+        </details>
 
-          <div class="submit">
-            <button
-              mat-flat-button
-              type="submit"
-              [disabled]="!canUpload()"
-              aria-describedby="import-not-ready"
-            >
-              Import
-            </button>
-            <span class="muted" id="import-not-ready">{{ busy() ? '' : notReady() }}</span>
-          </div>
-        </form>
-      </mat-card-content>
-    </mat-card>
-
-    <mat-card>
-      <mat-card-header>
-        <mat-card-title><h2 class="card-title">Brokerage positions</h2></mat-card-title>
-        <mat-card-subtitle>
-          Bring in the list of what a brokerage account holds. It records what you own, not money
-          moving.
-        </mat-card-subtitle>
-      </mat-card-header>
-      <mat-card-content>
-        <p class="muted">
-          After the first snapshot a brokerage account is valued at what its holdings are worth,
-          rather than at the cash paid in. Import a fresh one to update the figure.
-        </p>
-        <div class="file-picker">
-          <button mat-stroked-button type="button" (click)="positionsInput.click()">
-            <mat-icon aria-hidden="true" fontSet="material-symbols-outlined">upload_file</mat-icon>
-            Choose positions file
-          </button>
-          <input
-            #positionsInput
-            type="file"
-            accept=".csv,text/csv"
-            hidden
-            (change)="choosePositions($event)"
-            aria-label="Positions file"
-          />
-          <span class="muted">{{ positionsFile()?.name ?? 'No file chosen' }}</span>
+        <div class="submit">
           <button
             mat-flat-button
-            type="button"
-            (click)="uploadPositions()"
-            [disabled]="!canUploadPositions()"
+            type="submit"
+            [disabled]="!canUpload()"
+            aria-describedby="import-not-ready"
           >
-            Import positions
+            Import
           </button>
+          <span class="muted" id="import-not-ready">{{ busy() ? '' : notReady() }}</span>
         </div>
-      </mat-card-content>
-    </mat-card>
-  </div>
+      </form>
+      @if (refused()?.kind === 'statement') {
+        <ng-container [ngTemplateOutlet]="refusal" />
+      }
+    </mat-card-content>
+  </mat-card>
 
   @if (lastResult(); as result) {
-    <mat-card class="section">
+    <mat-card class="outcome">
+      <mat-card-header>
+        <mat-card-title>
+          <h2 class="card-title">What {{ result.filename ?? 'the file' }} brought in</h2>
+        </mat-card-title>
+      </mat-card-header>
       <mat-card-content>
-        <div class="result" [class.result--none]="result.appliedCount === 0">
-          <mat-icon aria-hidden="true" fontSet="material-symbols-outlined">
-            {{ result.appliedCount === 0 ? 'done_all' : 'check_circle' }}
-          </mat-icon>
-          <span>
-            @if (lastKind() === 'positions') {
-              <!-- A re-imported positions file updates each holding in place; nothing about
-                   that is a duplicate, and the snackbar already said "updated". -->
-              {{ counted(result.rowCount, 'position') }} read:
-              <strong>{{ result.appliedCount }}</strong> new,
-              <strong>{{ result.duplicateCount }}</strong> updated.
-            } @else if (result.sharesOnly) {
-              {{ counted(result.rowCount, 'row') }} read for shares and prices. No transactions were
-              added.
-            } @else {
-              {{ counted(result.rowCount, 'row') }} read:
-              <strong>{{ result.appliedCount }}</strong> added,
-              <strong>{{ result.duplicateCount }}</strong> already present.
-              @if (result.transfersMarked) {
-                <strong>{{ result.transfersMarked }}</strong> recognised as transfers, not spending.
-              }
-              @if (result.autoCategorized || result.suggested) {
-                <strong>{{ result.autoCategorized }}</strong> categorized automatically,
-                <strong>{{ result.suggested }}</strong> with a suggestion to review below.
-              }
+        @if (result.sharesOnly) {
+          <p>
+            {{ counted(result.rowCount, 'row') }} read for shares and prices. No transactions were
+            added.
+          </p>
+        } @else {
+          <dl class="strip">
+            <div [class]="result.appliedCount ? 'kept' : 'looks'">
+              <dt>{{ lastKind() === 'positions' ? 'New holdings' : 'Added' }}</dt>
+              <dd class="figure">{{ result.appliedCount }}</dd>
+            </div>
+            <div class="looks">
+              <!-- A re-imported positions file updates each holding in place; nothing about that is
+                   a duplicate. -->
+              <dt>{{ lastKind() === 'positions' ? 'Updated' : 'Already here' }}</dt>
+              <dd class="figure">{{ result.duplicateCount }}</dd>
+            </div>
+            <div [class]="result.warnings.length ? 'warn' : 'looks'">
+              <dt>Notes</dt>
+              <dd class="figure">{{ result.warnings.length }}</dd>
+            </div>
+          </dl>
+          <p>
+            {{ counted(result.rowCount, lastKind() === 'positions' ? 'position' : 'row') }} read.
+            @if (result.transfersMarked) {
+              {{ result.transfersMarked }} recognised as transfers, not spending.
             }
-          </span>
-        </div>
+            @if (result.autoCategorized) {
+              {{ result.autoCategorized }} categorized automatically.
+            }
+            @if (result.suggested) {
+              {{ result.suggested }} with a suggestion to review below.
+            }
+          </p>
+        }
         @if (result.warnings.length) {
           <!-- The parser's own notes: a row it could not read, an encoding it fell back to, a
                checkpoint it would not record. As text, one per line, because an import that
@@ -220,7 +198,52 @@
     </mat-card>
   }
 
-  <mat-card class="section">
+  <mat-card class="positions fold-card">
+    <mat-card-content>
+      <details
+        [open]="positionsOpen() || refused()?.kind === 'positions'"
+        (toggle)="positionsOpen.set($any($event.target).open)"
+      >
+        <summary>
+          <h2 class="card-title">Brokerage positions</h2>
+          &ngsp;<span class="muted">the list of what a brokerage account holds</span>
+        </summary>
+        <p class="muted">
+          It records what you own, not money moving. After the first snapshot a brokerage account is
+          valued at what its holdings are worth, rather than at the cash paid in. Import a fresh one
+          to update the figure.
+        </p>
+        <div class="file-picker">
+          <button mat-stroked-button type="button" (click)="positionsInput.click()">
+            <mat-icon aria-hidden="true" fontSet="material-symbols-outlined">upload_file</mat-icon>
+            Choose positions file
+          </button>
+          <input
+            #positionsInput
+            type="file"
+            accept=".csv,text/csv"
+            hidden
+            (change)="choosePositions($event)"
+            aria-label="Positions file"
+          />
+          <span class="muted">{{ positionsFile()?.name ?? 'No file chosen' }}</span>
+          <button
+            mat-flat-button
+            type="button"
+            (click)="uploadPositions()"
+            [disabled]="!canUploadPositions()"
+          >
+            Import positions
+          </button>
+        </div>
+        @if (refused()?.kind === 'positions') {
+          <ng-container [ngTemplateOutlet]="refusal" />
+        }
+      </details>
+    </mat-card-content>
+  </mat-card>
+
+  <mat-card class="queue">
     <mat-card-header>
       <mat-card-title>
         <h2 class="card-title">
@@ -275,9 +298,14 @@
         </p>
       } @else if (reviewPage.value()) {
         <div class="table-scroll" id="review-list">
-          <table mat-table class="phone-list" [dataSource]="shownReview()">
+          <table
+            mat-table
+            class="review ledger phone-list with-menu"
+            [dataSource]="shownReview()"
+            [trackBy]="byId"
+          >
             <tr mat-header-row *matHeaderRowDef="reviewColumns"></tr>
-            <tr mat-row *matRowDef="let row; columns: reviewColumns"></tr>
+            <tr mat-row *matRowDef="let row; columns: reviewColumns" [attr.data-row]="row.id"></tr>
 
             <ng-container matColumnDef="date">
               <th mat-header-cell *matHeaderCellDef>Date</th>
@@ -373,30 +401,22 @@
                     <mat-option [value]="category.id">{{ category.name }}</mat-option>
                   }
                 </mat-select>
-                @if (!row.suggestion?.transfer) {
-                  <button
-                    mat-button
-                    type="button"
-                    (click)="markTransfer(row, true)"
-                    [attr.aria-label]="'It is a transfer: ' + row.description"
-                  >
-                    It's a transfer
-                  </button>
-                }
+              </td>
+            </ng-container>
+            <ng-container matColumnDef="more">
+              <th mat-header-cell *matHeaderCellDef><span class="visually-hidden">More</span></th>
+              <td mat-cell *matCellDef="let row" class="menu-cell">
                 <button
-                  mat-button
+                  mat-icon-button
+                  class="row-menu"
                   type="button"
-                  (click)="setAside(row, !row.setAside)"
-                  [attr.aria-label]="
-                    (row.setAside ? 'Bring back: ' : 'Set aside for later: ') + row.description
-                  "
-                  [matTooltip]="
-                    row.setAside
-                      ? 'Put it back among the ones to answer now'
-                      : 'Come back to it later. It moves to the end of this list and still counts as uncategorized.'
-                  "
+                  [matMenuTriggerFor]="rowMenu"
+                  [matMenuTriggerData]="{ row }"
+                  [attr.aria-label]="'More for ' + row.description"
                 >
-                  {{ row.setAside ? 'Bring back' : 'Set aside' }}
+                  <mat-icon aria-hidden="true" fontSet="material-symbols-outlined"
+                    >more_vert</mat-icon
+                  >
                 </button>
               </td>
             </ng-container>
@@ -405,7 +425,7 @@
         @if (moreReview() > 0) {
           <button
             mat-button
-            class="more"
+            class="show-more"
             type="button"
             (click)="allReview.set(!allReview())"
             [attr.aria-expanded]="allReview()"
@@ -423,132 +443,164 @@
     </mat-card-content>
   </mat-card>
 
-  <mat-card class="section">
-    <mat-card-header>
-      <mat-card-title>
-        <h2 class="card-title">
-          Import history{{ batches.value()?.length ? ' (' + batches.value()!.length + ')' : '' }}
-        </h2>
-      </mat-card-title>
-      <mat-card-subtitle
-        >Every file you brought in, newest first, and what each one added.</mat-card-subtitle
-      >
-    </mat-card-header>
+  <mat-card class="past fold-card">
     <mat-card-content>
-      @if (batches.error()) {
-        <p class="state-error-inline" role="alert">{{ batches.error() }}</p>
-      } @else if (batches.isEmpty()) {
-        <p class="muted">
-          No imports yet. Each file you bring in is listed here with what it added.
-        </p>
-      } @else if (batches.value()) {
-        <div class="table-scroll" id="import-history">
-          <table mat-table class="phone-list history" [dataSource]="shownBatches()">
-            <tr mat-header-row *matHeaderRowDef="batchColumns"></tr>
-            <tr mat-row *matRowDef="let row; columns: batchColumns"></tr>
+      <!-- Open when it has a failure to say, which nobody would unfold it to find. -->
+      <details
+        [open]="pastOpen() || batches.error() !== null"
+        (toggle)="pastOpen.set($any($event.target).open)"
+      >
+        <summary>
+          <h2 class="card-title">
+            Import history{{ batches.value()?.length ? ' (' + batches.value()!.length + ')' : '' }}
+          </h2>
+          @if (failedCount() > 0) {
+            &ngsp;<span class="failed">{{ failedCount() }} failed</span>
+          }
+        </summary>
+        <p class="muted">Every file you brought in, newest first, and what each one added.</p>
+        @if (batches.error()) {
+          <p class="state-error-inline" role="alert">{{ batches.error() }}</p>
+        } @else if (batches.isEmpty()) {
+          <p class="muted">
+            No imports yet. Each file you bring in is listed here with what it added.
+          </p>
+        } @else if (batches.value()) {
+          <div class="table-scroll" id="import-history">
+            <table mat-table class="phone-list history" [dataSource]="shownBatches()">
+              <tr mat-header-row *matHeaderRowDef="batchColumns"></tr>
+              <tr mat-row *matRowDef="let row; columns: batchColumns"></tr>
 
-            <ng-container matColumnDef="started">
-              <th mat-header-cell *matHeaderCellDef>When</th>
-              <td mat-cell *matCellDef="let row" class="muted nowrap cell-left">
-                {{ shortMoment(row.startedAt) }}
-              </td>
-            </ng-container>
-            <ng-container matColumnDef="filename">
-              <th mat-header-cell *matHeaderCellDef>File</th>
-              <td mat-cell *matCellDef="let row" class="cell-main">
-                {{ row.filename ?? '—' }}
-                @if (row.accountId !== null) {
-                  <span class="muted"
-                    >·
-                    <a class="name-link" [routerLink]="['/accounts', row.accountId]">{{
-                      accountName(row.accountId)
-                    }}</a></span
-                  >
-                }
-              </td>
-            </ng-container>
-            <ng-container matColumnDef="status">
-              <th mat-header-cell *matHeaderCellDef>Status</th>
-              <td mat-cell *matCellDef="let row">
-                @if (row.status === 'failed') {
-                  <span class="failed">failed</span>
-                } @else if (row.error) {
-                  <!-- An import can succeed and still have skipped rows — most often because no
+              <ng-container matColumnDef="started">
+                <th mat-header-cell *matHeaderCellDef>When</th>
+                <td mat-cell *matCellDef="let row" class="muted nowrap cell-left">
+                  {{ shortMoment(row.startedAt) }}
+                </td>
+              </ng-container>
+              <ng-container matColumnDef="filename">
+                <th mat-header-cell *matHeaderCellDef>File</th>
+                <td mat-cell *matCellDef="let row" class="cell-main">
+                  {{ row.filename ?? '—' }}
+                  @if (row.accountId !== null) {
+                    <span class="muted"
+                      >·
+                      <a class="name-link" [routerLink]="['/accounts', row.accountId]">{{
+                        accountName(row.accountId)
+                      }}</a></span
+                    >
+                  }
+                </td>
+              </ng-container>
+              <ng-container matColumnDef="status">
+                <th mat-header-cell *matHeaderCellDef>Status</th>
+                <td mat-cell *matCellDef="let row">
+                  @if (row.status === 'failed') {
+                    <span class="failed">failed</span>
+                  } @else if (row.error) {
+                    <!-- An import can succeed and still have skipped rows — most often because no
                        account matched. Showing only "applied" hides the one thing to act on. -->
-                  <span class="attention">applied, with notes</span>
-                } @else {
-                  <span class="muted">{{ row.status }}</span>
-                }
-                @if (row.error) {
-                  <!-- As text, not a tooltip on a span: a tooltip needs a mouse and a focusable
+                    <span class="attention">applied, with notes</span>
+                  } @else {
+                    <span class="muted">{{ row.status }}</span>
+                  }
+                  @if (row.error) {
+                    <!-- As text, not a tooltip on a span: a tooltip needs a mouse and a focusable
                        host, and this is the only explanation of what went wrong. -->
-                  <div class="muted detail">{{ row.error }}</div>
+                    <div class="muted detail">{{ row.error }}</div>
+                  }
+                  @if (row.warnings?.length) {
+                    <details class="detail">
+                      <summary class="muted">
+                        {{ counted(row.warnings.length, 'note') }} from the parser
+                      </summary>
+                      <ul class="warnings">
+                        @for (warning of row.warnings; track $index) {
+                          <li>{{ warning }}</li>
+                        }
+                      </ul>
+                      <app-ask-about kind="import" [id]="row.id" [what]="row.warnings.join(' ')" />
+                    </details>
+                  }
+                </td>
+              </ng-container>
+              <ng-container matColumnDef="applied">
+                <th mat-header-cell *matHeaderCellDef class="amount">Added</th>
+                <td mat-cell *matCellDef="let row" class="amount cell-figure" data-label="Added">
+                  {{ row.appliedCount }}
+                </td>
+              </ng-container>
+              <ng-container matColumnDef="duplicates">
+                <th
+                  mat-header-cell
+                  *matHeaderCellDef
+                  class="amount"
+                  tabindex="0"
+                  matTooltip="Rows that were already here, so they were not added again"
+                >
+                  Skipped
+                </th>
+                <td
+                  mat-cell
+                  *matCellDef="let row"
+                  class="amount muted cell-side"
+                  data-label="Skipped"
+                >
+                  {{ row.duplicateCount }}
+                </td>
+              </ng-container>
+            </table>
+          </div>
+          @if (moreBatches() > 0) {
+            <button
+              mat-button
+              class="show-more"
+              type="button"
+              (click)="allBatches.set(!allBatches())"
+              [attr.aria-expanded]="allBatches()"
+              aria-controls="import-history"
+            >
+              <mat-icon aria-hidden="true" fontSet="material-symbols-outlined">{{
+                allBatches() ? 'expand_less' : 'expand_more'
+              }}</mat-icon>
+              @if (allBatches()) {
+                Show only the newest {{ batchesFirst }}
+              } @else {
+                Show {{ counted(moreBatches(), 'older import') }}
+                @if (olderFailed() > 0) {
+                  ({{ olderFailed() }} failed)
                 }
-                @if (row.warnings?.length) {
-                  <details class="detail">
-                    <summary class="muted">
-                      {{ counted(row.warnings.length, 'note') }} from the parser
-                    </summary>
-                    <ul class="warnings">
-                      @for (warning of row.warnings; track $index) {
-                        <li>{{ warning }}</li>
-                      }
-                    </ul>
-                    <app-ask-about kind="import" [id]="row.id" [what]="row.warnings.join(' ')" />
-                  </details>
-                }
-              </td>
-            </ng-container>
-            <ng-container matColumnDef="applied">
-              <th mat-header-cell *matHeaderCellDef class="amount">Added</th>
-              <td mat-cell *matCellDef="let row" class="amount cell-figure" data-label="Added">
-                {{ row.appliedCount }}
-              </td>
-            </ng-container>
-            <ng-container matColumnDef="duplicates">
-              <th
-                mat-header-cell
-                *matHeaderCellDef
-                class="amount"
-                tabindex="0"
-                matTooltip="Rows that were already here, so they were not added again"
-              >
-                Skipped
-              </th>
-              <td
-                mat-cell
-                *matCellDef="let row"
-                class="amount muted cell-side"
-                data-label="Skipped"
-              >
-                {{ row.duplicateCount }}
-              </td>
-            </ng-container>
-          </table>
-        </div>
-        @if (moreBatches() > 0) {
-          <button
-            mat-button
-            class="more"
-            type="button"
-            (click)="allBatches.set(!allBatches())"
-            [attr.aria-expanded]="allBatches()"
-            aria-controls="import-history"
-          >
-            <mat-icon aria-hidden="true" fontSet="material-symbols-outlined">{{
-              allBatches() ? 'expand_less' : 'expand_more'
-            }}</mat-icon>
-            @if (allBatches()) {
-              Show only the newest {{ batchesFirst }}
-            } @else {
-              Show {{ counted(moreBatches(), 'older import') }}
-              @if (olderFailed() > 0) {
-                ({{ olderFailed() }} failed)
               }
-            }
-          </button>
+            </button>
+          }
         }
-      }
+      </details>
     </mat-card-content>
   </mat-card>
 </div>
+
+<!-- What the server said about a file it would not take. It stays until another is chosen: the reason
+     used to be a bar that left after seven seconds. -->
+<ng-template #refusal>
+  <div class="state-error refused" role="alert">
+    <mat-icon aria-hidden="true" fontSet="material-symbols-outlined">error</mat-icon>
+    <span>{{ refused()?.why }}</span>
+  </div>
+</ng-template>
+
+<!-- What a row can have done to it, but for its category, which is chosen on the row itself. -->
+<mat-menu #rowMenu="matMenu">
+  <ng-template matMenuContent let-row="row">
+    @if (!row.suggestion?.transfer) {
+      <button mat-menu-item type="button" (click)="markTransfer(row, true)">
+        <mat-icon aria-hidden="true" fontSet="material-symbols-outlined">swap_horiz</mat-icon>
+        It's a transfer, not spending
+      </button>
+    }
+    <button mat-menu-item type="button" (click)="setAside(row, !row.setAside)">
+      <mat-icon aria-hidden="true" fontSet="material-symbols-outlined">{{
+        row.setAside ? 'undo' : 'schedule'
+      }}</mat-icon>
+      {{ row.setAside ? 'Bring back among the ones to answer now' : 'Set aside for later' }}
+    </button>
+  </ng-template>
+</mat-menu>

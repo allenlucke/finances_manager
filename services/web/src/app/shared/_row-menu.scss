@@ -1,0 +1,40 @@
+// One quiet button at the end of a row, with everything else the row can have done to it. The table
+// wears `with-menu` and is a `phone-list`: the name, its figure and the button share the first line.
+@mixin row-menu {
+  .row-menu {
+    color: var(--mat-sys-on-surface-variant);
+  }
+
+  .menu-cell {
+    width: 48px;
+    text-align: right;
+  }
+
+  // No taller than the row, on a desk. On a phone it keeps a finger's width.
+  @media (min-width: 701px) {
+    .row-menu {
+      --mat-icon-button-state-layer-size: 36px;
+      width: 36px;
+      height: 36px;
+      padding: 6px;
+    }
+  }
+
+  @media (max-width: 700px) {
+    .with-menu .mat-mdc-row {
+      grid-template-columns: minmax(0, 1fr) auto 48px;
+      column-gap: 8px;
+    }
+
+    .with-menu .menu-cell {
+      order: 1;
+      grid-row: 1;
+      grid-column: 3;
+      margin-top: -10px;
+    }
+
+    .with-menu .cell-side {
+      grid-column: 2 / -1;
+    }
+  }
+}

@@ -8,6 +8,22 @@
   @if (plan.error()) {
     <p class="state-error-inline" role="alert">{{ plan.error() }}</p>
   } @else if (plan.value(); as p) {
+    @if (p.prompt) {
+      <dl class="strip">
+        <div [class]="standing().due ? 'warn' : 'looks'">
+          <dt>Due for a new file</dt>
+          <dd class="figure">{{ standing().due }}</dd>
+        </div>
+        <div class="kept">
+          <dt>Up to date</dt>
+          <dd class="figure">{{ standing().current }}</dd>
+        </div>
+        <div class="looks">
+          <dt>Nothing brought in yet</dt>
+          <dd class="figure">{{ standing().never }}</dd>
+        </div>
+      </dl>
+    }
     <mat-card>
       <mat-card-content>
         <p class="lead">{{ p.summary }}</p>
@@ -46,13 +62,16 @@
               <span role="status">{{ copied() }}</span>
             }
           </div>
-          <textarea
-            class="prompt"
-            readonly
-            rows="16"
-            aria-label="The request for Cowork"
-            [value]="p.prompt"
-          ></textarea>
+          <details [open]="requestOpen()" (toggle)="requestOpen.set($any($event.target).open)">
+            <summary>Read the whole request</summary>
+            <textarea
+              class="prompt"
+              readonly
+              rows="16"
+              aria-label="The request for Cowork"
+              [value]="p.prompt"
+            ></textarea>
+          </details>
         </mat-card-content>
       </mat-card>
 
@@ -66,7 +85,7 @@
         </mat-card-header>
         <mat-card-content>
           <div class="table-scroll">
-            <table class="accounts">
+            <table class="accounts" aria-label="Accounts and when each was last brought up to date">
               <thead>
                 <tr>
                   <th scope="col">Account</th>

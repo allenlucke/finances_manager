@@ -32,7 +32,18 @@ export class RefreshComponent {
 
   protected readonly plan = new LoadState<RefreshPlan>('Could not work out what is due.');
   protected readonly shortDate = shortDate;
-  protected readonly accounts = computed(() => this.plan.value()?.accounts ?? []);
+  /** What is due first, and otherwise in the order they came. */
+  protected readonly accounts = computed(() =>
+    [...(this.plan.value()?.accounts ?? [])].sort((a, b) => Number(b.due) - Number(a.due)),
+  );
+  /** Every account is in one of these, so they add up to the table. */
+  protected readonly standing = computed(() => {
+    const all = this.accounts();
+    const due = all.filter((a) => a.due).length;
+    const never = all.filter((a) => !a.due && a.lastChecked === null).length;
+    return { due, never, current: all.length - due - never };
+  });
+  protected readonly requestOpen = signal(false);
   /** What the copy button last did, in words; null before it is pressed. */
   protected readonly copied = signal<string | null>(null);
 
@@ -49,15 +60,17 @@ export class RefreshComponent {
   protected copy(prompt: string): void {
     const clipboard = navigator.clipboard;
     if (!clipboard) {
-      this.copied.set('This browser would not copy it. Select the text below and copy it by hand.');
+      this.copyByHand();
       return;
     }
     clipboard.writeText(prompt).then(
       () => this.copied.set('Copied. Paste it into Cowork.'),
-      () =>
-        this.copied.set(
-          'This browser would not copy it. Select the text below and copy it by hand.',
-        ),
+      () => this.copyByHand(),
     );
+  }
+
+  private copyByHand(): void {
+    this.requestOpen.set(true);
+    this.copied.set('This browser would not copy it. Select the text below and copy it by hand.');
   }
 }
