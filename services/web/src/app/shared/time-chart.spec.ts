@@ -44,6 +44,19 @@ describe('TimeChartComponent', () => {
     expect(root.querySelector('.lighter')).toBeNull();
   });
 
+  it('holds a stated figure level until the next one, and does not slope to it', () => {
+    const { root } = draw({ stepped: true });
+    expect(readLine(root)).toEqual([
+      { across: 0, dollars: 1000 },
+      { across: 40, dollars: 1000 },
+      { across: 40, dollars: 3000 },
+      { across: 50, dollars: 3000 },
+      { across: 50, dollars: -500 },
+      { across: 100, dollars: -500 },
+      { across: 100, dollars: 2000 },
+    ]);
+  });
+
   it('draws a line far from zero close up, and does not fill under it', () => {
     const { root, all } = draw({
       points: [

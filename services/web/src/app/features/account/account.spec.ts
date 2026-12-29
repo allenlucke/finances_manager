@@ -359,7 +359,80 @@ describe('AccountComponent', () => {
     expect(readLine(root().querySelector('.over-time')).map((p) => p.across)).toEqual([0, 100]);
     expect(textOf('.over-time')).toContain(line.span);
     expect(textOf('.over-time')).toContain(line.startReason);
+    // It has rows, so it is not a stated value.
+    expect(textOf('.over-time')).not.toContain('holds until the next one');
     expect(textOf('.over-time tbody')).toBe('Dec 20, 2026$949.50Nov 10, 2026$800.00');
+  });
+
+  it('a stated value holds until the next one, from the day it was stated', () => {
+    open();
+    backend
+      .expectOne('/api/v1/accounts/7')
+      .flush({ ...checking, name: 'Test house', accountType: 'property' });
+    backend.expectOne('/api/v1/accounts/7/history').flush({
+      ...history,
+      months: [],
+      files: [],
+      checkpoints: [
+        { id: 2, asOf: '2026-02-20', balance: 300, source: 'manual', filename: null },
+        { id: 1, asOf: '2026-01-01', balance: 200, source: 'manual', filename: null },
+      ],
+    });
+    recentRequest().flush({ ...transactions, content: [], totalElements: 0 });
+    // The server's points are month ends here, and none of them is the day the value was stated.
+    workedRequest().flush({
+      ...line,
+      points: [
+        { asOf: '2026-01-01', amount: 200 },
+        { asOf: '2026-01-31', amount: 200 },
+        { asOf: '2026-04-11', amount: 300 },
+      ],
+    });
+    fixture.detectChanges();
+    // Jan 31 is day 30 of 100 and Feb 20 is day 50: straight up there, and never a slope.
+    expect(readLine(root().querySelector('.over-time'))).toEqual([
+      { across: 0, dollars: 200 },
+      { across: 30, dollars: 200 },
+      { across: 30, dollars: 200 },
+      { across: 50, dollars: 200 },
+      { across: 50, dollars: 300 },
+      { across: 100, dollars: 300 },
+      { across: 100, dollars: 300 },
+    ]);
+    expect(textOf('.over-time')).toContain('Each value that was stated holds until the next one.');
+  });
+
+  it('the month chart ends with the last month something moved in, and says so', () => {
+    const month = (iso: string, moneyIn: number, moneyOut: number) => ({
+      month: iso,
+      moneyIn,
+      moneyOut,
+      complete: iso !== '2026-12-01',
+    });
+    const opened = (months: object[]) => {
+      open();
+      backend.expectOne('/api/v1/accounts/7').flush(checking);
+      backend.expectOne('/api/v1/accounts/7/history').flush({ ...history, months });
+      recentRequest().flush(transactions);
+      fixture.detectChanges();
+      return root().querySelectorAll('.months app-column-chart rect.hit').length;
+    };
+    const still = [month('2026-12-01', 0, 0), month('2026-11-01', 0, 0)];
+    expect(opened([...still, month('2026-10-01', 5, 0), month('2026-09-01', 0, 7)])).toBe(2);
+    expect(textOf('.months')).toContain(
+      'Nothing has gone through it since October 2026, so the drawing ends there.',
+    );
+    // The table still has every month.
+    expect(root().querySelectorAll('.months tr.mat-mdc-row')).toHaveLength(4);
+
+    TestBed.resetTestingModule();
+    expect(opened(still)).toBe(0);
+    expect(textOf('.months')).toContain('Nothing came in or went out in any of these months.');
+
+    TestBed.resetTestingModule();
+    expect(opened([month('2026-12-01', 1, 0), month('2026-11-01', 0, 0)])).toBe(2);
+    expect(textOf('.months')).not.toContain('the drawing ends there');
+    expect(textOf('.months')).not.toContain('Nothing came in or went out');
   });
 
   it('a balance over time that failed is a failure, and one with nothing on record is not', () => {

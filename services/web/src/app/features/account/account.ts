@@ -162,14 +162,51 @@ export class AccountComponent {
     { name: 'Came in', tone: 'in' },
     { name: 'Went out', tone: 'out' },
   ];
-  protected readonly monthBars = computed<ColumnMonth[]>(() =>
-    [...(this.history.value()?.months ?? [])]
+  /** The newest month anything went through it, or null when nothing did in any of them. */
+  private readonly lastMoved = computed(
+    () => this.history.value()?.months.find((m) => m.moneyIn !== 0 || m.moneyOut !== 0) ?? null,
+  );
+  protected readonly anyMoved = computed(() => this.lastMoved() !== null);
+  /**
+   * Oldest first, up to the last month with something in it. A phone opens on the newest months, and
+   * in an account that has been still for a while those were an empty box over a table of figures.
+   */
+  protected readonly monthBars = computed<ColumnMonth[]>(() => {
+    const last = this.lastMoved()?.month ?? '';
+    return (this.history.value()?.months ?? [])
+      .filter((m) => m.month <= last)
       .reverse()
-      .map((m) => ({ month: m.month, values: [m.moneyIn, m.moneyOut], partial: !m.complete })),
-  );
-  protected readonly anyMoved = computed(() =>
-    this.monthBars().some((m) => m.values.some((v) => v !== 0)),
-  );
+      .map((m) => ({ month: m.month, values: [m.moneyIn, m.moneyOut], partial: !m.complete }));
+  });
+  /** The month the drawing ends with, when there are later ones it leaves out. */
+  protected readonly quietSince = computed(() => {
+    const last = this.lastMoved();
+    return last && last !== this.history.value()?.months[0] ? last.month : null;
+  });
+
+  /**
+   * Its balance is only ever what somebody or a statement said it was: a house, or anything else
+   * with no rows. Between two of those nobody knows, so the line holds and does not slope.
+   */
+  protected readonly stated = computed(() => {
+    const history = this.history.value();
+    return (
+      this.found()?.accountType === 'property' ||
+      (!this.invests() && history !== null && !history.months.length && !history.insideCount)
+    );
+  });
+  /** The line is a point a month further back, so a stated value gets a point on its own day. */
+  protected readonly linePoints = computed(() => {
+    const points = this.worked.value()?.points ?? [];
+    if (!this.stated() || !points.length) return points;
+    const days = new Set(points.map((p) => p.asOf));
+    const said = (this.history.value()?.checkpoints ?? []).filter(
+      (c) => !days.has(c.asOf) && c.asOf > points[0].asOf && c.asOf < points.at(-1)!.asOf,
+    );
+    return [...points, ...said.map((c) => ({ asOf: c.asOf, amount: c.balance }))].sort((a, b) =>
+      a.asOf.localeCompare(b.asOf),
+    );
+  });
   protected readonly matches = computed(() =>
     (this.names.value()?.matches ?? []).filter((m) => m.accountId === this.found()?.id),
   );

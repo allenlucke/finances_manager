@@ -255,6 +255,14 @@
                     [months]="monthBars()"
                     [table]="false"
                   />
+                  @if (quietSince(); as last) {
+                    <p class="muted small">
+                      Nothing has gone through it since {{ monthLabel(last) }}, so the drawing ends
+                      there.
+                    </p>
+                  }
+                } @else {
+                  <p class="muted small">Nothing came in or went out in any of these months.</p>
                 }
                 <table mat-table [dataSource]="h.months">
                   <tr mat-header-row *matHeaderRowDef="monthColumns"></tr>
@@ -518,7 +526,14 @@
         <p class="state-error-inline" role="alert">{{ worked.error() }}</p>
       } @else if (worked.value(); as line) {
         @if (line.points.length) {
-          <app-time-chart [label]="a.name + ' over time'" [points]="line.points" />
+          <app-time-chart
+            [label]="a.name + ' over time'"
+            [points]="linePoints()"
+            [stepped]="stated()"
+          />
+          @if (stated()) {
+            <p class="muted small">Each value that was stated holds until the next one.</p>
+          }
           <p class="muted small">{{ line.span }}</p>
         }
         <p class="muted small">{{ line.startReason }}</p>
