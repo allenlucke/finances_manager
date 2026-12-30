@@ -571,13 +571,16 @@ def alert_events(size: int = 50) -> Any:
 @mcp.tool(annotations=READS)
 def trading_status() -> Any:
     """Whether orders can be sent: the kill switch, the daily cap and what today has used of it,
-    and what the broker says about itself (paper or not, market open, buying power)."""
+    and what the broker says about itself (paper or not, market open, buying power). An option that
+    is sold counts against the cap at its strike times its shares, not at its premium."""
     return _guard(lambda: client().get("/api/v1/orders/status"))
 
 
 @mcp.tool(annotations=READS)
 def list_orders(size: int = 50) -> Any:
-    """Recent orders, newest first, with status, sizing, broker ids and fills."""
+    """Recent orders, newest first, with status, sizing, broker ids and fills. An order for an
+    option has ``option``: what the contract is, and what it means in figures. Its quantity is
+    contracts of 100 shares and its limit is the premium for one share. Read ``description``."""
     return _guard(lambda: client().get("/api/v1/orders", size=size))
 
 
@@ -621,12 +624,96 @@ def propose_order(
     return _guard(lambda: client().post("/api/v1/orders", body))
 
 
+@mcp.tool(annotations=READS)
+def option_contracts(symbol: str, kind: str, expires_on: str | None = None) -> Any:
+    """What the paper broker lists for a share's options. Without ``expires_on``, the days they
+    expire on; with it, the strikes for that day, nearest the share's price first.
+
+    Args:
+        symbol: the share's ticker.
+        kind: ``call`` or ``put``.
+        expires_on: one of the days listed, as YYYY-MM-DD.
+
+    A ``failure`` in the answer is why the broker could not be asked. It does not mean there are
+    none.
+    """
+    asked = {"symbol": symbol, "kind": kind}
+    if expires_on is None:
+        return _guard(lambda: client().get("/api/v1/orders/options/expirations", **asked))
+    return _guard(
+        lambda: client().get("/api/v1/orders/options/strikes", **asked, expiresOn=expires_on)
+    )
+
+
+@mcp.tool(annotations=READS)
+def open_options() -> Any:
+    """Options the paper account has sold and not bought back, with what was taken in and how many
+    this app could still buy back, and what became of those that are gone. The account is a paper
+    one: none of it is the person's own money or holdings."""
+    return _guard(lambda: client().get("/api/v1/orders/options/open"))
+
+
+@mcp.tool(annotations=WRITES)
+def propose_option_order(
+    symbol: str,
+    intent: str,
+    kind: str,
+    expires_on: str,
+    strike: str,
+    contracts: int,
+    limit_price: str,
+    rationale: str | None = None,
+) -> Any:
+    """Draft an order for an option, on paper. Nothing is sent: the draft waits for a confirmation
+    that restates it, and goes through the same switch and cap as an order for shares.
+
+    Args:
+        symbol: the underlying share.
+        intent: ``covered_call`` sells calls on shares the paper account owns;
+            ``cash_secured_put`` sells puts against its cash; ``buy_to_close`` buys back a contract
+            this app sold. Nothing else can be drafted.
+        kind: ``call`` or ``put``.
+        expires_on: YYYY-MM-DD, from ``option_contracts``.
+        strike: dollars, as a string, from ``option_contracts``.
+        contracts: whole ones. Each is 100 shares.
+        limit_price: the premium for ONE SHARE, as a string. Required: there is no market order.
+        rationale: why. It is recorded and read by the person before confirming.
+
+    Only what the paper account holds stands behind it. The person's own shares are at another
+    broker and are never counted. The answer has ``option.meaning.says``: give the person every one
+    of those sentences as written, then stop. Never call it safe or income.
+    """
+    body = {
+        "symbol": symbol,
+        "intent": intent,
+        "kind": kind,
+        "expiresOn": expires_on,
+        "strike": strike,
+        "contracts": contracts,
+        "limitPrice": limit_price,
+        "proposedBy": "assistant",
+        "rationale": rationale,
+    }
+    return _guard(lambda: client().post("/api/v1/orders/options", body))
+
+
 @mcp.tool(annotations=REMOVES)
 def confirm_order(
-    order_id: int, symbol: str, side: str, quantity: str, limit_price: str | None = None
+    order_id: int,
+    symbol: str,
+    side: str,
+    quantity: str,
+    limit_price: str | None = None,
+    option_intent: str | None = None,
+    expires_on: str | None = None,
+    strike: str | None = None,
+    kind: str | None = None,
 ) -> Any:
     """Confirm a draft by restating it exactly — symbol, side, quantity, and the limit price if it
     has one. A restatement that does not match the draft confirms nothing.
+
+    For an option the quantity is contracts, and what the contract is must be restated too:
+    ``option_intent``, ``expires_on``, ``strike`` and ``kind``. Leave all four out for shares.
 
     THIS SENDS A REAL ORDER to the paper broker (or marks a manual ticket confirmed) when trading
     is on. Call it only when the person has explicitly told you to confirm this specific order.
@@ -640,6 +727,9 @@ def confirm_order(
         "limitPrice": limit_price,
         "actor": "assistant",
     }
+    option = {"intent": option_intent, "expiresOn": expires_on, "strike": strike, "kind": kind}
+    if any(part is not None for part in option.values()):
+        body["option"] = option
     return _guard(lambda: client().post(f"/api/v1/orders/{order_id}/confirm", body))
 
 

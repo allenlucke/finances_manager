@@ -1,0 +1,33 @@
+.cover {
+  margin: 0 0 12px;
+}
+
+.option-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: center;
+  margin-bottom: 8px;
+
+  mat-form-field {
+    width: 160px;
+  }
+  .date {
+    width: 170px;
+  }
+  .wide {
+    width: 330px;
+    max-width: 100%;
+  }
+  .note {
+    flex: 1 1 200px;
+  }
+}
+
+.said p {
+  margin: 0 0 8px;
+}
+
+.caution {
+  color: var(--app-warn);
+}

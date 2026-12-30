@@ -1,5 +1,11 @@
 import { Component, computed, inject, signal } from '@angular/core';
-import { FormBuilder, FormGroupDirective, ReactiveFormsModule, Validators } from '@angular/forms';
+import {
+  FormBuilder,
+  FormControl,
+  FormGroupDirective,
+  ReactiveFormsModule,
+  Validators,
+} from '@angular/forms';
 import { clearAfterSave } from '../../core/forms';
 import { MatButtonModule } from '@angular/material/button';
 import { MatCardModule } from '@angular/material/card';
@@ -16,6 +22,7 @@ import { counted } from '../../core/words';
 import { LoadState } from '../../core/load-state';
 import { money, shortMoment } from '../../core/money';
 import {
+  OpenOptions,
   OrderEvent,
   OrderSide,
   OrderType,
@@ -24,6 +31,8 @@ import {
   TradingStatus,
 } from '../../core/models';
 import { AskFirst } from '../../shared/ask-first';
+import { OpenOptionsComponent } from './open-options';
+import { OptionOrderComponent } from './option-order';
 
 type Detail = { status?: number; error?: { detail?: string | null } | null };
 
@@ -49,6 +58,8 @@ type Detail = { status?: number; error?: { detail?: string | null } | null };
     MatIconModule,
     MatMenuModule,
     MatTooltipModule,
+    OpenOptionsComponent,
+    OptionOrderComponent,
   ],
   templateUrl: './orders-card.html',
   styleUrl: './orders-card.scss',
@@ -62,6 +73,10 @@ export class OrdersCardComponent {
   protected readonly status = new LoadState<TradingStatus>('Could not check the trading status.');
   protected readonly orders = new LoadState<TradeOrder[]>('Could not load orders.');
   protected readonly events = new LoadState<OrderEvent[]>('Could not load the order history.');
+  /** Options the paper account has sold. Asked for only when there is a broker to ask. */
+  protected readonly options = new LoadState<OpenOptions>('Could not load the options sold.');
+  /** What the form writes down. */
+  protected readonly what = new FormControl<'shares' | 'option'>('shares', { nonNullable: true });
   protected readonly busy = signal(false);
   protected readonly syncing = signal(false);
   /** The last refusal, kept on screen until the next action succeeds. */
@@ -118,7 +133,10 @@ export class OrdersCardComponent {
   }
 
   protected reload(): void {
-    this.status.run(this.api.tradingStatus());
+    this.status.run(this.api.tradingStatus(), (status) => {
+      if (status.broker.available) this.options.run(this.api.openOptions());
+      else this.options.clear();
+    });
     this.orders.run(this.api.recentOrders(50));
   }
 
@@ -159,20 +177,29 @@ export class OrdersCardComponent {
             venue: value.venue,
             rationale: '',
           });
-          this.reload();
-          this.snackBar.open(
-            `Draft saved: ${order.description}. Nothing is sent until you confirm.`,
-            undefined,
-            {
-              duration: 6000,
-            },
-          );
+          this.drafted(order);
         },
         error: (error: Detail) => {
           this.busy.set(false);
           this.draftNotice.set(error?.error?.detail || 'Could not save the draft.');
         },
       });
+  }
+
+  /** A draft is on the list, whichever form wrote it. */
+  protected drafted(order: TradeOrder): void {
+    this.reload();
+    this.snackBar.open(
+      `Draft saved: ${order.description}. Nothing is sent until you confirm.`,
+      undefined,
+      { duration: 6000 },
+    );
+  }
+
+  /** More than the day's cap has left, so confirming would cancel it. */
+  protected overTheCap(order: TradeOrder): boolean {
+    const status = this.status.value();
+    return !!status?.enabled && order.notionalEstimate > status.remainingToday;
   }
 
   protected beginConfirm(order: TradeOrder): void {
@@ -195,6 +222,14 @@ export class OrdersCardComponent {
         side: order.side,
         quantity: String(order.quantity),
         limitPrice: order.limitPrice === null ? null : String(order.limitPrice),
+        ...(order.option && {
+          option: {
+            intent: order.option.intent,
+            expiresOn: order.option.expiresOn,
+            strike: String(order.option.strike),
+            kind: order.option.kind,
+          },
+        }),
       })
       .subscribe({
         next: (result) => {
@@ -226,10 +261,14 @@ export class OrdersCardComponent {
       {
         title: 'Cancel this order?',
         says: [
-          `To ${order.description}, about ${money(order.notionalEstimate)}.`,
+          order.option
+            ? `To ${order.description}, ${money(order.option.meaning.premium)} in premium.`
+            : `To ${order.description}, about ${money(order.notionalEstimate)}.`,
           sent
             ? 'The broker is asked to cancel what has not been bought or sold yet.' +
-              (filled ? ` The ${counted(filled, 'share')} already filled stay as they are.` : '')
+              (filled
+                ? ` The ${counted(filled, order.option ? 'contract' : 'share')} already filled stay as they are.`
+                : '')
             : order.venue === 'manual'
               ? 'Nothing was sent from here. If you already placed it by hand, cancelling it here does not undo that.'
               : 'It was not sent to the broker, so nothing is bought or sold.',

@@ -39,7 +39,15 @@ def test_a_tool_that_reads_is_one_the_server_marks_read_only():
 
 
 def test_no_order_can_be_made_or_changed():
-    for name in ("propose_order", "confirm_order", "cancel_order", "mark_order_placed"):
+    for name in (
+        "propose_order",
+        "propose_option_order",
+        "option_contracts",
+        "open_options",
+        "confirm_order",
+        "cancel_order",
+        "mark_order_placed",
+    ):
         assert tools.qualified(name) in tools.denied()
         assert tools.qualified(name) not in tools.allowed()
 

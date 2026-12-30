@@ -785,6 +785,91 @@ export interface TradeOrder {
   lastError: string | null;
   /** "buy 2 AAPL at market (paper)" — the sentence a confirmation restates. */
   description: string;
+  /** What an option order is about. Null for shares. Its quantity is contracts, each of 100 shares. */
+  option?: OrderOption | null;
+}
+
+// --- options on paper (M13f) ---
+
+export type OptionIntent = 'covered_call' | 'cash_secured_put' | 'buy_to_close';
+export type OptionKind = 'call' | 'put';
+
+/** What the contract is, which is also what a confirmation restates. */
+export interface OptionEcho {
+  intent: OptionIntent;
+  expiresOn: string;
+  strike: number | string;
+  kind: OptionKind;
+}
+
+export interface OrderOption extends OptionEcho {
+  contract: string;
+  strike: number;
+  meaning: {
+    /** The limit times the shares. */
+    premium: number;
+    /** What it means, in the server's sentences. Every figure in them is worked out there. */
+    says: string[];
+  };
+}
+
+export interface ProposeOption {
+  symbol: string;
+  intent: OptionIntent;
+  kind: OptionKind;
+  expiresOn: string;
+  strike: string;
+  contracts: string;
+  limitPrice: string;
+  proposedBy: 'person';
+  rationale: string | null;
+}
+
+/** `failure` is why the broker could not be asked, in its words. It is never "there are none". */
+export interface OptionExpirations {
+  symbol: string;
+  expirations: string[];
+  whole: boolean;
+  failure: string | null;
+}
+
+export interface OptionStrikes {
+  symbol: string;
+  expiresOn: string;
+  /** What the strikes are nearest to, in order; null when no price is known. */
+  sharePrice: number | null;
+  sharePriceAt: string | null;
+  strikes: { strike: number; openInterest: number | null }[];
+  whole: boolean;
+  failure: string | null;
+}
+
+export interface OptionEstimate {
+  bid: number | null;
+  ask: number | null;
+  asOf: string | null;
+  failure: string | null;
+}
+
+/** An option the paper account has sold and not bought back. */
+export interface OpenOption {
+  contract: string;
+  symbol: string;
+  kind: OptionKind;
+  strike: number;
+  expiresOn: string;
+  contracts: number;
+  takenIn: number | null;
+  /** How many this app sold and could still buy back. None for one sold elsewhere. */
+  closable: number;
+  description: string;
+}
+
+export interface OpenOptions {
+  open: OpenOption[];
+  /** What became of contracts sold here that the paper account no longer has. */
+  outcomes: { id: number; noticedAt: string; note: string }[];
+  failure: string | null;
 }
 
 export interface ProposeOrder {
@@ -806,6 +891,8 @@ export interface ConfirmOrder {
   side: OrderSide;
   quantity: string;
   limitPrice: string | null;
+  /** An option's contract, restated too. */
+  option?: OptionEcho;
 }
 
 export interface OrderEvent {

@@ -40,9 +40,15 @@ import {
   StrategyOutcome,
   SuggestOutcome,
   SystemStatus,
+  OpenOptions,
+  OptionEstimate,
+  OptionExpirations,
+  OptionKind,
+  OptionStrikes,
   OrderEvent,
   OverTime,
   PaidForBusiness,
+  ProposeOption,
   ProposeOrder,
   TradeOrder,
   TradingStatus,
@@ -640,6 +646,35 @@ export class ApiClient {
   /** A draft. Nothing is sent. */
   proposeOrder(body: ProposeOrder): Observable<TradeOrder> {
     return this.http.post<TradeOrder>(`${this.base}/orders`, body);
+  }
+
+  /** A draft for an option, once the broker says the paper account can stand behind it. Not sent. */
+  proposeOption(body: ProposeOption): Observable<TradeOrder> {
+    return this.http.post<TradeOrder>(`${this.base}/orders/options`, body);
+  }
+
+  optionExpirations(symbol: string, kind: OptionKind): Observable<OptionExpirations> {
+    const params = { symbol, kind };
+    return this.http.get<OptionExpirations>(`${this.base}/orders/options/expirations`, { params });
+  }
+
+  optionStrikes(symbol: string, kind: OptionKind, expiresOn: string): Observable<OptionStrikes> {
+    const params = { symbol, kind, expiresOn };
+    return this.http.get<OptionStrikes>(`${this.base}/orders/options/strikes`, { params });
+  }
+
+  optionEstimate(
+    symbol: string,
+    kind: OptionKind,
+    expiresOn: string,
+    strike: string,
+  ): Observable<OptionEstimate> {
+    const params = { symbol, kind, expiresOn, strike };
+    return this.http.get<OptionEstimate>(`${this.base}/orders/options/estimate`, { params });
+  }
+
+  openOptions(): Observable<OpenOptions> {
+    return this.http.get<OpenOptions>(`${this.base}/orders/options/open`);
   }
 
   /** The gate: an echo of the draft, then the switch, then the cap, then the broker. */

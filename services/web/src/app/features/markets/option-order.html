@@ -1,0 +1,99 @@
+<p class="muted cover">
+  Sold on paper only. What stands behind it is what the paper account has: shares in your positions
+  files are at another broker and are never counted.
+</p>
+<form #optionForm="ngForm" [formGroup]="form" (ngSubmit)="save(optionForm)" class="option-form">
+  <mat-form-field appearance="outline" class="wide">
+    <mat-label>Sell</mat-label>
+    <mat-select formControlName="intent">
+      <mat-option value="covered_call">a call on shares it owns (covered call)</mat-option>
+      <mat-option value="cash_secured_put">a put with cash set aside (cash-secured put)</mat-option>
+    </mat-select>
+  </mat-form-field>
+  <mat-form-field appearance="outline">
+    <mat-label>Share</mat-label>
+    <input
+      matInput
+      formControlName="symbol"
+      placeholder="AAPL"
+      autocapitalize="characters"
+      (change)="loadExpirations()"
+    />
+  </mat-form-field>
+  @if (expirations.value(); as list) {
+    @if (list.expirations.length) {
+      <mat-form-field appearance="outline" class="date">
+        <mat-label>Expires</mat-label>
+        <mat-select formControlName="expiresOn">
+          @for (day of list.expirations; track day) {
+            <mat-option [value]="day">{{ shortDate(day) }}</mat-option>
+          }
+        </mat-select>
+      </mat-form-field>
+    }
+  }
+  @if (strikes.value(); as list) {
+    @if (list.strikes.length) {
+      <mat-form-field appearance="outline">
+        <mat-label>Strike</mat-label>
+        <mat-select formControlName="strike">
+          @for (row of list.strikes; track row.strike) {
+            <mat-option [value]="'' + row.strike">{{ money(row.strike) }}</mat-option>
+          }
+        </mat-select>
+      </mat-form-field>
+    }
+  }
+  <mat-form-field appearance="outline">
+    <mat-label>Contracts of 100</mat-label>
+    <input matInput formControlName="contracts" inputmode="numeric" />
+  </mat-form-field>
+  <mat-form-field appearance="outline">
+    <mat-label>Limit, one share</mat-label>
+    <input matInput formControlName="limitPrice" inputmode="decimal" placeholder="0.00" />
+  </mat-form-field>
+  <mat-form-field appearance="outline" class="note">
+    <mat-label>Why</mat-label>
+    <input matInput formControlName="rationale" placeholder="the reason, for the record" />
+  </mat-form-field>
+  <button mat-stroked-button type="submit" [disabled]="form.invalid || busy()">Save draft</button>
+</form>
+
+<div class="said" aria-live="polite">
+  @if (estimate.error(); as why) {
+    <p class="state-error-inline" role="alert">{{ why }}</p>
+  } @else if (estimate.value(); as given) {
+    <p class="estimate">{{ estimateWords(given) }}</p>
+  }
+  @if (expirations.loading() || strikes.loading() || estimate.loading()) {
+    <p class="muted">Asking…</p>
+  }
+  @if (expirations.error() ?? expirations.value()?.failure; as why) {
+    <p class="state-error-inline" role="alert">{{ why }}</p>
+  } @else if (expirations.value(); as list) {
+    @if (!list.expirations.length) {
+      <p>The broker lists no {{ kind }}s on {{ list.symbol }}.</p>
+    } @else if (!list.whole) {
+      <p class="caution">There are more contracts than were read, so a later day can be missing.</p>
+    }
+  }
+  @if (strikes.error() ?? strikes.value()?.failure; as why) {
+    <p class="state-error-inline" role="alert">{{ why }}</p>
+  } @else if (strikes.value(); as list) {
+    @if (!list.strikes.length) {
+      <p>The broker lists no {{ kind }}s on {{ list.symbol }} for that day that can be traded.</p>
+    } @else if (list.sharePrice === null) {
+      <p class="muted">
+        No price is known here for {{ list.symbol }}, so the strikes begin with the lowest.
+      </p>
+    } @else {
+      <p class="muted">
+        {{ list.symbol }} was {{ money(list.sharePrice) }}, {{ shortMoment(list.sharePriceAt) }}.
+        The strikes nearest that come first.
+      </p>
+    }
+  }
+</div>
+@if (refused(); as why) {
+  <p class="state-error-inline refused" role="alert">{{ why }}</p>
+}

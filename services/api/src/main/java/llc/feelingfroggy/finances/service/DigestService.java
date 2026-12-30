@@ -14,6 +14,7 @@ import java.util.List;
 import java.util.Map;
 import llc.feelingfroggy.finances.domain.Dates;
 import llc.feelingfroggy.finances.domain.DomainRuleViolation;
+import llc.feelingfroggy.finances.domain.OptionTerms;
 import llc.feelingfroggy.finances.domain.Reminder;
 import llc.feelingfroggy.finances.repo.ReminderRepository;
 import llc.feelingfroggy.finances.service.HiddenFindings.Finding;
@@ -275,7 +276,8 @@ public class DigestService {
         var items = new ArrayList<Found>();
         Timestamp waitedSince = Timestamp.from(now.minus(Duration.ofHours(p.draftWaitHours())));
         items.addAll(jdbc.query("""
-            SELECT o.id, o.status, o.side, o.quantity, s.symbol, o.venue, o.created_at, o.confirmed_at, o.last_error
+            SELECT o.id, o.status, o.side, o.quantity, s.symbol, o.venue, o.created_at, o.confirmed_at, o.last_error,
+                   o.option_strike, o.option_kind
             FROM trade_order o JOIN security s ON s.id = o.security_id
             WHERE o.user_id = ? AND (
                   (o.status = 'draft' AND o.created_at < ?)
@@ -284,8 +286,11 @@ public class DigestService {
             ORDER BY o.id
             """,
             (rs, i) -> {
-                String what = rs.getString("side") + " " + rs.getBigDecimal("quantity").stripTrailingZeros().toPlainString()
-                    + " " + rs.getString("symbol");
+                BigDecimal quantity = rs.getBigDecimal("quantity");
+                String what = rs.getString("side") + " " + quantity.stripTrailingZeros().toPlainString() + " "
+                    + (rs.getString("option_kind") == null ? rs.getString("symbol")
+                        : OptionTerms.named(rs.getString("symbol"), rs.getBigDecimal("option_strike"),
+                            rs.getString("option_kind"), quantity.compareTo(BigDecimal.ONE) > 0));
                 String status = rs.getString("status");
                 String text;
                 if ("draft".equals(status)) {

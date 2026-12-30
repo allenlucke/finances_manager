@@ -150,7 +150,11 @@ panel says so.
   actions and the second source for a fund's description. The options watch (M13e) asks the vendor for
   option snapshots and the paper broker's host for `/v2/options/contracts`, once a session for each share watched
   or held as a company: a ticker and a range of expiration dates. Each request carries the symbol and dates,
-  never that it is held or how much of it. Compose gives it no egress control yet, so
+  never that it is held or how much of it. The paper broker is sent an order only once it is confirmed: a
+  ticker or an option contract's name, buy or sell, how many, the limit, and an id made here. For options
+  (M13f) it is also asked for a share's contracts and for what its own paper account holds (`/v2/account`,
+  `/v2/positions`), and the vendor for a contract's estimated quote. What the household owns, and where, is
+  never sent to it. Compose gives it no egress control yet, so
   "nothing else" is a rule rather than an enforced property; an internal-only network with a proxy
   is the homelab follow-up. The API's own outbound connections are to the ntfy topic in `NTFY_URL`
   and the Slack webhook in `SLACK_WEBHOOK_URL`, whichever are set. An alert carries a symbol and a

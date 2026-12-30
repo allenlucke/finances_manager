@@ -11,8 +11,9 @@ from decimal import Decimal
 from enum import StrEnum
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
+from finances_ai.occ import parse_contract
 from finances_ai.study_models import StudyReport
 
 
@@ -362,15 +363,30 @@ class OrderRequest(BaseModel):
     Everything that decides whether it SHOULD be sent — the person's confirmation, the daily cap,
     the kill switch — happened on the API side before this crosses the wire. ``client_order_id`` is
     the API's own id, so a retry after a timeout cannot place the same order twice.
+
+    An option order (M13f) is the same request with a contract's name for its symbol. It is refused
+    here too unless it is whole contracts at a limit, good for the day.
     """
 
     client_order_id: str = Field(min_length=1, max_length=48)
-    symbol: str = Field(pattern=r"^[A-Z][A-Z0-9.\-]{0,15}$")
+    symbol: str = Field(pattern=r"^([A-Z][A-Z0-9.\-]{0,15}|[A-Z][A-Z0-9]{0,5}\d{6}[CP]\d{8})$")
     side: str = Field(pattern=r"^(buy|sell)$")
     quantity: Decimal = Field(gt=0, allow_inf_nan=False)
     order_type: str = Field(default="market", pattern=r"^(market|limit)$")
     limit_price: Decimal | None = Field(default=None, gt=0, allow_inf_nan=False)
     time_in_force: str = Field(default="day", pattern=r"^(day|gtc)$")
+
+    @model_validator(mode="after")
+    def _an_option_is_whole_contracts_at_a_limit(self) -> OrderRequest:
+        if parse_contract(self.symbol) is None:
+            return self
+        if self.order_type != "limit" or self.limit_price is None:
+            raise ValueError("an option order needs a limit price")
+        if self.quantity != self.quantity.to_integral_value():
+            raise ValueError("an option order is for whole contracts")
+        if self.time_in_force != "day":
+            raise ValueError("an option order is good for the day only")
+        return self
 
 
 class BrokerOrder(BaseModel):

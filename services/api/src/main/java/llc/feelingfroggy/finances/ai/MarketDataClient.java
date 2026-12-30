@@ -147,6 +147,17 @@ public class MarketDataClient {
             .queryParam("price", close.toPlainString()), SymbolOptions.class);
     }
 
+    /** What one contract's bid and ask are thought to be now (M13f). Always an estimate. */
+    public OptionQuote optionQuote(String symbol, String kind, LocalDate expiresOn, BigDecimal strike) {
+        return get("/market/symbols/options/quote", uri -> uri.queryParam("symbol", symbol).queryParam("kind", kind)
+            .queryParam("expires_on", expiresOn).queryParam("strike", strike.toPlainString()), OptionQuote.class);
+    }
+
+    /** @param outcome found, no_quote or could_not_ask */
+    public record OptionQuote(String symbol, String outcome, BigDecimal bid, BigDecimal ask,
+                              @JsonProperty("as_of") Instant asOf, String detail) {
+    }
+
     private <T> T part(String part, String symbol, boolean second, Class<T> type) {
         return get("/market/symbols/" + part,
             uri -> uri.queryParam("symbol", symbol).queryParam("second", second), type);

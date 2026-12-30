@@ -26,6 +26,7 @@ from finances_ai.market.profile import (
     symbol_news,
 )
 from finances_ai.market.provider import MarketDataError, MarketDataUnavailable
+from finances_ai.option_models import OptionKind, OptionQuote
 from finances_ai.symbol_models import (
     SymbolAbout,
     SymbolActions,
@@ -116,3 +117,18 @@ def options(
     answer = reader.summary(symbol.upper(), day, price)
     _logged("options", answer)
     return answer
+
+
+@router.get("/options/quote", response_model=OptionQuote)
+def option_quote(
+    symbol: Ticker,
+    kind: OptionKind,
+    expires_on: date,
+    strike: Annotated[Decimal, Query(gt=0, allow_inf_nan=False)],
+) -> OptionQuote:
+    """One contract's estimated bid and ask (M13f). 503 when no source of options is set up."""
+    try:
+        reader = options_from_env(dict(os.environ))
+    except OptionsOff as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    return reader.quote(symbol.upper(), kind, expires_on, strike)

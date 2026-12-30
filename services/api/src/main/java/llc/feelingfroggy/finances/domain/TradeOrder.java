@@ -9,6 +9,7 @@ import jakarta.persistence.Table;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.Set;
 import java.util.UUID;
 
@@ -20,6 +21,9 @@ import java.util.UUID;
  * {@code cancelled}, {@code rejected}, {@code expired} and {@code failed} as the ways out, and
  * {@code placed_manually} for a ticket carried to Fidelity by hand. Every transition is a
  * {@link TradeOrderEvent} with an actor.
+ *
+ * <p>It is for shares, or it is for an option (M13f) and then has {@link OptionTerms}, its security is the
+ * underlying share, its quantity is contracts and its limit is the premium for one share. Never some of each.
  *
  * <p>Nothing here is a ledger row. A fill changes what is owned, and what is owned is learned from
  * the next positions import.
@@ -108,7 +112,47 @@ public class TradeOrder extends UserOwned {
     @Column(name = "strategy_id")
     private Long strategyId;
 
+    @Column(name = "option_intent", length = 20)
+    private String optionIntent;
+
+    @Column(name = "option_contract", length = 21)
+    private String optionContract;
+
+    @Column(name = "option_expires_on")
+    private LocalDate optionExpiresOn;
+
+    @Column(name = "option_strike", precision = 19, scale = 4)
+    private BigDecimal optionStrike;
+
+    @Column(name = "option_kind", length = 4)
+    private String optionKind;
+
+    @Column(name = "option_basis", precision = 19, scale = 6)
+    private BigDecimal optionBasis;
+
     protected TradeOrder() {
+    }
+
+    /**
+     * An order for an option (M13f). What it counts for against the daily cap is what it promises, the
+     * strike times the shares, and never the premium. One that buys back counts what it can cost.
+     */
+    public TradeOrder(Long userId, Security security, String venue, String side, BigDecimal contracts,
+                      String orderType, BigDecimal limitPrice, String timeInForce, String proposedBy,
+                      String rationale, OptionTerms option) {
+        this(userId, security, venue, side, contracts, orderType, limitPrice, timeInForce, proposedBy, rationale,
+            (BigDecimal) null);
+        OptionTerms.mustBeOneThing(option.intent(), option.expiresOn(), option.strike(), option.kind(), venue,
+            side, contracts, orderType, limitPrice, timeInForce);
+        option.mustNameItsContract(security.getSymbol());
+        this.optionIntent = option.intent();
+        this.optionContract = option.contract();
+        this.optionExpiresOn = option.expiresOn();
+        this.optionStrike = option.strike();
+        this.optionKind = option.kind();
+        this.optionBasis = option.basis();
+        this.notionalEstimate = (option.opens() ? option.strike() : limitPrice).multiply(OptionTerms.SHARES)
+            .multiply(contracts).setScale(4, RoundingMode.HALF_UP);
     }
 
     public TradeOrder(Long userId, Security security, String venue, String side, BigDecimal quantity,
@@ -169,6 +213,12 @@ public class TradeOrder extends UserOwned {
      */
     public void confirm(String symbol, String echoedSide, BigDecimal echoedQuantity,
                         BigDecimal echoedLimit, Instant now) {
+        confirm(symbol, echoedSide, echoedQuantity, echoedLimit, null, now);
+    }
+
+    /** @param option what the contract is, restated; null for an order for shares, which has none */
+    public void confirm(String symbol, String echoedSide, BigDecimal echoedQuantity,
+                        BigDecimal echoedLimit, OptionEcho option, Instant now) {
         if (!"draft".equals(status) && !"confirmed".equals(status)) {
             throw new DomainRuleViolation("Cannot confirm an order that is " + status);
         }
@@ -176,13 +226,23 @@ public class TradeOrder extends UserOwned {
             && side.equals(echoedSide)
             && echoedQuantity != null && quantity.compareTo(echoedQuantity) == 0
             && (limitPrice == null ? echoedLimit == null
-                : echoedLimit != null && limitPrice.compareTo(echoedLimit) == 0);
+                : echoedLimit != null && limitPrice.compareTo(echoedLimit) == 0)
+            && (optionIntent == null ? option == null : option != null && option.is(getOption()));
         if (!matches) {
             throw new DomainRuleViolation("The confirmation does not match the draft: it is "
                 + describe() + ". Restate exactly that to confirm it.");
         }
         this.status = "confirmed";
         this.confirmedAt = now;
+    }
+
+    /** The contract as the person restates it. */
+    public record OptionEcho(String intent, LocalDate expiresOn, BigDecimal strike, String kind) {
+
+        boolean is(OptionTerms terms) {
+            return terms.intent().equals(intent) && terms.expiresOn().equals(expiresOn)
+                && strike != null && terms.strike().compareTo(strike) == 0 && terms.kind().equals(kind);
+        }
     }
 
     public void submitted(String broker, String brokerOrderId, String folded, String brokerStatus,
@@ -259,8 +319,42 @@ public class TradeOrder extends UserOwned {
         return OPEN.contains(status);
     }
 
+    /** What has not filled yet, in shares or in contracts. */
+    public BigDecimal unfilled() {
+        return quantity.subtract(filledQuantity);
+    }
+
+    /** What the broker is asked for: a ticker, or a contract's own name. */
+    public String brokerSymbol() {
+        return optionContract == null ? security.getSymbol() : optionContract;
+    }
+
+    /** What an option order is about, or null for an order for shares. */
+    public OptionTerms getOption() {
+        return optionIntent == null ? null : new OptionTerms(optionIntent, optionContract, optionExpiresOn,
+            optionStrike, optionKind, optionBasis);
+    }
+
+    private String describeOption() {
+        boolean several = quantity.compareTo(BigDecimal.ONE) > 0;
+        String how = switch (optionIntent) {
+            case OptionTerms.COVERED_CALL -> "sell " + plainQuantity() + " covered ";
+            case OptionTerms.CASH_SECURED_PUT -> "sell " + plainQuantity() + " cash-secured ";
+            default -> "buy back " + plainQuantity() + " ";
+        };
+        return how + getOption().named(security.getSymbol(), several) + ", at a limit of "
+            + OptionTerms.dollars(limitPrice) + " a share (" + venue + ")";
+    }
+
+    private String plainQuantity() {
+        return quantity.stripTrailingZeros().toPlainString();
+    }
+
     public String describe() {
-        return side + " " + quantity.stripTrailingZeros().toPlainString() + " " + security.getSymbol()
+        if (optionIntent != null) {
+            return describeOption();
+        }
+        return side + " " + plainQuantity() + " " + security.getSymbol()
             + ("limit".equals(orderType)
                 ? " at a limit of " + limitPrice.stripTrailingZeros().toPlainString()
                 : " at market")

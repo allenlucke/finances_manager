@@ -94,7 +94,8 @@ finances:
   slack:
     webhook-url: ${SLACK_WEBHOOK_URL:}
   # Order execution (M7b, D-18). Off by default everywhere; a confirmed paper order is refused with
-  # a sentence naming the switch. The cap bounds a day's confirmed paper orders in dollars.
+  # a sentence naming the switch. The cap bounds a day's confirmed paper orders in dollars, an option
+  # that is sold at its strike times its shares (M13f).
   trading:
     enabled: ${TRADING_ENABLED:false}
     daily-notional-cap: ${TRADING_DAILY_CAP:1000.00}

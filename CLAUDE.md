@@ -127,6 +127,18 @@ either: it runs on the Mac with `make assistant`, and only `services/api` calls 
   sends nothing. `ask-first.spec.ts`, `screens.spec.ts`.
 - **An order is one thing.** A limit order has a limit price and a market order has none; `TradeOrder`
   refuses either the other way round. `TradingTest.anOrderIsOneThing`.
+- **An option order is one of three things, on paper, and counts at what it promises.** (V51, M13f) A
+  covered call, a cash-secured put, or one of those bought back; `OptionTerms` refuses everything else,
+  whole contracts at a limit for the day. It is a `trade_order` like any other and goes through the same
+  confirmation, switch and cap, and what the contract is must be restated too. One that is sold counts
+  against the cap at its strike times its shares, never at its premium; one bought back at what it can
+  cost. What stands behind it is only what the broker says the paper account has: never the positions
+  files. `OptionOrderService.check` asks before a draft is kept and again before it is sent, because a
+  call bought back after it was assigned would be a new purchase. The checks are a courtesy and the
+  broker's own no is passed on in its words. `OptionMeaning` is the only place that says what one means,
+  in figures and never as a chance. What is gone from the paper account is said once from its positions
+  (`option_outcome`), with both ways it can have gone. A strategy proposes shares only, and a CHECK says so.
+  `TradingTest`, `OptionMeaningTest`, `test_option_orders.py`.
 - **Statements that differ only by dates are one sentence, and the one that nothing explains is its own
   line.** `StatementMatchService` is the only place that says which is which, and the digest and the
   dashboard's fold both read it. A run of 2 to 12 statements in a row, none missing between, that comes to

@@ -870,9 +870,26 @@ claim, with who and where.
 
    *Known.* An official close comes in at 8:16 pm in New York, so a brief set for before that has the
    session in the next one, by its date.
-6. **Options on paper (13f).** `TradeOrder` takes shares only. The paper account is approved to
-   level 3. Start with the two covered kinds, a call sold on shares owned and a put sold against
-   cash set aside, through the same propose, restate, confirm gates.
+6. **Options on paper (13f, built 2026-12-30, D-18 addendum).** The two covered kinds, a call sold on shares
+   the paper account owns and a put sold against its cash, and buying back what was sold, through the same
+   propose, restate, confirm gates.
+
+   *What was built.* Option columns on `trade_order` (V51). The contract is picked from the broker's list,
+   with an estimated bid and ask beside the limit. The broker is asked whether the paper account can stand
+   behind it, before the draft is kept and again before it is sent. What it means is said in figures before
+   Confirm. The Orders card lists what is sold and still open, and what became of what is gone. The MCP
+   tools `option_contracts`, `propose_option_order` and `open_options`.
+
+   *Left out, on purpose.* Buying a call or a put, spreads and anything with two legs, rolling one contract
+   into another in one step, market orders, and live trading. A strategy still proposes shares only.
+   Contracts changed by a merger or a split are refused. An assignment is said on the Orders card and is not
+   under Needs a look.
+
+   *Known.* The daily cap counts the strike times the shares, so with the cap at $1,000 no contract with a
+   strike above $10 can be sent. The cap has to be raised on purpose.
+
+   *Not checked against the live service.* None of it has sent an order to Alpaca. The shapes are from its
+   documentation. What is assumed is in the D-18 addendum.
 7. **The notebook and the journal (13g).** The notebook of ideas above, plus one sentence of why at
    each purchase, scored later against holding the index.
 8. **A fenced account (13h).** A stated sum apart from the core, where a rule with a paper record

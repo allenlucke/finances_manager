@@ -16,9 +16,7 @@ day can be read from when its evening is over until the next session opens, and 
 from __future__ import annotations
 
 import json
-import re
 from collections.abc import Callable
-from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from time import monotonic
@@ -38,6 +36,8 @@ from finances_ai.market.provider import (
     MarketDataUnavailable,
 )
 from finances_ai.market.trading_days import is_trading_day
+from finances_ai.occ import Contract, contract_name, parse_contract
+from finances_ai.option_models import OptionQuote
 from finances_ai.symbol_models import (
     LargeContract,
     OptionExpiration,
@@ -60,29 +60,6 @@ FURTHEST_STRIKE = Decimal("0.10")
 LARGE_VOLUME = 500
 LARGE_TIMES_OPEN = 5
 MOST_LARGE = 5
-
-_OCC = re.compile(r"([A-Z0-9]{1,6})(\d{6})([CP])(\d{8})")
-
-
-@dataclass(frozen=True)
-class Contract:
-    root: str
-    expires_on: date
-    kind: str  # call or put
-    strike: Decimal
-
-
-def parse_contract(symbol: str) -> Contract | None:
-    """``AAPL261230C00270000`` is the AAPL 270 call that expires on December 30, 2026."""
-    match = _OCC.fullmatch(symbol)
-    if match is None:
-        return None
-    root, day, kind, strike = match.groups()
-    try:
-        expires_on = date(2000 + int(day[:2]), int(day[2:4]), int(day[4:]))
-    except ValueError:
-        return None
-    return Contract(root, expires_on, "call" if kind == "C" else "put", Decimal(int(strike)) / 1000)
 
 
 class OptionsOff(RuntimeError):
@@ -211,6 +188,34 @@ class AlpacaOptions:
             implied_volatility_expires_on=implied[1] if implied else None,
             notes=notes,
         )
+
+    def quote(self, symbol: str, kind: str, expires_on: date, strike: Decimal) -> OptionQuote:
+        """What one contract's bid and ask are thought to be, for a limit being written (M13f)."""
+        name = contract_name(symbol, expires_on, kind, strike)
+        if name is None:
+            return OptionQuote(symbol=symbol, outcome="no_quote")
+        day = expires_on.isoformat()
+        dates = {"expiration_date_gte": day, "expiration_date_lte": day, "limit": self._page}
+        try:
+            snapshots, _ = self._snapshots(symbol, dates, monotonic())
+        except _NothingListed:
+            return OptionQuote(symbol=name, outcome="no_quote")
+        except MarketDataError as exc:
+            return OptionQuote(symbol=name, outcome="could_not_ask", detail=str(exc))
+        latest = (snapshots.get(name) or {}).get("latestQuote") or {}
+        bid, ask = (
+            price if price is not None and price > 0 else None
+            for price in (_number(latest.get("bp")), _number(latest.get("ap")))
+        )
+        if bid is None and ask is None:
+            return OptionQuote(symbol=name, outcome="no_quote")
+        try:
+            as_of = datetime.fromisoformat(str(latest.get("t")).replace("Z", "+00:00"))
+        except ValueError:
+            return OptionQuote(
+                symbol=name, outcome="could_not_ask", detail="Alpaca sent a quote with no time"
+            )
+        return OptionQuote(symbol=name, outcome="found", bid=bid, ask=ask, as_of=as_of)
 
     def _still_that_day(self, day: date) -> None:
         now = self._now()
@@ -459,4 +464,11 @@ def options_from_env(environ: dict[str, str]) -> AlpacaOptions:
     )
 
 
-__all__ = ["AlpacaOptions", "OptionsOff", "options_from_env", "options_off", "parse_contract"]
+__all__ = [
+    "AlpacaOptions",
+    "Contract",
+    "OptionsOff",
+    "options_from_env",
+    "options_off",
+    "parse_contract",
+]

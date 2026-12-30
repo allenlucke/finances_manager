@@ -76,3 +76,20 @@ tr.done {
 .state-error.off {
   border-left-color: var(--app-warn);
 }
+
+.what {
+  width: 170px;
+}
+
+.means {
+  margin: 0 0 8px;
+  padding-left: 20px;
+
+  li {
+    margin-bottom: 4px;
+  }
+}
+
+.caution {
+  color: var(--app-warn);
+}

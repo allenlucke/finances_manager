@@ -3,6 +3,8 @@ package llc.feelingfroggy.finances.ai;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.util.List;
 import llc.feelingfroggy.finances.config.AiServiceProperties;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
@@ -55,7 +57,33 @@ public class BrokerClient {
         return call(() -> restClient.delete().uri("/broker/orders/{id}", brokerOrderId).retrieve().body(WireOrder.class));
     }
 
-    private WireOrder call(java.util.function.Supplier<WireOrder> request) {
+    /** The days a share's calls, or its puts, expire on in the year ahead (M13f). */
+    public OptionExpirations optionExpirations(String underlying, String kind) {
+        return call(() -> restClient.get().uri("/broker/options/expirations?underlying={u}&kind={k}", underlying, kind)
+            .retrieve().body(OptionExpirations.class));
+    }
+
+    /** The strikes that can be traded for one expiration, lowest first. */
+    public OptionContracts optionContracts(String underlying, String kind, LocalDate expiresOn) {
+        return call(() -> restClient.get().uri("/broker/options/contracts?underlying={u}&kind={k}&expires_on={e}",
+            underlying, kind, expiresOn).retrieve().body(OptionContracts.class));
+    }
+
+    /** One contract, in whatever state it is in. Its {@code contract} is null when the broker has none. */
+    public OptionContractAnswer optionContract(String underlying, String kind, LocalDate expiresOn,
+                                               BigDecimal strike) {
+        return call(() -> restClient.get()
+            .uri("/broker/options/contract?underlying={u}&kind={k}&expires_on={e}&strike={s}", underlying, kind,
+                expiresOn, strike.toPlainString())
+            .retrieve().body(OptionContractAnswer.class));
+    }
+
+    /** What the paper account holds and may do with options. Never the person's own holdings. */
+    public PaperAccount paperAccount() {
+        return call(() -> restClient.get().uri("/broker/paper-account").retrieve().body(PaperAccount.class));
+    }
+
+    private <T> T call(java.util.function.Supplier<T> request) {
         try {
             var result = request.get();
             if (result == null) {
@@ -105,5 +133,42 @@ public class BrokerClient {
                                    @JsonProperty("buying_power") BigDecimal buyingPower,
                                    @JsonProperty("portfolio_value") BigDecimal portfolioValue,
                                    String detail) {
+    }
+
+    public record OptionExpirations(List<LocalDate> expirations, boolean whole) {
+    }
+
+    public record OptionContracts(List<OptionContract> contracts, boolean whole) {
+    }
+
+    public record OptionContractAnswer(OptionContract contract) {
+    }
+
+    /**
+     * Mirrors {@code finances_ai.option_models.OptionContract}.
+     *
+     * @param shares what one contract delivers, which is not 100 after a merger or an odd split
+     */
+    public record OptionContract(String symbol, String underlying, String kind,
+                                 @JsonProperty("expires_on") LocalDate expiresOn, BigDecimal strike, String status,
+                                 boolean tradable, int shares, @JsonProperty("close_price") BigDecimal closePrice,
+                                 @JsonProperty("close_date") LocalDate closeDate,
+                                 @JsonProperty("open_interest") Long openInterest) {
+    }
+
+    /** Null where the broker did not say, which is not zero. */
+    public record PaperAccount(String broker, @JsonProperty("options_level") Integer optionsLevel,
+                               @JsonProperty("options_buying_power") BigDecimal optionsBuyingPower, BigDecimal cash,
+                               List<PaperPosition> positions) {
+    }
+
+    /**
+     * @param quantity below zero when it was sold and not owned
+     * @param root the letters an option's name begins with; it and what follows are null for shares
+     */
+    public record PaperPosition(String symbol, @JsonProperty("asset_class") String assetClass, BigDecimal quantity,
+                                @JsonProperty("quantity_available") BigDecimal quantityAvailable,
+                                @JsonProperty("average_entry_price") BigDecimal averageEntryPrice, String root,
+                                String kind, @JsonProperty("expires_on") LocalDate expiresOn, BigDecimal strike) {
     }
 }

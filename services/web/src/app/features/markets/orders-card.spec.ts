@@ -102,6 +102,8 @@ describe('OrdersCardComponent', () => {
       '/api/v1/orders': { body: [] },
       ...overrides,
     };
+    const sold = answers['/api/v1/orders/options/open'];
+    delete answers['/api/v1/orders/options/open'];
     for (const [path, answer] of Object.entries(answers)) {
       const pending = backend.match((r) => r.url === path);
       expect(pending.length, path).toBeGreaterThan(0);
@@ -112,6 +114,16 @@ describe('OrdersCardComponent', () => {
           statusText: status === 200 ? 'OK' : 'Error',
         });
       }
+    }
+    // Asked for once the status says there is a broker, and never without one.
+    const status = answers['/api/v1/orders/status'].body as { broker?: { available: boolean } };
+    if (status?.broker?.available) {
+      backend
+        .expectOne('/api/v1/orders/options/open')
+        .flush((sold?.body ?? { open: [], outcomes: [], failure: null }) as never, {
+          status: sold?.status ?? 200,
+          statusText: 'Answered',
+        });
     }
   }
 
@@ -419,5 +431,245 @@ describe('OrdersCardComponent', () => {
     expect(element().querySelector('[role="alert"]')?.textContent).toContain(
       'This broker is not a paper account',
     );
+  });
+
+  // ---------- options on paper (M13f) ----------
+
+  const put = {
+    ...draft,
+    id: 12,
+    side: 'sell',
+    quantity: 2,
+    orderType: 'limit',
+    limitPrice: 0.5,
+    rationale: null,
+    referencePrice: null,
+    notionalEstimate: 1000,
+    description:
+      'sell 2 cash-secured AAPL $5.00 puts that expire on Jan 15, 2027, at a limit of $0.50 a share (paper)',
+    option: {
+      intent: 'cash_secured_put',
+      contract: 'AAPL270115P00005000',
+      expiresOn: '2027-01-15',
+      strike: 5,
+      kind: 'put',
+      meaning: {
+        premium: 100,
+        says: [
+          'If AAPL is below $5.00 on Jan 15, 2027, you buy 200 shares at $5.00 each, $1,000.00 in all, whatever the price is then.',
+          'The most that can be lost is $900.00, if AAPL goes to nothing.',
+        ],
+      },
+    },
+  };
+  const sold = {
+    open: [
+      {
+        contract: 'AAPL270115P00005000',
+        symbol: 'AAPL',
+        kind: 'put',
+        strike: 5,
+        expiresOn: '2027-01-15',
+        contracts: 2,
+        takenIn: 110,
+        closable: 2,
+        description: '2 AAPL $5.00 puts',
+      },
+      {
+        contract: 'MSFT270115C00400000',
+        symbol: 'MSFT',
+        kind: 'call',
+        strike: 400,
+        expiresOn: '2027-01-15',
+        contracts: 1,
+        takenIn: null,
+        closable: 0,
+        description: '1 MSFT $400.00 call',
+      },
+    ],
+    outcomes: [
+      {
+        id: 1,
+        noticedAt: '2026-12-29T15:00:00Z',
+        note: 'The paper account no longer has 1 AAPL $4.00 put sold here.',
+      },
+    ],
+    failure: null,
+  };
+
+  it('says what an option means before it is confirmed, and restates every part of it', () => {
+    answerAll({
+      '/api/v1/orders/status': { body: { ...on, remainingToday: 1000 } },
+      '/api/v1/orders': { body: [put, draft] },
+    });
+    fixture.detectChanges();
+    expect(text()).toContain('counts against the cap at its strike times its shares');
+    expect(text()).not.toContain('The most that can be lost');
+
+    element().querySelector<HTMLButtonElement>('button[aria-label^="Confirm sell"]')!.click();
+    fixture.detectChanges();
+    const panel = element().querySelector('[aria-label="Confirm order"]')!;
+    expect([...panel.querySelectorAll('.means li')].map((li) => li.textContent?.trim())).toEqual(
+      put.option.meaning.says,
+    );
+    const words = panel.textContent!.replace(/\s+/g, ' ');
+    expect(words).toContain(`It counts as ${money(1000)} against the day's cap: the strike times`);
+    expect(words).not.toContain('confirming it would cancel it');
+    expect(
+      panel.querySelector('.means')!.compareDocumentPosition(panel.querySelector('form')!) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+
+    component['echo'].setValue('AAPL');
+    fixture.detectChanges();
+    submit('Confirm sell');
+    const request = backend.expectOne('/api/v1/orders/12/confirm');
+    expect(request.request.body).toEqual({
+      symbol: 'AAPL',
+      side: 'sell',
+      quantity: '2',
+      limitPrice: '0.5',
+      option: { intent: 'cash_secured_put', expiresOn: '2027-01-15', strike: '5', kind: 'put' },
+      actor: 'person',
+    });
+    const no = 'Trading is off (TRADING_ENABLED=false).';
+    request.flush({ detail: no }, { status: 422, statusText: 'No' });
+    answerAll({ '/api/v1/orders': { body: [put] } });
+    fixture.detectChanges();
+    expect(text()).toContain(no);
+  });
+
+  it('warns before confirming what the day’s cap would cancel', () => {
+    answerAll({ '/api/v1/orders/status': { body: on }, '/api/v1/orders': { body: [put] } });
+    fixture.detectChanges();
+    button('Confirm')!.click();
+    fixture.detectChanges();
+    expect(text()).toContain(
+      `more than the ${money(240)} left today, so confirming it would cancel`,
+    );
+  });
+
+  it('a share order says nothing about options when it is confirmed', () => {
+    answerAll({ '/api/v1/orders/status': { body: on }, '/api/v1/orders': { body: [draft] } });
+    fixture.detectChanges();
+    button('Confirm')!.click();
+    fixture.detectChanges();
+    expect(element().querySelector('.means')).toBeNull();
+    expect(text()).not.toContain('It counts as');
+    expect(text()).not.toContain('Options sold on paper');
+  });
+
+  it('shows the option’s fields only when an option is what is written down', () => {
+    answerAll();
+    fixture.detectChanges();
+    expect(element().querySelector('form.propose')).not.toBeNull();
+    expect(element().querySelector('app-option-order')).toBeNull();
+    expect(text()).not.toContain('are never counted');
+
+    component['what'].setValue('option');
+    fixture.changeDetectorRef.markForCheck();
+    fixture.detectChanges();
+    expect(element().querySelector('form.propose')).toBeNull();
+    expect(element().querySelector('app-option-order')).not.toBeNull();
+    expect(text()).toContain('shares in your positions files are at another broker');
+
+    component['what'].setValue('shares');
+    fixture.changeDetectorRef.markForCheck();
+    fixture.detectChanges();
+    expect(element().querySelector('app-option-order')).toBeNull();
+  });
+
+  it('lists what was sold, and buys back only by a draft that was asked about first', () => {
+    const answers = {
+      '/api/v1/orders/status': { body: on },
+      '/api/v1/orders/options/open': { body: sold },
+    };
+    answerAll(answers);
+    fixture.detectChanges();
+    expect(text()).toContain('Options sold on paper');
+    expect(text()).toContain('2 AAPL $5.00 puts');
+    expect(text()).toContain(money(110));
+    expect(text()).toContain('The paper account no longer has 1 AAPL $4.00 put sold here.');
+    // One this app did not sell has no menu.
+    expect(text()).toContain('sold elsewhere');
+    expect(element().querySelectorAll('button[aria-label^="Options for"]')).toHaveLength(1);
+
+    const begin = () => {
+      element().querySelector<HTMLButtonElement>('button[aria-label^="Options for"]')!.click();
+      fixture.detectChanges();
+      [...document.querySelectorAll<HTMLButtonElement>('.mat-mdc-menu-panel button')]
+        .find((b) => labelOf(b).startsWith('Buy to close'))!
+        .click();
+      backend
+        .expectOne((r) => r.url === '/api/v1/orders/options/estimate')
+        .flush({ bid: 0.2, ask: 0.3, asOf: '2026-12-30T15:00:00Z', failure: null });
+      fixture.detectChanges();
+    };
+    begin();
+    const panel = () => element().querySelector('[aria-label="Buy to close"]')!;
+    expect(panel().textContent).toContain('Estimated: bid $0.20, ask $0.30');
+    const limit = panel().querySelector<HTMLInputElement>('input[formcontrolname="limitPrice"]')!;
+    limit.value = '0.25';
+    limit.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+
+    submit('Write a draft');
+    expect(question()).toContain('2 of the 2 AAPL $5.00 puts that expire on Jan 15, 2027');
+    expect(question()).toContain('Nothing is sent.');
+    answerAsked('keep');
+    backend.expectNone('/api/v1/orders/options');
+
+    submit('Write a draft');
+    answerAsked('yes');
+    const request = backend.expectOne('/api/v1/orders/options');
+    expect(request.request.body).toEqual({
+      symbol: 'AAPL',
+      intent: 'buy_to_close',
+      kind: 'put',
+      expiresOn: '2027-01-15',
+      strike: '5',
+      contracts: '2',
+      limitPrice: '0.25',
+      proposedBy: 'person',
+      rationale: null,
+    });
+    request.flush({ detail: 'There is 1 left to buy back.' }, { status: 422, statusText: 'No' });
+    fixture.detectChanges();
+    expect(panel().querySelector('.refused')?.textContent).toContain(
+      'There is 1 left to buy back.',
+    );
+
+    submit('Write a draft');
+    answerAsked('yes');
+    fixture.detectChanges();
+    expect(panel().querySelector('.refused')).toBeNull();
+    backend.expectOne('/api/v1/orders/options').flush(put);
+    answerAll(answers);
+    fixture.detectChanges();
+    expect(element().querySelector('[aria-label="Buy to close"]')).toBeNull();
+  });
+
+  it('options that could not be asked about are not "none"', () => {
+    answerAll({
+      '/api/v1/orders/status': { body: on },
+      '/api/v1/orders/options/open': {
+        body: {
+          open: [],
+          outcomes: [],
+          failure: 'The paper broker could not be asked: a timeout.',
+        },
+      },
+    });
+    fixture.detectChanges();
+    expect(text()).toContain('Options sold on paper');
+    expect(text()).toContain('could not be asked: a timeout.');
+
+    component['reload']();
+    answerAll({
+      '/api/v1/orders/status': { body: on },
+      '/api/v1/orders/options/open': { body: null, status: 500 },
+    });
+    fixture.detectChanges();
+    expect(text()).toContain('Could not load the options sold.');
   });
 });

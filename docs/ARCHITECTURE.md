@@ -112,6 +112,12 @@ it has its own record and its own gates rather than the ledger's trust model.
    cancellations and rejections recorded. A fill changes nothing in the ledger: what is owned is
    learned from the next positions import, as it always was.
 
+An option order (M13f) is the same path with two more steps. Before the draft is kept, and again between
+the cap and the wire, `OptionOrderService` asks the Python service about the contract
+(`/broker/options/contract`) and the paper account (`/broker/paper-account`), and refuses with the figures.
+On sync, what was sold is held against the broker's positions, and what is gone is written to
+`option_outcome`.
+
 ## Request flow: a question to the assistant (D-27)
 
 1. The panel posts the question to `POST /api/v1/assistant/ask`, with what is on the screen: the page,

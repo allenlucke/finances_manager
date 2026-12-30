@@ -102,6 +102,7 @@ WRITE: frozenset[str] = frozenset(
         "match_security_name",
         "mute_recurring",
         "pause_price_alert",
+        "propose_option_order",
         "propose_order",
         "record_transaction",
         "refresh_quotes",
@@ -142,8 +143,9 @@ WRITE: frozenset[str] = frozenset(
     }
 )
 
-# Reads, and still not given: it lists files in folders on this Mac, which is not the ledger.
-WITHHELD: frozenset[str] = frozenset({"find_statement_files"})
+# Reads, and still not given. One lists files in folders on this Mac, which is not the ledger.
+# The other two are for writing an option order, and no order tool is ever given.
+WITHHELD: frozenset[str] = frozenset({"find_statement_files", "open_options", "option_contracts"})
 
 
 def qualified(name: str) -> str:

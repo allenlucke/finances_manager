@@ -43,6 +43,8 @@
                 · buying power {{ money(s.broker.buyingPower) }}
               }
             }
+            <br />An option that is sold counts against the cap at its strike times its shares, not
+            at its premium.
           </p>
         }
         @if (s.broker.available && !s.broker.paper) {
@@ -67,7 +69,7 @@
         <div class="panel" role="region" aria-label="Confirm order">
           <p>
             <strong>{{ order.description }}</strong
-            >, about {{ money(order.notionalEstimate) }}.
+            >{{ order.option ? '' : ', about ' + money(order.notionalEstimate) }}.
             @if (order.venue === 'paper') {
               It goes to the paper broker as soon as you confirm.
             } @else {
@@ -77,6 +79,25 @@
               <span class="muted"> Reason given: {{ order.rationale }}.</span>
             }
           </p>
+          @if (order.option; as option) {
+            <ul class="means">
+              @for (line of option.meaning.says; track $index) {
+                <li>{{ line }}</li>
+              }
+            </ul>
+            <p>
+              It counts as <strong>{{ money(order.notionalEstimate) }}</strong> against the day's
+              cap{{
+                order.side === 'sell' ? ': the strike times the shares, not the premium.' : '.'
+              }}
+              @if (overTheCap(order)) {
+                <span class="caution">
+                  That is more than the {{ money(status.value()!.remainingToday) }} left today, so
+                  confirming it would cancel it.
+                </span>
+              }
+            </p>
+          }
           <form [formGroup]="confirmForm" (ngSubmit)="sendConfirm()" class="inline-form">
             <mat-form-field appearance="outline" class="symbol">
               <mat-label>Type {{ order.symbol }} to confirm</mat-label>
@@ -158,7 +179,7 @@
                 *matHeaderCellDef
                 class="amount"
                 tabindex="0"
-                matTooltip="Shares times the price when it was drafted. The real cost can differ."
+                matTooltip="What the daily cap counts. Shares times the price when it was drafted, and the real cost can differ. For an option that is sold, the strike times its shares."
               >
                 About
               </th>
@@ -166,6 +187,9 @@
                 {{ money(row.notionalEstimate) }}
                 @if (row.referencePrice !== null && row.orderType === 'market') {
                   <div class="muted small">at {{ money(row.referencePrice) }}</div>
+                }
+                @if (row.option) {
+                  <div class="muted small">{{ money(row.option.meaning.premium) }} premium</div>
                 }
               </td>
             </ng-container>
@@ -257,57 +281,81 @@
         </div>
       }
 
-      <h3>Write one down</h3>
-      @if (draftNotice(); as notice) {
-        <p class="state-error-inline" role="alert">{{ notice }}</p>
+      @if (options.error()) {
+        <p class="state-error-inline" role="alert">{{ options.error() }}</p>
+      } @else if (options.value(); as sold) {
+        <app-open-options [sold]="sold" (drafted)="drafted($event)" />
       }
-      <form
-        #orderForm="ngForm"
-        [formGroup]="proposeForm"
-        (ngSubmit)="propose(orderForm)"
-        class="inline-form propose"
-      >
-        <mat-form-field appearance="outline" class="side">
-          <mat-label>Side</mat-label>
-          <mat-select formControlName="side">
-            <mat-option value="buy">Buy</mat-option>
-            <mat-option value="sell">Sell</mat-option>
-          </mat-select>
-        </mat-form-field>
-        <mat-form-field appearance="outline" class="quantity">
-          <mat-label>Shares</mat-label>
-          <input matInput formControlName="quantity" inputmode="decimal" placeholder="1" />
-        </mat-form-field>
-        <mat-form-field appearance="outline" class="symbol">
-          <mat-label>Symbol</mat-label>
-          <input matInput formControlName="symbol" placeholder="AAPL" autocapitalize="characters" />
-        </mat-form-field>
-        <mat-form-field appearance="outline" class="type">
-          <mat-label>At</mat-label>
-          <mat-select formControlName="orderType">
-            <mat-option value="market">market</mat-option>
-            <mat-option value="limit">a limit of</mat-option>
-          </mat-select>
-        </mat-form-field>
-        @if (proposeForm.controls.orderType.value === 'limit') {
-          <mat-form-field appearance="outline" class="limit">
-            <mat-label>Limit price</mat-label>
-            <input matInput formControlName="limitPrice" inputmode="decimal" placeholder="0.00" />
-          </mat-form-field>
+
+      <h3>Write one down</h3>
+      <mat-form-field appearance="outline" class="what">
+        <mat-label>What</mat-label>
+        <mat-select [formControl]="what">
+          <mat-option value="shares">shares</mat-option>
+          <mat-option value="option">an option</mat-option>
+        </mat-select>
+      </mat-form-field>
+      @if (what.value === 'option') {
+        <app-option-order (drafted)="drafted($event)" />
+      } @else {
+        @if (draftNotice(); as notice) {
+          <p class="state-error-inline" role="alert">{{ notice }}</p>
         }
-        <mat-form-field appearance="outline" class="venue">
-          <mat-label>Where</mat-label>
-          <mat-select formControlName="venue">
-            <mat-option value="paper">paper broker</mat-option>
-            <mat-option value="manual">Fidelity, by hand</mat-option>
-          </mat-select>
-        </mat-form-field>
-        <mat-form-field appearance="outline" class="note">
-          <mat-label>Why</mat-label>
-          <input matInput formControlName="rationale" placeholder="the reason, for the record" />
-        </mat-form-field>
-        <button mat-stroked-button type="submit" [disabled]="proposeDisabled()">Save draft</button>
-      </form>
+        <form
+          #orderForm="ngForm"
+          [formGroup]="proposeForm"
+          (ngSubmit)="propose(orderForm)"
+          class="inline-form propose"
+        >
+          <mat-form-field appearance="outline" class="side">
+            <mat-label>Side</mat-label>
+            <mat-select formControlName="side">
+              <mat-option value="buy">Buy</mat-option>
+              <mat-option value="sell">Sell</mat-option>
+            </mat-select>
+          </mat-form-field>
+          <mat-form-field appearance="outline" class="quantity">
+            <mat-label>Shares</mat-label>
+            <input matInput formControlName="quantity" inputmode="decimal" placeholder="1" />
+          </mat-form-field>
+          <mat-form-field appearance="outline" class="symbol">
+            <mat-label>Symbol</mat-label>
+            <input
+              matInput
+              formControlName="symbol"
+              placeholder="AAPL"
+              autocapitalize="characters"
+            />
+          </mat-form-field>
+          <mat-form-field appearance="outline" class="type">
+            <mat-label>At</mat-label>
+            <mat-select formControlName="orderType">
+              <mat-option value="market">market</mat-option>
+              <mat-option value="limit">a limit of</mat-option>
+            </mat-select>
+          </mat-form-field>
+          @if (proposeForm.controls.orderType.value === 'limit') {
+            <mat-form-field appearance="outline" class="limit">
+              <mat-label>Limit price</mat-label>
+              <input matInput formControlName="limitPrice" inputmode="decimal" placeholder="0.00" />
+            </mat-form-field>
+          }
+          <mat-form-field appearance="outline" class="venue">
+            <mat-label>Where</mat-label>
+            <mat-select formControlName="venue">
+              <mat-option value="paper">paper broker</mat-option>
+              <mat-option value="manual">Fidelity, by hand</mat-option>
+            </mat-select>
+          </mat-form-field>
+          <mat-form-field appearance="outline" class="note">
+            <mat-label>Why</mat-label>
+            <input matInput formControlName="rationale" placeholder="the reason, for the record" />
+          </mat-form-field>
+          <button mat-stroked-button type="submit" [disabled]="proposeDisabled()">
+            Save draft
+          </button>
+        </form>
+      }
     </details>
   </mat-card-content>
 </mat-card>

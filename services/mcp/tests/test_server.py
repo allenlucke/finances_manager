@@ -590,6 +590,60 @@ def test_confirming_restates_the_order_and_names_the_assistant_as_actor(api):
     }
 
 
+def test_an_option_is_drafted_as_the_assistants_with_strings_for_money(api):
+    import json
+
+    server.propose_option_order(
+        "AAPL", "covered_call", "call", "2027-01-15", "350", 2, "3.10", rationale="flat"
+    )
+
+    assert api.last.method == "POST" and api.last.url.path == "/api/v1/orders/options"
+    assert json.loads(api.last.content) == {
+        "symbol": "AAPL",
+        "intent": "covered_call",
+        "kind": "call",
+        "expiresOn": "2027-01-15",
+        "strike": "350",
+        "contracts": 2,
+        "limitPrice": "3.10",
+        "proposedBy": "assistant",
+        "rationale": "flat",
+    }
+
+
+def test_confirming_an_option_restates_the_contract_too(api):
+    import json
+
+    server.confirm_order(
+        12,
+        "AAPL",
+        "sell",
+        "2",
+        limit_price="3.10",
+        option_intent="covered_call",
+        expires_on="2027-01-15",
+        strike="350",
+        kind="call",
+    )
+    whole = {"intent": "covered_call", "expiresOn": "2027-01-15", "strike": "350", "kind": "call"}
+    assert json.loads(api.last.content)["option"] == whole
+
+    # A part left out is sent as missing, so the server refuses it. It is never filled in here.
+    server.confirm_order(12, "AAPL", "sell", "2", limit_price="3.10", strike="350")
+    assert json.loads(api.last.content)["option"] == {**dict.fromkeys(whole), "strike": "350"}
+
+
+def test_the_broker_is_asked_for_days_and_then_for_strikes(api):
+    server.option_contracts("AAPL", "call")
+    assert api.last.url.path == "/api/v1/orders/options/expirations"
+    assert dict(api.last.url.params) == {"symbol": "AAPL", "kind": "call"}
+    server.option_contracts("AAPL", "call", "2027-01-15")
+    assert api.last.url.path == "/api/v1/orders/options/strikes"
+    assert dict(api.last.url.params)["expiresOn"] == "2027-01-15"
+    server.open_options()
+    assert api.last.method == "GET" and api.last.url.path == "/api/v1/orders/options/open"
+
+
 def test_the_confirm_tool_is_marked_destructive_so_the_client_asks_first():
     from mcp.server.mcpserver import MCPServer  # noqa: F401 — the import documents the contract
 
@@ -597,6 +651,11 @@ def test_the_confirm_tool_is_marked_destructive_so_the_client_asks_first():
     assert tool.annotations.destructive_hint is True
     proposed = next(t for t in server.mcp._tool_manager.list_tools() if t.name == "propose_order")
     assert proposed.annotations.destructive_hint is False
+    option = next(
+        t for t in server.mcp._tool_manager.list_tools() if t.name == "propose_option_order"
+    )
+    assert option.annotations.destructive_hint is False
+    assert "never counted" in option.description and "as written" in option.description
 
 
 def test_a_backtest_request_sends_strings_and_fills_defaults(api):

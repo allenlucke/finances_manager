@@ -10,6 +10,8 @@ import logging
 import os
 from contextlib import asynccontextmanager
 from datetime import UTC, date, datetime, timedelta
+from decimal import Decimal
+from typing import Annotated
 
 from fastapi import FastAPI, File, HTTPException, Query, UploadFile
 from fastapi.exceptions import RequestValidationError
@@ -71,6 +73,14 @@ from finances_ai.models import (
     PositionsResult,
     QuotesResponse,
     StrategyInfo,
+)
+from finances_ai.occ import contract_name
+from finances_ai.option_models import (
+    OptionContractAnswer,
+    OptionContracts,
+    OptionExpirations,
+    OptionKind,
+    PaperAccount,
 )
 from finances_ai.refusals import explain_backtest_refusal
 from finances_ai.studies_api import router as studies_router
@@ -444,6 +454,56 @@ def broker_cancel(broker_order_id: str) -> BrokerOrder:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
     logger.info("order cancelled broker=%s status=%s", result.broker, result.status)
     return result
+
+
+Underlying = Annotated[str, Query(pattern=r"^[A-Z][A-Z0-9.\-]{0,15}$")]
+
+
+@app.get("/broker/options/expirations", response_model=OptionExpirations)
+def broker_option_expirations(underlying: Underlying, kind: OptionKind) -> OptionExpirations:
+    """The days the share's calls, or its puts, expire on in the year ahead (M13f)."""
+    try:
+        return _broker().option_expirations(underlying, kind)
+    except BrokerError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+
+@app.get("/broker/options/contracts", response_model=OptionContracts)
+def broker_option_contracts(
+    underlying: Underlying, kind: OptionKind, expires_on: date
+) -> OptionContracts:
+    """The strikes that can be traded for one expiration, lowest first."""
+    try:
+        return _broker().option_contracts(underlying, kind, expires_on)
+    except BrokerError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+
+@app.get("/broker/options/contract", response_model=OptionContractAnswer)
+def broker_option_contract(
+    underlying: Underlying,
+    kind: OptionKind,
+    expires_on: date,
+    strike: Annotated[Decimal, Query(gt=0, allow_inf_nan=False)],
+) -> OptionContractAnswer:
+    """One contract by what it is, in whatever state it is in. Null when the broker has none."""
+    name = contract_name(underlying, expires_on, kind, strike)
+    try:
+        broker = _broker()
+        return OptionContractAnswer(
+            contract=broker.option_contract(name, underlying) if name else None
+        )
+    except BrokerError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+
+@app.get("/broker/paper-account", response_model=PaperAccount)
+def broker_paper_account() -> PaperAccount:
+    """What the paper account holds and may do with options. Never the person's own holdings."""
+    try:
+        return _broker().paper_account()
+    except BrokerError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
 
 
 @app.post("/categorize", response_model=CategorizeResponse)

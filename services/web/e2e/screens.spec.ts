@@ -132,6 +132,34 @@ test.describe('What each screen opens on', () => {
       await expect(page.locator('.watched')).toContainText('fake');
       expect(await tooWide(page)).toEqual([]);
 
+      // An option to sell: the contract is picked, and what it means comes before the confirmation.
+      const chosen = async (label: string, option: string | RegExp) => {
+        await orders.getByLabel(label, { exact: true }).click();
+        await page.getByRole('option', { name: option }).first().click();
+      };
+      await expect(orders.getByText(/are never counted/)).toHaveCount(0);
+      await chosen('What', 'an option');
+      await expect(orders.getByText(/are never counted/)).toBeVisible();
+      await chosen('Sell', /cash-secured put/);
+      await orders.getByLabel('Share', { exact: true }).fill('AAPL');
+      await orders.getByLabel('Share', { exact: true }).press('Tab');
+      await chosen('Expires', /20\d\d/);
+      await chosen('Strike', '$190.00');
+      await expect(orders.getByText(/No estimated bid and ask/)).toBeVisible();
+      await orders.getByLabel('Limit, one share', { exact: true }).fill('1.50');
+      expect(await tooWide(page)).toEqual([]);
+      await orders.getByRole('button', { name: 'Save draft' }).click();
+      await orders.getByRole('button', { name: /^Confirm sell 1 cash-secured AAPL/ }).click();
+      const confirming = orders.getByRole('region', { name: 'Confirm order' });
+      await expect(confirming).toContainText(
+        'you buy 100 shares at $190.00 each, $19,000.00 in all',
+      );
+      await expect(confirming).toContainText('The most that can be lost is $18,850.00');
+      await expect(confirming).toContainText('confirming it would cancel it');
+      expect(await tooWide(page)).toEqual([]);
+      const written = (await call('get', '/orders')).find((o: any) => o.option);
+      await call('post', `/orders/${written.id}/cancel`, {});
+
       await page.goto('/markets/SPY');
       await expect(page.locator('.strip')).toContainText('Latest price');
       await expect(page.locator('.strip')).toContainText('fake');

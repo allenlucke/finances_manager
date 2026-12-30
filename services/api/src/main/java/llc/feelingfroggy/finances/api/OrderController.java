@@ -6,9 +6,11 @@ import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.List;
 import llc.feelingfroggy.finances.ai.BrokerClient;
 import llc.feelingfroggy.finances.config.TradingProperties;
+import llc.feelingfroggy.finances.domain.OptionMeaning;
 import llc.feelingfroggy.finances.domain.TradeOrder;
 import llc.feelingfroggy.finances.domain.TradeOrderEvent;
 import llc.feelingfroggy.finances.repo.TradeOrderRepository;
@@ -70,11 +72,14 @@ public class OrderController {
             request.proposedBy(), request.rationale(), null, null)));
     }
 
-    /** The echo is the confirmation: symbol, side, quantity and limit must be the draft's. */
+    /**
+     * The echo is the confirmation: symbol, side, quantity and limit must be the draft's. For an option the
+     * quantity is contracts, the limit is the premium, and what the contract is must be restated too.
+     */
     @PostMapping("/{id}/confirm")
     public OrderView confirm(@PathVariable Long id, @Valid @RequestBody Confirm request) {
         return OrderView.of(service.confirm(currentUser.id(), id, request.symbol(), request.side(),
-            request.quantity(), request.limitPrice(), request.actor() == null ? "person" : request.actor()));
+            request.quantity(), request.limitPrice(), request.option(), request.actor() == null ? "person" : request.actor()));
     }
 
     @PostMapping("/{id}/cancel")
@@ -108,7 +113,7 @@ public class OrderController {
     }
 
     public record Confirm(@NotBlank String symbol, @NotBlank String side, @NotNull BigDecimal quantity,
-                          BigDecimal limitPrice, String actor) {
+                          BigDecimal limitPrice, TradeOrder.OptionEcho option, String actor) {
     }
 
     public record Actor(String actor) {
@@ -130,14 +135,25 @@ public class OrderController {
                             BigDecimal notionalEstimate, String broker, String brokerOrderId,
                             String brokerStatus, BigDecimal filledQuantity, BigDecimal filledAvgPrice,
                             Instant createdAt, Instant confirmedAt, Instant submittedAt, Instant filledAt,
-                            Instant closedAt, String lastError, String description) {
+                            Instant closedAt, String lastError, String description, OptionView option) {
         static OrderView of(TradeOrder o) {
             return new OrderView(o.getId(), o.getSecurity().getSymbol(), o.getVenue(), o.getSide(),
                 o.getQuantity(), o.getOrderType(), o.getLimitPrice(), o.getTimeInForce(), o.getStatus(),
                 o.getProposedBy(), o.getRationale(), o.getReferencePrice(), o.getNotionalEstimate(),
                 o.getBroker(), o.getBrokerOrderId(), o.getBrokerStatus(), o.getFilledQuantity(),
                 o.getFilledAvgPrice(), o.getCreatedAt(), o.getConfirmedAt(), o.getSubmittedAt(),
-                o.getFilledAt(), o.getClosedAt(), o.getLastError(), o.describe());
+                o.getFilledAt(), o.getClosedAt(), o.getLastError(), o.describe(),
+                OptionView.of(o));
+        }
+    }
+
+    /** What an option order is about and what it means in figures. Null for an order for shares. */
+    public record OptionView(String intent, String contract, LocalDate expiresOn, BigDecimal strike, String kind,
+                             OptionMeaning meaning) {
+        static OptionView of(TradeOrder o) {
+            var terms = o.getOption();
+            return terms == null ? null : new OptionView(terms.intent(), terms.contract(), terms.expiresOn(),
+                terms.strike(), terms.kind(), OptionMeaning.of(o));
         }
     }
 

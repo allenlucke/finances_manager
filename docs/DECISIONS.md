@@ -427,6 +427,41 @@ it. The view that says what is shown picks the close until something trades in a
 session. A close that could not be asked for says nothing about the share, and is asked for again in an
 hour.
 
+**Addendum: options on paper (V51, 2026-12-30).** The owner asked for options to be opened up for trading.
+It starts with the two kinds that have something behind them: a call sold on shares the account owns, and a
+put sold with the cash to buy set aside. The most that can be lost on either is known before it is sent.
+Buying calls and puts, spreads and rolling are not here.
+
+*The same order, with more to restate.* Columns on `trade_order` and not a table beside it, so there is one
+life, one trail of events and one set of gates, and nothing can be sent by a second road. A share order's
+row is unchanged. A CHECK keeps the columns all empty or all filled, and refuses one with a strategy on it.
+
+*The cap counts the promise.* A premium of $620 can come with a promise of $70,000, so an option that is
+sold counts at its strike times its shares. The cap is $1,000 unless somebody raises it, which stops nearly
+every contract. That is the cap working. One bought back counts at what it can cost, so a day that is used
+up stops that too.
+
+*Only the paper account stands behind it.* The owner's own shares are at another broker, which would not
+deliver them. The form says so and a test pins it.
+
+*Asked twice.* A draft can wait for days. If the call was assigned meanwhile, the draft to buy it back
+would open a new position, so everything is checked again after the switch and the cap and before anything
+is sent. A no cancels the order. "Could not ask" leaves it confirmed.
+
+*Shares are never counted twice.* It is assumed that the broker's `qty_available` may already leave out what
+is behind open calls and working orders. So those are taken off the shares held, and the smaller of that
+and `qty_available` is what is free. For cash there is no such second figure: drafts and working puts are
+all taken off the options buying power, and if the broker had already held cash back for a working one,
+that one is counted twice and the app refuses too early, never too late.
+
+*What became of it is read, not worked out.* When a contract sold here is no longer among the broker's
+positions, that is written down once with the shares now held. Expired and assigned look alike there, so
+both are said with their figures.
+
+*Assumed, and not tried.* That a refusal for lack of shares or cash can be a 403 with a message as well as a
+422, so only a 403 with no reason of its own is read as a bad key. That a sale and a later buy of the same
+contract need no `position_intent`. That Alpaca names a class of shares BRK.B and its contracts BRKB.
+
 ### D-19 — Strategies and backtests: a backtest is a claim, and a strategy proposes
 *Decided 2026-09-26 with Allen ("go to town on all your ideas"), building on D-18.*
 
@@ -471,6 +506,9 @@ while one is pending the strategy waits, and a signal from a bar already propose
 proposed again. The strategy learns it is long from its own filled orders, not from a guess. Auto-
 execution within limits remains what D-18 said it was: not granted until the paper record says it
 should be, and when it is, it will be a bounded change to this one step.
+
+A strategy proposes shares and never an option, also since options can be ordered on paper (D-18
+addendum, 2026-12-30).
 
 **What it is not.** Not tick data (the free feed is IEX volume), not a portfolio optimiser, not a
 promise. Its most valuable output is expected to be "this does not work", said with numbers.

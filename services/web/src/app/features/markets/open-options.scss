@@ -1,0 +1,38 @@
+@use '../../shared/row-menu';
+
+@include row-menu.row-menu;
+
+h3 {
+  margin: 20px 0 8px;
+  font: var(--mat-sys-title-small);
+}
+
+.panel {
+  border-left: 3px solid var(--mat-sys-primary);
+  padding: 8px 12px;
+  margin: 8px 0 12px;
+  background: var(--mat-sys-surface-container-low);
+
+  p {
+    margin: 0 0 8px;
+  }
+}
+
+form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: center;
+
+  mat-form-field {
+    width: 150px;
+  }
+}
+
+.gone {
+  margin: 8px 0;
+}
+
+.small {
+  font: var(--mat-sys-body-small);
+}
