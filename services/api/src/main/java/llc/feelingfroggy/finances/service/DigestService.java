@@ -60,11 +60,13 @@ public class DigestService {
     private final HiddenFindings hiddenFindings;
     private final StatementMatchService statements;
     private final PortfolioService portfolio;
+    private final FilingService filings;
 
     public DigestService(JdbcTemplate jdbc, ReminderRepository reminders, RecurringService recurring,
                          NoticePreferences preferences, Clock clock, GivingService giving, RefreshService refresh,
                          HiddenFindings hiddenFindings, StatementMatchService statements,
-                         PortfolioService portfolio) {
+                         PortfolioService portfolio, FilingService filings) {
+        this.filings = filings;
         this.portfolio = portfolio;
         this.statements = statements;
         this.hiddenFindings = hiddenFindings;
@@ -136,6 +138,7 @@ public class DigestService {
         items.addAll(undeliveredAlerts(userId, now));
         items.addAll(strategiesInTrouble(userId));
         items.addAll(cashflow(userId));
+        items.addAll(filings(userId));
         // Comes back when an account that was not due then is due now, or one was brought up to date
         // and is due again. The same accounts a day later are the same finding.
         refresh.reminder(userId).ifPresent(plan -> items.add(Found.of("refresh", plan.summary(), "/new-files",
@@ -159,6 +162,17 @@ public class DigestService {
         return portfolio.concentrations(userId).stream()
             .map(c -> Found.of("concentration", c.text(), "/investments",
                 Finding.sized("concentration:" + c.securityId(), c.severity(), c.share(), PortfolioService.SLACK)))
+            .toList();
+    }
+
+    /**
+     * A company's filing that says something is wrong with it. Hidden, nothing brings it back: it is one
+     * filing, and it does not change. Another is another item.
+     */
+    private List<Found> filings(Long userId) {
+        return filings.serious(userId).stream()
+            .map(f -> Found.of("filing", f.text(), "/markets/" + f.symbol(),
+                Finding.of("filing:" + f.accessionNumber(), "medium")))
             .toList();
     }
 

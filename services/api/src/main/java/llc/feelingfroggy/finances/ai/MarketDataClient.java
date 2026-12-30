@@ -131,6 +131,12 @@ public class MarketDataClient {
         return part("news", symbol, false, SymbolNews.class);
     }
 
+    /** What a company filed with the SEC since a day. {@link MarketDataOff} when no contact is set for it. */
+    public SymbolFilings filings(String symbol, LocalDate since) {
+        return get("/market/symbols/filings", uri -> uri.queryParam("symbol", symbol).queryParam("since", since),
+            SymbolFilings.class);
+    }
+
     private <T> T part(String part, String symbol, boolean second, Class<T> type) {
         return get("/market/symbols/" + part,
             uri -> uri.queryParam("symbol", symbol).queryParam("second", second), type);
@@ -309,15 +315,42 @@ public class MarketDataClient {
     public record Headline(String headline, String source, Instant at, String url) {
     }
 
+    /** @param cik the SEC's number for the company; null when it does not list the ticker */
+    public record SymbolFilings(String outcome, String detail, Long cik, List<WireFiling> filings) {
+
+        public List<WireFiling> safeFilings() {
+            return filings == null ? List.of() : filings;
+        }
+    }
+
+    /**
+     * Mirrors {@code finances_ai.symbol_models.Filing}, less its link: this side makes that from what it keeps.
+     *
+     * @param items the numbers of an 8-K's items
+     * @param words what it is, in plain words; empty when only its form is known
+     */
+    public record WireFiling(@JsonProperty("accession_number") String accessionNumber, String form,
+                             @JsonProperty("filed_on") LocalDate filedOn,
+                             @JsonProperty("accepted_at") Instant acceptedAt, List<String> items, String kind,
+                             List<String> words, @JsonProperty("primary_document") String primaryDocument) {
+    }
+
     /**
      * Mirrors {@code finances_ai.models.MarketStatus}.
      *
      * @param fundSource who prices mutual funds; null when nobody does
      * @param fundSourceDetail that in a sentence, or the setting that would change it
+     * @param filingsOff why company filings cannot be asked for; null when they can, or nobody could say
      */
     public record MarketStatus(String provider, boolean available, String detail,
                                @JsonProperty("fund_source") String fundSource,
-                               @JsonProperty("fund_source_detail") String fundSourceDetail) {
+                               @JsonProperty("fund_source_detail") String fundSourceDetail,
+                               @JsonProperty("filings_off") String filingsOff) {
+
+        public MarketStatus(String provider, boolean available, String detail, String fundSource,
+                            String fundSourceDetail) {
+            this(provider, available, detail, fundSource, fundSourceDetail, null);
+        }
 
         public MarketStatus(String provider, boolean available, String detail) {
             this(provider, available, detail, null, null);

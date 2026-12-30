@@ -31,11 +31,15 @@ import llc.feelingfroggy.finances.repo.SecurityRepository;
 import llc.feelingfroggy.finances.repo.WatchlistRepository;
 import llc.feelingfroggy.finances.service.BriefService;
 import llc.feelingfroggy.finances.service.DigestService;
+import llc.feelingfroggy.finances.service.FilingService;
+import llc.feelingfroggy.finances.service.Interruptions;
 import llc.feelingfroggy.finances.service.MarketService;
 import llc.feelingfroggy.finances.service.NoticePreferences;
 import llc.feelingfroggy.finances.service.Notifier;
 import llc.feelingfroggy.finances.service.OfficialCloseService;
 import llc.feelingfroggy.finances.service.PriceLookupService;
+import llc.feelingfroggy.finances.service.SymbolProfileService;
+import llc.feelingfroggy.finances.service.UnusualMoveService;
 import llc.feelingfroggy.finances.support.ApiClient;
 import llc.feelingfroggy.finances.support.PostgresIntegrationTest;
 import org.junit.jupiter.api.BeforeEach;
@@ -74,6 +78,8 @@ class BriefTest extends PostgresIntegrationTest {
     @Autowired private AlertEventRepository events;
     @Autowired private PriceLookupService lookups;
     @Autowired private OfficialCloseService officialCloses;
+    @Autowired private FilingService filings;
+    @Autowired private SymbolProfileService profiles;
     @MockitoBean private Notifier notifier;
     @LocalServerPort private int port;
 
@@ -115,9 +121,10 @@ class BriefTest extends PostgresIntegrationTest {
         userId = jdbc.queryForObject("SELECT id FROM app_user", Long.class);
         entityId = api.get("/api/v1/entities").json().get(0).get("id").asLong();
         when(notifier.configured()).thenReturn(true);
-        briefs = new BriefService(jdbc, digest, preferences, notifier, clock, transactions);
+        briefs = new BriefService(jdbc, digest, preferences, notifier, clock, transactions,
+            new UnusualMoveService(jdbc, clock), filings, profiles);
         market = new MarketService(marketData, securities, watchlist, quotes, alerts, events, notifier, lookups,
-            jdbc, clock, officialCloses, preferences);
+            jdbc, clock, officialCloses, new Interruptions(preferences, jdbc, clock));
         at(DAY, "06:00");
     }
 

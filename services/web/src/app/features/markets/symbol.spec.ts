@@ -8,7 +8,7 @@ import { SymbolComponent } from './symbol';
 import { answerAsked, asked as question } from '../../shared/ask-first.testing';
 
 /**
- * Seven parts, each with a request of its own. What is pinned is what a person reads: which part
+ * Eight parts, each with a request of its own. What is pinned is what a person reads: which part
  * is loading, which failed, which has nothing, and who said each figure and when.
  */
 describe('SymbolComponent', () => {
@@ -65,6 +65,7 @@ describe('SymbolComponent', () => {
     history: 'Closing prices are kept from Dec 23, 2025 to Dec 23, 2026.',
     notes: [] as string[],
     wantsMore: false,
+    move: { outcome: 'usual', says: null } as object | null,
   };
   const position = {
     accountId: 4,
@@ -150,6 +151,26 @@ describe('SymbolComponent', () => {
       },
     ],
   };
+  const filing = {
+    accessionNumber: '0000320193-26-000024',
+    form: '8-K',
+    filedOn: '2026-11-02',
+    kind: 'results',
+    words: ['results'],
+    url: 'https://www.sec.gov/Archives/edgar/data/320193/000032019326000024/aapl.htm' as
+      string | null,
+  };
+  const none = { count: 0, newest: [] as object[] };
+  const filings = {
+    symbol: 'AAPL',
+    outcome: 'found',
+    says: null as string | null,
+    answeredAt: AT as string | null,
+    since: '2025-12-24' as string | null,
+    reports: { count: 1, newest: [filing] },
+    insider: none,
+    other: none,
+  };
   const alert = {
     id: 9,
     securityId: 1,
@@ -170,6 +191,7 @@ describe('SymbolComponent', () => {
     [`${PARTS}about`]: told('found', about, { notProvided: LIMIT }),
     [`${PARTS}actions`]: told('found', actions),
     [`${PARTS}news`]: told('found', news),
+    [`${PARTS}filings`]: filings,
     [ALERTS]: [alert, { ...alert, id: 10, symbol: 'SPY', threshold: 700 }],
     '/api/v1/strategies/catalog': [
       { kind: 'sma_cross', label: 'Moving-average crossover', params: [] },
@@ -220,6 +242,7 @@ describe('SymbolComponent', () => {
     expect(card('about')).toContain('Loading its details.');
     expect(card('actions')).toContain('Loading its dividends and splits.');
     expect(card('news')).toContain('Loading its news.');
+    expect(card('filings')).toContain('Loading its filings.');
     answer();
     expect(text()).not.toContain('Loading');
   });
@@ -239,7 +262,8 @@ describe('SymbolComponent', () => {
     expect(strip()).toContain(
       'What you own, by the positions file$1,200.00 $1,265.00 at the latest quote',
     );
-    expect(['tested', 'about', 'actions', 'news'].map(isOpen)).toEqual([
+    expect(['tested', 'about', 'actions', 'news', 'filings'].map(isOpen)).toEqual([
+      false,
       false,
       false,
       false,
@@ -278,6 +302,7 @@ describe('SymbolComponent', () => {
     ['about', `${PARTS}about`, 'Could not load its details.', 'NASDAQ'],
     ['actions', `${PARTS}actions`, 'Could not load its dividends and splits.', 'None since'],
     ['news', `${PARTS}news`, 'Could not load its news.', 'No headlines'],
+    ['filings', `${PARTS}filings`, 'Could not load its filings.', 'The SEC has no filings'],
   ];
   it.each(failures)(
     'a failed request for %s is said in its own card only',
@@ -286,7 +311,8 @@ describe('SymbolComponent', () => {
       answer({ [url]: FAILS });
       expect(card(name)).toContain(says);
       expect(card(name)).not.toContain(not);
-      if (['tested', 'about', 'actions', 'news'].includes(name)) expect(isOpen(name)).toBe(true);
+      if (['tested', 'about', 'actions', 'news', 'filings'].includes(name))
+        expect(isOpen(name)).toBe(true);
       expect(element().querySelectorAll('[role="alert"]')).toHaveLength(1);
     },
   );
@@ -388,6 +414,126 @@ describe('SymbolComponent', () => {
       part('prices', { ...prices, latest: { ...latest, source: 'fake' } });
       expect(text()).toContain('Some of this is made up.');
       expect(strip()).toContain('· fake');
+      answer();
+    });
+  });
+
+  describe('a move against its own past', () => {
+    const SAYS = 'AAPL fell 6.2% today. In the 500 sessions kept, only 7 days moved more.';
+
+    it('is one line under the price when it is unusual', () => {
+      open();
+      part('prices', { ...prices, move: { outcome: 'unusual', says: SAYS } });
+      expect(strip()).toContain(SAYS);
+      expect(element().querySelectorAll('.unusual')).toHaveLength(1);
+      expect(card('prices')).not.toContain(SAYS);
+      answer();
+    });
+
+    it('is not mentioned when it is usual, or when nothing can be said', () => {
+      open();
+      answer();
+      expect(element().querySelector('.unusual')).toBeNull();
+      expect(text()).not.toContain('sessions kept');
+      params.next(convertToParamMap({ symbol: 'MSFT' }));
+      answer({ [`${PARTS}prices`]: { ...prices, move: null } });
+      expect(element().querySelector('.unusual')).toBeNull();
+    });
+
+    it('with too few closes says so beside the closes, and not under the price', () => {
+      open();
+      const few = '87 closing prices are kept from before that day, and 120 are needed';
+      part('prices', { ...prices, move: { outcome: 'not_enough_history', says: few } });
+      expect(card('prices')).toContain(few);
+      expect(strip()).not.toContain(few);
+      answer();
+    });
+  });
+
+  describe('its filings', () => {
+    it('are in plain words with their day, and open at the SEC in a tab of their own', () => {
+      open();
+      part('filings', {
+        ...filings,
+        reports: {
+          count: 2,
+          newest: [
+            { ...filing, words: ['Regulation FD disclosure', 'other events'] },
+            { ...filing, accessionNumber: 'b', words: ['results'], url: null },
+          ],
+        },
+      });
+      expect(card('filings')).toContain(
+        'Regulation FD disclosure; other events 8-K, filed Nov 2, 2026',
+      );
+      expect(card('filings')).toContain('Results 8-K, filed Nov 2, 2026');
+      const links = element().querySelectorAll('.filings a');
+      expect(links, 'one that has no link is words').toHaveLength(1);
+      expect(links[0].getAttribute('href')).toBe(filing.url);
+      expect(links[0].getAttribute('target')).toBe('_blank');
+      expect(links[0].getAttribute('rel')).toBe('noopener noreferrer');
+      expect(card('filings')).toMatch(/Since Dec 24, 2025\. From the SEC, Dec 24, 2026/);
+      expect(card('filings')).not.toContain('insider');
+      answer();
+    });
+
+    it("fold insiders' and other forms under their counts, and never say bought or sold", () => {
+      open();
+      const insider = { ...filing, form: '4', kind: 'insider', words: ['insider filing'] };
+      part('filings', {
+        ...filings,
+        insider: { count: 140, newest: [insider, { ...insider, accessionNumber: 'b' }] },
+        other: { count: 1, newest: [{ ...filing, form: 'DEF 14A', kind: 'other', words: [] }] },
+      });
+      const folds = [...element().querySelectorAll<HTMLDetailsElement>('.filings .lesser')];
+      expect(folds.map((f) => f.open)).toEqual([false, false]);
+      expect(folds.map((f) => f.querySelector('summary')!.textContent!.trim())).toEqual([
+        '140 insider filings',
+        '1 other filing',
+      ]);
+      expect(folds[0].textContent).toContain('does not say whether shares were bought or sold');
+      expect(folds[0].textContent!.replace(/\s+/g, ' ')).toContain('The newest 2 are here.');
+      expect(folds[1].textContent!.replace(/\s+/g, ' ')).toContain('DEF 14A Filed Nov 2, 2026');
+      expect(folds[1].textContent).not.toContain('The newest');
+      answer();
+    });
+
+    it('show six until the rest are asked for', () => {
+      open();
+      const many = Array.from({ length: 8 }, (_, i) => ({ ...filing, accessionNumber: `${i}` }));
+      part('filings', { ...filings, reports: { count: 8, newest: many } });
+      expect(element().querySelectorAll('.filings li')).toHaveLength(6);
+      button('Show all 8 filings')!.click();
+      fixture.detectChanges();
+      expect(element().querySelectorAll('.filings li')).toHaveLength(8);
+      answer();
+    });
+
+    const nothing: [string, string, boolean][] = [
+      ['could_not_ask', 'The SEC refused the request (429). It is tried again after noon.', true],
+      ['not_carried', "The SEC's list of companies does not have this ticker.", false],
+      ['nothing_in_range', 'The SEC has no filings from it since Dec 24, 2025.', false],
+      ['off', 'Company filings are off. Set SEC_CONTACT_EMAIL.', false],
+      ['not_asked', 'Its filings have not been looked up yet.', false],
+      ['not_applicable', 'A coin files nothing with the SEC.', false],
+    ];
+    it.each(nothing)('with %s has its own sentence and no other', (outcome, says, opens) => {
+      open();
+      part('filings', {
+        ...filings,
+        outcome,
+        says,
+        answeredAt: null,
+        since: null,
+        reports: none,
+      });
+      expect(card('filings')).toContain(says);
+      for (const [other, words] of nothing) {
+        if (other !== outcome) expect(card('filings')).not.toContain(words);
+      }
+      expect(card('filings')).not.toContain('From the SEC,');
+      expect(element().querySelectorAll('.filings li')).toHaveLength(0);
+      expect(isOpen('filings')).toBe(opens);
       answer();
     });
   });
@@ -645,7 +791,7 @@ describe('SymbolComponent', () => {
   it('sends a crypto pair whole, as a parameter', () => {
     open('BTC/USD');
     const requests = backend.match((r) => r.url.startsWith(PARTS));
-    expect(requests).toHaveLength(6);
+    expect(requests).toHaveLength(7);
     for (const request of requests) {
       expect(request.request.params.get('symbol')).toBe('BTC/USD');
     }

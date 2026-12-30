@@ -1,3 +1,4 @@
+import { NgTemplateOutlet } from '@angular/common';
 import { Component, computed, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormBuilder, FormGroupDirective, ReactiveFormsModule, Validators } from '@angular/forms';
@@ -23,6 +24,8 @@ import {
   PriceRange,
   SymbolAbout,
   SymbolActions,
+  SymbolFiling,
+  SymbolFilings,
   SymbolNews,
   SymbolOwned,
   SymbolPrices,
@@ -66,6 +69,7 @@ type Refusal = { status?: number; error?: { detail?: string | null } | null };
 @Component({
   selector: 'app-symbol',
   imports: [
+    NgTemplateOutlet,
     RouterLink,
     ReactiveFormsModule,
     MatButtonModule,
@@ -98,6 +102,7 @@ export class SymbolComponent {
     'Could not load its dividends and splits.',
   );
   protected readonly news = new LoadState<Told<SymbolNews>>('Could not load its news.');
+  protected readonly filings = new LoadState<SymbolFilings>('Could not load its filings.');
   /** Only for the rules' names. Without it a rule goes by its short one. */
   private readonly catalog = new LoadState<StrategyInfo[]>('');
 
@@ -108,6 +113,7 @@ export class SymbolComponent {
   protected readonly picked = signal<PriceRange['key']>('1y');
   protected readonly allTrades = signal(false);
   protected readonly allDividends = signal(false);
+  protected readonly allFilings = signal(false);
 
   protected readonly rules = ALERT_RULES;
   protected readonly alertForm = this.forms.nonNullable.group({
@@ -154,6 +160,19 @@ export class SymbolComponent {
     const dividends = this.actions.value()?.answer?.dividends ?? [];
     return this.allDividends() ? dividends : dividends.slice(0, FEW);
   });
+  protected readonly shownFilings = computed(() => {
+    const newest = this.filings.value()?.reports.newest ?? [];
+    return this.allFilings() ? newest : newest.slice(0, FEW);
+  });
+  /** Folded under their count: an insider files one for every trade, and a bank dozens of forms a day. */
+  protected readonly foldedFilings = computed(() => {
+    const kept = this.filings.value();
+    if (!kept) return [];
+    return [
+      { name: 'insider filing', ...kept.insider },
+      { name: 'other filing', ...kept.other },
+    ].filter((group) => group.count > 0);
+  });
   protected readonly mine = computed(() => {
     const id = this.symbol().toUpperCase();
     return (this.alerts.value() ?? []).filter((a) => a.symbol.toUpperCase() === id);
@@ -178,6 +197,7 @@ export class SymbolComponent {
     this.symbol.set(symbol);
     this.allTrades.set(false);
     this.allDividends.set(false);
+    this.allFilings.set(false);
     this.askFailed.set(null);
     // Another symbol's figures must not stand under this one's name while its own are on the way.
     for (const part of [
@@ -187,6 +207,7 @@ export class SymbolComponent {
       this.about,
       this.actions,
       this.news,
+      this.filings,
     ]) {
       part.clear();
     }
@@ -197,6 +218,7 @@ export class SymbolComponent {
     this.about.run(this.api.symbolPart<Told<SymbolAbout>>('about', symbol));
     this.actions.run(this.api.symbolPart<Told<SymbolActions>>('actions', symbol));
     this.news.run(this.api.symbolPart<Told<SymbolNews>>('news', symbol));
+    this.filings.run(this.api.symbolPart<SymbolFilings>('filings', symbol));
     if (!this.catalog.value()) this.catalog.run(this.api.strategyCatalog());
   }
 
@@ -359,6 +381,11 @@ export class SymbolComponent {
     const label = this.catalog.value()?.find((c) => c.kind === test.kind)?.label ?? test.kind;
     const settings = Object.entries(test.params ?? {}).map(([name, value]) => `${name} ${value}`);
     return settings.length ? `${label} (${settings.join(', ')})` : label;
+  }
+
+  protected filingWords(filing: SymbolFiling): string {
+    const words = filing.words.join('; ');
+    return words ? words[0].toUpperCase() + words.slice(1) : filing.form;
   }
 
   protected classWords(about: SymbolAbout): string | null {

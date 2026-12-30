@@ -816,11 +816,22 @@ claim, with who and where.
    watched. Delivery is through `Notifier`, with the channel a setting; Slack by webhook is the
    likely one and waits for the owner's decision about family channels. Outside the briefs, at most
    a set number of interruptions a day, only for what needs a decision that day.
-3. **Events from primary sources (13c).** For held and watched names only: company filings from SEC
-   EDGAR (results, insider purchases, large holders), dividends and splits from Alpaca's corporate
-   actions, headlines from Alpaca's news with source and link. "Unusual for this stock": a day's
-   move or volume ranked against the stock's own history, never a fixed percent. Upcoming earnings
-   dates need a source; none is chosen yet.
+3. **Events from primary sources (13c, built 2026-12-30).** Company filings from SEC EDGAR for shares
+   held or watched, kept in `company_filing` (V48), on the symbol's page and in the next brief once. The
+   reader is off until `SEC_CONTACT_EMAIL` is set. An 8-K that reports bankruptcy, a material impairment or
+   earlier statements that cannot be relied on is an item under Needs a look. A move is "unusual" when it
+   is larger than 97.5% of the share's own over the last 500 sessions kept; it is said in the brief, on
+   the symbol's page, and on its own during the session inside the day's cap. An ex-dividend date in the
+   next 3 days is said once, for what is held.
+
+   *Left out, on purpose.* Whether an insider bought or sold: it is in the Form 4 document and not in the
+   list. Volume: no history of it is kept. Closing prices are not fetched for this, so a watched share
+   whose page was never opened has too few to rank a move against. Headlines are on the symbol's page and
+   in no brief. Upcoming earnings dates need a source; none is chosen yet.
+
+   *Not checked against the live service.* Whether Alpaca lists a dividend before its ex-date when asked
+   for processing dates up to 90 days ahead. Its documentation does not say. If it refuses the question it
+   is asked up to today, as before, and no coming dividend is known.
 4. **Event studies (13d).** The first slow-quant tool. An event is who, what, which symbol and when;
    the study measures the 1, 5 and 20 trading day return after it against the market over the same
    days, and says the count beside every average. First data sets: a fund manager's published daily
@@ -853,7 +864,8 @@ sets, by share class. Nothing was found that measures ARK's trades; published wo
 host's picks, on copied 13F holdings and on insider purchases exists and is a check on a study's
 answer, never a substitute for it.
 
-**Open, for the owner.** Which Slack channels. The contact the SEC asks an automated reader to name. Whether the paid data plan is worth it (only if
+**Open, for the owner.** Which Slack channels. The contact the SEC asks an automated reader to
+name (`SEC_CONTACT_EMAIL`). Whether the paid data plan is worth it (only if
 trading within the day or wanting the real options feed). A source for upcoming earnings dates.
 
 

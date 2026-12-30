@@ -54,12 +54,19 @@ from finances_ai.symbol_models import (
 # an asset there places nothing.
 ALPACA_ASSETS_URL = "https://paper-api.alpaca.markets"
 ACTIONS_BACK = timedelta(days=5 * 365)
+# Its dates are of the day an action is processed, which for a dividend is about when it is paid,
+# weeks after the day a buyer stops getting it. Up to today alone would miss one still to come.
+ACTIONS_AHEAD = timedelta(days=90)
 NEWS_BACK = timedelta(days=30)
 HEADLINES = 10
 
 
 class NotInPlan(RuntimeError):
     """The account's plan does not cover what was asked for."""
+
+
+class BadRequest(MarketDataError):
+    """The source did not take the question as it was put."""
 
 
 class NotCarried(RuntimeError):
@@ -119,19 +126,13 @@ class AlpacaProfile:
         )
 
     def actions(self, symbol: str, since: date) -> SymbolActions:
-        # Both dates default to today, so both are sent. They are of the day it was processed.
-        body = self._data(
-            "/v1/corporate-actions",
-            {
-                "symbols": symbol,
-                "types": "cash_dividend,forward_split,reverse_split",
-                "start": since.isoformat(),
-                "end": datetime.now(NEW_YORK).date().isoformat(),
-                "limit": 1000,
-                "sort": "desc",
-            },
-            symbol,
-        )
+        # Both dates default to today, so both are sent.
+        today = datetime.now(NEW_YORK).date()
+        try:
+            body = self._actions_to(symbol, since, today + ACTIONS_AHEAD)
+        except BadRequest:
+            # Its documentation does not say a day still to come may be asked for.
+            body = self._actions_to(symbol, since, today)
         kinds = body.get("corporate_actions")
         if not isinstance(kinds, dict):
             raise MarketDataError("Alpaca answered without a list of dividends and splits")
@@ -142,6 +143,20 @@ class AlpacaProfile:
             for raw in _rows(kinds, kind)
         ]
         return _actions(symbol, self.name, since, dividends, splits)
+
+    def _actions_to(self, symbol: str, since: date, end: date) -> dict:
+        return self._data(
+            "/v1/corporate-actions",
+            {
+                "symbols": symbol,
+                "types": "cash_dividend,forward_split,reverse_split",
+                "start": since.isoformat(),
+                "end": end.isoformat(),
+                "limit": 1000,
+                "sort": "desc",
+            },
+            symbol,
+        )
 
     def news(self, symbol: str, since: date) -> SymbolNews:
         # Its start defaults to today. A pair is written without its slash here.
@@ -191,6 +206,8 @@ def _read(response: httpx.Response) -> dict:
         raise MarketDataError("Alpaca refused the API key")
     if response.status_code == 429:
         raise MarketDataError("Alpaca's request limit is used up for now")
+    if response.status_code == 400:
+        raise BadRequest("Alpaca answered 400")
     if response.status_code >= 400:
         raise MarketDataError(f"Alpaca answered {response.status_code}")
     try:

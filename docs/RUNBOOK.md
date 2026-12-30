@@ -33,6 +33,9 @@ stacks are up.
      over Tailscale, or `https://ntfy.sh/<a-long-random-topic>`. Both are outbound connections from
      the box; the AI container makes the first, the API the second. Leave the provider at `none`
      and the Markets screen simply says market data is off.
+   * **Company filings (M13c), when wanted:** `SEC_CONTACT_EMAIL` is the address the SEC asks an
+     automated reader to name. It is sent to the SEC with each request. Blank asks the SEC nothing, and
+     a symbol's page says so.
    * **Orders (M7b), when wanted:** `TRADING_BROKER=alpaca_paper` (same keys; the paper endpoint is
      the only one this release knows), then `TRADING_ENABLED=true` only when you mean it, and
      `TRADING_DAILY_CAP` at a figure you would not mind losing to a mistake. With the switch off,

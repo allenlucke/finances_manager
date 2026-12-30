@@ -1,10 +1,8 @@
 package llc.feelingfroggy.finances.service;
 
 import java.math.RoundingMode;
-import java.sql.Timestamp;
 import java.time.Clock;
 import java.time.Instant;
-import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -57,7 +55,7 @@ public class MarketService {
     private final JdbcTemplate jdbc;
     private final Clock clock;
     private final OfficialCloseService officialCloses;
-    private final NoticePreferences preferences;
+    private final Interruptions interruptions;
 
     private volatile Instant lastRefreshAt;
     private volatile String lastRefreshOutcome;
@@ -66,8 +64,8 @@ public class MarketService {
                          WatchlistRepository watchlist, QuoteRepository quotes,
                          PriceAlertRepository alerts, AlertEventRepository events,
                          Notifier notifier, PriceLookupService lookups, JdbcTemplate jdbc, Clock clock,
-                         OfficialCloseService officialCloses, NoticePreferences preferences) {
-        this.preferences = preferences;
+                         OfficialCloseService officialCloses, Interruptions interruptions) {
+        this.interruptions = interruptions;
         this.officialCloses = officialCloses;
         this.marketData = marketData;
         this.securities = securities;
@@ -234,7 +232,7 @@ public class MarketService {
     public int evaluateAlerts(Long userId) {
         Instant now = Instant.now(clock);
         int fired = 0;
-        int left = leftToday(userId);
+        int left = interruptions.leftToday(userId);
         for (PriceAlert alert : alerts.findActiveForUser(userId)) {
             var latest = quotes.findTopBySecurityIdOrderByAsOfDescIdDesc(alert.getSecurity().getId());
             if (latest.isEmpty()) {
@@ -265,22 +263,6 @@ public class MarketService {
             events.save(event);
         }
         return fired;
-    }
-
-    /**
-     * How many more alerts may be sent on their own today. Only one that got through has interrupted
-     * anybody. With no brief on there is nothing to hold an alert for, so none is held.
-     */
-    private int leftToday(Long userId) {
-        var p = preferences.of(userId);
-        if (!p.anyBriefOn()) {
-            return Integer.MAX_VALUE;
-        }
-        Instant midnight = LocalDate.now(clock).atStartOfDay(clock.getZone()).toInstant();
-        Integer sent = jdbc.queryForObject(
-            "SELECT count(*) FROM alert_event WHERE user_id = ? AND delivered AND fired_at >= ?",
-            Integer.class, userId, Timestamp.from(midnight));
-        return p.alertCap() - (sent == null ? 0 : sent);
     }
 
     public Instant lastRefreshAt() {

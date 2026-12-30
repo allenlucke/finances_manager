@@ -555,6 +555,17 @@ either: it runs on the Mac with `make assistant`, and only `services/api` calls 
   go, once a day, and again in an hour for what did not come; it never spends the second source. The close
   is kept in `official_close`, never in `quote`, which alerts and orders read, and never in `daily_close`,
   whose IEX prices value past days. `MarketTest`, `test_official.py`.
+- **A filing is said once, and nothing is said of it that the SEC's list does not say.** (V48) `FilingService`
+  asks about what is held or watched and is a company or not known to be anything, a few with each price
+  refresh; opening a page asks nobody. What was filed before a share was first asked about is history and never
+  news. A Form 4 is an "insider filing", counted, with no word about buying or selling. A form with no plain
+  name is counted and is no reason to send a brief. Bankruptcy, a material impairment and earlier statements
+  that cannot be relied on (8-K items 1.03, 2.06, 4.02) need a look for 30 days, and one that was hidden never
+  comes back. The SEC is sent the contact in `SEC_CONTACT_EMAIL` and a company's number, nothing with the
+  setting blank, and no test ever asks it. An unusual move is `UnusualMoveService`'s alone: larger than 97.5%
+  of the share's own days, from at least 120 closes, never a fixed percent and never across a split nobody has
+  spoken of. Sent on its own, it is inside the one daily cap (`Interruptions`). A coming dividend is dollars a
+  share, never what the holding would get. `FilingsTest`, `UnusualMoveTest`, `test_filings.py`.
 - **"Could not ask" is never "does not have it".** Mutual funds come from a second price source, a
   free plan with an hourly limit. A clean no from both sources backs a symbol off for days and the
   holding says nobody prices it; a refusal, a timeout or an unreadable answer is a warning and is
@@ -562,7 +573,7 @@ either: it runs on the Mac with `make assistant`, and only `services/api` calls 
   answered is kept in `price_lookup` (V25) by `PriceLookupService`, never in the AI service. A
   daily close has a `close_date`, and is always shown as "close of" that day.
 - **A symbol's page draws what is kept and asks for the rest to be fetched later.** (V33)
-  `/markets/{symbol}` has seven parts, each with its own request and its own failure. Opening it never
+  `/markets/{symbol}` has eight parts, each with its own request and its own failure. Opening it never
   fetches a price history: it leaves a `close_request` that `CloseHistoryService` fills in after what
   the accounts need. The symbol is a query parameter in the API, because a crypto pair has a slash and
   an encoded one in a path is refused. "The plan does not cover it" (`not_in_plan`) joins "not

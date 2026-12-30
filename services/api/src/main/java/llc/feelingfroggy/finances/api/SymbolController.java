@@ -9,6 +9,7 @@ import llc.feelingfroggy.finances.ai.MarketDataClient.SymbolActions;
 import llc.feelingfroggy.finances.ai.MarketDataClient.SymbolNews;
 import llc.feelingfroggy.finances.repo.PriceAlertRepository;
 import llc.feelingfroggy.finances.service.BacktestQuestionService;
+import llc.feelingfroggy.finances.service.FilingService;
 import llc.feelingfroggy.finances.service.SymbolProfileService;
 import llc.feelingfroggy.finances.service.SymbolProfileService.Told;
 import llc.feelingfroggy.finances.service.SymbolService;
@@ -35,9 +36,11 @@ public class SymbolController {
     private final BacktestQuestionService tests;
     private final PriceAlertRepository alerts;
     private final CurrentUser currentUser;
+    private final FilingService filings;
 
     public SymbolController(SymbolService symbols, SymbolProfileService profiles, BacktestQuestionService tests,
-                            PriceAlertRepository alerts, CurrentUser currentUser) {
+                            PriceAlertRepository alerts, CurrentUser currentUser, FilingService filings) {
+        this.filings = filings;
         this.symbols = symbols;
         this.profiles = profiles;
         this.tests = tests;
@@ -82,6 +85,12 @@ public class SymbolController {
     @GetMapping("/news")
     public Told<SymbolNews> news(@RequestParam String symbol) {
         return profiles.news(currentUser.id(), symbol);
+    }
+
+    /** What the company filed with the SEC, as it is kept. Opening a page asks nobody. */
+    @GetMapping("/filings")
+    public FilingService.Filings filings(@RequestParam String symbol) {
+        return filings.of(currentUser.id(), symbol);
     }
 
     /** All of it at once, for the MCP server. The line is its last month only; the ranges have the rest. */

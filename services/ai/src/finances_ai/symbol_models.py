@@ -22,7 +22,7 @@ from pydantic import BaseModel, Field
 class SymbolAnswer(BaseModel):
     symbol: str
     outcome: Literal["found", "nothing_in_range", "not_carried", "not_in_plan", "could_not_ask"]
-    source: str | None = Field(default=None, description="Who answered: alpaca, tiingo or fake")
+    source: str | None = Field(default=None, description="alpaca, tiingo, sec or fake")
     # Whether this answer cost one of the second source's requests.
     second_asked: bool = False
     detail: str | None = Field(default=None, description="Why it could not be asked, in a sentence")
@@ -80,3 +80,36 @@ class SymbolNews(SymbolAnswer):
 
     since: date
     articles: list[Headline] = Field(default_factory=list)
+
+
+FilingKind = Literal[
+    "results",
+    "event",
+    "quarterly_report",
+    "annual_report",
+    "insider",
+    "large_holder",
+    "other",
+]
+
+
+class Filing(BaseModel):
+    accession_number: str
+    form: str
+    filed_on: date
+    accepted_at: datetime | None = None
+    # The numbers of an 8-K's items. Empty for every other form.
+    items: list[str] = Field(default_factory=list)
+    kind: FilingKind
+    # What it is, in plain words. Empty when only its form's name is known.
+    words: list[str] = Field(default_factory=list)
+    primary_document: str | None = None
+    url: str | None = None
+
+
+class SymbolFilings(SymbolAnswer):
+    """Newest first. ``since`` is the first day asked about, which is where "none" begins."""
+
+    since: date
+    cik: int | None = None
+    filings: list[Filing] = Field(default_factory=list)

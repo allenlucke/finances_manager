@@ -64,6 +64,11 @@
             As of {{ quoted(now.asOf, now.closeDate, now.source)
             }}{{ now.closeDate ? '' : ', ' + age(now.asOf) }}. {{ now.behind }}
           </dd>
+          @if (prices.value()?.move; as move) {
+            @if (move.outcome === 'unusual') {
+              <dd class="unusual">{{ move.says }}</dd>
+            }
+          }
         </div>
       }
       @if (owned.value(); as o) {
@@ -164,6 +169,9 @@
             }
             @for (note of p.notes; track note) {
               {{ note }}
+            }
+            @if (p.move && p.move.outcome !== 'unusual' && p.move.says) {
+              {{ p.move.says }}
             }
             @if (p.sources.length) {
               Closes from
@@ -547,6 +555,71 @@
         </mat-card-content>
       </mat-card>
 
+      <mat-card class="filings fold-card">
+        <mat-card-content>
+          <details
+            [open]="filings.error() !== null || filings.value()?.outcome === 'could_not_ask'"
+          >
+            <summary>
+              <h2 class="card-title">Filings</h2>
+              &ngsp;<span class="muted">what was filed about it with the SEC</span>
+            </summary>
+            @if (filings.error()) {
+              <p class="state-error-inline" role="alert">{{ filings.error() }}</p>
+            } @else if (filings.value(); as f) {
+              @if (f.says) {
+                <p class="muted">{{ f.says }}</p>
+              }
+              @if (f.reports.count) {
+                <ul class="plain">
+                  @for (one of shownFilings(); track one.accessionNumber) {
+                    <ng-container
+                      [ngTemplateOutlet]="filing"
+                      [ngTemplateOutletContext]="{ $implicit: one }"
+                    />
+                  }
+                </ul>
+                @if (!allFilings() && f.reports.newest.length > shownFilings().length) {
+                  <button mat-button type="button" (click)="allFilings.set(true)">
+                    Show {{ f.reports.newest.length < f.reports.count ? 'the newest' : 'all' }}
+                    {{ counted(f.reports.newest.length, 'filing') }}
+                  </button>
+                }
+              }
+              @for (group of foldedFilings(); track group.name) {
+                <details class="lesser">
+                  <summary>{{ counted(group.count, group.name) }}</summary>
+                  @if (group.name === 'insider filing') {
+                    <p class="muted small">
+                      From an officer, a director or a large owner. The SEC's list does not say
+                      whether shares were bought or sold. The filing does.
+                    </p>
+                  }
+                  @if (group.newest.length < group.count) {
+                    <p class="muted small">The newest {{ group.newest.length }} are here.</p>
+                  }
+                  <ul class="plain">
+                    @for (one of group.newest; track one.accessionNumber) {
+                      <ng-container
+                        [ngTemplateOutlet]="filing"
+                        [ngTemplateOutletContext]="{ $implicit: one }"
+                      />
+                    }
+                  </ul>
+                </details>
+              }
+              @if (f.answeredAt && f.since && f.outcome === 'found') {
+                <p class="muted small">
+                  Since {{ shortDate(f.since) }}. From the SEC, {{ shortMoment(f.answeredAt) }}.
+                </p>
+              }
+            } @else {
+              <p class="muted">Loading its filings.</p>
+            }
+          </details>
+        </mat-card-content>
+      </mat-card>
+
       <mat-card class="news fold-card">
         <mat-card-content>
           <details [open]="news.error() !== null || news.value()?.outcome === 'could_not_ask'">
@@ -597,6 +670,22 @@
     </section>
   }
 </div>
+
+<ng-template #filing let-one>
+  <li class="line">
+    <span>
+      @if (one.url) {
+        <a [href]="one.url" target="_blank" rel="noopener noreferrer">{{ filingWords(one) }}</a>
+      } @else {
+        {{ filingWords(one) }}
+      }
+      {{ ' '
+      }}<span class="muted small"
+        >{{ one.words.length ? one.form + ', filed ' : 'Filed ' }}{{ shortDate(one.filedOn) }}</span
+      >
+    </span>
+  </li>
+</ng-template>
 
 <mat-menu #alertMenu="matMenu">
   <ng-template matMenuContent let-alert="alert">

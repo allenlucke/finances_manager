@@ -135,6 +135,15 @@ test.describe('What each screen opens on', () => {
       await page.goto('/markets/SPY');
       await expect(page.locator('.strip')).toContainText('Latest price');
       await expect(page.locator('.strip')).toContainText('fake');
+      // No contact is set on this stack, so the SEC is never asked, and the card says what to set.
+      const filings = page.locator('mat-card.filings');
+      await expect(async () => {
+        if (!(await filings.locator('details').evaluate((d) => (d as HTMLDetailsElement).open))) {
+          await filings.locator('summary').click();
+        }
+        await expect(filings.getByText(/SEC_CONTACT_EMAIL/)).toBeVisible({ timeout: 2000 });
+      }).toPass();
+      await expect(page.locator('.unusual')).toHaveCount(0);
       expect(await tooWide(page)).toEqual([]);
     });
 

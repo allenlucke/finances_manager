@@ -22,6 +22,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.IntFunction;
+import java.util.stream.Collectors;
 import llc.feelingfroggy.finances.domain.Dates;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -48,6 +49,8 @@ public class BriefService {
     static final BigDecimal NAMED = new BigDecimal("2.0");
     /** As long as reads well in a phone's notification. */
     static final int LINES = 12;
+    /** An ex-dividend date this near is said, once. */
+    static final int DIVIDEND_DAYS = 3;
     /** How far back the first brief ever looks for a price. */
     private static final Duration FIRST = Duration.ofHours(24);
 
@@ -69,8 +72,16 @@ public class BriefService {
     private record Previous(Instant at, Set<String> keys) {
     }
 
-    private record Move(String symbol, BigDecimal price, BigDecimal changePct, Instant asOf, String source,
+    private record Move(long securityId, String symbol, BigDecimal price, BigDecimal changePct, Instant asOf, String source,
                         LocalDate closeDate, Instant previousCloseAt) {
+    }
+
+    /** One that is unusual for its own share has the rank to say so. */
+    private record Named(Move move, String rank) {
+
+        boolean large() {
+            return move.changePct().abs().compareTo(NAMED) >= 0;
+        }
     }
 
     private record Fired(long id, String message, Instant at, boolean held) {
@@ -97,7 +108,8 @@ public class BriefService {
         }
     }
 
-    private record Brief(String body, boolean quiet, boolean news, List<DigestService.Item> items, List<Long> alerts) {
+    private record Brief(String body, boolean quiet, boolean news, List<DigestService.Item> items, List<Long> alerts,
+                         List<Long> filings, List<SymbolProfileService.Coming> dividends) {
     }
 
     private final JdbcTemplate jdbc;
@@ -106,9 +118,16 @@ public class BriefService {
     private final Notifier notifier;
     private final Clock clock;
     private final TransactionTemplate apart;
+    private final UnusualMoveService unusualMoves;
+    private final FilingService filings;
+    private final SymbolProfileService profiles;
 
     public BriefService(JdbcTemplate jdbc, DigestService digest, NoticePreferences preferences, Notifier notifier,
-                        Clock clock, PlatformTransactionManager transactions) {
+                        Clock clock, PlatformTransactionManager transactions, UnusualMoveService unusualMoves,
+                        FilingService filings, SymbolProfileService profiles) {
+        this.unusualMoves = unusualMoves;
+        this.filings = filings;
+        this.profiles = profiles;
         this.jdbc = jdbc;
         this.digest = digest;
         this.preferences = preferences;
@@ -184,6 +203,11 @@ public class BriefService {
                 jdbc.batchUpdate("UPDATE alert_event SET briefed_at = ? WHERE id = ?", brief.alerts().stream()
                     .map(alert -> new Object[] {Timestamp.from(run.ranAt()), alert}).toList());
             }
+            // One that was kept quiet said nothing to anybody, so what was in it waits for the next.
+            if (told && (run.sent() || brief.news())) {
+                filings.briefed(brief.filings(), run.ranAt());
+                profiles.briefed(userId, brief.dividends(), run.ranAt());
+            }
             return jdbc.queryForObject("""
                 INSERT INTO digest_run (user_id, for_date, ran_at, manual, slot, slot_time, items, sent,
                                         delivery_error, body, item_keys, told)
@@ -213,9 +237,13 @@ public class BriefService {
     private Brief compose(Long userId, Instant now) {
         Optional<Previous> previous = previous(userId);
         List<Move> moves = moves(userId, previous.map(Previous::at).orElse(now.minus(FIRST)));
-        List<Move> named = moves.stream()
-            .filter(m -> m.changePct() != null && m.changePct().abs().compareTo(NAMED) >= 0)
-            .sorted(Comparator.comparing((Move m) -> m.changePct().abs()).reversed().thenComparing(Move::symbol))
+        List<Named> named = moves.stream().filter(m -> m.changePct() != null)
+            .map(m -> new Named(m, unusualMoves.of(m.securityId()).rank()))
+            .filter(n -> n.large() || n.rank() != null)
+            // One that is unusual for its share first, whatever its size.
+            .sorted(Comparator.comparing((Named n) -> n.rank() == null)
+                .thenComparing(n -> n.move().changePct().abs(), Comparator.reverseOrder())
+                .thenComparing(n -> n.move().symbol()))
             .toList();
         List<Fired> alerts = alerts(userId);
         List<DigestService.Item> items = digest.compose(userId);
@@ -224,6 +252,12 @@ public class BriefService {
         List<DigestService.Item> fresh = before == null ? items
             : items.stream().filter(i -> !before.contains(i.key())).toList();
 
+        var filed = filings.unbriefed(userId, items.stream().map(DigestService.Item::key)
+            .filter(k -> k.startsWith("filing:")).map(k -> k.substring("filing:".length()))
+            .collect(Collectors.toSet()));
+        LocalDate today = now.atZone(clock.getZone()).toLocalDate();
+        var dividends = profiles.dividendsComing(userId, today, today.plusDays(DIVIDEND_DAYS));
+
         var parts = new ArrayList<Part>();
         if (!moves.isEmpty()) {
             parts.add(marketPart(moves, named));
@@ -231,11 +265,21 @@ public class BriefService {
         if (!alerts.isEmpty()) {
             parts.add(alertPart(alerts));
         }
+        if (!filed.lines().isEmpty()) {
+            parts.add(new Part("Filed with the SEC:", filed.lines().stream().map(l -> "• " + l).toList(),
+                left -> left == 0 ? null : left + " more " + (left == 1 ? "is" : "are") + " on the symbols' own pages."));
+        }
+        if (!dividends.isEmpty()) {
+            parts.add(new Part("Dividends coming:", dividends.stream().map(BriefService::said).toList(),
+                left -> left == 0 ? null : left + " more " + (left == 1 ? "goes" : "go") + " ex-dividend within "
+                    + DIVIDEND_DAYS + " days."));
+        }
         if (!items.isEmpty()) {
             parts.add(lookPart(items.size(), fresh, before != null));
         }
         // A day of small moves is not news. They are counted in a brief that has something else to say.
-        boolean news = !named.isEmpty() || !alerts.isEmpty() || !fresh.isEmpty();
+        boolean news = !named.isEmpty() || !alerts.isEmpty() || !fresh.isEmpty() || filed.news()
+            || !dividends.isEmpty();
         var lines = fitted(parts, news || parts.isEmpty() ? LINES : LINES - 1);
         if (parts.isEmpty()) {
             lines.add("All quiet: nothing needs a look.");
@@ -243,7 +287,7 @@ public class BriefService {
             lines.add(0, "Nothing new since the last brief.");
         }
         return new Brief(String.join("\n", lines), parts.isEmpty(), news, items,
-            alerts.stream().map(Fired::id).toList());
+            alerts.stream().map(Fired::id).toList(), filed.ids(), dividends);
     }
 
     /** Each part takes a line in turn until there is no room for another; what is left over is counted. */
@@ -277,13 +321,16 @@ public class BriefService {
 
     // --- the market ------------------------------------------------------------------------
 
-    private Part marketPart(List<Move> moves, List<Move> named) {
+    private Part marketPart(List<Move> moves, List<Named> named) {
+        boolean allLarge = named.stream().allMatch(Named::large);
         long uncompared = moves.stream().filter(m -> m.changePct() == null).count();
         long small = moves.size() - named.size() - uncompared;
-        return new Part("Moved 2.0% or more:", named.stream().map(this::said).toList(), left -> {
+        String heading = allLarge ? "Moved 2.0% or more:" : "Moved 2.0% or more, or unusually for the share:";
+        return new Part(heading, named.stream()
+            .map(n -> said(n.move()) + (n.rank() == null ? "" : ". " + n.rank())).toList(), left -> {
             var counts = new ArrayList<String>();
             if (left > 0) {
-                counts.add(left + " more moved 2.0% or more.");
+                counts.add(left + (allLarge ? " more moved 2.0% or more." : " more did too."));
             }
             if (small > 0) {
                 counts.add(small + (named.isEmpty() ? small == 1 ? " price" : " prices" : small == 1 ? " other" : " others")
@@ -309,6 +356,13 @@ public class BriefService {
             + price(m.price()) + " (" + when + ("fake".equals(m.source()) ? ", a fake price" : "") + ")";
     }
 
+    /** What one share pays, and never what the holding would come to. */
+    private static String said(SymbolProfileService.Coming d) {
+        return "• " + d.symbol() + " goes ex-dividend on " + Dates.date(d.exDate()) + ": " + d.amounts().stream()
+            .map(BigDecimal::stripTrailingZeros).map(a -> "$" + (a.scale() < 2 ? a.setScale(2) : a).toPlainString())
+            .collect(Collectors.joining(" and ")) + " a share.";
+    }
+
     /** Under a dollar, cents alone would turn many prices into $0.00, so those have four figures. */
     private static String price(BigDecimal price) {
         if (price.compareTo(BigDecimal.ONE) >= 0) {
@@ -325,20 +379,14 @@ public class BriefService {
      */
     private List<Move> moves(Long userId, Instant since) {
         return jdbc.query("""
-            SELECT s.symbol, q.price, q.change_pct, q.as_of, q.source, q.close_date, q.previous_close_at
+            SELECT s.security_id, s.symbol, q.price, q.change_pct, q.as_of, q.source, q.close_date, q.previous_close_at
             FROM v_latest_quote q
-            JOIN security s ON s.id = q.security_id
+            JOIN v_followed_security s ON s.security_id = q.security_id
             JOIN quote had ON had.id = q.quote_id
-            WHERE s.user_id = ? AND NOT s.is_cash
-              AND CASE WHEN q.official THEN q.as_of > ? ELSE had.fetched_at > ? END
-              AND (EXISTS (SELECT 1 FROM watchlist w WHERE w.security_id = s.id)
-                   OR EXISTS (SELECT 1 FROM v_holding_live_value h
-                              JOIN account a ON a.id = h.account_id
-                              JOIN ledger_entity e ON e.id = a.ledger_entity_id
-                              WHERE h.security_id = s.id AND NOT h.is_cash AND a.is_active AND e.kind <> 'held'))
+            WHERE s.user_id = ? AND CASE WHEN q.official THEN q.as_of > ? ELSE had.fetched_at > ? END
             ORDER BY s.symbol
             """,
-            (rs, i) -> new Move(rs.getString("symbol"), rs.getBigDecimal("price"), rs.getBigDecimal("change_pct"),
+            (rs, i) -> new Move(rs.getLong("security_id"), rs.getString("symbol"), rs.getBigDecimal("price"), rs.getBigDecimal("change_pct"),
                 instant(rs, "as_of"), rs.getString("source"), rs.getObject("close_date", LocalDate.class),
                 instant(rs, "previous_close_at")),
             userId, Timestamp.from(since), Timestamp.from(since));

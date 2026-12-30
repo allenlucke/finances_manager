@@ -529,6 +529,21 @@ def test_symbol_detail_sends_a_pair_as_a_parameter_and_only_reads(api):
     assert tool.annotations == server.READS
 
 
+def test_filings_reads_what_is_kept_and_passes_each_kind_of_answer_on(api):
+    import asyncio
+
+    answer = {"symbol": "AAPL", "outcome": "off", "says": "Set SEC_CONTACT_EMAIL.", "since": None}
+    api.reply("GET", "/api/v1/market/symbols/filings", 200, answer)
+
+    assert server.filings("AAPL") == answer
+    assert api.last.method == "GET"
+    assert dict(api.last.url.params) == {"symbol": "AAPL"}
+
+    tool = next(t for t in asyncio.run(server.mcp.list_tools()) if t.name == "filings")
+    assert tool.annotations == server.READS
+    assert "never say either" in tool.description
+
+
 def test_a_proposed_order_is_recorded_as_the_assistants_and_sends_strings(api):
     import json
 

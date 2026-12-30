@@ -9,11 +9,13 @@ from __future__ import annotations
 
 import logging
 import os
+from datetime import date
 from typing import Annotated
 
 from fastapi import APIRouter, HTTPException, Query
 
 from finances_ai.market.closes import second_source_from_env
+from finances_ai.market.filings import FilingsOff, filings_from_env
 from finances_ai.market.profile import (
     Profile,
     profile_from_env,
@@ -22,7 +24,13 @@ from finances_ai.market.profile import (
     symbol_news,
 )
 from finances_ai.market.provider import MarketDataError, MarketDataUnavailable
-from finances_ai.symbol_models import SymbolAbout, SymbolActions, SymbolAnswer, SymbolNews
+from finances_ai.symbol_models import (
+    SymbolAbout,
+    SymbolActions,
+    SymbolAnswer,
+    SymbolFilings,
+    SymbolNews,
+)
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/market/symbols")
@@ -75,4 +83,16 @@ def news(symbol: Symbol) -> SymbolNews:
     """Headlines of the last thirty days: the words, who wrote them, when, and a link."""
     answer = symbol_news(_profile(), symbol.upper())
     _logged("news", answer)
+    return answer
+
+
+@router.get("/filings", response_model=SymbolFilings)
+def filings(symbol: Ticker, since: date) -> SymbolFilings:
+    """What the company filed with the SEC on or after a day. 503 when no contact is set (M13c)."""
+    try:
+        reader = filings_from_env(dict(os.environ))
+    except FilingsOff as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    answer = reader.filings(symbol.upper(), since)
+    _logged("filings", answer)
     return answer

@@ -350,6 +350,8 @@ class MarketStatus(BaseModel):
     # Where mutual funds are priced, and a sentence saying so or naming the setting that would.
     fund_source: str | None = None
     fund_source_detail: str | None = None
+    # Why company filings cannot be asked for, naming the setting. None when they can (M13c).
+    filings_off: str | None = None
 
 
 class OrderRequest(BaseModel):

@@ -445,6 +445,9 @@ def symbol_detail(symbol: str) -> Any:
     household's: never add it in. A trade's ``listedAs`` is the earlier ticker its file has it
     under.
 
+    ``prices.move`` ranks the latest move against the share's own past ones. Repeat its ``says``; it
+    is about the past and not a forecast. For what the company filed, use ``filings``.
+
     Each tested rule comes with ``holdReturnPct``. Never give its return without that beside it.
 
     ``about``, ``actions`` and ``news`` each have an ``outcome``. ``nothing_in_range`` was asked
@@ -458,6 +461,28 @@ def symbol_detail(symbol: str) -> Any:
         symbol: ``AAPL``, ``VFINX`` or a pair such as ``BTC/USD``.
     """
     return _guard(lambda: client().get("/api/v1/market/symbols/detail", symbol=symbol))
+
+
+@mcp.tool(annotations=READS)
+def filings(symbol: str) -> Any:
+    """What a company filed with the SEC, as kept here: results, quarterly and annual reports, other
+    8-Ks, large holders, insiders. Read from what is kept; nothing is fetched.
+
+    ``outcome`` says what kind of answer it is. ``nothing_in_range`` was asked and there were none
+    since ``since``; ``not_carried`` means the SEC does not list the ticker, as for most funds;
+    ``could_not_ask``, ``off``, ``not_applicable`` and ``not_asked`` are four other things, and none
+    of them means "none". Repeat ``says`` when it is there, and give ``answeredAt``.
+
+    ``reports``, ``insider`` and ``other`` each have a ``count`` and the ``newest`` of them. An
+    ``insider`` filing is a Form 4: the list does not say whether shares were bought or sold, so
+    never say either. A ``large_holder`` filing may be about this company or by it about another.
+    ``words`` is empty when only the form's name is known: give the form and do not guess. Give
+    ``url`` so the person can read it. These are facts, not advice to buy or sell.
+
+    Args:
+        symbol: a share's ticker, such as ``AAPL``.
+    """
+    return _guard(lambda: client().get("/api/v1/market/symbols/filings", symbol=symbol))
 
 
 @mcp.tool(annotations=READS)

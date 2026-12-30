@@ -117,6 +117,31 @@ class MarketDataClientTest {
     }
 
     @Test
+    @DisplayName("filings cross the wire with their items and words, and no contact is 'off' with the setting named")
+    void parsesFilings() throws IOException {
+        var answer = clientFor(200, """
+            {"symbol":"AAPL","outcome":"found","source":"sec","second_asked":false,"detail":null,
+             "since":"2025-12-30","cik":320193,"filings":[{"accession_number":"0000320193-26-000024","form":"8-K",
+             "filed_on":"2026-11-02","accepted_at":"2026-11-02T21:30:23Z","items":["2.02","9.01"],"kind":"results",
+             "words":["results"],"primary_document":"aapl-20261102.htm","url":"https://www.sec.gov/x"}]}
+            """).filings("AAPL", LocalDate.of(2025, 12, 30));
+        assertThat(answer.cik()).isEqualTo(320193L);
+        var filing = answer.safeFilings().getFirst();
+        assertThat(filing.accessionNumber()).isEqualTo("0000320193-26-000024");
+        assertThat(filing.filedOn()).isEqualTo("2026-11-02");
+        assertThat(filing.acceptedAt()).isEqualTo("2026-11-02T21:30:23Z");
+        assertThat(filing.items()).containsExactly("2.02", "9.01");
+        assertThat(filing.words()).containsExactly("results");
+        assertThat(filing.primaryDocument()).isEqualTo("aapl-20261102.htm");
+
+        var off = clientFor(503, "{\"detail\":\"Set SEC_CONTACT_EMAIL.\"}");
+        assertThatThrownBy(() -> off.filings("AAPL", LocalDate.of(2025, 12, 30)))
+            .isInstanceOf(MarketDataClient.MarketDataOff.class).hasMessage("Set SEC_CONTACT_EMAIL.");
+        assertThat(clientFor(200, "{\"provider\":\"none\",\"available\":false,\"filings_off\":\"Off.\"}")
+            .status().filingsOff()).isEqualTo("Off.");
+    }
+
+    @Test
     @DisplayName("what a symbol is, its payouts and its news cross the wire, and what was not said stays unsaid")
     void parsesASymbol() throws IOException {
         var about = clientFor(200, """

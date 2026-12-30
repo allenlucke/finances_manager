@@ -8,6 +8,8 @@ under one secret and different under another — see test_common.
 import os
 
 os.environ.setdefault("ACCOUNT_KEY_SECRET", "test-secret-not-for-any-real-install")
+# Whatever the shell has: with no contact nothing can ask the SEC, and no test may.
+os.environ.pop("SEC_CONTACT_EMAIL", None)
 
 
 def bars_from(closes, timeframe="1Day", day=None):

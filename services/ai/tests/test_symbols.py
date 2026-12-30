@@ -145,6 +145,24 @@ def test_dividends_and_splits_are_newest_first_and_exact():
     assert asked["symbols"] == "FCF"
     # Both default to today, which would find nothing on most days.
     assert date.fromisoformat(asked["end"]) - date.fromisoformat(asked["start"]) > timedelta(1800)
+    # A dividend still to come is processed on the day it is paid, weeks after its ex-date.
+    assert date.fromisoformat(asked["end"]) > date.today() + timedelta(60)
+
+
+def test_a_source_that_refuses_a_day_to_come_is_asked_up_to_today():
+    asked = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        asked.append(date.fromisoformat(request.url.params["end"]))
+        if len(asked) == 1:
+            return httpx.Response(400, text='{"message":"invalid end"}')
+        return httpx.Response(200, text=ACTIONS)
+
+    profile = AlpacaProfile(
+        "k", "s", "https://data.test", "https://trade.test", httpx.MockTransport(handler)
+    )
+    assert symbol_actions(profile, None, "FCF", False).outcome == "found"
+    assert asked[0] - asked[1] == timedelta(90)
 
 
 def test_a_share_that_paid_nothing_does_not_cost_the_second_source_a_request():

@@ -53,6 +53,14 @@ export interface SymbolPrices {
   notes: string[];
   /** Whether more could be asked for and has not been. */
   wantsMore: boolean;
+  /** The latest move against its own past ones. Null when nothing here has the symbol. */
+  move: SymbolMove | null;
+}
+
+export interface SymbolMove {
+  outcome: 'unusual' | 'usual' | 'not_enough_history' | 'split' | 'not_applicable';
+  /** That in words, or why it cannot be said. Null when there is nothing to say. */
+  says: string | null;
 }
 
 export interface OwnedPosition {
@@ -167,4 +175,42 @@ export interface SymbolNews {
   source: string | null;
   since: string;
   articles: { headline: string; source: string | null; at: string; url: string | null }[];
+}
+
+export interface SymbolFiling {
+  accessionNumber: string;
+  /** The SEC's own name for it, such as 8-K. */
+  form: string;
+  filedOn: string;
+  kind:
+    | 'results'
+    | 'event'
+    | 'quarterly_report'
+    | 'annual_report'
+    | 'insider'
+    | 'large_holder'
+    | 'other';
+  /** What it is, in plain words. Empty when only its form is known. */
+  words: string[];
+  /** The document at the SEC. Null when no link could be made of what was kept. */
+  url: string | null;
+}
+
+export interface FilingGroup {
+  count: number;
+  /** Newest first, and not always all of them. */
+  newest: SymbolFiling[];
+}
+
+/** What a company filed with the SEC, as it is kept. Opening the page asks nobody. */
+export interface SymbolFilings {
+  symbol: string;
+  outcome: ToldOutcome;
+  says: string | null;
+  answeredAt: string | null;
+  /** The first day asked about. */
+  since: string | null;
+  reports: FilingGroup;
+  insider: FilingGroup;
+  other: FilingGroup;
 }

@@ -115,6 +115,8 @@ export class NeedsALookComponent {
       '/tithing': 'Tithing',
       '/new-files': 'New files',
     };
-    return names[link] ?? link;
+    // A symbol's own page, which an item about one company goes to.
+    const symbol = link.match(/^\/markets\/(.+)$/)?.[1];
+    return names[link] ?? (symbol ? `the page of ${symbol}` : link);
   }
 }

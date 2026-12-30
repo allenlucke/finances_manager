@@ -61,9 +61,12 @@ public class SymbolService {
     private final MarketProperties properties;
     private final JdbcTemplate jdbc;
     private final Clock clock;
+    private final UnusualMoveService unusualMoves;
 
     public SymbolService(SecurityRepository securities, CloseHistoryService closeHistory,
-                         MarketProperties properties, JdbcTemplate jdbc, Clock clock) {
+                         MarketProperties properties, JdbcTemplate jdbc, Clock clock,
+                         UnusualMoveService unusualMoves) {
+        this.unusualMoves = unusualMoves;
         this.securities = securities;
         this.closeHistory = closeHistory;
         this.properties = properties;
@@ -116,17 +119,19 @@ public class SymbolService {
      * @param history how far back the closes go and what is still to come, in sentences
      * @param notes what a reader of the line should know: splits, gaps, when a coin's day ends
      * @param wantsMore whether more could be asked for and has not been
+     * @param move whether the latest move is unusual for it, or why nobody can say; null with nothing here
      */
     public record Prices(String symbol, boolean known, String name, boolean crypto, boolean cash, Latest latest,
                          String noQuote, List<Point> points, List<String> sources, List<Range> ranges, Point high,
-                         Point low, boolean yearIsWhole, String history, List<String> notes, boolean wantsMore) {
+                         Point low, boolean yearIsWhole, String history, List<String> notes, boolean wantsMore,
+                         UnusualMoveService.Verdict move) {
 
         /** The same with only the last month of the line, for a reader that does not draw. */
         public Prices lastMonthOnly() {
             LocalDate from = points.isEmpty() ? null : points.getLast().date().minusMonths(1);
             return new Prices(symbol, known, name, crypto, cash, latest, noQuote,
                 points.stream().filter(p -> !p.date().isBefore(from)).toList(), sources, ranges, high, low,
-                yearIsWhole, history, notes, wantsMore);
+                yearIsWhole, history, notes, wantsMore, move);
         }
     }
 
@@ -146,7 +151,7 @@ public class SymbolService {
         if (found.isEmpty()) {
             return new Prices(raw == null ? "" : raw.strip().toUpperCase(Locale.ROOT), false, null, false, false,
                 null, null, List.of(), List.of(), List.of(), null, null, false,
-                "Nothing here has this symbol yet. Watch it, and its prices are asked for.", List.of(), false);
+                "Nothing here has this symbol yet. Watch it, and its prices are asked for.", List.of(), false, null);
         }
         Security security = found.get();
         List<Close> closes = closes(security.getId());
@@ -170,7 +175,7 @@ public class SymbolService {
             year.stream().min((a, b) -> a.close().compareTo(b.close())).orElse(null),
             !points.isEmpty() && ranges.get(2).whole(),
             history(security, points, backfill, wanted, full), notes(security, closes, backfill),
-            wantsMore(security, backfill, wanted, full));
+            wantsMore(security, backfill, wanted, full), unusualMoves.of(security.getId()));
     }
 
     /**

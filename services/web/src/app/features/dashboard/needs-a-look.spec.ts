@@ -168,6 +168,25 @@ describe('NeedsALookComponent', () => {
     expect(fixture.componentInstance.asked).toEqual(['statements', 'reminders']);
   });
 
+  it("an item about one company goes to that company's page, and says so", () => {
+    answerAll({
+      '/api/v1/digest/preview': {
+        body: [
+          {
+            kind: 'filing',
+            severity: 'medium',
+            text: 'AAPL filed an 8-K on Nov 2, 2026.',
+            link: '/markets/AAPL',
+            key: 'filing:1',
+          },
+        ],
+      },
+    });
+    fixture.detectChanges();
+    const link = element().querySelector('a[href="/markets/AAPL"]');
+    expect(link?.getAttribute('aria-label') ?? link?.textContent).toContain('the page of AAPL');
+  });
+
   it('the reminders are folded, and say how many wait and when the next is due', () => {
     const r = {
       title: 'Estimated taxes',

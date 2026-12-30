@@ -1,8 +1,10 @@
 package llc.feelingfroggy.finances.service;
 
+import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
@@ -114,6 +116,68 @@ public class SymbolProfileService {
             }
         }
         return asked;
+    }
+
+    /**
+     * Keeps the dividends and splits of a few held shares fresh, so that one coming up is known before anybody
+     * opens its page. Runs with the scheduled price refresh, each at most once a day, and goes through
+     * {@link #actions}. What the second source prices is left out: it knows only what was already paid.
+     *
+     * @return how many were asked about
+     */
+    public int fillActions(Long userId) {
+        List<String> stale = jdbc.queryForList("""
+            SELECT f.symbol FROM v_followed_security f
+            LEFT JOIN symbol_profile p ON p.security_id = f.security_id AND p.part = 'actions'
+            WHERE f.user_id = ? AND f.held AND (p.id IS NULL OR p.ask_again_at <= ?)
+              AND NOT EXISTS (SELECT 1 FROM price_lookup l
+                              WHERE l.security_id = f.security_id AND l.outcome = 'close')
+            ORDER BY p.ask_again_at NULLS FIRST, f.symbol
+            """, String.class, userId, at(Instant.now(clock)));
+        int asked = 0;
+        for (String symbol : stale.stream()
+                .filter(s -> Symbols.askable(s) && !Symbols.crypto(s) && !Symbols.moneyFund(s)).limit(PER_RUN).toList()) {
+            String outcome = actions(userId, symbol).outcome();
+            if ("off".equals(outcome)) {
+                break;
+            }
+            asked++;
+            if ("could_not_ask".equals(outcome)) {
+                break;
+            }
+        }
+        return asked;
+    }
+
+    /** A dividend of a held share whose ex-dividend date is near, and that no brief has said. */
+    public record Coming(long securityId, String symbol, LocalDate exDate, List<BigDecimal> amounts) {
+    }
+
+    /** By what is kept. The days are inclusive. A made-up one is not said. */
+    public List<Coming> dividendsComing(Long userId, LocalDate from, LocalDate to) {
+        return jdbc.query("""
+            SELECT f.security_id, f.symbol, d ->> 'exDate' AS ex_date,
+                   array_agg((d ->> 'amount')::numeric ORDER BY (d ->> 'amount')::numeric) AS amounts
+            FROM v_followed_security f
+            JOIN symbol_profile p ON p.security_id = f.security_id AND p.part = 'actions'
+            CROSS JOIN LATERAL jsonb_path_query(p.answer, '$.dividends[*]') d
+            WHERE f.user_id = ? AND f.held AND p.answer ->> 'source' <> 'fake'
+              AND (d ->> 'exDate')::date BETWEEN ? AND ?
+              AND NOT EXISTS (SELECT 1 FROM dividend_notice n
+                              WHERE n.security_id = f.security_id AND n.ex_date = (d ->> 'exDate')::date)
+            GROUP BY f.security_id, f.symbol, d ->> 'exDate' ORDER BY ex_date, f.symbol
+            """, (rs, i) -> new Coming(rs.getLong("security_id"), rs.getString("symbol"),
+                LocalDate.parse(rs.getString("ex_date")), List.of((BigDecimal[]) rs.getArray("amounts").getArray())),
+            userId, java.sql.Date.valueOf(from), java.sql.Date.valueOf(to));
+    }
+
+    /** So that each is said once. */
+    public void briefed(Long userId, List<Coming> dividends, Instant when) {
+        jdbc.batchUpdate("""
+            INSERT INTO dividend_notice (user_id, security_id, ex_date, briefed_at) VALUES (?, ?, ?, ?)
+            ON CONFLICT (security_id, ex_date) DO NOTHING
+            """, dividends.stream().map(d -> new Object[] {userId, d.securityId(), java.sql.Date.valueOf(d.exDate()),
+                at(when)}).toList());
     }
 
     public Told<SymbolActions> actions(Long userId, String raw) {

@@ -68,6 +68,8 @@ services:
       ALPACA_FEED: ${ALPACA_FEED:-iex}
       # The second price source, for mutual funds. Like the keys above, it goes to no other container.
       TIINGO_API_TOKEN: ${TIINGO_API_TOKEN:-}
+      # The contact the SEC asks an automated reader to name (M13c). Blank asks the SEC nothing.
+      SEC_CONTACT_EMAIL: ${SEC_CONTACT_EMAIL:-}
       # Order execution (M7b). `none` by default; `alpaca_paper` is the only broker this release
       # knows — the live endpoint is not a configuration option — and `fake` fills everything for
       # a stack with no broker.

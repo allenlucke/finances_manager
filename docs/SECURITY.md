@@ -133,13 +133,18 @@ panel says so.
 ## The AI service specifically
 
 - It gets transaction data, not credentials for anything of Allen's. It has no database access.
-  Its outbound connections are exactly four kinds, all named here: the market-data vendor
+  Its outbound connections are exactly five kinds, all named here: the market-data vendor
   (`data.alpaca.markets`, with `ALPACA_API_KEY`/`ALPACA_API_SECRET`, which live in this container
   and nowhere else), the second price source (`api.tiingo.com`, only when
   `TIINGO_API_TOKEN` is set, which also lives only here; it is sent a ticker and a date range, never
   a share count), the paper broker (`paper-api.alpaca.markets`, only when
   `TRADING_BROKER=alpaca_paper`; the code refuses any other Alpaca host, and the live endpoint is
-  not a configuration value in this release) and, later, the inference endpoint. One read uses the
+  not a configuration value in this release), the SEC (`www.sec.gov` and `data.sec.gov`, only when
+  `SEC_CONTACT_EMAIL` is set) and, later, the inference endpoint. The SEC is sent two things: that
+  address, in the User-Agent beside a generic client name, because it asks every automated reader to
+  name a contact; and a company's own number (CIK), in the address asked for. It is never sent a
+  ticker, that a share is held or watched, or anything else about the person. With the setting blank
+  nothing is sent at all. The SEC can still see that this address asked about these companies. One read uses the
   paper broker's host with trading off: a symbol's own page asks `/v2/assets/{symbol}` there for its
   name and exchange, with the market-data key. That page also asks the vendor for news and corporate
   actions and the second source for a fund's description. Each request carries the symbol and dates,

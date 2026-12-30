@@ -28,11 +28,16 @@ public class MarketRefreshScheduler {
     private final CloseHistoryService closeHistory;
     private final SymbolProfileService profiles;
     private final OrderService orders;
+    private final FilingService filings;
+    private final UnusualMoveNotices unusualMoves;
     private final AppUserRepository users;
     private boolean saidOff;
 
     public MarketRefreshScheduler(MarketService market, CloseHistoryService closeHistory,
-                                  SymbolProfileService profiles, OrderService orders, AppUserRepository users) {
+                                  SymbolProfileService profiles, OrderService orders, AppUserRepository users,
+                                  FilingService filings, UnusualMoveNotices unusualMoves) {
+        this.filings = filings;
+        this.unusualMoves = unusualMoves;
         this.market = market;
         this.closeHistory = closeHistory;
         this.profiles = profiles;
@@ -46,6 +51,8 @@ public class MarketRefreshScheduler {
             try {
                 market.refresh(user.getId());
                 saidOff = false;
+                // Only when prices did come in just now.
+                unusualMoves.send(user.getId());
             } catch (MarketDataClient.MarketDataOff off) {
                 if (!saidOff) {
                     log.info("market refresh skipped: {}", off.getMessage());
@@ -65,6 +72,18 @@ public class MarketRefreshScheduler {
                 profiles.fillNames(user.getId());
             } catch (RuntimeException e) {
                 log.warn("asking what a holding is failed: {}", e.getMessage());
+            }
+            // Dividends coming up for what is held.
+            try {
+                profiles.fillActions(user.getId());
+            } catch (RuntimeException e) {
+                log.warn("asking for coming dividends failed: {}", e.getMessage());
+            }
+            // What a few of the companies filed. The SEC is a source of its own, on or off by itself.
+            try {
+                filings.fill(user.getId());
+            } catch (RuntimeException e) {
+                log.warn("asking for company filings failed: {}", e.getMessage());
             }
             // Open orders learn their fate on the same beat. With no broker this is a no-op.
             try {
