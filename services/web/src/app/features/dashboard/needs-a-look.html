@@ -3,8 +3,8 @@
     <mat-card-title><h2 class="card-title">Needs a look</h2></mat-card-title>
     <mat-card-subtitle>
       Go there to deal with it, or hide it once you have seen it.
-      @if (phoneConnected()) {
-        The same list the daily digest sends.
+      @if (canSend()) {
+        The same list the briefs read.
       }
     </mat-card-subtitle>
   </mat-card-header>
@@ -43,17 +43,17 @@
     } @else if (look.hidden.value(); as list) {
       <app-hidden-list [items]="list" (changed)="look.load()" />
     }
-    @if (phoneConnected()) {
+    @if (canSend()) {
       <div class="toolbar">
         <button
           mat-stroked-button
           type="button"
           (click)="send()"
           [disabled]="sending()"
-          aria-label="Send the digest to my phone now"
+          aria-label="Send me a brief now"
         >
           <mat-icon aria-hidden="true" fontSet="material-symbols-outlined">send</mat-icon>
-          Send to my phone
+          Send a brief now
         </button>
       </div>
     } @else if (settings.error()) {

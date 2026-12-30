@@ -10,8 +10,8 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  *     compose turns it on, and a poll with no provider configured is a quiet no-op.
  * @param refreshEvery how often. Five minutes: the free feed is not tick data and nothing here
  *     trades on the poll.
- * @param ntfyUrl where a fired alert is posted — an ntfy topic URL. Blank means alerts are recorded
- *     and shown but not pushed anywhere, and each event says so.
+ * @param ntfyUrl where a fired alert is posted — an ntfy topic URL. Blank means ntfy is not
+ *     set up. With no channel at all, alerts are recorded and shown, and each event says so.
  */
 @ConfigurationProperties(prefix = "finances.market")
 public record MarketProperties(boolean scheduled, Duration refreshEvery, String ntfyUrl) {

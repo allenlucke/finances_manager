@@ -25,6 +25,41 @@
   }
 }
 
+.why {
+  margin: 0;
+  max-width: 70ch;
+}
+
+.channels {
+  list-style: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 20px;
+  margin: 8px 0 16px;
+  padding: 0;
+}
+
+.brief-times {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.brief-time {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+
+  mat-slide-toggle {
+    width: 150px;
+    flex: none;
+  }
+
+  .short {
+    width: 160px;
+  }
+}
+
 .actions {
   display: flex;
   gap: 8px;

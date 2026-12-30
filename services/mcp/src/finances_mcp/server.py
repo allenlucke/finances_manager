@@ -911,10 +911,10 @@ def evaluate_strategies() -> Any:
 @mcp.tool(annotations=READS)
 def system_status() -> Any:
     """Whether the machinery behind the app is alive: the AI service, the market-data provider
-    and when quotes were last fetched, the broker and the trading switch, whether the digest is
-    scheduled and when it last went out, the last net-worth snapshot, the live strategies, and
-    whether a notification channel exists. Honest about what is off, unreachable or never run.
-    Check this before diagnosing anything else."""
+    and when quotes were last fetched, the broker and the trading switch, whether the briefs are
+    scheduled and what became of the last one, the last net-worth snapshot, the live strategies, and
+    whether a notification channel exists and which. Honest about what is off, unreachable or
+    never run. Check this before diagnosing anything else."""
     return _guard(lambda: client().get("/api/v1/system/status"))
 
 
@@ -924,8 +924,8 @@ def needs_a_look() -> Any:
     orders waiting on a decision or refused, reminders coming due, categories over their target
     this month, accounts nobody has imported for a while, undelivered alerts, strategies that could
     not be evaluated, a single company that is over a tenth of the investments. Each item is a
-    sentence with the number in it, worst first, and a screen to go to. The same list the daily
-    digest pushes. What the person has hidden is not in it: see ``hidden_items``.
+    sentence with the number in it, worst first, and a screen to go to. The briefs read
+    this same list. What the person has hidden is not in it: see ``hidden_items``.
     Start a session here."""
     return _guard(lambda: client().get("/api/v1/digest/preview"))
 
@@ -942,7 +942,7 @@ def hidden_items() -> Any:
 def hide_item(key: str, note: str | None = None) -> Any:
     """Hide one needs-a-look item the person has said they have seen. ``key`` is the item's key
     from ``needs_a_look``, or an anomaly's from ``recurring_charges``. It leaves the dashboard,
-    this tool's list and the daily push together, and comes back by itself when the facts change
+    this tool's list and the briefs together, and comes back by itself when the facts change
     materially. Only on the person's word: it is recorded as hidden by the assistant. Put their
     reason in ``note`` (300 characters at most). Returns what is hidden now."""
     body = {"key": key, "hidden": True, "note": note, "by": "assistant"}
@@ -958,31 +958,69 @@ def unhide_item(key: str) -> Any:
 
 @mcp.tool(annotations=WRITES)
 def send_digest() -> Any:
-    """Push the needs-a-look list to the person's phone now (ntfy), even if all is quiet. The run
-    is recorded either way; ``sent`` false with ``deliveryError`` says why not."""
+    """Send the person a brief now, even with nothing new in it: what is held or watched and moved
+    2% or more since the last brief, price alerts that fired since, then what is new under
+    ``needs_a_look``. It goes to every channel that is set up (ntfy, Slack). It is recorded either
+    way; ``sent`` false with ``deliveryError`` says why not, and ``sent`` true with one says which
+    channel did not take it."""
     return _guard(lambda: client().post("/api/v1/digest/send", {}))
 
 
 @mcp.tool(annotations=READS)
 def digest_settings() -> Any:
-    """When the daily digest goes out and what counts as stale: digestEnabled, digestTime (HH:mm
-    in the app's zone), staleAfterDays, draftWaitHours, quietWhenEmpty. ``notifierConfigured`` is
-    false when no phone is connected: the digest is then kept, not pushed."""
+    """When the briefs go out and what counts as stale: digestEnabled, briefs (three, each with its
+    slot, ``at`` in the app's zone and whether it is ``on``), alertCap (price alerts sent on their
+    own in a day; one past it waits for the next brief), staleAfterDays, draftWaitHours,
+    quietWhenEmpty. ``channels`` says which of ntfy and Slack are set up. ``notifierConfigured`` is
+    false when none is: a brief is then kept, not sent."""
     return _guard(lambda: client().get("/api/v1/digest/settings"))
+
+
+@mcp.tool(annotations=READS)
+def recent_briefs(size: int = 10) -> Any:
+    """The latest briefs, newest first: when, which of the day's three (``slot``, or null when it
+    was asked for), whether it was sent or why not, and what it said. Not sent with no
+    ``deliveryError`` means nothing in it was new."""
+    return _guard(lambda: client().get("/api/v1/digest/runs", size=size))
+
+
+def _brief(slot: int, said: str | None) -> dict[str, Any] | None:
+    """ "07:15" sets the time and turns it on; "on" and "off" leave the time as it is."""
+    if said is None:
+        return None
+    word = said.strip().lower()
+    if word in ("on", "off"):
+        return {"slot": slot, "on": word == "on"}
+    return {"slot": slot, "at": said.strip(), "on": True}
 
 
 @mcp.tool(annotations=WRITES)
 def set_digest_settings(
     digest_enabled: bool | None = None,
-    digest_time: str | None = None,
+    first_brief: str | None = None,
+    second_brief: str | None = None,
+    third_brief: str | None = None,
+    alert_cap: int | None = None,
     stale_after_days: int | None = None,
     draft_wait_hours: int | None = None,
     quiet_when_empty: bool | None = None,
 ) -> Any:
-    """Change the digest's timing or thresholds. Only the fields given change."""
+    """Change when the briefs go out or what counts as stale. Only the fields given change.
+
+    Args:
+        digest_enabled: false turns all three briefs off and keeps their times.
+        first_brief: HH:mm in the app's zone, which also turns it on, or "off" or "on". The same for
+            second_brief and third_brief. Two that are on cannot have the same time.
+        alert_cap: price alerts sent on their own in a day, 0 to 50. One past it waits for the next
+            brief. With no brief on, none is held.
+        quiet_when_empty: whether a brief with nothing new in it is kept and not sent.
+    """
+    said = (first_brief, second_brief, third_brief)
+    briefs = [b for b in (_brief(i, s) for i, s in enumerate(said, 1)) if b is not None]
     body = {
         "digestEnabled": digest_enabled,
-        "digestTime": digest_time,
+        "briefs": briefs or None,
+        "alertCap": alert_cap,
         "staleAfterDays": stale_after_days,
         "draftWaitHours": draft_wait_hours,
         "quietWhenEmpty": quiet_when_empty,

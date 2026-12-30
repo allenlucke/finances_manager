@@ -15,6 +15,7 @@ import { RELOAD } from '../../core/load-state';
 import { shortDate } from '../../core/money';
 import { Passkeys, RegisteredPasskey, passkeyFailureMessage } from '../../core/passkeys';
 import { AskFirst } from '../../shared/ask-first';
+import { BriefsComponent } from './briefs';
 import { NotificationSettingsComponent } from './notification-settings';
 import { SystemStatusComponent } from './system-status';
 
@@ -29,6 +30,7 @@ import { SystemStatusComponent } from './system-status';
 @Component({
   selector: 'app-security',
   imports: [
+    BriefsComponent,
     NotificationSettingsComponent,
     SystemStatusComponent,
     ReactiveFormsModule,

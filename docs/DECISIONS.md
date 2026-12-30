@@ -609,6 +609,15 @@ difference by any amount, a budget by a further quarter of its target, a stale a
 something has been brought in and it has gone quiet again. Rising severity always brings an item back.
 Hidden items are counted, listed with who, when and why, and can be brought back (V29).
 
+**Addendum: up to three briefs a day (2026-12-30, asked for by the owner).** "Said once a day" above is
+amended. A brief goes out at up to three times the person sets, 08:30, 12:00 and 16:30 unless they say
+otherwise, and somebody's one time stayed as their first (V47). It starts with what changed since the
+brief before it, the moves and the price alerts, and then has the same one list, new items first and the
+rest counted. One with nothing new is recorded and not sent. An app that was off sends the latest one due
+and not the ones it missed. Between briefs at most a set number of price alerts are sent a day, 3 unless
+changed, and the ones after wait for the next brief. *The channel is a setting:* ntfy, Slack by webhook,
+both or neither, because the owner has not decided on one and nothing may wait for that.
+
 ### D-21 — The ledger's rhythm: recurring charges found, not declared; net worth kept by day
 *Decided 2026-09-26 with Allen, as the next step of "complete financial awareness".*
 

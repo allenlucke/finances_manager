@@ -852,6 +852,27 @@ def test_an_item_is_hidden_and_brought_back_by_its_key_and_as_the_assistant(api)
     assert "hidden_items" in tools["needs_a_look"].description
 
 
+def test_the_three_briefs_are_set_one_at_a_time_and_read_back(api):
+    server.set_digest_settings(first_brief="07:15", third_brief="off", alert_cap=5)
+    assert api.last.method == "PUT" and api.last.url.path == "/api/v1/digest/settings"
+    sent = {k: v for k, v in json.loads(api.last.content).items() if v is not None}
+    assert sent == {
+        "briefs": [{"slot": 1, "at": "07:15", "on": True}, {"slot": 3, "on": False}],
+        "alertCap": 5,
+    }
+
+    # Nothing said about the briefs leaves them alone.
+    server.set_digest_settings(stale_after_days=45)
+    assert json.loads(api.last.content).get("briefs") is None
+
+    server.recent_briefs(size=3)
+    assert api.last.method == "GET" and api.last.url.path == "/api/v1/digest/runs"
+    assert api.last.url.params["size"] == "3"
+
+    server.send_digest()
+    assert api.last.method == "POST" and api.last.url.path == "/api/v1/digest/send"
+
+
 def test_system_status_is_a_read(api):
     server.system_status()
     assert api.last.method == "GET" and api.last.url.path == "/api/v1/system/status"

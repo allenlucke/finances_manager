@@ -37,11 +37,12 @@ stacks are up.
      the only one this release knows), then `TRADING_ENABLED=true` only when you mean it, and
      `TRADING_DAILY_CAP` at a figure you would not mind losing to a mistake. With the switch off,
      drafts and confirmations still work and are kept; nothing is sent.
-   * **The daily digest (M8):** on by default (`DIGEST_SCHEDULED=true`) and pushed to `NTFY_URL`
-     once a day at the time set in the app — Sign-in security → Notifications, which also has a
+   * **The briefs (M8, M13b):** on by default (`DIGEST_SCHEDULED=true`) and sent to `NTFY_URL` and
+     `SLACK_WEBHOOK_URL`, whichever are set, up to three times a day at the times set in the app — Sign-in security → Notifications, which also has a
      "Send a test now" button that says in words when there is no channel; or the MCP
-     `digest_settings` tools. Without `NTFY_URL` the run is recorded as not delivered and the
-     dashboard card still shows the list.
+     `digest_settings` tools. With neither set, each brief is recorded as not sent and can be read under
+     Briefs on the same screen. Slack needs an incoming webhook: Slack, your apps, a new app,
+     Incoming Webhooks, add one to a channel.
    * **Strategies (M7c):** nothing to configure beyond market data. Backtests fetch bars from the
      configured provider on demand (a year of minute bars is a few seconds). A strategy switched
      on is asked every `STRATEGY_EVALUATE_EVERY` (one minute) while `MARKET_REFRESH_SCHEDULED` is

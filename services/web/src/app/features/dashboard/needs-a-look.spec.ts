@@ -259,7 +259,7 @@ describe('NeedsALookComponent', () => {
     answerAll();
     fixture.detectChanges();
 
-    button('Send to my phone')!.click();
+    button('Send a brief now')!.click();
     backend.expectOne('/api/v1/digest/send').flush({
       id: 1,
       forDate: today(),
@@ -275,31 +275,30 @@ describe('NeedsALookComponent', () => {
     expect(element().querySelector('[role="alert"]')?.textContent).toContain('NTFY_URL');
   });
 
-  it('offers to send to a phone only when one is connected', () => {
+  it('offers to send a brief only when a channel is set up', () => {
     answerAll();
     fixture.detectChanges();
-    expect(button('Send to my phone')).toBeDefined();
-    expect(text()).toContain('The same list the daily digest sends');
+    expect(button('Send a brief now')).toBeDefined();
+    expect(text()).toContain('The same list the briefs read');
 
     fixture = TestBed.createComponent(BothComponent);
     fixture.detectChanges();
     answerAll({}, false);
     fixture.detectChanges();
-    expect(button('Send to my phone')).toBeUndefined();
-    expect(text()).not.toContain('daily digest');
-    expect(text()).not.toContain('phone');
-    // The list itself does not depend on a phone.
+    expect(button('Send a brief now')).toBeUndefined();
+    expect(text()).not.toContain('briefs');
+    // The list itself does not depend on a channel.
     expect(text()).toContain('Nothing needs a look');
   });
 
-  it('says so when it could not find out whether a phone is connected', () => {
+  it('says so when it could not find out whether a channel is set up', () => {
     backend.expectOne('/api/v1/digest/settings').flush(null, { status: 500, statusText: 'Error' });
     answerAll();
     fixture.detectChanges();
 
-    expect(button('Send to my phone')).toBeUndefined();
+    expect(button('Send a brief now')).toBeUndefined();
     expect(text()).toContain(
-      'Could not check whether a phone is connected. Reload the page to try again.',
+      'Could not check whether a notification channel is set up. Reload the page to try again.',
     );
   });
 

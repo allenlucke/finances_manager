@@ -1,8 +1,10 @@
 package llc.feelingfroggy.finances.service;
 
 import java.math.RoundingMode;
+import java.sql.Timestamp;
 import java.time.Clock;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -55,6 +57,7 @@ public class MarketService {
     private final JdbcTemplate jdbc;
     private final Clock clock;
     private final OfficialCloseService officialCloses;
+    private final NoticePreferences preferences;
 
     private volatile Instant lastRefreshAt;
     private volatile String lastRefreshOutcome;
@@ -63,7 +66,8 @@ public class MarketService {
                          WatchlistRepository watchlist, QuoteRepository quotes,
                          PriceAlertRepository alerts, AlertEventRepository events,
                          Notifier notifier, PriceLookupService lookups, JdbcTemplate jdbc, Clock clock,
-                         OfficialCloseService officialCloses) {
+                         OfficialCloseService officialCloses, NoticePreferences preferences) {
+        this.preferences = preferences;
         this.officialCloses = officialCloses;
         this.marketData = marketData;
         this.securities = securities;
@@ -222,11 +226,15 @@ public class MarketService {
         return String.join(" and ", names);
     }
 
-    /** Feeds every active alert its security's newest quote. Returns how many fired. */
+    /**
+     * Feeds every active alert its security's newest quote. Returns how many fired. One that fires after
+     * the day's cap is held for the next brief, which names it.
+     */
     @Transactional
     public int evaluateAlerts(Long userId) {
         Instant now = Instant.now(clock);
         int fired = 0;
+        int left = leftToday(userId);
         for (PriceAlert alert : alerts.findActiveForUser(userId)) {
             var latest = quotes.findTopBySecurityIdOrderByAsOfDescIdDesc(alert.getSecurity().getId());
             if (latest.isEmpty()) {
@@ -239,15 +247,40 @@ public class MarketService {
             }
             fired++;
             var event = new AlertEvent(userId, alert, latest.get(), now, alert.describe(latest.get()));
-            try {
-                notifier.send("Price alert", event.getMessage());
-                event.delivered();
-            } catch (Notifier.NotificationFailed e) {
-                event.notDelivered(e.getMessage());
+            if (left <= 0 && notifier.configured()) {
+                event.hold();
+            } else {
+                try {
+                    notifier.send("Price alert", event.getMessage());
+                    event.delivered();
+                } catch (Notifier.NotificationFailed e) {
+                    if (e.reachedAnother()) {
+                        event.deliveredExcept(e.getMessage());
+                    } else {
+                        event.notDelivered(e.getMessage());
+                    }
+                }
+                left -= event.isDelivered() ? 1 : 0;
             }
             events.save(event);
         }
         return fired;
+    }
+
+    /**
+     * How many more alerts may be sent on their own today. Only one that got through has interrupted
+     * anybody. With no brief on there is nothing to hold an alert for, so none is held.
+     */
+    private int leftToday(Long userId) {
+        var p = preferences.of(userId);
+        if (!p.anyBriefOn()) {
+            return Integer.MAX_VALUE;
+        }
+        Instant midnight = LocalDate.now(clock).atStartOfDay(clock.getZone()).toInstant();
+        Integer sent = jdbc.queryForObject(
+            "SELECT count(*) FROM alert_event WHERE user_id = ? AND delivered AND fired_at >= ?",
+            Integer.class, userId, Timestamp.from(midnight));
+        return p.alertCap() - (sent == null ? 0 : sent);
     }
 
     public Instant lastRefreshAt() {

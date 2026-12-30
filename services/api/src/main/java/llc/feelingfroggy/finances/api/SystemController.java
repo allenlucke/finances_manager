@@ -4,6 +4,7 @@ import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.List;
 import llc.feelingfroggy.finances.ai.AiServiceClient;
 import llc.feelingfroggy.finances.ai.BrokerClient;
 import llc.feelingfroggy.finances.ai.MarketDataClient;
@@ -12,7 +13,7 @@ import llc.feelingfroggy.finances.config.MarketProperties;
 import llc.feelingfroggy.finances.config.StrategyProperties;
 import llc.feelingfroggy.finances.config.TradingProperties;
 import llc.feelingfroggy.finances.repo.StrategyRepository;
-import llc.feelingfroggy.finances.service.DigestService;
+import llc.feelingfroggy.finances.service.BriefService;
 import llc.feelingfroggy.finances.service.MarketService;
 import llc.feelingfroggy.finances.service.Notifier;
 import llc.feelingfroggy.finances.service.SnapshotService;
@@ -37,7 +38,7 @@ public class SystemController {
     private final BrokerClient broker;
     private final TradingProperties trading;
     private final DigestProperties digestProperties;
-    private final DigestService digest;
+    private final BriefService briefs;
     private final SnapshotService snapshots;
     private final StrategyRepository strategies;
     private final StrategyProperties strategyProperties;
@@ -47,7 +48,7 @@ public class SystemController {
 
     public SystemController(AiServiceClient ai, MarketDataClient marketData, MarketService market,
                             MarketProperties marketProperties, BrokerClient broker, TradingProperties trading,
-                            DigestProperties digestProperties, DigestService digest, SnapshotService snapshots,
+                            DigestProperties digestProperties, BriefService briefs, SnapshotService snapshots,
                             StrategyRepository strategies, StrategyProperties strategyProperties,
                             Notifier notifier, CurrentUser currentUser, Clock clock) {
         this.ai = ai;
@@ -57,7 +58,7 @@ public class SystemController {
         this.broker = broker;
         this.trading = trading;
         this.digestProperties = digestProperties;
-        this.digest = digest;
+        this.briefs = briefs;
         this.snapshots = snapshots;
         this.strategies = strategies;
         this.strategyProperties = strategyProperties;
@@ -69,22 +70,23 @@ public class SystemController {
     @GetMapping("/status")
     public SystemStatus status() {
         Long userId = currentUser.id();
-        var runs = digest.runs(userId, 1);
+        var runs = briefs.runs(userId, 1);
         return new SystemStatus(Instant.now(clock), clock.getZone().getId(), ai.health(), marketData.status(),
             marketProperties.scheduled(), marketProperties.refreshEvery().toString(), market.lastRefreshAt(),
             market.lastRefreshOutcome(), broker.status(), trading.enabled(), trading.dailyNotionalCap(),
             digestProperties.scheduled(), runs.isEmpty() ? null : runs.get(0), snapshots.latestAsOf(userId),
             snapshots.hasSomethingToTake(userId),
             strategies.findActiveForUser(userId).size(), strategyProperties.evaluateEvery().toString(),
-            notifier.configured());
+            notifier.configured(), notifier.channels());
     }
 
     public record SystemStatus(Instant now, String zone, String aiService, MarketDataClient.MarketStatus marketData,
                                boolean marketScheduled, String marketRefreshEvery, Instant lastMarketRefresh,
                                String lastMarketRefreshOutcome, BrokerClient.WireBrokerStatus broker,
                                boolean tradingEnabled, BigDecimal tradingDailyCap, boolean digestScheduled,
-                               DigestService.Run lastDigest, LocalDate lastSnapshot, boolean anyBalance,
+                               BriefService.Run lastDigest, LocalDate lastSnapshot, boolean anyBalance,
                                int activeStrategies,
-                               String strategyEvaluateEvery, boolean notifierConfigured) {
+                               String strategyEvaluateEvery, boolean notifierConfigured,
+                               List<Notifier.ChannelState> channels) {
     }
 }

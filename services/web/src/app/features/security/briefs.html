@@ -1,0 +1,39 @@
+<mat-card class="fold-card briefs">
+  <mat-card-content>
+    <details [open]="open() || runs.error() !== null" (toggle)="open.set($any($event.target).open)">
+      <summary>
+        <h2 class="card-title">Briefs</h2>
+        &ngsp;<span class="muted">
+          @if (latest(); as run) {
+            the last one was {{ shortMoment(run.ranAt) }}, {{ how(run) }}
+          } @else if (runs.isEmpty()) {
+            none yet
+          }
+        </span>
+      </summary>
+      @if (runs.error()) {
+        <p class="state-error-inline" role="alert">{{ runs.error() }}</p>
+      } @else if (runs.isEmpty()) {
+        <p class="muted">No brief has gone out yet. Each one is kept here, sent or not.</p>
+      } @else if (latest(); as run) {
+        <p class="muted when">{{ shortMoment(run.ranAt) }} · {{ which(run) }} · {{ how(run) }}</p>
+        <p class="said">{{ run.body }}</p>
+        @if (earlier().length) {
+          <details class="earlier">
+            <summary>{{ earlier().length }} earlier</summary>
+            <ul>
+              @for (run of earlier(); track run.id) {
+                <li>
+                  <p class="muted when">
+                    {{ shortMoment(run.ranAt) }} · {{ which(run) }} · {{ how(run) }}
+                  </p>
+                  <p class="said">{{ run.body }}</p>
+                </li>
+              }
+            </ul>
+          </details>
+        }
+      }
+    </details>
+  </mat-card-content>
+</mat-card>

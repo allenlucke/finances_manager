@@ -38,8 +38,9 @@ doctor: ## Check the toolchain, the secrets, and which stacks are running
 	if grep -qE '^TIINGO_API_TOKEN=.+' .env 2>/dev/null; then ok "TIINGO_API_TOKEN set (mutual funds are priced at the close)"; else printf '  \033[33m--\033[0m    TIINGO_API_TOKEN blank: mutual funds are not priced\n'; fi; \
 	setting TRADING_BROKER none "$$(grep -qE '^TRADING_BROKER=(alpaca_paper|fake)' .env 2>/dev/null && echo on || echo off)" "(paper orders need alpaca_paper)"; \
 	setting TRADING_ENABLED false "$$(grep -qE '^TRADING_ENABLED=true' .env 2>/dev/null && echo ON || echo off)" "(the kill switch; off keeps confirmations and sends nothing)"; \
-	setting NTFY_URL '' "$$(grep -qE '^NTFY_URL=.+' .env 2>/dev/null && echo on || echo off)" "(alerts and the digest are recorded but not pushed without it)"; \
-	setting DIGEST_SCHEDULED true "$$(grep -qE '^DIGEST_SCHEDULED=false' .env 2>/dev/null && echo off || echo on)" "(the daily needs-a-look push)"; \
+	setting NTFY_URL '' "$$(grep -qE '^NTFY_URL=.+' .env 2>/dev/null && echo on || echo off)" "(a channel for alerts and briefs; with none they are recorded, not pushed)"; \
+	if grep -qE '^SLACK_WEBHOOK_URL=.+' .env 2>/dev/null; then ok "SLACK_WEBHOOK_URL set (alerts and briefs go to Slack)"; else printf '  \033[33m--\033[0m    SLACK_WEBHOOK_URL blank: nothing goes to Slack\n'; fi; \
+	setting DIGEST_SCHEDULED true "$$(grep -qE '^DIGEST_SCHEDULED=false' .env 2>/dev/null && echo off || echo on)" "(up to three briefs a day)"; \
 	echo "Assistant (the Ask panel)"; \
 	said=$$(export $(ASSISTANT_ENV); cd services/assistant && uv run -q finances-assistant-check 2>/dev/null); \
 	if test -z "$$said"; then printf '  \033[33m--\033[0m    could not check it: cd services/assistant && uv run finances-assistant-check\n'; \

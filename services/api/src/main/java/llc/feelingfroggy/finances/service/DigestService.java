@@ -7,7 +7,6 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
-import java.time.LocalTime;
 import java.time.OffsetDateTime;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
@@ -18,8 +17,6 @@ import llc.feelingfroggy.finances.domain.DomainRuleViolation;
 import llc.feelingfroggy.finances.domain.Reminder;
 import llc.feelingfroggy.finances.repo.ReminderRepository;
 import llc.feelingfroggy.finances.service.HiddenFindings.Finding;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -28,14 +25,12 @@ import org.springframework.transaction.annotation.Transactional;
  * What needs a look (M8, D-20).
  *
  * <p>Composed from what the system already knows — nothing here writes a ledger row or invents a
- * figure — and pushed once a day through the same notifier as price alerts. Every item is a
- * sentence with the number in it, and says where to go. The same list feeds the dashboard's
- * card, so the push and the screen never disagree.
+ * figure. Every item is a sentence with the number in it, and says where to go. The dashboard's card,
+ * the MCP tool and the briefs ({@link BriefService}) all read this one list, so they never disagree.
  */
 @Service
 public class DigestService {
 
-    private static final Logger log = LoggerFactory.getLogger(DigestService.class);
     private static final int ANOMALY_DAYS = 30;
 
     /** @param key what it is about, without the figures in its sentence: the handle to hide it by */
@@ -55,19 +50,10 @@ public class DigestService {
         }
     }
 
-    public record Preferences(boolean digestEnabled, LocalTime digestTime, int staleAfterDays,
-                              int draftWaitHours, boolean quietWhenEmpty) {
-        public static final Preferences DEFAULT = new Preferences(true, LocalTime.of(7, 30), 35, 24, true);
-    }
-
-    public record Run(Long id, LocalDate forDate, Instant ranAt, boolean manual, int items, boolean sent,
-                      String deliveryError, String body) {
-    }
-
     private final JdbcTemplate jdbc;
     private final ReminderRepository reminders;
     private final RecurringService recurring;
-    private final Notifier notifier;
+    private final NoticePreferences preferences;
     private final Clock clock;
     private final GivingService giving;
     private final RefreshService refresh;
@@ -76,7 +62,7 @@ public class DigestService {
     private final PortfolioService portfolio;
 
     public DigestService(JdbcTemplate jdbc, ReminderRepository reminders, RecurringService recurring,
-                         Notifier notifier, Clock clock, GivingService giving, RefreshService refresh,
+                         NoticePreferences preferences, Clock clock, GivingService giving, RefreshService refresh,
                          HiddenFindings hiddenFindings, StatementMatchService statements,
                          PortfolioService portfolio) {
         this.portfolio = portfolio;
@@ -87,43 +73,8 @@ public class DigestService {
         this.jdbc = jdbc;
         this.reminders = reminders;
         this.recurring = recurring;
-        this.notifier = notifier;
+        this.preferences = preferences;
         this.clock = clock;
-    }
-
-    // --- preferences -----------------------------------------------------------------------
-
-    public Preferences preferences(Long userId) {
-        var rows = jdbc.query("""
-            SELECT digest_enabled, digest_time, stale_after_days, draft_wait_hours, quiet_when_empty
-            FROM notice_preference WHERE user_id = ?
-            """,
-            (rs, i) -> new Preferences(rs.getBoolean("digest_enabled"),
-                rs.getObject("digest_time", LocalTime.class), rs.getInt("stale_after_days"),
-                rs.getInt("draft_wait_hours"), rs.getBoolean("quiet_when_empty")),
-            userId);
-        return rows.isEmpty() ? Preferences.DEFAULT : rows.get(0);
-    }
-
-    @Transactional
-    public Preferences savePreferences(Long userId, Preferences p) {
-        if (p.staleAfterDays() < 1 || p.staleAfterDays() > 365) {
-            throw new DomainRuleViolation("Stale after is between 1 and 365 days");
-        }
-        if (p.draftWaitHours() < 1 || p.draftWaitHours() > 720) {
-            throw new DomainRuleViolation("Draft wait is between 1 and 720 hours");
-        }
-        jdbc.update("""
-            INSERT INTO notice_preference (user_id, digest_enabled, digest_time, stale_after_days,
-                                           draft_wait_hours, quiet_when_empty)
-            VALUES (?, ?, ?, ?, ?, ?)
-            ON CONFLICT (user_id) DO UPDATE SET digest_enabled = EXCLUDED.digest_enabled,
-                digest_time = EXCLUDED.digest_time, stale_after_days = EXCLUDED.stale_after_days,
-                draft_wait_hours = EXCLUDED.draft_wait_hours, quiet_when_empty = EXCLUDED.quiet_when_empty
-            """,
-            userId, p.digestEnabled(), p.digestTime() == null ? LocalTime.of(7, 30) : p.digestTime(),
-            p.staleAfterDays(), p.draftWaitHours(), p.quietWhenEmpty());
-        return preferences(userId);
     }
 
     // --- composing -------------------------------------------------------------------------
@@ -173,7 +124,7 @@ public class DigestService {
      * one. A finding that has become more severe always comes back; see HiddenFindings.covers.
      */
     private List<Found> find(Long userId) {
-        Preferences p = preferences(userId);
+        var p = preferences.of(userId);
         LocalDate today = LocalDate.now(clock);
         Instant now = Instant.now(clock);
         var items = new ArrayList<Found>();
@@ -306,7 +257,7 @@ public class DigestService {
     }
 
     /** Comes back when the order's status changes. The hours a draft has waited are the same wait. */
-    private List<Found> troubledOrders(Long userId, Instant now, Preferences p) {
+    private List<Found> troubledOrders(Long userId, Instant now, NoticePreferences.Preferences p) {
         var items = new ArrayList<Found>();
         Timestamp waitedSince = Timestamp.from(now.minus(Duration.ofHours(p.draftWaitHours())));
         items.addAll(jdbc.query("""
@@ -398,7 +349,7 @@ public class DigestService {
      * <p>Comes back when something was brought in and it has gone stale again. More days of the same
      * silence are the same finding, so an account that is finished with stays hidden.
      */
-    private List<Found> staleAccounts(Long userId, LocalDate today, Preferences p) {
+    private List<Found> staleAccounts(Long userId, LocalDate today, NoticePreferences.Preferences p) {
         return jdbc.query("""
             SELECT a.id, a.name,
                    GREATEST((SELECT max(period_end) FROM statement s WHERE s.account_id = a.id),
@@ -428,10 +379,10 @@ public class DigestService {
             .stream().filter(java.util.Objects::nonNull).toList();
     }
 
-    /** Comes back when another alert could not be delivered. */
+    /** Comes back when another alert could not be delivered. One held for the next brief is not a failure. */
     private List<Found> undeliveredAlerts(Long userId, Instant now) {
         List<String> events = jdbc.queryForList("""
-            SELECT id::text FROM alert_event WHERE user_id = ? AND delivered = false AND fired_at > ?
+            SELECT id::text FROM alert_event WHERE user_id = ? AND delivered = false AND NOT held AND fired_at > ?
             """, String.class, userId, Timestamp.from(now.minus(Duration.ofHours(24))));
         int count = events.size();
         if (count == 0) {
@@ -453,69 +404,6 @@ public class DigestService {
                 "Strategy \"" + rs.getString("name") + "\" " + rs.getString("last_evaluation"), "/strategies",
                 Finding.of("strategy:" + rs.getLong("id"), "medium", rs.getString("last_evaluation"))),
             userId);
-    }
-
-    // --- sending ---------------------------------------------------------------------------
-
-    /**
-     * Composes and pushes. Recorded whether or not anything went out, so "did it run today" has an
-     * answer. Returns the run.
-     */
-    @Transactional
-    public Run send(Long userId, boolean manual) {
-        Preferences p = preferences(userId);
-        List<Item> items = compose(userId);
-        LocalDate today = LocalDate.now(clock);
-        String body = items.isEmpty() ? "All quiet: nothing needs a look."
-            : items.stream().map(i -> "• " + i.text()).reduce((a, b) -> a + "\n" + b).orElse("");
-        boolean sent = false;
-        String error = null;
-        if (items.isEmpty() && p.quietWhenEmpty() && !manual) {
-            error = null;
-        } else if (!notifier.configured()) {
-            error = "No notification channel is configured (NTFY_URL is blank).";
-        } else {
-            try {
-                notifier.send(items.isEmpty() ? "Finances: all quiet"
-                    : "Finances: " + items.size() + (items.size() == 1 ? " thing needs a look" : " things need a look"), body);
-                sent = true;
-            } catch (Notifier.NotificationFailed e) {
-                error = e.getMessage();
-                log.warn("digest not delivered: {}", e.getMessage());
-            }
-        }
-        Long id = jdbc.queryForObject("""
-            INSERT INTO digest_run (user_id, for_date, manual, items, sent, delivery_error, body)
-            VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING id
-            """, Long.class, userId, today, manual, items.size(), sent, error, body);
-        return new Run(id, today, Instant.now(clock), manual, items.size(), sent, error, body);
-    }
-
-    public List<Run> runs(Long userId, int size) {
-        return jdbc.query("""
-            SELECT id, for_date, ran_at, manual, items, sent, delivery_error, body
-            FROM digest_run WHERE user_id = ? ORDER BY ran_at DESC LIMIT ?
-            """,
-            (rs, i) -> new Run(rs.getLong("id"), rs.getObject("for_date", LocalDate.class),
-                rs.getObject("ran_at", OffsetDateTime.class).toInstant(), rs.getBoolean("manual"),
-                rs.getInt("items"), rs.getBoolean("sent"), rs.getString("delivery_error"), rs.getString("body")),
-            userId, Math.min(Math.max(size, 1), 100));
-    }
-
-    /** Whether the timer should send now: enabled, past the chosen time, and not yet today. */
-    public boolean dueForAutomaticSend(Long userId) {
-        Preferences p = preferences(userId);
-        if (!p.digestEnabled()) {
-            return false;
-        }
-        var nowLocal = java.time.LocalDateTime.now(clock);
-        if (nowLocal.toLocalTime().isBefore(p.digestTime())) {
-            return false;
-        }
-        Integer already = jdbc.queryForObject(
-            "SELECT count(*) FROM digest_run WHERE user_id = ? AND for_date = ? AND manual = false",
-            Integer.class, userId, nowLocal.toLocalDate());
-        return already == null || already == 0;
     }
 
     // --- reminders -------------------------------------------------------------------------

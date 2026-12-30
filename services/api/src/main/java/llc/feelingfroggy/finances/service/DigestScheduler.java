@@ -8,7 +8,7 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.scheduling.annotation.EnableScheduling;
 import org.springframework.scheduling.annotation.Scheduled;
 
-/** Pushes each person's digest once a day, at their chosen time, when {@code finances.digest.scheduled}. */
+/** Sends each person's briefs, up to three a day at the times they set (D-20), when {@code finances.digest.scheduled}. */
 @Configuration
 @EnableScheduling
 @ConditionalOnProperty(name = "finances.digest.scheduled", havingValue = "true")
@@ -16,12 +16,12 @@ public class DigestScheduler {
 
     private static final Logger log = LoggerFactory.getLogger(DigestScheduler.class);
 
-    private final DigestService digest;
+    private final BriefService briefs;
     private final SnapshotService snapshots;
     private final AppUserRepository users;
 
-    public DigestScheduler(DigestService digest, SnapshotService snapshots, AppUserRepository users) {
-        this.digest = digest;
+    public DigestScheduler(BriefService briefs, SnapshotService snapshots, AppUserRepository users) {
+        this.briefs = briefs;
         this.snapshots = snapshots;
         this.users = users;
     }
@@ -36,12 +36,12 @@ public class DigestScheduler {
                 log.warn("net worth snapshot failed: {}", e.getMessage());
             }
             try {
-                if (digest.dueForAutomaticSend(user.getId())) {
-                    var run = digest.send(user.getId(), false);
-                    log.info("digest for {}: {} item(s), sent={}", run.forDate(), run.items(), run.sent());
-                }
+                briefs.due(user.getId()).ifPresent(slot -> {
+                    var run = briefs.send(user.getId(), slot);
+                    log.info("brief {} for {}: {} item(s), sent={}", slot, run.forDate(), run.items(), run.sent());
+                });
             } catch (RuntimeException e) {
-                log.warn("digest failed: {}", e.getMessage());
+                log.warn("brief failed: {}", e.getMessage());
             }
         }
     }

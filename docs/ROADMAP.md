@@ -811,7 +811,7 @@ claim, with who and where.
    invested, taxable holdings below what was paid with the 30-day wash sale fact. An Investments
    screen. Later in this slice: a target mix the person sets and drift from it, fees a fund costs in
    a year (needs a source for expense ratios), and what a draft order would make a position's share.
-2. **Briefs (13b).** The digest (M8) becomes up to three a day at times the person sets: before the
+2. **Briefs (13b, built 2026-12-30, D-20 addendum).** The digest (M8) becomes up to three a day at times the person sets: before the
    open, midday, after the close. Each says what changed since the last one for what is held and
    watched. Delivery is through `Notifier`, with the channel a setting; Slack by webhook is the
    likely one and waits for the owner's decision about family channels. Outside the briefs, at most

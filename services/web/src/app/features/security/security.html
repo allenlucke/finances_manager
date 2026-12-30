@@ -186,7 +186,9 @@
     </mat-card-content>
   </mat-card>
 
-  <app-notification-settings />
+  <app-notification-settings (sent)="briefs.load()" />
+
+  <app-briefs #briefs />
 
   <app-system-status />
 

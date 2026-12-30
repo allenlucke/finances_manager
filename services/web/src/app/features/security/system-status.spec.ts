@@ -39,6 +39,10 @@ describe('SystemStatusComponent', () => {
     activeStrategies: 0,
     strategyEvaluateEvery: 'PT1M',
     notifierConfigured: false,
+    channels: [
+      { name: 'ntfy', configured: false },
+      { name: 'Slack', configured: false },
+    ],
   };
 
   beforeEach(() => {
@@ -64,7 +68,7 @@ describe('SystemStatusComponent', () => {
     expect(text()).toContain('never since the API started');
     expect(text()).toContain("none (TRADING_BROKER is 'none'.); trading off");
     expect(text()).toContain('scheduled, has not run yet');
-    expect(text()).toContain('no channel (NTFY_URL is blank)');
+    expect(text()).toContain('no channel (NTFY_URL and SLACK_WEBHOOK_URL are blank)');
     expect(text()).toContain('none yet: the first is taken once an account has a balance');
     expect(text()).toContain('none live');
     expect((fixture.nativeElement as HTMLElement).querySelector('details')!.open).toBe(false);
@@ -97,6 +101,10 @@ describe('SystemStatusComponent', () => {
       lastSnapshot: '2026-09-26',
       activeStrategies: 2,
       notifierConfigured: true,
+      channels: [
+        { name: 'ntfy', configured: true },
+        { name: 'Slack', configured: false },
+      ],
     });
     fixture.detectChanges();
 
@@ -105,8 +113,31 @@ describe('SystemStatusComponent', () => {
     expect(text()).toContain('4 quotes from alpaca');
     expect(text()).toContain('alpaca_paper (paper), trading on, cap $1,000.00 a day');
     expect(text()).toContain('last run Sep 26, 2026, 2 items, not delivered: ntfy answered 502');
+    expect(text()).toContain('ntfy set up, Slack not set up');
     expect(text()).toContain('last taken Sep 26, 2026');
     expect(text()).toContain('2 live, asked every 1 minute');
+  });
+
+  it('a brief with nothing new in it is quiet, not a failure', () => {
+    backend.expectOne('/api/v1/system/status').flush({
+      ...quiet,
+      lastDigest: {
+        id: 4,
+        forDate: '2026-09-26',
+        ranAt: '2026-09-26T17:00:00Z',
+        manual: false,
+        slot: 2,
+        slotTime: '12:00:00',
+        items: 2,
+        sent: false,
+        deliveryError: null,
+        body: '',
+      },
+    });
+    fixture.detectChanges();
+
+    expect(text()).toContain('2 items, kept quiet: nothing in it was new');
+    expect(text()).not.toContain('not delivered');
   });
 
   it('says why there is no net worth snapshot, and a balance is not the reason once there is one', () => {

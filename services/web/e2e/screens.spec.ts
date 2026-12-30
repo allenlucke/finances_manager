@@ -210,6 +210,39 @@ test.describe('What each screen opens on', () => {
       await expect(page.getByLabel('Current passphrase')).toBeHidden();
       await expect(page.locator('.system summary')).toContainText(/\d things? to know about/);
       expect(await tooWide(page)).toEqual([]);
+
+      // Three times a day, each with its switch. No channel is set up on this stack, and it says so.
+      const settings = page.locator('.notifications');
+      // The cards above it are still arriving and move it, so a click can land on the fold above.
+      const unfold = async () => {
+        await expect(settings.locator('summary')).toContainText('No channel is set up');
+        await expect(async () => {
+          if (
+            !(await settings.locator('details').evaluate((d) => (d as HTMLDetailsElement).open))
+          ) {
+            await settings.locator('summary').click();
+          }
+          await expect(settings.getByRole('switch', { name: 'Second brief' })).toBeVisible({
+            timeout: 2000,
+          });
+        }).toPass();
+      };
+      await unfold();
+      await expect(settings.locator('input[type="time"]')).toHaveCount(3);
+      await settings.getByRole('switch', { name: 'Second brief' }).click();
+      await settings.getByLabel('First brief at').fill('07:15');
+      await settings.getByRole('button', { name: 'Save' }).click();
+      await expect(page.getByText('Saved.')).toBeVisible();
+      await call('post', '/digest/send', {});
+      await page.reload();
+      await unfold();
+      await expect(settings.getByLabel('First brief at')).toHaveValue('07:15');
+      await expect(settings.getByRole('switch', { name: 'Second brief' })).not.toBeChecked();
+      const briefs = page.locator('.briefs');
+      await briefs.locator('summary').first().click();
+      await expect(briefs.locator('.when').first()).toContainText('asked for · not sent: No');
+      await expect(briefs.locator('.said').first()).toBeVisible();
+      expect(await tooWide(page)).toEqual([]);
     });
 
     await test.step("An account's page: steps for a stated value, and no empty chart", async () => {

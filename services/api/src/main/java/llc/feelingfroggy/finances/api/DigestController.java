@@ -9,8 +9,11 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.util.List;
+import llc.feelingfroggy.finances.domain.DomainRuleViolation;
 import llc.feelingfroggy.finances.domain.Reminder;
+import llc.feelingfroggy.finances.service.BriefService;
 import llc.feelingfroggy.finances.service.DigestService;
+import llc.feelingfroggy.finances.service.NoticePreferences;
 import llc.feelingfroggy.finances.service.Notifier;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -30,16 +33,21 @@ import org.springframework.web.bind.annotation.RestController;
 public class DigestController {
 
     private final DigestService service;
+    private final BriefService briefs;
+    private final NoticePreferences preferences;
     private final Notifier notifier;
     private final CurrentUser currentUser;
 
-    public DigestController(DigestService service, Notifier notifier, CurrentUser currentUser) {
+    public DigestController(DigestService service, BriefService briefs, NoticePreferences preferences,
+                            Notifier notifier, CurrentUser currentUser) {
+        this.briefs = briefs;
+        this.preferences = preferences;
         this.notifier = notifier;
         this.service = service;
         this.currentUser = currentUser;
     }
 
-    /** The list the dashboard shows and the push sends: same code, same words. */
+    /** The list the dashboard shows and a brief reads: same code, same words. */
     @GetMapping("/digest/preview")
     public List<DigestService.Item> preview() {
         return service.compose(currentUser.id());
@@ -67,35 +75,51 @@ public class DigestController {
                        @Pattern(regexp = "person|assistant") String by) {
     }
 
+    /** A brief now. It always goes out: somebody asked. */
     @PostMapping("/digest/send")
-    public DigestService.Run send() {
-        return service.send(currentUser.id(), true);
+    public BriefService.Run send() {
+        return briefs.send(currentUser.id(), null);
     }
 
     @GetMapping("/digest/runs")
-    public List<DigestService.Run> runs(@RequestParam(defaultValue = "20") int size) {
-        return service.runs(currentUser.id(), size);
+    public List<BriefService.Run> runs(@RequestParam(defaultValue = "20") int size) {
+        return briefs.runs(currentUser.id(), size);
     }
 
     @GetMapping("/digest/settings")
     public SettingsView settings() {
-        return view(service.preferences(currentUser.id()));
+        return view(preferences.of(currentUser.id()));
     }
 
     @PutMapping("/digest/settings")
     public SettingsView saveSettings(@RequestBody Settings s) {
-        var current = service.preferences(currentUser.id());
-        return view(service.savePreferences(currentUser.id(), new DigestService.Preferences(
+        var current = preferences.of(currentUser.id());
+        return view(preferences.save(currentUser.id(), new NoticePreferences.Preferences(
             s.digestEnabled() == null ? current.digestEnabled() : s.digestEnabled(),
-            s.digestTime() == null ? current.digestTime() : s.digestTime(),
+            changed(current.briefs(), s.briefs()),
             s.staleAfterDays() == null ? current.staleAfterDays() : s.staleAfterDays(),
             s.draftWaitHours() == null ? current.draftWaitHours() : s.draftWaitHours(),
-            s.quietWhenEmpty() == null ? current.quietWhenEmpty() : s.quietWhenEmpty())));
+            s.quietWhenEmpty() == null ? current.quietWhenEmpty() : s.quietWhenEmpty(),
+            s.alertCap() == null ? current.alertCap() : s.alertCap())));
     }
 
-    private SettingsView view(DigestService.Preferences p) {
-        return new SettingsView(p.digestEnabled(), p.digestTime(), p.staleAfterDays(), p.draftWaitHours(),
-            p.quietWhenEmpty(), notifier.configured());
+    /** The three as they are, with what was said about any of them put in. */
+    private static List<NoticePreferences.Slot> changed(List<NoticePreferences.Slot> current, List<Brief> said) {
+        if (said == null) {
+            return current;
+        }
+        if (said.stream().anyMatch(b -> b.slot() < 1 || b.slot() > NoticePreferences.BRIEFS)) {
+            throw new DomainRuleViolation("There are three briefs, numbered 1 to 3");
+        }
+        return current.stream().map(c -> said.stream().filter(b -> b.slot() == c.slot()).findFirst()
+            .map(b -> new NoticePreferences.Slot(c.slot(), b.at() == null ? c.at() : b.at(),
+                b.on() == null ? c.on() : b.on()))
+            .orElse(c)).toList();
+    }
+
+    private SettingsView view(NoticePreferences.Preferences p) {
+        return new SettingsView(p.digestEnabled(), p.briefs(), p.staleAfterDays(), p.draftWaitHours(),
+            p.quietWhenEmpty(), p.alertCap(), notifier.configured(), notifier.channels());
     }
 
     @GetMapping("/reminders")
@@ -133,16 +157,22 @@ public class DigestController {
         service.deleteReminder(currentUser.id(), id);
     }
 
-    public record Settings(Boolean digestEnabled, LocalTime digestTime, Integer staleAfterDays,
-                           Integer draftWaitHours, Boolean quietWhenEmpty) {
+    public record Settings(Boolean digestEnabled, List<Brief> briefs, Integer staleAfterDays,
+                           Integer draftWaitHours, Boolean quietWhenEmpty, Integer alertCap) {
+    }
+
+    /** What to change about one of the three. What is left out stays. */
+    public record Brief(int slot, LocalTime at, Boolean on) {
     }
 
     /**
      * @param notifierConfigured whether a push has anywhere to go. Not a preference: it is how the
      *     app was started, and a screen that offers to send to a phone has to know it first.
+     * @param channels every channel by name and whether it is set up. Never an address.
      */
-    public record SettingsView(boolean digestEnabled, LocalTime digestTime, int staleAfterDays, int draftWaitHours,
-                               boolean quietWhenEmpty, boolean notifierConfigured) {
+    public record SettingsView(boolean digestEnabled, List<NoticePreferences.Slot> briefs, int staleAfterDays,
+                               int draftWaitHours, boolean quietWhenEmpty, int alertCap, boolean notifierConfigured,
+                               List<Notifier.ChannelState> channels) {
     }
 
     public record NewReminder(@NotBlank @Size(max = 120) String title, @Size(max = 2000) String notes,

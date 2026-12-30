@@ -8,9 +8,9 @@
         <h2 class="card-title">Notifications</h2>
         &ngsp;<span class="muted">
           @if (settings.value()?.notifierConfigured === false) {
-            No phone is connected
-          } @else {
-            the daily digest of what needs a look goes to your phone through ntfy, once a day
+            No channel is set up
+          } @else if (setUp()) {
+            up to three briefs a day, sent through {{ setUp() }}
           }
         </span>
       </summary>
@@ -19,19 +19,49 @@
       } @else if (settings.value(); as s) {
         @if (!s.notifierConfigured) {
           <p class="not-connected">
-            Nothing is sent anywhere. What needs a look is on the dashboard, and price alerts are
-            listed on the Markets screen. To connect a phone, install the ntfy app on it, subscribe
-            to a topic with a long name nobody would guess, put that topic's address in
-            <code>NTFY_URL</code> in the app's <code>.env</code> file, and restart the app.
+            Nothing is sent anywhere. What needs a look is on the dashboard, each brief is kept
+            under Briefs below, and price alerts are listed on the Markets screen. There are two
+            ways to be reached, and either will do. For ntfy, install its app on a phone, subscribe
+            to a topic with a long name nobody would guess, and put that topic's address in
+            <code>NTFY_URL</code>. For Slack, add an incoming webhook to a channel and put its
+            address in <code>SLACK_WEBHOOK_URL</code>. Both go in the app's <code>.env</code> file,
+            and the app has to be restarted after.
           </p>
         }
+        <ul class="channels" aria-label="Channels">
+          @for (channel of s.channels; track channel.name) {
+            <li>
+              {{ channel.name }}:
+              <span class="muted">{{ channel.configured ? 'set up' : 'not set up' }}</span>
+            </li>
+          }
+        </ul>
         <form [formGroup]="form" (ngSubmit)="save()" class="stack">
-          <mat-slide-toggle formControlName="digestEnabled">Send the daily digest</mat-slide-toggle>
+          <mat-slide-toggle formControlName="digestEnabled">Send briefs</mat-slide-toggle>
+          <p class="muted why">
+            Each says what moved, which price alerts fired and what is new under Needs a look since
+            the one before it. Times are in the app's time zone. Price alerts are sent as they fire,
+            up to the number below, and the rest wait for the next brief. With no brief on, all of
+            them are sent.
+          </p>
+          <div class="brief-times" formArrayName="briefs">
+            @for (name of names; track name; let i = $index) {
+              <div class="brief-time" [formGroupName]="i">
+                <mat-slide-toggle formControlName="on" [attr.data-brief]="i + 1">{{
+                  name
+                }}</mat-slide-toggle>
+                <mat-form-field appearance="outline" class="short" subscriptSizing="dynamic">
+                  <mat-label>{{ name }} at</mat-label>
+                  <input matInput type="time" formControlName="at" />
+                </mat-form-field>
+              </div>
+            }
+          </div>
           <div class="inline-form">
             <mat-form-field appearance="outline" class="short">
-              <mat-label>At</mat-label>
-              <input matInput type="time" formControlName="digestTime" />
-              <mat-hint>in the app's time zone</mat-hint>
+              <mat-label>Price alerts on their own</mat-label>
+              <input matInput formControlName="alertCap" inputmode="numeric" />
+              <mat-hint>a day; the rest wait for a brief</mat-hint>
             </mat-form-field>
             <mat-form-field appearance="outline" class="short">
               <mat-label>Account is stale after</mat-label>
@@ -45,7 +75,7 @@
             </mat-form-field>
           </div>
           <mat-slide-toggle formControlName="quietWhenEmpty">
-            Stay quiet on a day when nothing needs a look
+            Stay quiet when there is nothing new to say
           </mat-slide-toggle>
           @if (notice(); as notice) {
             <p class="state-error-inline" role="alert">{{ notice }}</p>
@@ -60,7 +90,7 @@
                 type="button"
                 (click)="sendTest()"
                 [disabled]="sending()"
-                aria-label="Send the digest now, as a test of the channel"
+                aria-label="Send a brief now, as a test"
               >
                 Send a test now
               </button>

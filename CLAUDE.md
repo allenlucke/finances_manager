@@ -486,10 +486,21 @@ either: it runs on the Mac with `make assistant`, and only `services/api` calls 
   an anomaly after 30 days: all three were burying the one line that mattered. `CashflowTest` pins
   the sentences.
 - **What needs a look is one list, read by three things.** (D-20) `DigestService.compose` is the
-  only place the "needs a look" sentences are made; the dashboard card, the MCP tool and the daily
-  push all call it, so a new kind of item is added once and they can never disagree. Items are
+  only place the "needs a look" sentences are made; the dashboard card, the MCP tool and the briefs
+  all call it, so a new kind of item is added once and they can never disagree. Items are
   sentences with the number in them and a link. A run is recorded whether or not it was delivered.
   `DigestTest` pins the sentences.
+- **A brief says what changed since the one before it, and `BriefService` is the only place one is made.**
+  (V47, D-20) Up to three a day, each once, at times a person sets. A move is of a share the household
+  holds or watches: 2.0% or more is named with its price and when, the rest are counted, and a price the
+  brief before could have had is not said again. Never what a holding is worth at a quote. An item is new
+  when its key was not in the last brief (`digest_run.item_keys`). One with nothing new is kept and not
+  sent, and a day of small moves is nothing new. A brief no channel took is not the one the next is
+  measured from (`told`). At most 12 lines, and what is left out is counted. Price alerts past the day's
+  cap are `held` for the next brief, which is not a failure and is never counted as one; with no brief on,
+  none is held. The channel is a setting: `ChannelNotifier` sends to each that is set up, one that fails
+  does not stop another, and a channel's address is never logged or in an answer. `BriefTest` works the
+  days by hand on its own clock; `SlackNotifierTest` posts to a real server.
 - **Hidden means hidden while it is the same finding.** (V29) An item's key is its kind and its
   subject, never its sentence. `HiddenFindings.covers` is the one rule: a new fact, a higher severity,
   or worse by more than its slack brings it back. `DigestService` says per kind what those are, so a

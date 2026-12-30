@@ -197,8 +197,8 @@ class DigestTest extends PostgresIntegrationTest {
         // The push says the same things, and the run remembers them.
         var run = api.postJson("/api/v1/digest/send", Map.of()).json();
         var message = ArgumentCaptor.forClass(String.class);
-        verify(notifier).send(org.mockito.ArgumentMatchers.eq("Finances: 3 things need a look"), message.capture());
-        assertThat(message.getValue()).contains("• Groceries is $60.00 over");
+        verify(notifier).send(org.mockito.ArgumentMatchers.eq("Finances brief"), message.capture());
+        assertThat(message.getValue()).startsWith("Needs a look:\n").contains("• Groceries is $60.00 over");
         assertThat(run.get("body").asText()).isEqualTo(message.getValue());
 
         // A file brought in today with nothing new in it still means the account was looked at.
@@ -251,7 +251,7 @@ class DigestTest extends PostgresIntegrationTest {
         var run = api.postJson("/api/v1/digest/send", Map.of()).json();
 
         assertThat(run.get("sent").asBoolean()).isFalse();
-        assertThat(run.get("deliveryError").asText()).contains("NTFY_URL");
+        assertThat(run.get("deliveryError").asText()).contains("NTFY_URL", "SLACK_WEBHOOK_URL");
         verify(notifier, never()).send(anyString(), anyString());
     }
 

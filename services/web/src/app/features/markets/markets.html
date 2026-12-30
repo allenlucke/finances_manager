@@ -74,7 +74,8 @@
           · not polling on a timer here
         }
         @if (!status.notifierConfigured) {
-          · <strong>alerts are recorded but not pushed anywhere</strong> (set NTFY_URL)
+          · <strong>alerts are recorded but not pushed anywhere</strong> (set NTFY_URL or
+          SLACK_WEBHOOK_URL)
         }
         @if (status.fundSourceDetail) {
           <span class="fund-source">{{ status.fundSourceDetail }}</span>
@@ -482,7 +483,10 @@
           </button>
         </form>
         <h3>Alert history</h3>
-        <p class="muted">Every firing, and whether the notification got through.</p>
+        <p class="muted">
+          Every firing, and whether the notification got through. Past the day's limit they wait for
+          the next brief.
+        </p>
         @if (events.error()) {
           <p class="state-error-inline" role="alert">{{ events.error() }}</p>
         } @else if (events.isEmpty()) {
@@ -514,7 +518,13 @@
                 </th>
                 <td mat-cell *matCellDef="let row" class="muted" data-label="Delivered:">
                   @if (row.delivered) {
-                    yes
+                    yes{{ row.deliveryError ? ', but ' + row.deliveryError : '' }}
+                  } @else if (row.held) {
+                    {{
+                      row.briefedAt
+                        ? 'in the brief of ' + shortMoment(row.briefedAt)
+                        : 'held for the next brief'
+                    }}
                   } @else {
                     <span class="failed">no</span>: {{ row.deliveryError }}
                   }

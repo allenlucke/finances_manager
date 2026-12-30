@@ -90,6 +90,9 @@ finances:
     scheduled: ${MARKET_REFRESH_SCHEDULED:false}
     refresh-every: ${MARKET_REFRESH_EVERY:PT5M}
     ntfy-url: ${NTFY_URL:}
+  # Slack beside ntfy (M13b). An incoming webhook's address is a credential: it is never logged or shown.
+  slack:
+    webhook-url: ${SLACK_WEBHOOK_URL:}
   # Order execution (M7b, D-18). Off by default everywhere; a confirmed paper order is refused with
   # a sentence naming the switch. The cap bounds a day's confirmed paper orders in dollars.
   trading:
@@ -99,7 +102,7 @@ finances:
   # switch. A signal becomes a draft order for a person to confirm, never an order.
   strategies:
     evaluate-every: ${STRATEGY_EVALUATE_EVERY:PT1M}
-  # The daily digest (M8). Off here so no test races a push; compose turns it on.
+  # The briefs (M8, M13b). Off here so no test races a push; compose turns it on.
   digest:
     scheduled: ${DIGEST_SCHEDULED:false}
 

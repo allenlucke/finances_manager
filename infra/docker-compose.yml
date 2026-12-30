@@ -130,6 +130,8 @@ services:
       MARKET_REFRESH_SCHEDULED: ${MARKET_REFRESH_SCHEDULED:-true}
       MARKET_REFRESH_EVERY: ${MARKET_REFRESH_EVERY:-PT5M}
       NTFY_URL: ${NTFY_URL:-}
+      # Slack beside ntfy, by an incoming webhook. Either, both or neither. The address is a credential.
+      SLACK_WEBHOOK_URL: ${SLACK_WEBHOOK_URL:-}
       # The kill switch and the cap (M7b, D-18). Off by default; a confirmed paper order is refused
       # with a sentence naming the switch until it is on. The cap bounds a day's confirmed paper
       # orders in dollars, sized at the limit price or the quote the draft was made against.
@@ -137,7 +139,7 @@ services:
       TRADING_DAILY_CAP: ${TRADING_DAILY_CAP:-1000.00}
       # How often active strategies (M7c) are asked for their opinion. A signal becomes a draft.
       STRATEGY_EVALUATE_EVERY: ${STRATEGY_EVALUATE_EVERY:-PT1M}
-      # The daily digest (M8): what needs a look, pushed once a day at the time set in the app.
+      # The briefs (M8, M13b): what changed and what needs a look, at the times set in the app.
       DIGEST_SCHEDULED: ${DIGEST_SCHEDULED:-true}
       # The in-app assistant (D-27). It runs on the Mac itself and listens on 127.0.0.1 only;
       # Docker Desktop carries host.docker.internal there. With no token the Ask panel says it is

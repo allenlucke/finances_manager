@@ -6,7 +6,15 @@ import { ApiClient } from '../../core/api';
 import { counted } from '../../core/words';
 import { LoadState } from '../../core/load-state';
 import { duration, money, shortDate, shortMoment } from '../../core/money';
-import { SystemStatus } from '../../core/models';
+import { DigestRun, SystemStatus } from '../../core/models';
+
+/** What became of the last brief. One with nothing new in it is kept quiet on purpose. */
+function delivery(run: DigestRun): string {
+  if (run.sent) return run.deliveryError ? `delivered, but ${run.deliveryError}` : 'delivered';
+  return run.deliveryError
+    ? `not delivered: ${run.deliveryError}`
+    : 'kept quiet: nothing in it was new';
+}
 
 /**
  * Whether the machinery behind the screens is alive, in words. The same facts `make doctor`
@@ -70,19 +78,19 @@ export class SystemStatusComponent {
       state: s.broker.available && !s.broker.paper ? 'warn' : s.broker.available ? 'ok' : 'off',
     });
     rows.push({
-      label: 'Daily digest',
+      label: 'Briefs',
       text: s.digestScheduled
         ? s.lastDigest
-          ? `last run ${shortDate(s.lastDigest.forDate)}, ${counted(s.lastDigest.items, 'item')}, ${s.lastDigest.sent ? 'delivered' : `not delivered: ${s.lastDigest.deliveryError}`}`
+          ? `last run ${shortDate(s.lastDigest.forDate)}, ${counted(s.lastDigest.items, 'item')}, ${delivery(s.lastDigest)}`
           : 'scheduled, has not run yet'
         : 'not scheduled here',
-      state: !s.digestScheduled ? 'off' : s.lastDigest && !s.lastDigest.sent ? 'warn' : 'ok',
+      state: !s.digestScheduled ? 'off' : s.lastDigest?.deliveryError ? 'warn' : 'ok',
     });
     rows.push({
       label: 'Notifications',
       text: s.notifierConfigured
-        ? 'ntfy configured'
-        : 'no channel (NTFY_URL is blank): alerts and the digest are recorded, not pushed',
+        ? s.channels.map((c) => `${c.name} ${c.configured ? 'set up' : 'not set up'}`).join(', ')
+        : 'no channel (NTFY_URL and SLACK_WEBHOOK_URL are blank): alerts and briefs are recorded, not pushed',
       state: s.notifierConfigured ? 'ok' : 'warn',
     });
     rows.push({

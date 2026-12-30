@@ -145,8 +145,11 @@ panel says so.
   actions and the second source for a fund's description. Each request carries the symbol and dates,
   never that it is held or how much of it. Compose gives it no egress control yet, so
   "nothing else" is a rule rather than an enforced property; an internal-only network with a proxy
-  is the homelab follow-up. The API's own outbound connection is to the ntfy topic in `NTFY_URL`,
-  carrying a symbol and a price and nothing about accounts or balances.
+  is the homelab follow-up. The API's own outbound connections are to the ntfy topic in `NTFY_URL`
+  and the Slack webhook in `SLACK_WEBHOOK_URL`, whichever are set. An alert carries a symbol and a
+  price. A brief also carries the sentences under Needs a look, which name accounts and have figures
+  in them, and never what a holding is worth at a quote. Both addresses are credentials: they are not
+  logged, not in an error and not in any answer of the API.
 - A PDF is read here, by `pypdf`, and nothing in it leaves the machine (D-26).
 - The in-app assistant is not part of this service. What it sends is above, under D-27.
 - If a hosted LLM is used for categorization or PDF extraction, understand exactly what leaves the

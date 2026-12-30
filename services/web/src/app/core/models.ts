@@ -671,6 +671,10 @@ export interface AlertEvent {
   message: string;
   delivered: boolean;
   deliveryError: string | null;
+  /** Past the day's cap: not sent on its own, and named in the next brief. Not a failure. */
+  held: boolean;
+  /** When a brief named it, or null when none has yet. */
+  briefedAt: string | null;
 }
 
 export interface CreateTransaction {
@@ -1060,21 +1064,41 @@ export interface DigestRun {
   forDate: string;
   ranAt: string;
   manual: boolean;
+  /** Which of the day's three, and the time it was set for then. Null when it was asked for. */
+  slot: number | null;
+  slotTime: string | null;
   items: number;
   sent: boolean;
+  /** Why it was not sent, or which channel failed. Null and not sent: nothing in it was new. */
   deliveryError: string | null;
   body: string;
 }
 
+/** One of the day's three briefs. */
+export interface BriefTime {
+  slot: number;
+  /** HH:mm in the app's zone. */
+  at: string;
+  on: boolean;
+}
+
+/** A way to be reached, by name. Its address is a secret and never leaves the server. */
+export interface Channel {
+  name: string;
+  configured: boolean;
+}
+
 export interface DigestSettings {
   digestEnabled: boolean;
-  /** HH:mm in the app's zone. */
-  digestTime: string;
+  briefs: BriefTime[];
   staleAfterDays: number;
   draftWaitHours: number;
   quietWhenEmpty: boolean;
+  /** Price alerts sent on their own in a day. One past it waits for the next brief. */
+  alertCap: number;
   /** Whether a push has anywhere to go. How the app was started, not a setting saved here. */
   notifierConfigured: boolean;
+  channels: Channel[];
 }
 
 export type ReminderCadence = 'once' | 'weekly' | 'monthly' | 'quarterly' | 'yearly';
@@ -1542,6 +1566,7 @@ export interface SystemStatus {
   activeStrategies: number;
   strategyEvaluateEvery: string;
   notifierConfigured: boolean;
+  channels: Channel[];
 }
 
 /** What the household has put into a business out of its own accounts. A record, not a debt. */

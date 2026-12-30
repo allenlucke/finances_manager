@@ -49,6 +49,7 @@ READ: dict[str, str] = {
     "needs_a_look": "Looking at what needs a look",
     "hidden_items": "Looking at what you have hidden",
     "digest_settings": "Looking at your notification settings",
+    "recent_briefs": "Looking at your briefs",
     "list_reminders": "Looking at your reminders",
     "recurring_charges": "Looking at your recurring charges",
     "year_in_review": "Looking at the year",

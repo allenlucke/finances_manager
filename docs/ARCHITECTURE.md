@@ -175,10 +175,11 @@ entries with `study: true`). They do not fit one request or one list of bars, so
 sentence with the number in it, and the screen to go to. Three callers, no other producer:
 
 - `GET /api/v1/digest/preview`, behind the dashboard's Needs-a-look card and the MCP `needs_a_look` tool.
-- `DigestService.send`, which pushes the list through the `Notifier` (ntfy) and records a
-  `digest_run` with the body and the delivery outcome, whether or not anything went out.
-- `DigestScheduler`, every ten minutes behind `finances.digest.scheduled`, which sends once per
-  person per day after their chosen time when the digest is enabled for them.
+- `BriefService.send`, which puts what changed since the last brief before it, sends that through the
+  `Notifier` to every channel that is set up (ntfy, Slack) and records a `digest_run` with the body,
+  the keys of what needed a look and the outcome, whether or not anything went out.
+- `DigestScheduler`, every ten minutes behind `finances.digest.scheduled`, which sends each
+  person's briefs, up to three a day, each once after its time.
 
 Reminders (`/api/v1/reminders`) are the person's own dated items and feed the same list once they
 are within their lead time. One can be put off until tomorrow (`POST /reminders/{id}/snooze`, V35)

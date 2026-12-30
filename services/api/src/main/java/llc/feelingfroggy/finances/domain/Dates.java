@@ -2,6 +2,7 @@ package llc.feelingfroggy.finances.domain;
 
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.LocalTime;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.Locale;
@@ -15,6 +16,7 @@ public final class Dates {
 
     private static final DateTimeFormatter DATE = DateTimeFormatter.ofPattern("MMM d, uuuu", Locale.US);
     private static final DateTimeFormatter MOMENT = DateTimeFormatter.ofPattern("MMM d, uuuu, h:mm a", Locale.US);
+    private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("h:mm a", Locale.US);
 
     private Dates() {
     }
@@ -22,6 +24,11 @@ public final class Dates {
     /** "Dec 29, 2026". */
     public static String date(LocalDate date) {
         return date.format(DATE);
+    }
+
+    /** "8:30 AM". */
+    public static String time(LocalTime time) {
+        return time.format(TIME);
     }
 
     /** "Dec 29, 2026, 6:19 PM", on the clock of the zone given. */

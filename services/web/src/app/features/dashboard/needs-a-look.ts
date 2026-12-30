@@ -9,7 +9,6 @@ import { RouterLink } from '@angular/router';
 import { ApiClient } from '../../core/api';
 import { LoadState } from '../../core/load-state';
 import { DigestItem, DigestSettings } from '../../core/models';
-import { counted } from '../../core/words';
 import { AskAboutComponent } from '../../shared/ask-about';
 import { HiddenListComponent } from '../findings/hidden-list';
 import { HideFindingComponent } from '../findings/hide-finding';
@@ -26,7 +25,7 @@ const FEW = 2;
 /**
  * What needs a look (M8, D-20).
  *
- * <p>The list here is the list the daily push sends: same code on the server, same sentences.
+ * <p>The list here is the list the briefs read: same code on the server, same sentences.
  */
 @Component({
   selector: 'app-needs-a-look',
@@ -53,12 +52,10 @@ export class NeedsALookComponent {
   readonly showPart = output<DashboardPart>();
 
   protected readonly settings = new LoadState<DigestSettings>(
-    'Could not check whether a phone is connected.',
+    'Could not check whether a notification channel is set up.',
   );
-  /** Nothing offers to send to a phone until the server says there is one to send to. */
-  protected readonly phoneConnected = computed(
-    () => this.settings.value()?.notifierConfigured ?? false,
-  );
+  /** Nothing offers to send a brief until the server says there is somewhere to send it. */
+  protected readonly canSend = computed(() => this.settings.value()?.notifierConfigured ?? false);
   protected readonly sending = signal(false);
   protected readonly notice = signal<string | null>(null);
 
@@ -83,20 +80,14 @@ export class NeedsALookComponent {
     this.api.sendDigest().subscribe({
       next: (run) => {
         this.sending.set(false);
-        this.notice.set(run.sent ? null : `Not sent: ${run.deliveryError}`);
-        if (run.sent) {
-          this.snackBar.open(
-            run.items === 0
-              ? 'Sent: all quiet.'
-              : `Sent ${counted(run.items, 'thing')} to your phone.`,
-            undefined,
-            { duration: 5000 },
-          );
-        }
+        this.notice.set(
+          run.deliveryError ? `${run.sent ? 'Sent, but' : 'Not sent:'} ${run.deliveryError}` : null,
+        );
+        if (run.sent) this.snackBar.open('Sent a brief.', undefined, { duration: 5000 });
       },
       error: (error: Detail) => {
         this.sending.set(false);
-        this.notice.set(error?.error?.detail || 'Could not send the digest.');
+        this.notice.set(error?.error?.detail || 'Could not send a brief.');
       },
     });
   }

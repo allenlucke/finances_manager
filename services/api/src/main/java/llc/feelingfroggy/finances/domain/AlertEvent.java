@@ -48,6 +48,14 @@ public class AlertEvent {
     @Column(name = "delivery_error")
     private String deliveryError;
 
+    /** Past the day's cap, so it was not sent on its own: the next brief names it. Not a failure. */
+    @Column(name = "held", nullable = false)
+    private boolean held;
+
+    /** When a brief named it, written by {@code BriefService}. Null until one has. */
+    @Column(name = "briefed_at", insertable = false, updatable = false)
+    private Instant briefedAt;
+
     protected AlertEvent() {
     }
 
@@ -67,6 +75,16 @@ public class AlertEvent {
     public void notDelivered(String why) {
         this.delivered = false;
         this.deliveryError = why;
+    }
+
+    /** One channel took it and another did not. The person has it, and what failed is still said. */
+    public void deliveredExcept(String why) {
+        this.delivered = true;
+        this.deliveryError = why;
+    }
+
+    public void hold() {
+        this.held = true;
     }
 
     public Long getId() {
@@ -95,5 +113,13 @@ public class AlertEvent {
 
     public String getDeliveryError() {
         return deliveryError;
+    }
+
+    public boolean isHeld() {
+        return held;
+    }
+
+    public Instant getBriefedAt() {
+        return briefedAt;
     }
 }

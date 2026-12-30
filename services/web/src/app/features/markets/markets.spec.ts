@@ -604,6 +604,35 @@ describe('MarketsComponent', () => {
 
     expect(text()).toContain('AAPL is above 190: 195');
     expect(text()).toContain('NTFY_URL');
+    expect(text()).not.toContain('held for the next brief');
+  });
+
+  it('a firing held for a brief is not shown as a failure, and says which brief once it was in one', () => {
+    const held = {
+      alertId: 1,
+      symbol: 'AAPL',
+      rule: 'above',
+      threshold: 190,
+      price: 195,
+      firedAt: '2026-09-25T15:20:00Z',
+      message: 'AAPL is above 190: 195',
+      delivered: false,
+      deliveryError: null,
+      held: true,
+    };
+    answerAll({
+      '/api/v1/market/alerts/events': {
+        body: [
+          { ...held, id: 2, briefedAt: null },
+          { ...held, id: 1, briefedAt: '2026-09-25T17:00:00Z' },
+        ],
+      },
+    });
+    fixture.detectChanges();
+
+    expect(text()).toContain('held for the next brief');
+    expect(text()).toMatch(/in the brief of Sep 25, 2026/);
+    expect((fixture.nativeElement as HTMLElement).querySelector('td .failed')).toBeNull();
   });
 
   it('a failed quotes request is a sentence, not "nothing watched yet"', () => {
