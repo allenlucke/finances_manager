@@ -73,10 +73,13 @@ public class DigestService {
     private final RefreshService refresh;
     private final HiddenFindings hiddenFindings;
     private final StatementMatchService statements;
+    private final PortfolioService portfolio;
 
     public DigestService(JdbcTemplate jdbc, ReminderRepository reminders, RecurringService recurring,
                          Notifier notifier, Clock clock, GivingService giving, RefreshService refresh,
-                         HiddenFindings hiddenFindings, StatementMatchService statements) {
+                         HiddenFindings hiddenFindings, StatementMatchService statements,
+                         PortfolioService portfolio) {
+        this.portfolio = portfolio;
         this.statements = statements;
         this.hiddenFindings = hiddenFindings;
         this.giving = giving;
@@ -190,10 +193,22 @@ public class DigestService {
         // Comes back when another month has closed, or when it is short by over a tenth more.
         giving.shortfall(userId).ifPresent(s -> items.add(Found.of("giving", s.text(), "/tithing",
             Finding.sized("giving", "low", s.shortBy(), s.shortBy().movePointLeft(1), s.through()))));
+        items.addAll(concentrations(userId));
         items.addAll(waitingForACategory(userId));
         // Worst first. The sort is stable, so within one severity the order above stands.
         items.sort(java.util.Comparator.comparingInt(f -> rank(f.item().severity())));
         return items;
+    }
+
+    /**
+     * One company that is a large part of the investments. Comes back when its share has grown by more than
+     * two points, or has passed a quarter (which makes it medium). A newer positions file is not news.
+     */
+    private List<Found> concentrations(Long userId) {
+        return portfolio.concentrations(userId).stream()
+            .map(c -> Found.of("concentration", c.text(), "/investments",
+                Finding.sized("concentration:" + c.securityId(), c.severity(), c.share(), PortfolioService.SLACK)))
+            .toList();
     }
 
     /** The review queue's size: rows in none of the spend figures until someone decides. */

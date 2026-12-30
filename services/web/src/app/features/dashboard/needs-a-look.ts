@@ -116,6 +116,7 @@ export class NeedsALookComponent {
       '/dashboard': 'Dashboard',
       '/import': 'Import',
       '/budget': 'Budget',
+      '/investments': 'Investments',
       '/markets': 'Markets',
       '/cashflow': 'Cash flow',
       '/strategies': 'Strategies',

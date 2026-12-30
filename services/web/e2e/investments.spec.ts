@@ -283,3 +283,103 @@ Z99990003,Example plan,PLANTRUST,MADE UP TRUST,30,$11.00,$330.00,$310.00,Cash
     );
   });
 });
+
+/**
+ * The investments as a whole, through the real parser and database. The figures by hand are in
+ * PortfolioTest. The made-up price source's names say nothing about what a holding is, so a person does.
+ */
+test.describe('The investments as a whole', () => {
+  test.beforeAll(() => resetDatabase());
+  test.afterAll(() => resetDatabase());
+
+  // 10,000.00 in all: NVDA is 2,000.00 of it, in two accounts.
+  const POSITIONS = `Account number,Account name,Symbol,Description,Quantity,Last price,Current value,Cost basis total,Type
+Z99990003,Example taxable,NVDA,NVIDIA CORP,10,$150.00,$1500.00,$900.00,Cash
+Z99990003,Example taxable,VTI,VANGUARD TOTAL STOCK MARKET,20,$300.00,$6000.00,$6400.00,Cash
+Z99990003,Example taxable,SPAXX**,MONEY MARKET,,,$1000.00,,Cash
+Z99990004,Example plan,NVDA,NVIDIA CORP,3.333,$150.00,$500.00,$400.00,Cash
+Z99990004,Example plan,BND,VANGUARD TOTAL BOND MARKET,14,$71.43,$1000.00,$1100.00,Cash
+
+"Date downloaded Aug-14-2026 2:14 p.m ET"
+`;
+
+  test('three figures, the mix, what a person says one is, and what is below its cost', async ({
+    page,
+  }) => {
+    await signIn(page);
+    await page.goto('/investments');
+    await expect(page.locator('.nothing')).toContainText('No positions file has been brought in');
+    await expect(page.locator('.strip')).toHaveCount(0);
+
+    const post = async (path: string, options: object) => {
+      const token = (await page.context().cookies()).find((c) => c.name === 'XSRF-TOKEN')?.value;
+      const headers = { 'X-XSRF-TOKEN': token ?? '' };
+      const r = await page.request.post(`/api/v1${path}`, { ...options, headers });
+      return { ok: r.ok(), body: await r.json() };
+    };
+    const upload = () =>
+      post('/imports/positions', {
+        multipart: {
+          file: { name: 'positions.csv', mimeType: 'text/csv', buffer: Buffer.from(POSITIONS) },
+        },
+      });
+    const books = (await (await page.request.get('/api/v1/entities')).json()).find(
+      (e: { kind: string }) => e.kind === 'personal',
+    ).id;
+    for (const missing of (await upload()).body.unlinkedAccounts) {
+      const made = await post('/accounts', {
+        data: {
+          name: missing.name,
+          accountType: missing.name === 'Example plan' ? 'retirement' : 'brokerage',
+          ledgerEntityId: books,
+          mask: missing.mask,
+          externalId: missing.key,
+        },
+      });
+      expect(made.ok, JSON.stringify(made.body)).toBe(true);
+    }
+    expect((await upload()).ok).toBe(true);
+
+    await page.reload();
+    const strip = page.locator('.strip');
+    await expect(strip.locator('.whole .figure')).toHaveText('$10,000.00');
+    await expect(strip.locator('.whole')).toContainText('By the positions files of Aug 14, 2026.');
+    await expect(strip.locator('.company')).toContainText('No holding is known to be a company.');
+    await expect(strip.locator('.cash .figure')).toHaveText('$1,000.00');
+    await expect(page.locator('.not-known')).toContainText(
+      '3 holdings worth $9,000.00 are not known to be a company or a fund.',
+    );
+
+    await page.getByRole('button', { name: 'Say what NVDA is' }).click();
+    await page.getByRole('menuitem', { name: 'It is a company' }).click();
+    await expect(strip.locator('.company .figure')).toHaveText('NVDA 20.0%');
+    await expect(page.locator('[data-holding="NVDA"]')).toContainText('you said');
+    await expect(page.locator('.not-known')).toContainText('2 holdings worth $7,000.00');
+    // The digest has it, with the same figures.
+    const digest = await (await page.request.get('/api/v1/digest/preview')).text();
+    expect(digest).toContain(
+      "NVDA is 20.0% of the household's investments: $2,000.00 of $10,000.00, by the positions files of Aug 14, 2026.",
+    );
+
+    // BND is below its cost too, in an account where that is not a tax matter.
+    const below = page.locator('.below');
+    await below.locator('summary').click();
+    await expect(below.locator('tbody tr')).toHaveCount(1);
+    await expect(below).toContainText('-$400.00');
+    await expect(below.locator('.caution')).toHaveCount(0);
+    await page.locator('.where summary').click();
+    await expect(page.locator('.where')).toContainText('$8,500.00');
+    await expect(page.locator('.where')).toContainText('$1,500.00');
+
+    // On a phone nothing is wider than the screen, and a holding opens its own page.
+    await page.setViewportSize({ width: 390, height: 844 });
+    const wider = await page.evaluate(() =>
+      [document.documentElement, ...document.querySelectorAll('app-investments mat-card')]
+        .filter((e) => e.scrollWidth > e.clientWidth)
+        .map((e) => e.className),
+    );
+    expect(wider).toEqual([]);
+    await page.locator('[data-holding="VTI"] a').click();
+    await expect(page).toHaveURL(/\/markets\/VTI$/);
+  });
+});

@@ -793,6 +793,70 @@ prompted, daily or only when asked; and whether a hit rate is shown before there
 ideas for it to mean anything (the backtester's "too few trades" warning is the precedent).
 
 
+## M13 — An adviser that notices (asked for 2026-12-30)
+
+What was asked for: something that knows the whole picture, notices what the person is not asking
+about, filters noise, helps build and test rules, and gets his attention without giving him work to
+do during the day. Hold length does not matter to him. Alpaca stays the broker. Built in this order,
+each slice with its tests, each one useful without the next.
+
+**What it must not become.** It states facts with their figures and their source. It never says
+"buy" or "sell", never predicts a price, and nothing here confirms or sends an order: a rule still
+proposes a draft (D-19) and a person confirms it. A sentence from a headline is labelled as somebody's
+claim, with who and where.
+
+1. **The whole portfolio (13a, building).** `PortfolioService`: holdings combined across the
+   household's accounts, what each is (a company or a fund, by being told or by the source's own
+   name, never guessed), one company's share of the total as an item under Needs a look, cash not
+   invested, taxable holdings below what was paid with the 30-day wash sale fact. An Investments
+   screen. Later in this slice: a target mix the person sets and drift from it, fees a fund costs in
+   a year (needs a source for expense ratios), and what a draft order would make a position's share.
+2. **Briefs (13b).** The digest (M8) becomes up to three a day at times the person sets: before the
+   open, midday, after the close. Each says what changed since the last one for what is held and
+   watched. Delivery is through `Notifier`, with the channel a setting; Slack by webhook is the
+   likely one and waits for the owner's decision about family channels. Outside the briefs, at most
+   a set number of interruptions a day, only for what needs a decision that day.
+3. **Events from primary sources (13c).** For held and watched names only: company filings from SEC
+   EDGAR (results, insider purchases, large holders), dividends and splits from Alpaca's corporate
+   actions, headlines from Alpaca's news with source and link. "Unusual for this stock": a day's
+   move or volume ranked against the stock's own history, never a fixed percent. Upcoming earnings
+   dates need a source; none is chosen yet.
+4. **Event studies (13d).** The first slow-quant tool. An event is who, what, which symbol and when;
+   the study measures the 1, 5 and 20 trading day return after it against the market over the same
+   days, and says the count beside every average. First data sets: a fund manager's published daily
+   trades, insider purchases, results days. A study obeys D-19: no return without the market's
+   beside it, held-out period, and "too few cases" said first. What a study found can then be quoted
+   in a brief when the same kind of event happens to something held.
+5. **The options watch (13e).** Verified against the account on 2026-12-30: the free plan answers
+   option snapshots (a day's volume, quotes, last trade; the indicative feed, trades delayed 15
+   minutes), contracts carry open interest with its date, the real feed is refused ("OPRA agreement
+   is not signed") and comes with the paid plan, and history begins February 2024. The watch is
+   daily, not live: the move the options price in before a results day, volume against open
+   interest, puts against calls. Each is a fact with its figures, never a tip.
+6. **Options on paper (13f).** `TradeOrder` takes shares only. The paper account is approved to
+   level 3. Start with the two covered kinds, a call sold on shares owned and a put sold against
+   cash set aside, through the same propose, restate, confirm gates.
+7. **The notebook and the journal (13g).** The notebook of ideas above, plus one sentence of why at
+   each purchase, scored later against holding the index.
+8. **A fenced account (13h).** A stated sum apart from the core, where a rule with a paper record
+   may be allowed more. Not before 13d and 13g have a record to judge by.
+
+**Sources looked into on 2026-12-30, to be checked again when each is used.** SEC EDGAR needs no
+key: `data.sec.gov/submissions/` lists a company's filings, insider and 13F filings are read from
+their own documents or the quarterly data sets, at no more than 10 requests a second, with a
+declared User-Agent that names a contact. ARK publishes today's holdings as a CSV per fund and no
+history of trades; a day's trades are the difference between two days' files, and an unaffiliated
+archive goes back to September 2020. The day results came out is the day of the 8-K that reports
+them, which is exact for a study; a free calendar gives the expected day ahead of time and none
+found says whether a date is confirmed. Fund fees are in the SEC's prospectus risk/return data
+sets, by share class. Nothing was found that measures ARK's trades; published work on a television
+host's picks, on copied 13F holdings and on insider purchases exists and is a check on a study's
+answer, never a substitute for it.
+
+**Open, for the owner.** Which Slack channels. The contact the SEC asks an automated reader to name. Whether the paid data plan is worth it (only if
+trading within the day or wanting the real options feed). A source for upcoming earnings dates.
+
+
 ## M12 — An assistant inside the app (D-27), built 2026-12-25
 
 An **Ask** panel on every screen, answering from the finance tools through the owner's own Claude Code.

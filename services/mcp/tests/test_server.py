@@ -503,6 +503,20 @@ def test_holdings_at_market_and_alert_events_read_the_market_endpoints(api):
     assert dict(api.last.url.params) == {"size": "10"}
 
 
+def test_portfolio_reads_the_whole_and_passes_the_answer_on(api):
+    import asyncio
+
+    answer = {"total": None, "nothing": "No positions file has been brought in.", "holdings": []}
+    api.reply("GET", "/api/v1/portfolio", 200, answer)
+
+    assert server.portfolio() == answer
+    assert api.last.method == "GET"
+    assert api.last.url.path == "/api/v1/portfolio"
+
+    tool = next(t for t in asyncio.run(server.mcp.list_tools()) if t.name == "portfolio")
+    assert tool.annotations == server.READS
+
+
 def test_symbol_detail_sends_a_pair_as_a_parameter_and_only_reads(api):
     import asyncio
 

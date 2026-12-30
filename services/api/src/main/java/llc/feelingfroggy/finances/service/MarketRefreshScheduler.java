@@ -26,14 +26,16 @@ public class MarketRefreshScheduler {
 
     private final MarketService market;
     private final CloseHistoryService closeHistory;
+    private final SymbolProfileService profiles;
     private final OrderService orders;
     private final AppUserRepository users;
     private boolean saidOff;
 
-    public MarketRefreshScheduler(MarketService market, CloseHistoryService closeHistory, OrderService orders,
-                                  AppUserRepository users) {
+    public MarketRefreshScheduler(MarketService market, CloseHistoryService closeHistory,
+                                  SymbolProfileService profiles, OrderService orders, AppUserRepository users) {
         this.market = market;
         this.closeHistory = closeHistory;
+        this.profiles = profiles;
         this.orders = orders;
         this.users = users;
     }
@@ -57,6 +59,12 @@ public class MarketRefreshScheduler {
                 closeHistory.fill(user.getId());
             } catch (RuntimeException e) {
                 log.warn("filling in closing prices failed: {}", e.getMessage());
+            }
+            // What a few of the holdings are, for the investments as a whole.
+            try {
+                profiles.fillNames(user.getId());
+            } catch (RuntimeException e) {
+                log.warn("asking what a holding is failed: {}", e.getMessage());
             }
             // Open orders learn their fate on the same beat. With no broker this is a no-op.
             try {

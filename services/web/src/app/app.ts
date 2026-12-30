@@ -54,6 +54,7 @@ export class App {
     { path: '/benefits', label: 'Benefits' },
     { path: '/reports', label: 'Year' },
     { path: '/trends', label: 'Over time' },
+    { path: '/investments', label: 'Investments' },
     { path: '/markets', label: 'Markets' },
     { path: '/strategies', label: 'Strategies' },
     { path: '/new-files', label: 'New files' },

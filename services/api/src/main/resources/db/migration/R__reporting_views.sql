@@ -687,6 +687,54 @@ LEFT JOIN v_latest_quote q ON q.security_id = h.security_id
 LEFT JOIN price_lookup p ON p.security_id = h.security_id;
 
 
+-- Each position in the latest snapshot of every open investment account, at the file's own value, with
+-- what the security is and whose word that is (PortfolioService). One in books of kind 'held' is someone
+-- else's: it is here with `held_for_others`, and is in no figure of the household's.
+--
+-- `kind` rests on, in this order: the file, for cash; a person (V46); the price source's own name for
+-- it, when that says "Common Stock" or has ETF as a word of its own. As a word, because NETFLIX has the
+-- three letters in it. A name with both says neither. Nothing else is a reason, so the rest is
+-- 'unknown', and a made-up name from the stand-in source is no reason either.
+CREATE OR REPLACE VIEW v_investment_holding AS
+SELECT h.user_id,
+       h.account_id,
+       a.name                                   AS account_name,
+       a.account_type,
+       e.kind = 'held'                          AS held_for_others,
+       h.security_id,
+       s.symbol,
+       COALESCE(s.name, n.name)                 AS security_name,
+       s.is_cash,
+       h.as_of,
+       h.market_value,
+       h.cost_basis,
+       CASE WHEN s.is_cash THEN 'cash'
+            WHEN s.type_said_by IS NOT NULL THEN s.security_type
+            WHEN n.company AND NOT n.etf THEN 'equity'
+            WHEN n.etf AND NOT n.company THEN 'etf'
+            ELSE 'unknown' END::VARCHAR(20)     AS kind,
+       CASE WHEN s.is_cash THEN 'file'
+            WHEN s.type_said_by IS NOT NULL THEN 'person'
+            WHEN n.company <> n.etf THEN 'source' END::VARCHAR(10) AS kind_from,
+       s.type_said_by,
+       s.type_said_at,
+       n.name                                   AS source_name
+FROM holding h
+JOIN v_latest_holding_snapshot ls ON ls.account_id = h.account_id AND ls.as_of = h.as_of
+JOIN account a ON a.id = h.account_id
+JOIN ledger_entity e ON e.id = a.ledger_entity_id
+JOIN security s ON s.id = h.security_id
+LEFT JOIN LATERAL (
+    SELECT p.answer ->> 'name'                      AS name,
+           p.answer ->> 'name' ~* '\mcommon stock\M' AS company,
+           p.answer ->> 'name' ~* '\metf\M'          AS etf
+    FROM symbol_profile p
+    WHERE p.security_id = h.security_id AND p.part = 'about'
+      AND p.answer ->> 'name' IS NOT NULL AND p.answer ->> 'source' <> 'fake'
+) n ON TRUE
+WHERE a.is_active AND a.account_type IN ('brokerage', 'retirement');
+
+
 -- ---------------------------------------------------------------------------------------------
 -- One account's own page
 -- ---------------------------------------------------------------------------------------------

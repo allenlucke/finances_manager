@@ -47,6 +47,11 @@ const STARTERS: Record<string, string[]> = {
     'How much do I keep in a typical month?',
     'Which months were unusual, and why?',
   ],
+  investments: [
+    'How much of our investments is in single companies?',
+    'Which taxable holdings are worth less than was paid for them?',
+    'How much cash is sitting in our investment accounts?',
+  ],
   markets: [
     'How are my holdings doing at the latest prices?',
     'Which holdings have no price, and why?',

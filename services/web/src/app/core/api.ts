@@ -3,6 +3,8 @@ import { Injectable, inject } from '@angular/core';
 import { Observable } from 'rxjs';
 import {
   Benefit,
+  HoldingKind,
+  Portfolio,
   BenefitReport,
   BudgetPlan,
   Funds,
@@ -421,6 +423,18 @@ export class ApiClient {
   /** Every account's latest positions snapshot, largest position first. */
   holdings(): Observable<Holding[]> {
     return this.http.get<Holding[]>(`${this.base}/holdings`);
+  }
+
+  /** The household's investments as a whole, by the newest positions file of each account. */
+  portfolio(): Observable<Portfolio> {
+    return this.http.get<Portfolio>(`${this.base}/portfolio`);
+  }
+
+  /** What a security is, by the person's word, or `unknown` to take it back. The whole answer again. */
+  sayWhatItIs(securityId: number, kind: HoldingKind): Observable<Portfolio> {
+    return this.http.put<Portfolio>(`${this.base}/portfolio/securities/${securityId}/kind`, {
+      kind,
+    });
   }
 
   /**

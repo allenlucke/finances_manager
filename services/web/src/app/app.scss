@@ -21,15 +21,17 @@
 .nav a {
   // A shrinking link lets its label run under its neighbour.
   flex: 0 0 auto;
-  // Thirteen links fit a 1280px screen with this much beside each, and not with Material's 12px.
-  --mat-button-text-horizontal-padding: 9px;
+  // Fourteen links fit a 1280px screen with this much beside each, and not with Material's 12px or
+  // the 64px it makes the shortest of them.
+  --mat-button-text-horizontal-padding: 6px;
+  min-width: 0;
 }
 
 .nav-menu {
   display: none;
 }
 
-// Below this width the thirteen links stop fitting beside the brand, Ask and the account button.
+// Below this width the fourteen links stop fitting beside the brand, Ask and the account button.
 @media (max-width: 1270px) {
   .nav {
     display: none;

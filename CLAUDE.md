@@ -340,6 +340,20 @@ either: it runs on the Mac with `make assistant`, and only `services/api` calls 
   how many it had, and leaves blank what has no spending or already has a target. Nothing is a target
   until a person saves it, and then all are saved or none. Categories with nothing spent in the chosen
   books and no target there are folded under their count.
+- **The investments as a whole are worked out in one place, at the positions files' own values.** (V46)
+  `PortfolioService` puts together the newest file of every open `brokerage` and `retirement` account, by
+  security, and says which days the files are from. A quote is in none of it. Books held for someone else are
+  in none of the figures and their amount is named apart; an account with no file is named too. No file at all
+  is `total: null` and a sentence, never $0.00. What a holding is, is never guessed (`v_investment_holding`):
+  a person says it (`security.type_said_by`, with when), or the price source's own name for it has "Common
+  Stock" or the word ETF in it, and the person outranks the source. The rest are "not known", are never taken
+  for a company, and are counted in one sentence. `SymbolProfileService.fillNames` asks for a few names with
+  each scheduled refresh. Only taxable holdings are compared with their cost, one with no cost is counted and
+  never taken as zero, and one that had shares added in any household account in the 30 days before today says
+  so with the date. Those are facts: nothing says to sell. A company over 10.0% of the whole is a low item in
+  Needs a look and over 25.0% a medium one, by the share as the screen writes it; hidden, it comes back when it
+  has grown by more than 2.0 points or passed 25.0%, and not because a newer file came in. `PortfolioTest`,
+  `DigestTest.concentration`, `investments.spec.ts`, `e2e/investments.spec.ts`.
 - **A yearly target is an allowance for the calendar year, and no month is judged by it.**
   `v_spend_vs_target` leaves its monthly columns empty and fills the `year_` ones: spent since January 1
   to the end of the shown month, months before the target began included, against the yearly amount in
@@ -669,6 +683,7 @@ make fmt         # format everything
 | Statement parsers | `services/ai/src/finances_ai/ingest/` |
 | MCP tools for Claude Code | `services/mcp/src/finances_mcp/server.py` |
 | Categorization | `services/ai/src/finances_ai/categorize/` |
+| Investments as a whole | `PortfolioService` in the API; `services/web/src/app/features/investments/` |
 | Benefits and insurance | `BenefitService` in the API; `services/web/src/app/features/benefits/` |
 | The in-app assistant | `services/assistant/src/finances_assistant/`; the panel is `services/web/src/app/features/assistant/` |
 

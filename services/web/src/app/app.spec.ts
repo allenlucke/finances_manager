@@ -43,7 +43,8 @@ describe('App', () => {
     expect(strip).toContain('Tithing');
     expect(strip).not.toContain('Giving');
     expect(strip).toContain('Benefits');
-    expect(strip.length).toBe(13);
+    expect(strip.indexOf('Investments')).toBe(strip.indexOf('Markets') - 1);
+    expect(strip.length).toBe(14);
 
     (root.querySelector('button.nav-menu') as HTMLButtonElement).click();
     fixture.detectChanges();

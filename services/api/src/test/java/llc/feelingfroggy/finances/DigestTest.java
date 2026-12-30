@@ -430,6 +430,63 @@ class DigestTest extends PostgresIntegrationTest {
     }
 
     @Test
+    @DisplayName("a company that is a large part of the investments is one item, and hidden it comes back only when it has grown")
+    void concentration() {
+        Long user = jdbc.queryForObject("SELECT id FROM app_user", Long.class);
+        LocalDate file = LocalDate.now(java.time.ZoneId.of("America/Chicago")).minusDays(3);
+        long brokerage = api.postJson("/api/v1/accounts", Map.of("ledgerEntityId", entityId, "name", "Example brokerage",
+            "accountType", "brokerage")).json().get("id").asLong();
+        for (var said : Map.of("NVDA", "equity", "VTI", "etf").entrySet()) {
+            Long id = jdbc.queryForObject("""
+                INSERT INTO security (user_id, symbol, security_type, type_said_by, type_said_at)
+                VALUES (?, ?, ?, 'person', now()) RETURNING id""", Long.class, user, said.getKey(), said.getValue());
+            jdbc.update("""
+                INSERT INTO holding (user_id, account_id, security_id, as_of, market_value) VALUES (?, ?, ?, ?, 0)
+                """, user, brokerage, id, file);
+        }
+        // Out of 10,000.00 every time, so the share is the value with two places moved.
+        java.util.function.Consumer<String> company = value -> {
+            jdbc.update("UPDATE holding SET market_value = ?::numeric WHERE security_id = (SELECT id FROM security WHERE symbol = 'NVDA')", value);
+            jdbc.update("UPDATE holding SET market_value = 10000 - ?::numeric WHERE security_id = (SELECT id FROM security WHERE symbol = 'VTI')", value);
+        };
+        java.util.function.BiFunction<String, String, String> says = (share, value) -> "NVDA is " + share
+            + "% of the household's investments: $" + value + " of $10,000.00, by the positions files of " + file.format(SAID) + ".";
+
+        // The fund is the other nine tenths, and is no company.
+        company.accept("1000.00");
+        assertThat(texts("/api/v1/digest/preview")).isEmpty();
+        company.accept("1500.00");
+        var item = api.get("/api/v1/digest/preview").json().get(0);
+        assertThat(item.get("text").asText()).isEqualTo(says.apply("15.0", "1,500.00"));
+        assertThat(item.get("kind").asText()).isEqualTo("concentration");
+        assertThat(item.get("severity").asText()).isEqualTo("low");
+        assertThat(item.get("link").asText()).isEqualTo("/investments");
+        assertThat(item.get("key").asText()).isEqualTo("concentration:"
+            + jdbc.queryForObject("SELECT id FROM security WHERE symbol = 'NVDA'", Long.class));
+
+        // Two points more is the same finding, and a newer file is not news. A tenth past that is.
+        hide(keyOf("concentration"), "", "person");
+        assertThat(texts("/api/v1/digest/preview")).isEmpty();
+        company.accept("1700.00");
+        jdbc.update("UPDATE holding SET as_of = as_of + 1");
+        assertThat(texts("/api/v1/digest/preview")).isEmpty();
+        assertThat(texts("/api/v1/digest/hidden")).hasSize(1);
+        jdbc.update("UPDATE holding SET as_of = as_of - 1");
+        company.accept("1710.00");
+        assertThat(texts("/api/v1/digest/preview")).containsExactly(says.apply("17.1", "1,710.00"));
+
+        // Past a quarter it is medium, and back at once, though it grew by less than two points.
+        company.accept("2500.00");
+        assertThat(api.get("/api/v1/digest/preview").json().get(0).get("severity").asText()).isEqualTo("low");
+        hide(keyOf("concentration"), "", "person");
+        assertThat(texts("/api/v1/digest/preview")).isEmpty();
+        company.accept("2510.00");
+        var back = api.get("/api/v1/digest/preview").json().get(0);
+        assertThat(back.get("severity").asText()).isEqualTo("medium");
+        assertThat(back.get("text").asText()).isEqualTo(says.apply("25.1", "2,510.00"));
+    }
+
+    @Test
     @DisplayName("what counts as the same finding: no new fact, no higher severity, no more than its slack")
     void sameFinding() {
         var seen = new HiddenFindings.Hiding("k", "", "medium", java.util.Set.of("a", "b"), new BigDecimal("10"),

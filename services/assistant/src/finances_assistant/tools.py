@@ -31,6 +31,7 @@ READ: dict[str, str] = {
     "quotes": "Looking at the latest prices",
     "symbol_detail": "Looking at that symbol",
     "holdings_at_market": "Pricing your holdings",
+    "portfolio": "Looking at your investments as a whole",
     "list_price_alerts": "Looking at your price alerts",
     "alert_events": "Looking at alerts that fired",
     "trading_status": "Checking the trading switch",

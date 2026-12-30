@@ -75,6 +75,12 @@ export class DonutComponent {
   /** The name of a last row with the whole in it, or null for none. */
   readonly total = input<string | null>(null);
 
+  /**
+   * Whether the plain table is beside it. Off, whoever uses it puts a fuller one there, with the same
+   * figures and a swatch in each part's `tone`, and that is the legend.
+   */
+  readonly table = input(true);
+
   /** Whether a slice or its row can be picked. Off, they only say what they are. */
   readonly pickable = input(false);
   readonly picked = output<PickedCategory>();
@@ -128,8 +134,13 @@ export class DonutComponent {
  * The largest categories, a part each, and the rest as one part named Other.
  *
  * @param categories the largest first, every amount above zero
+ * @param one what one of them is called, and `many` more than one, in the name of Other
  */
-export function categoryParts(categories: DonutCategory[]): DonutPart[] {
+export function categoryParts(
+  categories: DonutCategory[],
+  one = 'category',
+  many = 'categories',
+): DonutPart[] {
   const named = categories.slice(0, NAMED);
   const others = categories.slice(NAMED);
   const tones = colours(named);
@@ -146,7 +157,7 @@ export function categoryParts(categories: DonutCategory[]): DonutPart[] {
     parts.push({
       key: 'other',
       picks: null,
-      name: `Other, ${counted(others.length, 'category', 'categories')}`,
+      name: `Other, ${counted(others.length, one, many)}`,
       amount: sumMoney(others.map((c) => c.amount)),
       tone: 'other',
       within: others.map((c) => part(c, 'other')),

@@ -1,0 +1,81 @@
+@use '../../shared/row-menu';
+@use '../../shared/strip';
+
+.strip {
+  grid-template-columns: 1fr 1fr 1fr;
+
+  // All three are money held, so all are blue, and the whole is the strongest.
+  .whole {
+    background: color-mix(in srgb, var(--series-in) 22%, var(--mat-sys-surface));
+  }
+  .company,
+  .cash {
+    background: color-mix(in srgb, var(--series-in) 10%, var(--mat-sys-surface));
+  }
+}
+
+@include strip.strip;
+@include row-menu.row-menu;
+
+table {
+  width: 100%;
+  background: transparent;
+}
+
+.small {
+  font: var(--mat-sys-body-small);
+}
+
+.swatch {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  margin-right: 8px;
+  border-radius: 2px;
+}
+
+// In line with the symbol over it, past the swatch.
+.under {
+  padding-left: 18px;
+}
+
+.from {
+  display: block;
+}
+
+.not-known,
+.why,
+.cost-unknown {
+  margin: 12px 0 0;
+}
+
+// Something to know before a sale, not something that failed.
+.caution {
+  color: var(--app-warn);
+}
+
+.pair {
+  max-width: 420px;
+  margin: 0;
+
+  div {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto 64px;
+    gap: 12px;
+    padding: 8px 0;
+    border-bottom: 1px solid var(--mat-sys-outline-variant);
+
+    &:last-child {
+      border-bottom: 0;
+    }
+  }
+
+  dd {
+    // On a phone the tiles' words take a line of their own. These do not.
+    grid-column: auto;
+    margin: 0;
+    font: var(--mat-sys-body-medium);
+    font-variant-numeric: tabular-nums;
+    text-align: right;
+  }
+}

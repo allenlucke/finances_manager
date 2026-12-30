@@ -582,6 +582,69 @@ export interface HoldingAtMarket {
   crypto: boolean;
 }
 
+/** What a holding is. `equity` is a single company; `unknown` is never taken for one. */
+export type HoldingKind = 'equity' | 'etf' | 'mutual_fund' | 'bond' | 'crypto' | 'cash' | 'unknown';
+
+/** One security over every household account that has it, at its positions files' own values. */
+export interface PortfolioHolding {
+  securityId: number;
+  symbol: string;
+  name: string | null;
+  cash: boolean;
+  kind: HoldingKind;
+  /** Whose word that is: the file's (cash), a person's, or the price source's name. Null when unknown. */
+  kindFrom: 'file' | 'person' | 'source' | null;
+  saidBy: 'person' | 'assistant' | null;
+  saidAt: string | null;
+  sourceName: string | null;
+  value: number;
+  /** Percent of the total, to one decimal. Null when the total is not above zero. */
+  share: number | null;
+  accounts: number;
+  taxable: number;
+  retirement: number;
+}
+
+export interface PortfolioPart {
+  value: number;
+  share: number | null;
+}
+
+/** A taxable holding worth less than was paid for it. `added` is the server's sentence, or null. */
+export interface BelowCost {
+  securityId: number;
+  symbol: string;
+  name: string | null;
+  accountId: number;
+  accountName: string;
+  value: number;
+  cost: number;
+  difference: number;
+  addedOn: string | null;
+  added: string | null;
+}
+
+/** The household's investments as a whole. With no positions file `total` is null and `nothing` says so. */
+export interface Portfolio {
+  total: number | null;
+  nothing: string | null;
+  oldestFile: string | null;
+  newestFile: string | null;
+  /** "by the positions files of Dec 22, 2026" */
+  by: string | null;
+  heldForOthers: number;
+  largestCompany: PortfolioHolding | null;
+  companies: PortfolioPart | null;
+  cash: PortfolioPart | null;
+  taxable: PortfolioPart | null;
+  retirement: PortfolioPart | null;
+  holdings: PortfolioHolding[];
+  notKnown: string | null;
+  withoutFile: string | null;
+  belowCost: BelowCost[];
+  costUnknown: string | null;
+}
+
 export type AlertRule = 'above' | 'below' | 'pct_move';
 
 export interface PriceAlert {

@@ -3,6 +3,8 @@ package llc.feelingfroggy.finances.domain;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.Table;
+import java.time.Instant;
+import java.util.Set;
 import java.util.regex.Pattern;
 
 /**
@@ -23,6 +25,8 @@ public class Security extends UserOwned {
      * be a fund's ticker, so without the slash it is a share. */
     private static final Pattern CRYPTO = Pattern.compile("^[A-Z0-9]{2,10}/[A-Z]{3,4}$");
 
+    private static final Set<String> SAYABLE = Set.of("equity", "etf", "mutual_fund", "bond", "crypto", "unknown");
+
     /** Ticker, with footnote markers already stripped — Fidelity writes {@code SPAXX**}. */
     @Column(name = "symbol", nullable = false, length = 32)
     private String symbol;
@@ -42,6 +46,13 @@ public class Security extends UserOwned {
      */
     @Column(name = "is_cash", nullable = false)
     private boolean cash;
+
+    /** Who said what {@link #securityType} is, {@code person} or {@code assistant}; null when nobody has (V46). */
+    @Column(name = "type_said_by", length = 10)
+    private String typeSaidBy;
+
+    @Column(name = "type_said_at")
+    private Instant typeSaidAt;
 
     protected Security() {
     }
@@ -78,8 +89,22 @@ public class Security extends UserOwned {
         return securityType;
     }
 
-    public void setSecurityType(String securityType) {
-        this.securityType = securityType;
+    /**
+     * What somebody says it is, or {@code unknown} to take back what was said. Cash is not a matter of
+     * opinion: the positions file decides it.
+     */
+    public void sayType(String type, String by, Instant at) {
+        if (cash) {
+            throw new DomainRuleViolation(symbol + " is cash, by its positions file. That is not something to say.");
+        }
+        if (type == null || !SAYABLE.contains(type)) {
+            throw new DomainRuleViolation(
+                "Say it is a company, an ETF, a mutual fund, a bond or crypto, or that it is not known.");
+        }
+        boolean takenBack = "unknown".equals(type);
+        this.securityType = type;
+        this.typeSaidBy = takenBack ? null : by;
+        this.typeSaidAt = takenBack ? null : at;
     }
 
     public boolean isCash() {

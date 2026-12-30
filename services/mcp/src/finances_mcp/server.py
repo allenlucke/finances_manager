@@ -408,6 +408,31 @@ def holdings_at_market() -> Any:
 
 
 @mcp.tool(annotations=READS)
+def portfolio() -> Any:
+    """The household's investments as a whole: every open brokerage and retirement account's newest
+    positions file, put together by security. For one account use ``list_holdings``.
+
+    Every value is a positions file's own and never a quote, so give the date with it: ``by`` says
+    which files. ``total`` is null when there is no file, which is not zero; ``nothing`` says so.
+    ``heldForOthers`` is someone else's money and is in none of the figures: never add it in.
+    ``withoutFile`` names investment accounts that are in none of this. Shares are percent of
+    ``total``.
+
+    ``kind`` is what a holding is and ``kindFrom`` whose word that is: a ``person``'s, the price
+    ``source``'s own name for it, or the ``file``'s for cash. ``equity`` is a single company. One
+    that is ``unknown`` may be a company: say it is not known, never guess, and repeat
+    ``notKnown`` when quoting ``largestCompany`` or ``companies``.
+
+    ``belowCost`` has taxable holdings worth at least $100.00 less than was paid. ``added`` says
+    shares of it came into one of the household's accounts in the last 30 days, where a loss on a
+    sale may not be allowed for tax. Null means none is on record in the histories imported, not
+    that there were none. ``costUnknown`` names what could not be compared. These are facts, not
+    advice to sell.
+    """
+    return _guard(lambda: client().get("/api/v1/portfolio"))
+
+
+@mcp.tool(annotations=READS)
 def symbol_detail(symbol: str) -> Any:
     """Everything known here about one ticker, fund or crypto pair, as its page shows it: price over
     time, what is owned of it, its alerts, what was tested on it, details, dividends and splits,
@@ -898,9 +923,10 @@ def needs_a_look() -> Any:
     """What the app has noticed that needs a person: statements the ledger disagrees with,
     orders waiting on a decision or refused, reminders coming due, categories over their target
     this month, accounts nobody has imported for a while, undelivered alerts, strategies that could
-    not be evaluated. Each item is a sentence with the number in it, worst first, and a screen to
-    go to. The same list the daily digest pushes. What the person has hidden is not in it: see
-    ``hidden_items``. Start a session here."""
+    not be evaluated, a single company that is over a tenth of the investments. Each item is a
+    sentence with the number in it, worst first, and a screen to go to. The same list the daily
+    digest pushes. What the person has hidden is not in it: see ``hidden_items``.
+    Start a session here."""
     return _guard(lambda: client().get("/api/v1/digest/preview"))
 
 

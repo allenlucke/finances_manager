@@ -50,6 +50,13 @@ export const routes: Routes = [
     loadComponent: () => import('./features/budget/budget').then((m) => m.BudgetComponent),
   },
   {
+    path: 'investments',
+    title: 'Investments · Finances',
+    canActivate: [signedInGuard],
+    loadComponent: () =>
+      import('./features/investments/investments').then((m) => m.InvestmentsComponent),
+  },
+  {
     path: 'markets',
     title: 'Markets · Finances',
     canActivate: [signedInGuard],
