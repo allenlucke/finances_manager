@@ -1,0 +1,45 @@
+@use '../../shared/strip' as strip;
+
+@include strip.strip;
+@include strip.flows;
+
+.strip {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr));
+}
+
+.ideas {
+  margin: 0 0 12px;
+  padding: 0;
+  list-style: none;
+
+  > li {
+    padding: 0 0 12px;
+
+    + li {
+      border-top: 1px solid var(--mat-sys-outline-variant);
+    }
+  }
+}
+
+.older {
+  margin-top: 12px;
+}
+
+.revising {
+  overflow-wrap: anywhere;
+}
+
+form {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 180px), 1fr));
+  gap: 12px;
+  align-items: center;
+
+  .whole {
+    grid-column: 1 / -1;
+  }
+
+  button {
+    justify-self: start;
+  }
+}

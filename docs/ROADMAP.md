@@ -750,10 +750,9 @@ to become reasonable, and it's now the easy part — but only if M2 and M3 produ
 M3, which depends on reliable ingestion in M2, which depends on a sound model from M1. Resist
 building M6 early on synthetic data; it will teach you the wrong things.
 
-## Later — A notebook of ideas, his and the AI's (asked for 2026-12-23, not started)
+## A notebook of ideas, his and the AI's (asked for 2026-12-23, built 2026-12-30 as 13g)
 
-Not scheduled. Written down so it is designed once, when the trading work begins, rather than
-bolted on.
+What was asked for and why is below, as it was written down first. What was built is under M13, item 7.
 
 **What was asked for.** A place to keep notions about the market: "I think X is going to do
 this." Two authors, kept apart and both first-class: the person, and the AI, which is to form its
@@ -787,10 +786,10 @@ gates like everything else. A price is not money (M7), so none of this touches t
 balance. And the AI's ideas are labelled as the AI's on every screen, with what it had read when
 it formed them, so a confident sentence is never mistaken for knowledge.
 
-**Open questions for when it is built.** Whether ideas can be about things other than one stock
-(a sector, a rate, "the house is worth more than the county says"); how the AI's ideas are
-prompted, daily or only when asked; and whether a hit rate is shown before there are enough
-ideas for it to mean anything (the backtester's "too few trades" warning is the precedent).
+**The three questions left open, as answered when it was built.** An idea about something other than one
+share or fund is kept and is not scoreable for now. The AI writes an idea only when somebody asks it to,
+through Claude Code; nothing prompts it on a timer. A hit rate is not shown under 10 finished ideas: the
+counts are, with "too few to say".
 
 
 ## M13 — An adviser that notices (asked for 2026-12-30)
@@ -890,8 +889,21 @@ claim, with who and where.
 
    *Not checked against the live service.* None of it has sent an order to Alpaca. The shapes are from its
    documentation. What is assumed is in the D-18 addendum.
-7. **The notebook and the journal (13g).** The notebook of ideas above, plus one sentence of why at
-   each purchase, scored later against holding the index.
+7. **The notebook and the journal (13g, built 2026-12-30, D-19 addendum).** The notebook of ideas above, plus
+   one sentence of why at each purchase, scored later against holding the index.
+
+   *What was built.* Ideas that cannot be edited, with replies, a link to the order that came of one, and
+   what the share and SPY did after 1 month, 3 months, 1 year and at the horizon (V52). A record for each
+   author. The Notebook page, linked from Strategies. Purchases of the last 90 days with no reason, answered
+   with a sentence or "no particular reason", and one line about them in one brief a day. Six MCP tools; the
+   in-app assistant has the four that read.
+
+   *Left out.* Dividends and costs are not in the returns, on either side. Ideas about a coin, a sector or a
+   rate cannot be scored. No sale is asked about. A purchase whose row names a fund only in words is not
+   asked about, because nothing says which fund it is.
+
+   *Known.* SPY is measured from its close on the day an idea starts, so for one written during the session
+   the two begin a part of a day apart.
 8. **A fenced account (13h).** A stated sum apart from the core, where a rule with a paper record
    may be allowed more. Not before 13d and 13g have a record to judge by.
 

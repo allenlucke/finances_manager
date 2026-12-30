@@ -161,6 +161,15 @@ public class MarketEventService {
 
     /** A share or a fund that can be measured against the market, in capitals. */
     String share(Long userId, String raw) {
+        String symbol = shareOrMarket(userId, raw);
+        if (EventStudyService.MARKET.equals(symbol)) {
+            throw new DomainRuleViolation("SPY is the market here, so it cannot be measured against it.");
+        }
+        return symbol;
+    }
+
+    /** The same, and SPY as well: an idea can be about the market itself (M13g). */
+    String shareOrMarket(Long userId, String raw) {
         if (text(raw) == null) {
             throw new DomainRuleViolation("Give a symbol, such as MSFT.");
         }
@@ -173,9 +182,6 @@ public class MarketEventService {
             symbol = MarketService.normalizeSymbol(raw);
         } catch (DomainRuleViolation notOne) {
             throw new DomainRuleViolation(notOne.getMessage() + ".");
-        }
-        if (EventStudyService.MARKET.equals(symbol)) {
-            throw new DomainRuleViolation("SPY is the market here, so it cannot be measured against it.");
         }
         if (Symbols.moneyFund(symbol) || symbols.find(userId, symbol).map(Security::isCash).orElse(false)) {
             throw new DomainRuleViolation("This is cash. It has no price to measure.");

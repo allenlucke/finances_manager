@@ -1,0 +1,139 @@
+:host {
+  display: block;
+  overflow-wrap: anywhere;
+}
+
+p {
+  margin: 4px 0;
+}
+
+.small {
+  font: var(--mat-sys-body-small);
+}
+
+.head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+}
+
+.what {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  align-items: baseline;
+  margin: 12px 0 0;
+}
+
+.row-menu {
+  color: var(--mat-sys-on-surface-variant);
+}
+
+// Whose words these are. The AI's is filled in, so that it is seen before the claim is read.
+.whose {
+  padding: 0 8px;
+  border: 1px solid var(--mat-sys-outline-variant);
+  border-radius: 8px;
+  font: var(--mat-sys-body-small);
+
+  &.ai {
+    border-color: transparent;
+    background: color-mix(in srgb, var(--budget-monthly) 30%, var(--mat-sys-surface));
+    font-weight: 500;
+  }
+}
+
+.gone {
+  padding: 0 8px;
+  border-radius: 8px;
+  background: var(--mat-sys-surface-container-highest);
+  font: var(--mat-sys-body-small);
+}
+
+.claim,
+.said {
+  white-space: pre-line;
+}
+
+.claim {
+  font: var(--mat-sys-body-large);
+}
+
+.heading {
+  margin-top: 12px;
+}
+
+.returns {
+  max-width: 560px;
+
+  p {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 16px;
+    font-variant-numeric: tabular-nums;
+  }
+
+  i {
+    display: inline-block;
+    width: 10px;
+    height: 10px;
+    margin-right: 6px;
+    border-radius: 2px;
+  }
+
+  .share i {
+    background: var(--series-in);
+  }
+
+  .index i {
+    background: var(--series-due);
+  }
+}
+
+.marks {
+  margin: 4px 0;
+  padding-left: 20px;
+}
+
+.replies {
+  margin: 8px 0;
+  padding: 0 0 0 12px;
+  border-left: 3px solid var(--mat-sys-outline-variant);
+  list-style: none;
+
+  li {
+    padding: 4px 0;
+  }
+}
+
+.reply,
+.acting {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  align-items: center;
+  margin: 8px 0;
+
+  mat-form-field {
+    flex: 1 1 260px;
+    min-width: 0;
+  }
+
+  .kind {
+    flex: 0 1 170px;
+  }
+
+  > p {
+    flex-basis: 100%;
+  }
+
+  button {
+    max-width: 100%;
+  }
+}
+
+@media (max-width: 700px) {
+  .reply .kind {
+    flex-basis: 100%;
+  }
+}

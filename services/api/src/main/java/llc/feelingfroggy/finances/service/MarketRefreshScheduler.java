@@ -31,13 +31,15 @@ public class MarketRefreshScheduler {
     private final FilingService filings;
     private final UnusualMoveNotices unusualMoves;
     private final OptionWatchService options;
+    private final NotebookService notebook;
     private final AppUserRepository users;
     private boolean saidOff;
 
     public MarketRefreshScheduler(MarketService market, CloseHistoryService closeHistory,
                                   SymbolProfileService profiles, OrderService orders, AppUserRepository users,
                                   FilingService filings, UnusualMoveNotices unusualMoves,
-                                  OptionWatchService options) {
+                                  OptionWatchService options, NotebookService notebook) {
+        this.notebook = notebook;
         this.options = options;
         this.filings = filings;
         this.unusualMoves = unusualMoves;
@@ -69,6 +71,12 @@ public class MarketRefreshScheduler {
                 closeHistory.fill(user.getId());
             } catch (RuntimeException e) {
                 log.warn("filling in closing prices failed: {}", e.getMessage());
+            }
+            // How the ideas in the notebook did, from the closes that are in by now.
+            try {
+                notebook.track(user.getId());
+            } catch (RuntimeException e) {
+                log.warn("following the notebook's ideas failed: {}", e.getMessage());
             }
             // What a few of the holdings are, for the investments as a whole.
             try {

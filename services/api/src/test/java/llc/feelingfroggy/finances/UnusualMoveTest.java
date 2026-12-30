@@ -28,6 +28,7 @@ import llc.feelingfroggy.finances.service.DigestService;
 import llc.feelingfroggy.finances.service.EventStudyService;
 import llc.feelingfroggy.finances.service.FilingService;
 import llc.feelingfroggy.finances.service.Interruptions;
+import llc.feelingfroggy.finances.service.JournalService;
 import llc.feelingfroggy.finances.service.NoticePreferences;
 import llc.feelingfroggy.finances.service.Notifier;
 import llc.feelingfroggy.finances.service.OptionWatchService;
@@ -58,6 +59,7 @@ class UnusualMoveTest extends PostgresIntegrationTest {
     private static final LocalDate DAY = LocalDate.of(2026, 6, 2);
 
     @Autowired private JdbcTemplate jdbc;
+    @Autowired private JournalService journal;
     @Autowired private DigestService digest;
     @Autowired private NoticePreferences preferences;
     @Autowired private FilingService filings;
@@ -89,7 +91,7 @@ class UnusualMoveTest extends PostgresIntegrationTest {
         unusual = new UnusualMoveService(jdbc, clock);
         notices = new UnusualMoveNotices(unusual, new Interruptions(preferences, jdbc, clock), notifier, jdbc, clock);
         briefs = new BriefService(jdbc, digest, preferences, notifier, clock, transactions, unusual, filings, profiles,
-            studies, options);
+            studies, options, journal);
         clock.at(DAY, "11:00");
     }
 

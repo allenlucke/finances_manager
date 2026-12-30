@@ -561,6 +561,21 @@ either: it runs on the Mac with `make assistant`, and only `services/api` calls 
   is saved whole or not at all. A kept study outlives its set, is in its own list, and is never counted
   among the backtests. A brief quotes one only with 30 events counted at 5 sessions. `EventStudyTest` works
   it by hand; `event-studies.spec.ts`.
+- **An idea is kept as it was written, and is scored whether or not anyone acted on it.** (V52, D-19) The
+  database refuses an edit: a change of mind is a new idea by the same author, and the old one is still
+  scored. So is one that was withdrawn. The person's ideas and the AI's are never added together, and the
+  AI's say whose they are and what it had read wherever they are shown. `NotebookService` is the only place
+  one is measured, from the price kept when it was written, or from the first close after when there was
+  none, and never without SPY over the same days. A split inside the days is written as not measured; a
+  close not in yet waits and says so. Neither is zero. Without a symbol, a direction and a horizon it is
+  "not scoreable". Under 10 finished ideas is "too few to say", and no rate is given, for a split of them
+  either. An idea makes no order: one that exists is linked, by the person. `NotebookTest`,
+  `notebook.spec.ts`.
+- **A purchase is asked about once, and nobody has to answer.** (V52) `v_purchase` is the only place that
+  says what a purchase is: shares bought with cash, in a history or in an order filled here, and never an
+  exchange inside a plan, a reinvested dividend, a coin or an option. The same one in both is asked about once. One from the last 90 days with no
+  reason is on the Notebook page and in one line of one brief a day, last. It is never why a brief goes out
+  and never under Needs a look. Older ones are only counted. No sale is asked about. `JournalTest`.
 - **A study may trade at a close only if it did not read that close to decide, and its tests must catch
   a rule that peeks.** `test_study_daily.py` replaces every price after a day and requires the decisions
   up to it to stand. A portfolio rule is judged against the whole list held equally, is kept as one run

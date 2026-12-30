@@ -21,6 +21,7 @@ import llc.feelingfroggy.finances.repo.PriceAlertRepository;
 import llc.feelingfroggy.finances.repo.WatchlistRepository;
 import llc.feelingfroggy.finances.service.CloseHistoryService;
 import llc.feelingfroggy.finances.service.MarketService;
+import llc.feelingfroggy.finances.service.NotebookService;
 import llc.feelingfroggy.finances.service.Notifier;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.http.HttpStatus;
@@ -51,6 +52,7 @@ public class MarketController {
 
     private final MarketService market;
     private final CloseHistoryService closeHistory;
+    private final NotebookService notebook;
     private final MarketDataClient marketData;
     private final MarketProperties properties;
     private final Notifier notifier;
@@ -60,12 +62,14 @@ public class MarketController {
     private final JdbcTemplate jdbc;
     private final CurrentUser currentUser;
 
-    public MarketController(MarketService market, CloseHistoryService closeHistory, MarketDataClient marketData,
+    public MarketController(MarketService market, CloseHistoryService closeHistory, NotebookService notebook,
+                            MarketDataClient marketData,
                             MarketProperties properties, Notifier notifier,
                             WatchlistRepository watchlist, PriceAlertRepository alerts,
                             AlertEventRepository events, JdbcTemplate jdbc, CurrentUser currentUser) {
         this.market = market;
         this.closeHistory = closeHistory;
+        this.notebook = notebook;
         this.marketData = marketData;
         this.properties = properties;
         this.notifier = notifier;
@@ -153,6 +157,7 @@ public class MarketController {
         // A few past closing prices on the same beat, after the quotes so they cannot cost one.
         var warnings = new ArrayList<>(refreshed.warnings());
         warnings.addAll(closeHistory.fill(currentUser.id()).warnings());
+        notebook.track(currentUser.id());
         return new MarketService.RefreshResult(refreshed.provider(), refreshed.fetched(), refreshed.stored(),
             warnings, refreshed.alertsFired());
     }

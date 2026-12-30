@@ -110,7 +110,8 @@ public class BriefService {
     }
 
     private record Brief(String body, boolean quiet, boolean news, List<DigestService.Item> items, List<Long> alerts,
-                         List<Long> filings, List<SymbolProfileService.Coming> dividends, List<Long> events, List<Long> options) {
+                         List<Long> filings, List<SymbolProfileService.Coming> dividends, List<Long> events, List<Long> options,
+                         boolean purchasesSaid) {
     }
 
     private final JdbcTemplate jdbc;
@@ -124,11 +125,13 @@ public class BriefService {
     private final SymbolProfileService profiles;
     private final EventStudyService studies;
     private final OptionWatchService options;
+    private final JournalService journal;
 
     public BriefService(JdbcTemplate jdbc, DigestService digest, NoticePreferences preferences, Notifier notifier,
                         Clock clock, PlatformTransactionManager transactions, UnusualMoveService unusualMoves,
                         FilingService filings, SymbolProfileService profiles, EventStudyService studies,
-                        OptionWatchService options) {
+                        OptionWatchService options, JournalService journal) {
+        this.journal = journal;
         this.options = options;
         this.studies = studies;
         this.unusualMoves = unusualMoves;
@@ -218,11 +221,12 @@ public class BriefService {
             }
             return jdbc.queryForObject("""
                 INSERT INTO digest_run (user_id, for_date, ran_at, manual, slot, slot_time, items, sent,
-                                        delivery_error, body, item_keys, told)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id
+                                        delivery_error, body, item_keys, told, purchases_said)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id
                 """, Long.class, userId, run.forDate(), Timestamp.from(run.ranAt()), run.manual(), run.slot(),
                 run.slotTime(), run.items(), run.sent(), run.deliveryError(), run.body(),
-                brief.items().stream().map(DigestService.Item::key).toArray(String[]::new), told);
+                brief.items().stream().map(DigestService.Item::key).toArray(String[]::new), told,
+                told && (run.sent() || brief.news()) && brief.purchasesSaid());
         });
         return new Run(id, run.forDate(), run.ranAt(), run.manual(), run.slot(), run.slotTime(), run.items(),
             run.sent(), run.deliveryError(), run.body());
@@ -304,14 +308,21 @@ public class BriefService {
         if (!items.isEmpty()) {
             parts.add(lookPart(items.size(), fresh, before != null));
         }
-        var lines = fitted(parts, news || parts.isEmpty() ? LINES : LINES - 1);
-        if (parts.isEmpty()) {
-            lines.add("All quiet: nothing needs a look.");
+        boolean quiet = parts.isEmpty();
+        // Neither news nor something that needs a look, so a brief is not sent for it and it does not end the quiet.
+        String purchases = journal.forBrief(userId);
+        if (purchases != null) {
+            parts.add(new Part(null, List.of(purchases), left -> null));
+        }
+        var lines = fitted(parts, news ? LINES : LINES - 1);
+        if (quiet) {
+            lines.add(0, "All quiet: nothing needs a look.");
         } else if (!news) {
             lines.add(0, "Nothing new since the last brief.");
         }
-        return new Brief(String.join("\n", lines), parts.isEmpty(), news, items,
-            alerts.stream().map(Fired::id).toList(), filed.ids(), dividends, studied.events(), news ? optioned.ids() : List.of());
+        return new Brief(String.join("\n", lines), quiet, news, items,
+            alerts.stream().map(Fired::id).toList(), filed.ids(), dividends, studied.events(), news ? optioned.ids() : List.of(),
+            purchases != null && lines.contains(purchases));
     }
 
     /** Each part takes a line in turn until there is no room for another; what is left over is counted. */
@@ -388,7 +399,7 @@ public class BriefService {
     }
 
     /** Under a dollar, cents alone would turn many prices into $0.00, so those have four figures. */
-    private static String price(BigDecimal price) {
+    static String price(BigDecimal price) {
         if (price.compareTo(BigDecimal.ONE) >= 0) {
             return "$" + String.format(Locale.US, "%,.2f", price);
         }

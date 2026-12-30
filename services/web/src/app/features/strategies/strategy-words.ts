@@ -144,6 +144,26 @@ export const WORDS = {
     means:
       'How large the mean excess is beside how much the events differ from one another, and how many there are. Under 2 in size, an average like this could easily be chance. At 2 or more it is unlikely to be chance alone. It takes the events as separate cases, and events on the same days or the same symbols are not. It does not say how likely the idea is to be right.',
   },
+  soFar: {
+    term: 'So far',
+    means:
+      'From the starting price to the newest closing price kept, with SPY over the same days. The idea is not over, so it is not a result and is in no count.',
+  },
+  beatIndex: {
+    term: 'Beat the index',
+    means:
+      'The share did better than SPY over the same days. For an idea that said the share would fall, it did worse than SPY. An idea can be right and not beat it. One about SPY itself cannot.',
+  },
+  wasRight: {
+    term: 'Right',
+    means:
+      'At the horizon the share had moved the way the idea said, by any amount. No move at all is not right.',
+  },
+  scoreable: {
+    term: 'Scoreable',
+    means:
+      'It names a share or a fund, says up or down, and says by when. Without all three it is kept and never scored, because it could never be wrong.',
+  },
 } satisfies Record<string, Word>;
 
 /**

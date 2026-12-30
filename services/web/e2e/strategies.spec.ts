@@ -149,4 +149,72 @@ test.describe('Backtests and studies', () => {
     await expect(page.locator('[data-set]')).toHaveCount(0);
     await expect(page.locator('[data-study]')).toHaveCount(1);
   });
+
+  test('an idea is kept as it was written, answered, and followed once its prices are in', async ({
+    page,
+  }) => {
+    await resetDatabase();
+    await signIn(page);
+    const token = (await page.context().cookies()).find((c) => c.name === 'XSRF-TOKEN')?.value;
+    const headers = { 'X-XSRF-TOKEN': token ?? '' };
+    // The AI's, as Claude Code sends it.
+    const kept = await page.request.post('/api/v1/notebook/ideas', {
+      headers,
+      data: {
+        author: 'assistant',
+        claim: 'This one falls.',
+        hadRead: 'A made-up filing.',
+        symbol: 'AAPL',
+        direction: 'down',
+        horizon: `${new Date().getFullYear() + 1}-12-31`,
+        sureness: 'fairly',
+      },
+    });
+    expect(kept.status(), await kept.text()).toBe(201);
+
+    await page.goto('/strategies');
+    await page.getByRole('link', { name: 'The notebook' }).click();
+    const its = page.locator('[data-idea]').filter({ hasText: 'This one falls.' });
+    await expect(its.locator('.whose.ai')).toHaveText("the AI's");
+    await expect(its).toContainText('It had read: A made-up filing.');
+
+    const claim = page.getByLabel('The idea, in your own words');
+    await expect(async () => {
+      if (!(await page.locator('details.add').evaluate((d) => (d as HTMLDetailsElement).open))) {
+        await page.getByRole('heading', { name: 'Add an idea' }).click();
+      }
+      await expect(claim).toBeVisible({ timeout: 2000 });
+    }).toPass();
+    await claim.fill('Rates come down.');
+    await page.getByRole('button', { name: 'Save the idea' }).click();
+    await expect(page.locator('details.add').getByRole('alert')).toContainText('Say how sure');
+    await page.getByRole('combobox', { name: 'How sure', exact: true }).click();
+    await page.getByRole('option', { name: 'A hunch' }).click();
+    await page.getByRole('button', { name: 'Save the idea' }).click();
+    const own = page.locator('[data-idea]').filter({ hasText: 'Rates come down.' });
+    await expect(own).toContainText(
+      'Not scoreable: it has no symbol, no direction and no horizon.',
+    );
+    await expect(own.locator('.ai')).toHaveCount(0);
+
+    await its.getByLabel('Your reply').fill('It is cheap already.');
+    await its.getByRole('button', { name: 'Reply' }).click();
+    await expect(its.locator('.replies')).toContainText('It is cheap already.');
+
+    await own.getByRole('button', { name: /^More for the idea/ }).click();
+    await page.getByRole('menuitem', { name: 'Withdraw it' }).click();
+    await expect(page.locator('.open-ideas [data-idea]')).toHaveCount(1);
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.evaluate(() =>
+      document.querySelectorAll('details').forEach((d) => ((d as HTMLDetailsElement).open = true)),
+    );
+    await expect(page.locator('.finished [data-idea]')).toContainText('withdrawn');
+    await expect(page.locator('[data-record="person"]')).toContainText('Too few to say');
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      ),
+    ).toBeLessThanOrEqual(1);
+  });
 });

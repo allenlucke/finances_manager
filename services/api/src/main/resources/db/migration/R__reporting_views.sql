@@ -946,3 +946,57 @@ SELECT s.user_id,
 FROM v_spending_line s
 WHERE s.category_id IS NOT NULL
 GROUP BY s.user_id, s.category_id;
+
+
+-- Every purchase of a share or a fund, and what was said about it (JournalService, M13g).
+--
+-- From a brokerage history: a row that brought shares in and took cash out and whose own words say it was
+-- bought. A reinvested dividend is a trade as well and says so; a split and shares that arrived in kind are
+-- other kinds of row. One account's rows for one security on one day are one purchase, however many lots it was
+-- filled in, at what its shares cost on average. Books held for someone else are left out, and so is what has
+-- no ticker: a bond, a coin, an option.
+--
+-- From the app: an order to buy shares that filled, or that ended with some of it filled. One placed by hand
+-- at a broker comes in again with that broker's history, and from then on it is the history's.
+CREATE OR REPLACE VIEW v_purchase AS
+WITH bought AS (
+    SELECT m.user_id, m.account_id, a.name AS account_name, m.security_id, s.symbol, m.trade_date AS bought_on,
+           SUM(m.quantity) AS quantity,
+           SUM(COALESCE(m.price * m.quantity, -m.cash)) / SUM(m.quantity) AS price
+    FROM security_movement m
+    JOIN account a ON a.id = m.account_id
+    JOIN ledger_entity e ON e.id = a.ledger_entity_id
+    JOIN security s ON s.id = m.security_id
+    WHERE m.kind = 'trade' AND m.readable AND m.quantity > 0 AND m.cash < 0
+      AND m.description ~* '\m(buy|bought|purchased?)\M' AND m.description !~* '\mreinvest'
+      AND e.kind <> 'held' AND NOT s.is_cash
+      AND s.symbol ~ '^[A-Z][A-Z0-9.\-]{0,15}$' AND s.symbol !~ '^([A-Z]{3}XX|[0-9A-Z]{8}[0-9]|.*-USD)$'
+    GROUP BY m.user_id, m.account_id, a.name, m.security_id, s.symbol, m.trade_date
+), ordered AS (
+    SELECT o.user_id, o.id, o.venue, o.security_id, s.symbol,
+           (COALESCE(o.filled_at, o.closed_at) AT TIME ZONE 'America/New_York')::date AS bought_on,
+           o.filled_quantity AS quantity, o.filled_avg_price AS price
+    FROM trade_order o JOIN security s ON s.id = o.security_id
+    WHERE o.side = 'buy' AND o.option_intent IS NULL AND o.filled_quantity > 0 AND o.closed_at IS NOT NULL
+)
+SELECT b.user_id,
+       ('h-' || b.account_id || '-' || b.security_id || '-' || b.bought_on)::TEXT AS purchase_key,
+       b.account_id, b.account_name::TEXT AS account_name, NULL::BIGINT AS trade_order_id, false AS paper,
+       b.security_id, b.symbol, b.bought_on, b.quantity::NUMERIC(28,8) AS quantity, b.price::NUMERIC(19,6) AS price,
+       said.id AS answer_id, said.idea_id
+FROM bought b
+LEFT JOIN LATERAL (
+    SELECT p.id, p.idea_id FROM purchase_answer p
+    LEFT JOIN ordered o ON o.id = p.trade_order_id AND o.venue = 'manual'
+    WHERE p.security_id = b.security_id
+      AND ((p.account_id = b.account_id AND p.bought_on = b.bought_on)
+           OR b.bought_on BETWEEN o.bought_on - 1 AND o.bought_on + 5)
+    ORDER BY p.account_id NULLS LAST, p.id LIMIT 1) said ON true
+UNION ALL
+SELECT o.user_id, ('o-' || o.id)::TEXT, NULL, NULL, o.id, o.venue = 'paper', o.security_id, o.symbol, o.bought_on,
+       o.quantity::NUMERIC(28,8), o.price::NUMERIC(19,6), p.id, p.idea_id
+FROM ordered o
+LEFT JOIN purchase_answer p ON p.trade_order_id = o.id
+WHERE NOT (o.venue = 'manual' AND EXISTS (
+    SELECT 1 FROM bought b WHERE b.security_id = o.security_id
+      AND b.bought_on BETWEEN o.bought_on - 1 AND o.bought_on + 5));

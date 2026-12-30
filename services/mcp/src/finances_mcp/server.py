@@ -1058,6 +1058,124 @@ def event_study(study_id: int) -> Any:
 
 
 @mcp.tool(annotations=READS)
+def list_ideas(state: str | None = None) -> Any:
+    """The notebook: every idea about the market, the person's and yours, newest first, each with
+    its replies and what the price has done since.
+
+    ``author`` is ``person`` or ``assistant``. Always say whose an idea is, and never give one of
+    yours as if the person had said it. Never give ``shareReturn`` without ``indexReturn`` beside
+    it. ``notScoreable`` says what an idea lacks to be judged.
+
+    Args:
+        state: ``open``, ``passed`` (its horizon is over) or ``withdrawn``. Leave it out for all.
+    """
+    return _guard(lambda: client().get("/api/v1/notebook/ideas", state=state))
+
+
+@mcp.tool(annotations=READS)
+def idea(idea_id: int) -> Any:
+    """One idea from the notebook, with its replies, whether it was acted on, and its tracking.
+
+    ``marks`` are the days it was written down on: 1 month, 3 months and 1 year after it was written
+    and its horizon. ``soFar`` is where it stands now and is not an outcome. Each has the share's
+    return and SPY's over the same days, in percent, without dividends or costs. Give both or
+    neither. ``waiting`` says why there is no figure yet. ``fake`` means the prices are made up.
+    """
+    return _guard(lambda: client().get(f"/api/v1/notebook/ideas/{idea_id}"))
+
+
+@mcp.tool(annotations=WRITES)
+def add_idea(
+    claim: str,
+    sureness: str,
+    what_was_read: str | None = None,
+    symbol: str | None = None,
+    direction: str | None = None,
+    horizon: str | None = None,
+    revises: int | None = None,
+    persons_own_words: bool = False,
+) -> Any:
+    """Write an idea about the market in the notebook. It can never be edited or deleted afterwards,
+    so add one only when the person asked for it.
+
+    It is kept as yours and labelled so on every screen, unless ``persons_own_words`` is true. An
+    idea is not an order: it drafts nothing and is not advice to buy or sell.
+
+    Args:
+        claim: the idea in its author's own words.
+        sureness: ``hunch``, ``fairly`` or ``very``. For the person's idea, ask; never guess.
+        what_was_read: what you read before forming it, by source and day. Required for yours.
+            Name only what you did read, and say so if it was nothing but your training.
+        symbol: a share or fund's ticker, or SPY. No crypto.
+        direction: ``up`` or ``down``.
+        horizon: the day it is to be judged on, as YYYY-MM-DD, after today. Without a symbol, a
+            direction and a horizon the idea is kept and can never be scored.
+        revises: the earlier idea by the same author this is a change of mind on. The earlier one
+            stays and is still scored.
+        persons_own_words: true only when you are passing on what the person said, in their words.
+            Never for something you worded or worked out and they agreed with.
+    """
+    body = {
+        "author": "person" if persons_own_words else "assistant",
+        "claim": claim,
+        "hadRead": what_was_read,
+        "symbol": symbol,
+        "direction": direction,
+        "horizon": horizon,
+        "sureness": sureness,
+        "revises": revises,
+    }
+    return _guard(lambda: client().post("/api/v1/notebook/ideas", body))
+
+
+@mcp.tool(annotations=WRITES)
+def reply_to_idea(idea_id: int, kind: str, text: str, persons_own_words: bool = False) -> Any:
+    """Answer an idea in the notebook. A reply cannot be edited or taken out.
+
+    Object when you have a reason to. Whether the ideas that were objected to did worse is part of
+    the record, so an agreement given to be polite makes it worth less.
+
+    Args:
+        idea_id: from ``list_ideas``.
+        kind: ``agreement``, ``objection`` or ``evidence`` (something new that bears on it, with its
+            source and day).
+        text: the reply.
+        persons_own_words: true only when passing on what the person said, in their words.
+    """
+    body = {
+        "author": "person" if persons_own_words else "assistant",
+        "kind": kind,
+        "text": text,
+    }
+    return _guard(lambda: client().post(f"/api/v1/notebook/ideas/{idea_id}/replies", body))
+
+
+@mcp.tool(annotations=READS)
+def idea_record() -> Any:
+    """How each author's finished ideas did: how many were right, and how many beat SPY over the
+    same days. The person's and yours are never added together.
+
+    Repeat ``says``. When ``tooFew`` is true there are under 10 finished ideas: give the counts and
+    say it is too few to say, and never work out a percentage from them yourself. The same holds
+    for a split by sureness or by objection that has no rate. A good record is not a reason to buy
+    or sell.
+    """
+    return _guard(lambda: client().get("/api/v1/notebook/record"))
+
+
+@mcp.tool(annotations=READS)
+def purchases_without_a_reason() -> Any:
+    """What was bought in the last 90 days with no word on why, from the brokerage histories and the
+    orders filled here. ``paper`` marks an order made with pretend money. ``older`` counts what is
+    left out for being older.
+
+    The reason is the person's to write, on the Notebook page. Never supply one for them, and never
+    say that a purchase was wrong for having none.
+    """
+    return _guard(lambda: client().get("/api/v1/notebook/purchases"))
+
+
+@mcp.tool(annotations=READS)
 def list_strategies() -> Any:
     """Saved strategies: rule, symbol, bars, shares per signal, whether it is on, and what it said
     the last time it was asked."""

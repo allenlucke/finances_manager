@@ -1,0 +1,183 @@
+<div class="head">
+  <p class="what">
+    <span class="whose" [class.ai]="idea().author === 'assistant'">{{ WHOSE[idea().author] }}</span>
+    @if (idea().symbol; as symbol) {
+      <a class="name-link" [routerLink]="['/markets', symbol]"
+        ><strong>{{ symbol }}</strong></a
+      >
+    }
+    <span>{{ checkable() }}</span>
+    <span class="muted small">{{ SURENESS[idea().sureness] }}</span>
+    @if (idea().withdrawnAt; as when) {
+      <span class="gone">withdrawn {{ shortDate(when) }}</span>
+    }
+  </p>
+  <button
+    mat-icon-button
+    class="row-menu"
+    type="button"
+    [matMenuTriggerFor]="menu"
+    [attr.aria-label]="'More for the idea of ' + shortMoment(idea().writtenAt)"
+  >
+    <mat-icon aria-hidden="true" fontSet="material-symbols-outlined">more_vert</mat-icon>
+  </button>
+</div>
+
+<p class="claim">{{ idea().claim }}</p>
+@if (idea().hadRead; as read) {
+  <p class="muted small read">It had read: {{ read }}</p>
+}
+<p class="muted small">
+  Written {{ shortMoment(idea().writtenAt) }}.
+  @if (idea().start; as start) {
+    Starts at {{ start }}.
+  }
+  @if (idea().bought; as bought) {
+    {{ bought }}
+  }
+</p>
+@if (earlier(); as before) {
+  <p class="muted small earlier">
+    A change of mind about the idea of {{ shortDate(before.writtenAt) }}: {{ before.claim }}
+  </p>
+}
+@if (idea().revisedBy.length) {
+  <p class="muted small">Its author has changed their mind since, in a newer idea.</p>
+}
+@if (idea().notScoreable; as lacks) {
+  <p class="small not-scoreable" tabindex="0" [matTooltip]="WORDS.scoreable.means">{{ lacks }}</p>
+}
+
+@if (shown(); as s) {
+  <p class="heading">
+    @if (idea().outcome) {
+      <strong>At its horizon</strong>, by the close of {{ shortDate(s.on) }}
+    } @else {
+      <strong tabindex="0" [matTooltip]="WORDS.soFar.means">So far</strong>, by the close of
+      {{ shortDate(s.on) }}
+    }
+    @if (s.fake) {
+      <span class="gone">fake prices</span>
+    }
+  </p>
+  <div class="returns">
+    <app-return-bars
+      [bars]="[
+        { of: 'rule', value: s.share },
+        { of: 'holding', value: s.index },
+      ]"
+      [range]="s.range"
+    />
+    <p>
+      <span class="share"><i aria-hidden="true"></i>{{ idea().symbol }} {{ pct(s.share) }}</span>
+      <span class="index"><i aria-hidden="true"></i>SPY {{ pct(s.index) }}</span>
+    </p>
+  </div>
+  @if (idea().outcome; as end) {
+    <p class="outcome">{{ outcomeWords(end) }}</p>
+  }
+}
+@if (idea().outcome?.notMeasured; as says) {
+  <p class="small">At its horizon it could not be measured. {{ says }}</p>
+}
+@if (idea().waiting; as says) {
+  <p class="muted small waiting">{{ says }}</p>
+}
+@if (onTheWay().length) {
+  <ul class="marks muted small">
+    @for (m of onTheWay(); track m.mark) {
+      <li>
+        {{ MARKS[m.mark] }}, {{ shortDate(m.measuredOn ?? m.dueOn) }}:
+        @if (m.notMeasured) {
+          not measured. {{ m.notMeasured }}
+        } @else {
+          {{ idea().symbol }} {{ pct(m.shareReturn) }}, SPY {{ pct(m.indexReturn) }}.
+        }
+      </li>
+    }
+  </ul>
+}
+
+@if (idea().acted; as acted) {
+  <p class="small acted">
+    @if (acted.what === 'order') {
+      Acted on: {{ acted.order }}, {{ acted.orderStatus?.replaceAll('_', ' ') }}.
+    } @else {
+      Not acted on{{ acted.why ? ': ' + acted.why : '.' }}
+    }
+  </p>
+}
+@if (editing() === 'order') {
+  <div class="acting">
+    <p>Which order came of it?</p>
+    @if (orders.error()) {
+      <p class="state-error-inline" role="alert">{{ orders.error() }}</p>
+    } @else if (orders.value()) {
+      @for (order of theirOrders(); track order.id) {
+        <button mat-stroked-button type="button" [disabled]="busy()" (click)="link(order)">
+          {{ order.description }}, {{ shortDate(order.createdAt) }}
+        </button>
+      } @empty {
+        <p class="muted">
+          There is no order for {{ idea().symbol }} yet. One is drafted on
+          <a routerLink="/markets">Markets</a>, never here.
+        </p>
+      }
+    }
+    <button mat-button type="button" (click)="close()">Put away</button>
+  </div>
+} @else if (editing() === 'not') {
+  <form class="acting" [formGroup]="notActed" (ngSubmit)="saveNotActed()">
+    <mat-form-field appearance="outline" subscriptSizing="dynamic">
+      <mat-label>Why not, if there is a reason</mat-label>
+      <input matInput formControlName="why" maxlength="500" />
+    </mat-form-field>
+    <button mat-stroked-button type="submit" [disabled]="busy()">Save</button>
+    <button mat-button type="button" (click)="close()">Put away</button>
+  </form>
+}
+
+@if (idea().replies.length) {
+  <ul class="replies">
+    @for (r of idea().replies; track r.id) {
+      <li>
+        <span class="whose" [class.ai]="r.author === 'assistant'">{{ WHOSE[r.author] }}</span
+        >&ngsp; <strong>{{ REPLIES[r.kind] }}</strong
+        >&ngsp;
+        <span class="muted small">{{ shortMoment(r.writtenAt) }}</span>
+        <div class="said">{{ r.text }}</div>
+      </li>
+    }
+  </ul>
+}
+<form class="reply" [formGroup]="reply" (ngSubmit)="sendReply()">
+  <mat-form-field appearance="outline" subscriptSizing="dynamic" class="kind">
+    <mat-label>Reply as</mat-label>
+    <mat-select formControlName="kind">
+      <mat-option value="agreement">Agreement</mat-option>
+      <mat-option value="objection">Objection</mat-option>
+      <mat-option value="evidence">New evidence</mat-option>
+    </mat-select>
+  </mat-form-field>
+  <mat-form-field appearance="outline" subscriptSizing="dynamic" class="text">
+    <mat-label>Your reply</mat-label>
+    <textarea matInput rows="1" formControlName="text" maxlength="2000"></textarea>
+  </mat-form-field>
+  <button mat-stroked-button type="submit" [disabled]="busy()">Reply</button>
+</form>
+@if (refused(); as said) {
+  <p class="state-error-inline" role="alert">{{ said }}</p>
+}
+
+<mat-menu #menu="matMenu">
+  @if (idea().author === 'person') {
+    <button mat-menu-item type="button" (click)="changeMind.emit(idea())">I changed my mind</button>
+  }
+  @if (idea().symbol) {
+    <button mat-menu-item type="button" (click)="edit('order')">An order came of it</button>
+  }
+  <button mat-menu-item type="button" (click)="edit('not')">It was not acted on</button>
+  @if (idea().state === 'open') {
+    <button mat-menu-item type="button" (click)="withdraw()">Withdraw it</button>
+  }
+</mat-menu>

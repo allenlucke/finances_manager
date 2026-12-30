@@ -78,6 +78,7 @@ import {
 } from './models';
 import { SymbolPrices } from './symbol-models';
 import { EventSet, EventSetDetail, EventStudy, KeptEventStudy, NewEvent } from './event-models';
+import { AuthorRecord, Idea, NewIdea, WaitingPurchases } from './notebook-models';
 import {
   AskRequest,
   AssistantConversation,
@@ -822,6 +823,55 @@ export class ApiClient {
   /** Every run of the same question. The events stay. */
   removeEventStudy(id: number): Observable<void> {
     return this.http.delete<void>(`${this.base}/event-studies/${id}`);
+  }
+
+  // --- the notebook (M13g, D-19): ideas, and why each purchase was made ---
+
+  ideas(): Observable<Idea[]> {
+    return this.http.get<Idea[]>(`${this.base}/notebook/ideas`);
+  }
+
+  addIdea(idea: NewIdea): Observable<Idea> {
+    return this.http.post<Idea>(`${this.base}/notebook/ideas`, idea);
+  }
+
+  replyToIdea(id: number, kind: string, text: string): Observable<Idea> {
+    const body = { author: 'person', kind, text };
+    return this.http.post<Idea>(`${this.base}/notebook/ideas/${id}/replies`, body);
+  }
+
+  /** It stays, marked, and is still scored. */
+  withdrawIdea(id: number): Observable<Idea> {
+    return this.http.post<Idea>(`${this.base}/notebook/ideas/${id}/withdraw`, {});
+  }
+
+  /** An order that is already there, or that nothing was done and why. */
+  ideaActedOn(id: number, acted: { orderId: number } | { why: string }): Observable<Idea> {
+    return this.http.put<Idea>(`${this.base}/notebook/ideas/${id}/acted`, acted);
+  }
+
+  ideaRecord(): Observable<AuthorRecord[]> {
+    return this.http.get<AuthorRecord[]>(`${this.base}/notebook/record`);
+  }
+
+  purchasesWaiting(): Observable<WaitingPurchases> {
+    return this.http.get<WaitingPurchases>(`${this.base}/notebook/purchases`);
+  }
+
+  /** The sentence becomes an idea. With no horizon it is one year from the purchase. */
+  reasonForPurchase(
+    key: string,
+    body: { why: string; horizon: string | null; sureness: string },
+  ): Observable<Idea> {
+    return this.http.post<Idea>(`${this.base}/notebook/purchases/${key}/reason`, body);
+  }
+
+  noReasonForPurchase(key: string): Observable<void> {
+    return this.http.post<void>(`${this.base}/notebook/purchases/${key}/no-reason`, {});
+  }
+
+  askAgainAboutPurchase(key: string): Observable<void> {
+    return this.http.delete<void>(`${this.base}/notebook/purchases/${key}/no-reason`);
   }
 
   // --- the app speaks up (M8, D-20) ---

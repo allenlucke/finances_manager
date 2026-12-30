@@ -1,0 +1,212 @@
+<div class="page">
+  <h1 class="page-title">Notebook</h1>
+  <p class="muted">
+    Ideas about the market, yours and the AI's, each followed to its day beside SPY. An idea is not
+    an order, and nothing here makes one. What rules did is on
+    <a routerLink="/strategies">Strategies</a>.
+  </p>
+
+  @if (ideas.value()?.length || purchases.value()) {
+    <dl class="strip">
+      @if (ideas.value()) {
+        <div class="in">
+          <dt>Ideas open</dt>
+          <dd class="figure">{{ open().length }}</dd>
+          <dd>still to be judged</dd>
+        </div>
+        <div class="looks">
+          <dt>Horizon passed</dt>
+          <dd class="figure">{{ passed().length }}</dd>
+          <dd>finished, below</dd>
+        </div>
+      }
+      @if (purchases.value(); as p) {
+        <div class="planned">
+          <dt>Purchases with no reason yet</dt>
+          <dd class="figure">{{ p.purchases.length }}</dd>
+          <dd>from the last 90 days</dd>
+        </div>
+      }
+    </dl>
+  }
+
+  <mat-card class="accent-blue open-ideas">
+    <mat-card-header>
+      <mat-card-title><h2 class="card-title">Open ideas</h2></mat-card-title>
+      <mat-card-subtitle
+        >Costs and dividends are not counted, for the share or for SPY.</mat-card-subtitle
+      >
+    </mat-card-header>
+    <mat-card-content>
+      @if (ideas.loading()) {
+        <mat-progress-bar mode="indeterminate" aria-label="Loading the ideas"></mat-progress-bar>
+      }
+      @if (ideas.error()) {
+        <p class="state-error-inline" role="alert">{{ ideas.error() }}</p>
+      } @else if (ideas.value()) {
+        <ul class="ideas">
+          @for (idea of open(); track idea.id) {
+            <li [attr.data-idea]="idea.id">
+              <app-idea-card
+                [idea]="idea"
+                [earlier]="find(idea.revises)"
+                (changed)="changed($event)"
+                (changeMind)="changeMind($event)"
+              />
+            </li>
+          } @empty {
+            <li class="muted">
+              No idea is open. Write one under "Add an idea". The AI's come from Claude Code, when
+              you ask it for one.
+            </li>
+          }
+        </ul>
+      }
+      <app-words [of]="['soFar', 'wasRight', 'beatIndex', 'scoreable']" />
+    </mat-card-content>
+  </mat-card>
+
+  <mat-card class="fold-card accent-purple">
+    <mat-card-content>
+      <details class="journal" [open]="!!purchases.error()">
+        <summary>
+          <h2 class="card-title">Why you bought it</h2>
+          &ngsp;<span class="muted">{{
+            purchases.value() ? purchases.value()!.purchases.length + ' waiting for a reason' : ''
+          }}</span>
+        </summary>
+        <p class="muted">
+          Your sentence becomes an idea, measured from what you paid. A sale is not asked about.
+        </p>
+        @if (notice(); as said) {
+          <p class="state-error-inline" role="alert">{{ said }}</p>
+        }
+        @if (marked(); as last) {
+          <p class="marked" role="status">
+            {{ last.symbol }}, {{ shortDate(last.boughtOn) }}: no particular reason.
+            <button mat-button type="button" (click)="askAgain(last)">Undo</button>
+          </p>
+        }
+        @if (purchases.error()) {
+          <p class="state-error-inline" role="alert">{{ purchases.error() }}</p>
+        } @else if (purchases.value(); as p) {
+          @for (purchase of p.purchases; track purchase.key) {
+            <app-purchase-reason
+              [purchase]="purchase"
+              [attr.data-purchase]="purchase.symbol"
+              (answered)="answered(purchase, $event)"
+            />
+          } @empty {
+            <p class="muted">No purchase from the last 90 days is waiting for a reason.</p>
+          }
+          @if (p.older) {
+            <p class="muted older">{{ p.older }}</p>
+          }
+        }
+      </details>
+    </mat-card-content>
+  </mat-card>
+
+  @if (over().length) {
+    <mat-card class="fold-card accent-blue">
+      <mat-card-content>
+        <details class="finished">
+          <summary>
+            <h2 class="card-title">Finished and withdrawn</h2>
+            &ngsp;<span class="muted">{{ over().length }}</span>
+          </summary>
+          <ul class="ideas">
+            @for (idea of over(); track idea.id) {
+              <li [attr.data-idea]="idea.id">
+                <app-idea-card
+                  [idea]="idea"
+                  [earlier]="find(idea.revises)"
+                  (changed)="changed($event)"
+                  (changeMind)="changeMind($event)"
+                />
+              </li>
+            }
+          </ul>
+        </details>
+      </mat-card-content>
+    </mat-card>
+  }
+
+  <mat-card class="fold-card">
+    <mat-card-content>
+      <details class="record" [open]="!!record.error()">
+        <summary>
+          <h2 class="card-title">How often each was right</h2>
+          &ngsp;<span class="muted">you and the AI, never added together</span>
+        </summary>
+        @if (record.error()) {
+          <p class="state-error-inline" role="alert">{{ record.error() }}</p>
+        } @else {
+          @for (one of record.value(); track one.author) {
+            <app-idea-record [record]="one" [attr.data-record]="one.author" />
+          }
+          <p class="muted">
+            Only ideas whose horizon has passed are counted, the withdrawn ones too. An objection
+            counts when it was made before the horizon.
+          </p>
+        }
+      </details>
+    </mat-card-content>
+  </mat-card>
+
+  <mat-card class="fold-card">
+    <mat-card-content>
+      <details class="add" [open]="ideas.isEmpty()">
+        <summary>
+          <h2 class="card-title">Add an idea</h2>
+        </summary>
+        @if (revising(); as old) {
+          <p class="revising">
+            A change of mind about the idea of {{ shortDate(old.writtenAt) }}: {{ old.claim }} That
+            one stays as it was and is still scored.
+            <button mat-button type="button" (click)="revising.set(null)">
+              Not about that one
+            </button>
+          </p>
+        }
+        <p class="muted">
+          It cannot be edited afterwards. With a symbol, a direction and a day it can be scored.
+        </p>
+        <form [formGroup]="form" (ngSubmit)="add()">
+          <mat-form-field appearance="outline" subscriptSizing="dynamic" class="whole">
+            <mat-label>The idea, in your own words</mat-label>
+            <textarea matInput rows="3" formControlName="claim" maxlength="2000"></textarea>
+          </mat-form-field>
+          <mat-form-field appearance="outline" subscriptSizing="dynamic">
+            <mat-label>Symbol</mat-label>
+            <input matInput formControlName="symbol" autocapitalize="characters" />
+          </mat-form-field>
+          <mat-form-field appearance="outline" subscriptSizing="dynamic">
+            <mat-label>It goes</mat-label>
+            <mat-select formControlName="direction">
+              <mat-option value="">Not said</mat-option>
+              <mat-option value="up">Up</mat-option>
+              <mat-option value="down">Down</mat-option>
+            </mat-select>
+          </mat-form-field>
+          <mat-form-field appearance="outline" subscriptSizing="dynamic">
+            <mat-label>By</mat-label>
+            <input matInput type="date" formControlName="horizon" />
+          </mat-form-field>
+          <mat-form-field appearance="outline" subscriptSizing="dynamic">
+            <mat-label>How sure</mat-label>
+            <mat-select formControlName="sureness">
+              <mat-option value="hunch">A hunch</mat-option>
+              <mat-option value="fairly">Fairly sure</mat-option>
+              <mat-option value="very">Very sure</mat-option>
+            </mat-select>
+          </mat-form-field>
+          <button mat-stroked-button type="submit" [disabled]="adding()">Save the idea</button>
+        </form>
+        @if (refused(); as said) {
+          <p class="state-error-inline" role="alert">{{ said }}</p>
+        }
+      </details>
+    </mat-card-content>
+  </mat-card>
+</div>

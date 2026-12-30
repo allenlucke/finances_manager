@@ -34,6 +34,7 @@ import llc.feelingfroggy.finances.service.DigestService;
 import llc.feelingfroggy.finances.service.EventStudyService;
 import llc.feelingfroggy.finances.service.FilingService;
 import llc.feelingfroggy.finances.service.Interruptions;
+import llc.feelingfroggy.finances.service.JournalService;
 import llc.feelingfroggy.finances.service.MarketService;
 import llc.feelingfroggy.finances.service.NoticePreferences;
 import llc.feelingfroggy.finances.service.Notifier;
@@ -69,6 +70,7 @@ class BriefTest extends PostgresIntegrationTest {
     private static final LocalDate DAY = LocalDate.of(2026, 6, 2);
 
     @Autowired private JdbcTemplate jdbc;
+    @Autowired private JournalService journal;
     @Autowired private DigestService digest;
     @Autowired private NoticePreferences preferences;
     @Autowired private PlatformTransactionManager transactions;
@@ -126,7 +128,7 @@ class BriefTest extends PostgresIntegrationTest {
         entityId = api.get("/api/v1/entities").json().get(0).get("id").asLong();
         when(notifier.configured()).thenReturn(true);
         briefs = new BriefService(jdbc, digest, preferences, notifier, clock, transactions,
-            new UnusualMoveService(jdbc, clock), filings, profiles, studies, options);
+            new UnusualMoveService(jdbc, clock), filings, profiles, studies, options, journal);
         market = new MarketService(marketData, securities, watchlist, quotes, alerts, events, notifier, lookups,
             jdbc, clock, officialCloses, new Interruptions(preferences, jdbc, clock));
         at(DAY, "06:00");

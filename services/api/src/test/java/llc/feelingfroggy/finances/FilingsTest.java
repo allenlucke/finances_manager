@@ -32,6 +32,7 @@ import llc.feelingfroggy.finances.service.EventStudyService;
 import llc.feelingfroggy.finances.service.FilingService;
 import llc.feelingfroggy.finances.service.GivingService;
 import llc.feelingfroggy.finances.service.HiddenFindings;
+import llc.feelingfroggy.finances.service.JournalService;
 import llc.feelingfroggy.finances.service.NoticePreferences;
 import llc.feelingfroggy.finances.service.Notifier;
 import llc.feelingfroggy.finances.service.OptionWatchService;
@@ -68,6 +69,7 @@ class FilingsTest extends PostgresIntegrationTest {
     private static final String OFF = "Company filings are off. Set SEC_CONTACT_EMAIL.";
 
     @Autowired private JdbcTemplate jdbc;
+    @Autowired private JournalService journal;
     @Autowired private PlatformTransactionManager transactions;
     @Autowired private ReminderRepository reminders;
     @Autowired private RecurringService recurring;
@@ -112,7 +114,7 @@ class FilingsTest extends PostgresIntegrationTest {
         digest = new DigestService(jdbc, reminders, recurring, preferences, clock, giving, refresh, hidden, statements,
             portfolio, filings);
         briefs = new BriefService(jdbc, digest, preferences, notifier, clock, transactions,
-            new UnusualMoveService(jdbc, clock), filings, profiles, studies, options);
+            new UnusualMoveService(jdbc, clock), filings, profiles, studies, options, journal);
         clock.at(DAY, "09:00");
     }
 

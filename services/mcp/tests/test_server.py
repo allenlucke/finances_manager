@@ -726,6 +726,72 @@ def test_an_event_study_runs_on_a_set_or_on_results_days_and_is_read_back(api):
     assert "never a win" in tools["event_study"].description
 
 
+def test_an_idea_is_the_assistants_unless_it_passes_on_the_persons_own_words(api):
+    server.add_idea(
+        "This one falls.",
+        "fairly",
+        what_was_read="Its 10-Q of 2026-05-01.",
+        symbol="AAPL",
+        direction="down",
+        horizon="2027-06-01",
+    )
+    assert (api.last.method, api.last.url.path) == ("POST", "/api/v1/notebook/ideas")
+    assert json.loads(api.last.read()) == {
+        "author": "assistant",
+        "claim": "This one falls.",
+        "hadRead": "Its 10-Q of 2026-05-01.",
+        "symbol": "AAPL",
+        "direction": "down",
+        "horizon": "2027-06-01",
+        "sureness": "fairly",
+    }
+
+    server.add_idea("Rates come down.", "hunch", persons_own_words=True)
+    sent = json.loads(api.last.read())
+    assert sent == {"author": "person", "claim": "Rates come down.", "sureness": "hunch"}
+
+
+def test_an_idea_of_the_assistants_with_nothing_read_comes_back_refused_whole(api):
+    why = "An idea of the assistant's has to say what it had read."
+    api.reply("POST", "/api/v1/notebook/ideas", 422, {"detail": why})
+    assert server.add_idea("It goes up.", "very") == {"error": why, "status": 422}
+    assert json.loads(api.last.read())["author"] == "assistant"
+
+
+def test_a_reply_says_whose_it_is(api):
+    server.reply_to_idea(7, "objection", "It is cheap already.")
+    assert (api.last.method, api.last.url.path) == ("POST", "/api/v1/notebook/ideas/7/replies")
+    assert json.loads(api.last.read()) == {
+        "author": "assistant",
+        "kind": "objection",
+        "text": "It is cheap already.",
+    }
+    server.reply_to_idea(7, "agreement", "Yes.", persons_own_words=True)
+    assert json.loads(api.last.read())["author"] == "person"
+
+
+def test_the_notebook_is_read_and_no_tool_links_or_withdraws(api):
+    server.list_ideas()
+    assert (api.last.method, api.last.url.path) == ("GET", "/api/v1/notebook/ideas")
+    assert not api.last.url.query
+    server.list_ideas(state="passed")
+    assert api.last.url.params["state"] == "passed"
+    server.idea(7)
+    assert api.last.url.path == "/api/v1/notebook/ideas/7"
+    server.idea_record()
+    assert api.last.url.path == "/api/v1/notebook/record"
+    server.purchases_without_a_reason()
+    assert (api.last.method, api.last.url.path) == ("GET", "/api/v1/notebook/purchases")
+
+    tools = {t.name: t for t in server.mcp._tool_manager.list_tools()}
+    for name in ("list_ideas", "idea", "idea_record", "purchases_without_a_reason"):
+        assert tools[name].annotations.read_only_hint is True
+    for name in ("add_idea", "reply_to_idea"):
+        assert tools[name].annotations.read_only_hint is False
+    assert "Always say whose an idea is" in tools["list_ideas"].description
+    assert "never work out a percentage" in tools["idea_record"].description
+
+
 def test_a_study_of_the_whole_list_sends_no_symbols_and_lets_the_rule_choose_its_bars(api):
     import json
 

@@ -3,7 +3,6 @@ package llc.feelingfroggy.finances.service;
 import java.math.BigDecimal;
 import java.math.MathContext;
 import java.math.RoundingMode;
-import java.sql.Array;
 import java.sql.Date;
 import java.time.Clock;
 import java.time.DayOfWeek;
@@ -17,7 +16,6 @@ import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.time.temporal.TemporalAdjusters;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.Collection;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -35,6 +33,8 @@ import java.util.stream.Collectors;
 import llc.feelingfroggy.finances.domain.Dates;
 import llc.feelingfroggy.finances.domain.DomainRuleViolation;
 import llc.feelingfroggy.finances.domain.Security;
+import llc.feelingfroggy.finances.service.SessionReturns.Prices;
+import llc.feelingfroggy.finances.service.SessionReturns.Reason;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -42,7 +42,7 @@ import tools.jackson.databind.ObjectMapper;
 
 /**
  * What shares did after a set of dated events, against the market over the same sessions (M13d, D-19). The
- * only place this is worked out, and only from {@code daily_close}.
+ * only place this is worked out, and only from {@code daily_close}, through {@link SessionReturns}.
  *
  * <p>Day 0 is the first session whose close came after the event was public. An event with no time of day is
  * taken as after the close. Each return is measured from the close of day 0, which is what somebody who
@@ -57,7 +57,7 @@ import tools.jackson.databind.ObjectMapper;
 @Service
 public class EventStudyService {
 
-    public static final String MARKET = "SPY";
+    public static final String MARKET = SessionReturns.MARKET;
     public static final String RESULTS = "results";
     static final List<Integer> HORIZONS = List.of(1, 5, 20);
     /** The one a sentence quotes. */
@@ -73,12 +73,11 @@ public class EventStudyService {
     private static final int DAYS_AFTER = 45;
     private static final int LONGEST = 20;
 
-    private static final ZoneId NEW_YORK = ZoneId.of("America/New_York");
+    private static final ZoneId NEW_YORK = SessionReturns.NEW_YORK;
     private static final LocalTime OPENS = LocalTime.of(9, 30);
     private static final LocalTime CLOSES = LocalTime.of(16, 0);
     private static final LocalTime CLOSES_EARLY = LocalTime.of(13, 0);
     private static final MathContext EXACT = MathContext.DECIMAL64;
-    private static final BigDecimal HUNDRED = BigDecimal.valueOf(100);
     /** The size of t from which an average is unlikely to be chance alone. */
     private static final BigDecimal TWO = BigDecimal.valueOf(2);
     private static final ObjectMapper JSON = new ObjectMapper();
@@ -87,7 +86,7 @@ public class EventStudyService {
     private final MarketEventService events;
     private final MarketService market;
     private final SymbolService symbols;
-    private final CloseHistoryService closeHistory;
+    private final SessionReturns returns;
     private final Clock clock;
 
     public EventStudyService(JdbcTemplate jdbc, MarketEventService events, MarketService market, SymbolService symbols,
@@ -96,7 +95,7 @@ public class EventStudyService {
         this.events = events;
         this.market = market;
         this.symbols = symbols;
-        this.closeHistory = closeHistory;
+        this.returns = new SessionReturns(jdbc, closeHistory);
         this.clock = clock;
     }
 
@@ -173,26 +172,11 @@ public class EventStudyService {
                         String direction) {
     }
 
-    private record Close(BigDecimal close, BigDecimal split, String source) {
-    }
-
-    /** The closes kept of one security over the study's days, and the days somebody has asked about. */
-    private record Prices(String symbol, Map<LocalDate, Close> closes, LocalDate knownFrom, LocalDate knownTo,
-                          boolean noSource) {
-
-        boolean known(LocalDate day) {
-            return knownFrom != null && !day.isBefore(knownFrom) && !day.isAfter(knownTo);
-        }
-    }
-
     /** Percents, exact. */
     private record Returns(BigDecimal share, BigDecimal market, BigDecimal excess) {
     }
 
     private record Counted(Case event, LocalDate day0, int index, Returns fromDay0, Returns fromBefore) {
-    }
-
-    private record Reason(String why, String says) {
     }
 
     // ---------- running one ----------
@@ -289,24 +273,24 @@ public class EventStudyService {
     private Study study(Long userId, Long setId, String name, List<String> asked, List<Case> cases,
                         List<String> chosen) {
         Instant now = Instant.now(clock);
-        LocalDate last = lastThatCanHaveClosed(now);
+        LocalDate last = SessionReturns.lastThatCanHaveClosed(now);
         LocalDate from = cases.stream().map(Case::day).min(Comparator.naturalOrder()).orElseThrow().minusDays(DAYS_BEFORE);
         LocalDate to = cases.stream().map(Case::day).max(Comparator.naturalOrder()).orElseThrow().plusDays(DAYS_AFTER);
 
         Security spy = market.securityFor(userId, MARKET);
-        Prices spyPrices = prices(spy.getId(), MARKET, from, to);
-        ask(userId, spy.getId(), spyPrices, from, to, last);
+        Prices spyPrices = returns.prices(spy.getId(), MARKET, from, to);
+        returns.ask(userId, spy.getId(), spyPrices, from, to, last);
         Map<Long, List<Case>> bySecurity = cases.stream()
             .collect(Collectors.groupingBy(Case::securityId, LinkedHashMap::new, Collectors.toList()));
         var shares = new HashMap<Long, Prices>();
         bySecurity.forEach((id, its) -> {
-            Prices p = prices(id, its.getFirst().symbol(), from, to);
+            Prices p = returns.prices(id, its.getFirst().symbol(), from, to);
             shares.put(id, p);
-            ask(userId, id, p, its.stream().map(Case::day).min(Comparator.naturalOrder()).orElseThrow().minusDays(DAYS_BEFORE),
+            returns.ask(userId, id, p, its.stream().map(Case::day).min(Comparator.naturalOrder()).orElseThrow().minusDays(DAYS_BEFORE),
                 its.stream().map(Case::day).max(Comparator.naturalOrder()).orElseThrow().plusDays(DAYS_AFTER), last);
         });
 
-        List<LocalDate> sessions = sessions(spyPrices, from, to);
+        List<LocalDate> sessions = SessionReturns.sessions(spyPrices, from, to);
         var counted = new TreeMap<Integer, List<Counted>>();
         HORIZONS.forEach(h -> counted.put(h, new ArrayList<>()));
         var leftOut = new ArrayList<LeftOut>();
@@ -346,72 +330,6 @@ public class EventStudyService {
             cautions(cases, down, counted, horizons, chosen, closes), horizons, leftOut, List.copyOf(waiting));
     }
 
-    /** The newest weekday that is over in New York. */
-    private static LocalDate lastThatCanHaveClosed(Instant now) {
-        LocalDate day = now.atZone(NEW_YORK).toLocalDate().minusDays(1);
-        while (weekend(day)) {
-            day = day.minusDays(1);
-        }
-        return day;
-    }
-
-    private static boolean weekend(LocalDate day) {
-        return day.getDayOfWeek() == DayOfWeek.SATURDAY || day.getDayOfWeek() == DayOfWeek.SUNDAY;
-    }
-
-    private Prices prices(long securityId, String symbol, LocalDate from, LocalDate to) {
-        var closes = new TreeMap<LocalDate, Close>();
-        jdbc.query("""
-            SELECT close_date, close, split_factor, source FROM daily_close
-            WHERE security_id = ? AND close_date BETWEEN ? AND ?
-            """, rs -> {
-                closes.put(rs.getObject("close_date", LocalDate.class), new Close(rs.getBigDecimal("close"),
-                    rs.getBigDecimal("split_factor"), rs.getString("source")));
-            }, securityId, Date.valueOf(from), Date.valueOf(to));
-        record Asked(String outcome, LocalDate from, LocalDate to, List<LocalDate> missing) {
-        }
-        Asked asked = jdbc.query("""
-            SELECT outcome, covered_from, covered_to, missing FROM close_backfill WHERE security_id = ?
-            """, (rs, i) -> {
-                Array missing = rs.getArray("missing");
-                return new Asked(rs.getString("outcome"), rs.getObject("covered_from", LocalDate.class),
-                    rs.getObject("covered_to", LocalDate.class),
-                    Arrays.stream((Date[]) missing.getArray()).map(Date::toLocalDate).toList());
-            }, securityId).stream().findFirst().orElse(null);
-        LocalDate knownFrom = closes.isEmpty() ? null : closes.firstKey();
-        LocalDate knownTo = closes.isEmpty() ? null : closes.lastKey();
-        if (asked != null && asked.from() != null) {
-            knownFrom = knownFrom == null || asked.from().isBefore(knownFrom) ? asked.from() : knownFrom;
-            knownTo = knownTo == null || asked.to().isAfter(knownTo) ? asked.to() : knownTo;
-        }
-        // A session with no price is still a session. Kept as a day with no close, so that days are counted right.
-        if (asked != null) {
-            asked.missing().stream().filter(d -> !d.isBefore(from) && !d.isAfter(to))
-                .forEach(d -> closes.putIfAbsent(d, new Close(null, BigDecimal.ONE, null)));
-        }
-        return new Prices(symbol, closes, knownFrom, knownTo,
-            asked != null && ("none".equals(asked.outcome()) || "empty".equals(asked.outcome())));
-    }
-
-    /** Leaves the days for the refreshes to bring in, unless somebody has asked about all of them. */
-    private void ask(Long userId, long securityId, Prices kept, LocalDate from, LocalDate to, LocalDate last) {
-        LocalDate until = to.isAfter(last) ? last : to;
-        if (from.isAfter(until)) {
-            return;
-        }
-        // No price is ever kept for a weekend, so one at either end is not a day still to come.
-        boolean allKnown = from.datesUntil(until.plusDays(1)).allMatch(day -> weekend(day) || kept.known(day));
-        if (!allKnown) {
-            closeHistory.want(userId, securityId, from, until);
-        }
-    }
-
-    /** The market's own sessions where SPY's are known, and weekdays where they are not yet. */
-    private static List<LocalDate> sessions(Prices spy, LocalDate from, LocalDate to) {
-        return from.datesUntil(to.plusDays(1))
-            .filter(day -> spy.known(day) ? spy.closes().containsKey(day) : !weekend(day)).toList();
-    }
-
     /** Where in the sessions the first close after the event is. */
     private static int dayZero(List<LocalDate> sessions, Case event) {
         boolean beforeTheClose = "before".equals(event.timing()) || "during".equals(event.timing());
@@ -434,36 +352,12 @@ public class EventStudyService {
                 : "The session " + h + " after it is not over yet.");
         }
         for (int at : List.of(zero - 1, zero, zero + h)) {
-            LocalDate day = sessions.get(at);
-            Close close = prices.closes().get(day);
-            if (close != null && close.close() != null) {
-                continue;
-            }
-            if (prices.known(day)) {
-                return new Reason("gap", "No closing price is kept for " + prices.symbol() + " on " + Dates.date(day) + ".");
-            }
-            if (prices.noSource()) {
-                return new Reason("no_source", "No price source has past closing prices for " + prices.symbol() + ".");
-            }
-            waiting.add(prices.symbol());
-            return new Reason("waiting", "The closing prices of " + prices.symbol()
-                + " are not in yet. They have been asked for.");
-        }
-        for (LocalDate day : sessions.subList(zero, zero + h + 1)) {
-            Close close = prices.closes().get(day);
-            if (close == null) {
-                continue;
-            }
-            if (close.split() == null) {
-                return new Reason("split_not_known", "The source did not say whether " + prices.symbol()
-                    + " split in those days.");
-            }
-            if (close.split().compareTo(BigDecimal.ONE) != 0) {
-                return new Reason("split", prices.symbol() + " split on " + Dates.date(day)
-                    + ", and prices on the two sides of a split are not compared.");
+            Reason none = SessionReturns.missing(prices, sessions.get(at), waiting);
+            if (none != null) {
+                return none;
             }
         }
-        return null;
+        return SessionReturns.split(prices, sessions.subList(zero, zero + h + 1));
     }
 
     private static Returns returns(Case event, Prices share, Prices spy, LocalDate from, LocalDate to) {
@@ -474,8 +368,7 @@ public class EventStudyService {
     }
 
     private static BigDecimal move(Prices prices, LocalDate from, LocalDate to) {
-        BigDecimal before = prices.closes().get(from).close();
-        return prices.closes().get(to).close().subtract(before).multiply(HUNDRED).divide(before, EXACT);
+        return SessionReturns.move(prices.at(from), prices.at(to));
     }
 
     private static Horizon horizon(int sessions, List<Counted> counted) {

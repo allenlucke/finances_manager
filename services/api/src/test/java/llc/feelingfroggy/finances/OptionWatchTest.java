@@ -31,6 +31,7 @@ import llc.feelingfroggy.finances.service.BriefService;
 import llc.feelingfroggy.finances.service.DigestService;
 import llc.feelingfroggy.finances.service.EventStudyService;
 import llc.feelingfroggy.finances.service.FilingService;
+import llc.feelingfroggy.finances.service.JournalService;
 import llc.feelingfroggy.finances.service.NoticePreferences;
 import llc.feelingfroggy.finances.service.Notifier;
 import llc.feelingfroggy.finances.service.OptionWatchService;
@@ -63,6 +64,7 @@ class OptionWatchTest extends PostgresIntegrationTest {
     private static final String EVENING = "19:20";
 
     @Autowired private JdbcTemplate jdbc;
+    @Autowired private JournalService journal;
     @Autowired private PlatformTransactionManager transactions;
     @Autowired private DigestService digest;
     @Autowired private NoticePreferences preferences;
@@ -95,7 +97,7 @@ class OptionWatchTest extends PostgresIntegrationTest {
         when(notifier.configured()).thenReturn(true);
         options = new OptionWatchService(symbols, marketData, jdbc, clock, transactions);
         briefs = new BriefService(jdbc, digest, preferences, notifier, clock, transactions,
-            new UnusualMoveService(jdbc, clock), filings, profiles, studies, options);
+            new UnusualMoveService(jdbc, clock), filings, profiles, studies, options, journal);
         clock.at(DAY, EVENING);
     }
 

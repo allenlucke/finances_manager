@@ -32,6 +32,7 @@ import llc.feelingfroggy.finances.service.EventStudyService.Study;
 import llc.feelingfroggy.finances.service.EventsRefused;
 import llc.feelingfroggy.finances.service.EventsRefused.Refused;
 import llc.feelingfroggy.finances.service.FilingService;
+import llc.feelingfroggy.finances.service.JournalService;
 import llc.feelingfroggy.finances.service.MarketEventService;
 import llc.feelingfroggy.finances.service.MarketEventService.Row;
 import llc.feelingfroggy.finances.service.MarketService;
@@ -66,6 +67,7 @@ class EventStudyTest extends PostgresIntegrationTest {
     private static final LocalDate FIRST = LocalDate.of(2026, 1, 2);
 
     @Autowired private JdbcTemplate jdbc;
+    @Autowired private JournalService journal;
     @Autowired private MarketService market;
     @Autowired private SymbolService symbols;
     @Autowired private CloseHistoryService closeHistory;
@@ -100,7 +102,7 @@ class EventStudyTest extends PostgresIntegrationTest {
         events = new MarketEventService(jdbc, market, symbols, clock);
         studies = new EventStudyService(jdbc, events, market, symbols, closeHistory, clock);
         briefs = new BriefService(jdbc, digest, preferences, notifier, clock, transactions,
-            new UnusualMoveService(jdbc, clock), filings, profiles, studies, options);
+            new UnusualMoveService(jdbc, clock), filings, profiles, studies, options, journal);
         clock.at(TODAY, "12:00");
     }
 

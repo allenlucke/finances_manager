@@ -633,6 +633,15 @@ to M would change what the sentence means.
 *The answer outlives its events.* Removing a set keeps its studies, or a set that disappointed could be tried
 again as if for the first time. A study is removed on its own, with every run of it.
 
+**Addendum: the notebook of ideas (2026-12-30, asked for by the owner 2026-12-23).** An idea is a claim too,
+the person's or the AI's, and it is judged the way a rule is: beside holding SPY over the same days, with
+the count said first. Three things keep the record honest. *Nothing is edited*, so nobody's memory of what
+they said improves. *Everything is scored*, the withdrawn and the changed minds with the rest, because an
+author who can take back the bad ones has a good record. *No rate under 10 finished ideas.* "Right" is
+whether the share went the way that was said, and "beat SPY" is apart from it, because in a rising market
+most ideas that say "up" are right. The two authors are never added together. A purchase with a sentence of
+why is an idea like any other, from what was paid. None of this drafts an order.
+
 ### D-20 — The app speaks up: one list, said once a day
 *Decided 2026-09-26 with Allen, who asked whether there were reminders. There were not.*
 
