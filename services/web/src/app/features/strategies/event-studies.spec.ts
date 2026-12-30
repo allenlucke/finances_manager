@@ -93,6 +93,8 @@ describe('EventStudiesComponent', () => {
       },
     ],
     waitingFor: ['NVDA'],
+    waitingForResults: [],
+    split: null,
   };
 
   beforeEach(() => {
@@ -198,6 +200,66 @@ describe('EventStudiesComponent', () => {
     expect(root().querySelector('.chart')).toBeNull();
     expect(root().querySelector('.cautions')).not.toBeNull();
     expect(words(root().querySelector('app-event-study-result'))).not.toContain('%');
+  });
+
+  it('shows what followed each way the shares took the news, with its count before its figures', () => {
+    const after = (first: EventMeasure | null, second: EventMeasure | null) => [
+      { sessions: 1, counted: first ? 2 : 0, fromDay0: first },
+      { sessions: 5, counted: second ? 2 : 0, fromDay0: second },
+    ];
+    start([], [{ ...kept, name: 'Results days: AAPL' }], {
+      ...study,
+      waitingForResults: ['AAPL', 'MSFT'],
+      split: {
+        groups: [
+          {
+            key: 'ahead',
+            name: 'Rose more than the market on the news',
+            events: 3,
+            tooFew: 'Too few to say: 2 events 1 session after.',
+            says: 'From the close of day 0, the 2 cases studied moved 2.00% more than the market.',
+            after: after(measure(4, 3), measure(2, 0.67)),
+          },
+          {
+            key: 'behind',
+            name: 'Fell behind the market on the news',
+            events: 1,
+            tooFew: 'Too few to say: 0 events 1 session after.',
+            says: null,
+            after: after(null, null),
+          },
+        ],
+        inNeither: 2,
+        says: 'What the companies announced is not known here. 2 results days are in neither group.',
+      },
+    });
+    expect(words(root().querySelector('.waiting-results'))).toBe(
+      'Waiting for the older results days of AAPL, MSFT. They come in from the SEC, a few ' +
+        'companies at a time. Run the study again then.',
+    );
+    expect(words(root().querySelector('.split'))).toContain('2 results days are in neither group.');
+    const ahead = root().querySelector('[data-half="ahead"]')!;
+    expect(words(ahead.querySelector('h4'))).toBe(
+      'Rose more than the market on the news (3 results days)',
+    );
+    expect(words(ahead).indexOf('Too few to say')).toBeLessThan(words(ahead).indexOf('+4.00%'));
+    expect([...ahead.querySelectorAll('.chart strong')].map(words)).toEqual(['+4.00%', '+2.00%']);
+    const rows = [...ahead.querySelectorAll('table[data-from="ahead"] tr.mat-mdc-row')].map(words);
+    expect(rows[1]).toBe('5 sessions +2.00% 2 +2.00% 1 of 2 -2.25% to +4.50% +3.00% +1.00% 0.67');
+    expect(words(ahead)).toContain('After 5 sessions: Over 2 events, this could easily be chance.');
+
+    // Nobody counted is said and not drawn.
+    const behind = root().querySelector('[data-half="behind"]')!;
+    expect(words(behind)).toBe(
+      'Fell behind the market on the news (1 results day)Too few to say: 0 events 1 session after.',
+    );
+    expect(text().toLowerCase()).not.toMatch(/good news|bad news|expectations/);
+  });
+
+  it('has no split and nothing waited for in a study of a set', () => {
+    start();
+    expect(root().querySelector('.split')).toBeNull();
+    expect(root().querySelector('.waiting-results')).toBeNull();
   });
 
   it('tells nothing entered from could not ask', () => {

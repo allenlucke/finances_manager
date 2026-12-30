@@ -315,6 +315,146 @@ def test_with_no_contact_it_is_off_and_nothing_is_sent(sec, monkeypatch):
     assert client.get("/market/status").json()["filings_off"] is None
 
 
+# ---------- results days, years back ----------
+
+OLDER = "CIK0000320193-submissions-{:03d}.json"
+FROM = date(2016, 1, 1)
+UNTIL = date(2026, 12, 30)
+
+
+def results_row(day, number, form="8-K", items="2.02,9.01"):
+    return (
+        f"0000320193-{day[2:4]}-{number:06d}",
+        day,
+        f"{day}T21:30:00.000Z",
+        form,
+        items,
+        "r.htm",
+    )
+
+
+def arrays(rows):
+    return submissions(rows)["filings"]["recent"]
+
+
+def with_older(sec, *files):
+    """Each file is its first day, its last day and its rows, the newest file first."""
+    body = submissions()
+    for i, (first, last, rows) in enumerate(files, 1):
+        name = OLDER.format(i)
+        body["filings"]["files"].append(
+            {"name": name, "filingCount": len(rows), "filingFrom": first, "filingTo": last}
+        )
+        sec.answer(f"/submissions/{name}", 200, arrays(rows))
+    sec.answer(AAPL, 200, body)
+    return body
+
+
+def test_results_days_are_read_from_the_older_lists_those_days_are_in_and_no_other(sec):
+    with_older(
+        sec,
+        (
+            "2018-06-01",
+            "2025-06-30",
+            [
+                results_row("2025-05-01", 1),
+                results_row("2020-01-28", 2, items="7.01,2.02"),
+                results_row("2020-01-29", 3, form="8-K/A"),
+                results_row("2019-03-01", 4, items="5.02"),
+                results_row("2019-02-01", 5, form="10-Q", items=""),
+            ],
+        ),
+        (
+            "2015-01-01",
+            "2018-06-01",
+            [
+                # On two lists, and one filing all the same.
+                results_row("2020-01-28", 2, items="7.01,2.02"),
+                results_row("2016-01-26", 6),
+                results_row("2015-10-27", 7),
+            ],
+        ),
+        ("2004-01-01", "2014-12-31", [results_row("2010-01-25", 8)]),
+    )
+    found = sec.reader.results("AAPL", FROM, UNTIL)
+
+    assert (found.outcome, found.cik, found.since) == ("found", 320193, FROM)
+    assert [f.filed_on.isoformat() for f in found.filings] == [
+        "2026-11-02",
+        "2025-05-01",
+        "2020-01-28",
+        "2016-01-26",
+    ]
+    assert {f.kind for f in found.filings} == {"results"}
+    assert found.filings[-1].accepted_at == datetime(2016, 1, 26, 21, 30, tzinfo=UTC)
+    assert sec.paths == [
+        MAP,
+        AAPL,
+        f"/submissions/{OLDER.format(1)}",
+        f"/submissions/{OLDER.format(2)}",
+    ]
+    assert all(h["User-Agent"] == f"filings-reader {CONTACT}" for _, h in sec.handler.seen)
+    assert sec.waits == pytest.approx([0.2] * 3)
+
+
+def test_a_company_with_many_lists_is_read_a_few_at_a_time_and_says_how_far_it_got(sec):
+    years = range(2025, 2015, -1)
+    with_older(sec, *((f"{y}-01-01", f"{y}-12-31", [results_row(f"{y}-02-01", y)]) for y in years))
+    first = sec.reader.results("AAPL", FROM, UNTIL)
+    assert first.since == date(2020, 1, 1), "six lists, 2025 back to 2020"
+    assert [f.filed_on.year for f in first.filings] == [2026, 2025, 2024, 2023, 2022, 2021, 2020]
+
+    rest = sec.reader.results("AAPL", FROM, date(2019, 12, 31))
+    assert rest.since == FROM
+    assert [f.filed_on.year for f in rest.filings] == [2019, 2018, 2017, 2016]
+
+
+def test_a_slow_answer_stops_early_but_always_gets_one_list_further(sec):
+    with_older(sec, *((f"{y}-01-01", f"{y}-12-31", []) for y in (2025, 2024, 2023)))
+    ordinary = sec.reader._read
+
+    def slow(url):
+        sec.now += 16
+        return ordinary(url)
+
+    sec.reader._read = slow
+    answer = sec.reader.results("AAPL", FROM, date(2025, 12, 31))
+    assert (answer.outcome, answer.since) == ("nothing_in_range", date(2025, 1, 1))
+
+
+def test_an_older_list_that_cannot_be_had_is_could_not_ask_and_never_a_shorter_answer(sec):
+    body = with_older(sec, ("2016-01-01", "2025-06-30", [results_row("2020-01-28", 2)]))
+    older = f"/submissions/{OLDER.format(1)}"
+    for status, answer in ((500, ""), (200, {}), (200, {"accessionNumber": ["x"]})):
+        sec.answer(older, status, answer)
+        got = sec.reader.results("AAPL", FROM, UNTIL)
+        assert (got.outcome, got.filings) == ("could_not_ask", [])
+
+    # The name goes into an address, so one of another shape is not followed.
+    body["filings"]["files"][0]["name"] = "../files/other.json"
+    before = len(sec.paths)
+    assert sec.reader.results("AAPL", FROM, UNTIL).outcome == "could_not_ask"
+    assert sec.paths[before:] == [AAPL]
+
+
+def test_no_results_and_no_such_company_are_two_clean_answers(sec):
+    sec.answer(AAPL, 200, submissions(ROWS[1:]))
+    none = sec.reader.results("AAPL", FROM, UNTIL)
+    assert (none.outcome, none.since, none.detail) == ("nothing_in_range", FROM, None)
+    assert sec.reader.results("VFINX", FROM, UNTIL).outcome == "not_carried"
+
+
+def test_results_days_are_off_with_no_contact_and_refuse_days_the_wrong_way_round(monkeypatch):
+    client = TestClient(app)
+    ask = {"symbol": "aapl", "since": "2016-01-01", "until": "2026-01-01"}
+    monkeypatch.setenv("SEC_CONTACT_EMAIL", "")
+    off = client.get("/market/symbols/filings/results", params=ask)
+    assert off.status_code == 503
+    assert "SEC_CONTACT_EMAIL" in off.json()["detail"]
+    backwards = client.get("/market/symbols/filings/results", params={**ask, "until": "2015-01-01"})
+    assert backwards.status_code == 422
+
+
 def test_one_reader_is_kept_so_its_pace_and_its_tickers_are():
     environ = {"SEC_CONTACT_EMAIL": CONTACT}
     assert filings_off(environ) is None

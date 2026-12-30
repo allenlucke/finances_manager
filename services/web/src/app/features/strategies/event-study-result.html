@@ -19,18 +19,22 @@
   </p>
 }
 
+@if (study().waitingForResults.length) {
+  <p class="waiting-results">
+    Waiting for the older results days of {{ study().waitingForResults.join(', ') }}. They come in
+    from the SEC, a few companies at a time. Run the study again then.
+  </p>
+}
+
 @if (bars().length) {
   @if (study().says; as says) {
     <p class="answer">{{ says }}</p>
   }
   <h3>Against the market, from the close of day 0</h3>
-  <div class="chart">
-    @for (bar of bars(); track bar.sessions) {
-      <span>After {{ after(bar.sessions) }}</span>
-      <app-return-bars [bars]="[{ of: 'rule', value: bar.value }]" [range]="range()" />
-      <strong>{{ pct(bar.value) }}</strong>
-    }
-  </div>
+  <ng-container
+    [ngTemplateOutlet]="chart"
+    [ngTemplateOutletContext]="{ rows: bars(), range: range() }"
+  />
   <p class="key muted small">
     <span><i class="events" aria-hidden="true"></i>the events, their mean excess</span>
     <span><i class="market" aria-hidden="true"></i>the market, at zero</span>
@@ -42,6 +46,39 @@
   />
   @for (row of fromDay0(); track row.sessions) {
     <p class="muted small chance">After {{ after(row.sessions) }}: {{ row.measure.chance }}</p>
+  }
+
+  @if (study().split; as split) {
+    <section class="split" aria-labelledby="split-title">
+      <h3 id="split-title">By how the shares took the news</h3>
+      <p class="muted small">{{ split.says }}</p>
+      @for (half of halves(); track half.key) {
+        <div [attr.data-half]="half.key">
+          <h4>{{ half.name }} ({{ counted(half.events, 'results day') }})</h4>
+          @if (half.tooFew) {
+            <p class="too-few">{{ half.tooFew }}</p>
+          }
+          @if (half.says) {
+            <p>{{ half.says }}</p>
+          }
+          @if (half.rows.length) {
+            <ng-container
+              [ngTemplateOutlet]="chart"
+              [ngTemplateOutletContext]="{ rows: half.rows, range: halvesRange() }"
+            />
+            <ng-container
+              [ngTemplateOutlet]="figures"
+              [ngTemplateOutletContext]="{ rows: half.rows, from: half.key }"
+            />
+            @for (row of half.rows; track row.sessions) {
+              <p class="muted small chance">
+                After {{ after(row.sessions) }}: {{ row.measure.chance }}
+              </p>
+            }
+          }
+        </div>
+      }
+    </section>
   }
 
   @if (parts().length) {
@@ -125,6 +162,16 @@
 }
 
 <app-words [of]="['excess', 'dayZero', 'session', 'tStatistic']" />
+
+<ng-template #chart let-rows="rows" let-range="range">
+  <div class="chart">
+    @for (bar of rows; track bar.sessions) {
+      <span>After {{ after(bar.sessions) }}</span>
+      <app-return-bars [bars]="[{ of: 'rule', value: bar.value }]" [range]="range" />
+      <strong>{{ pct(bar.value) }}</strong>
+    }
+  </div>
+</ng-template>
 
 <ng-template #figures let-rows="rows" let-from="from">
   <table mat-table class="phone-list" [dataSource]="rows" [attr.data-from]="from">

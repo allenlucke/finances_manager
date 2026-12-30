@@ -1,9 +1,10 @@
 """What a company has filed with the SEC (M13c).
 
-Two addresses, both free and neither needing a key:
+Three addresses, all free and none needing a key:
 
   ticker to CIK   GET https://www.sec.gov/files/company_tickers.json
   a company's     GET https://data.sec.gov/submissions/CIK##########.json
+  its older ones  GET https://data.sec.gov/submissions/<a name that answer lists, with its days>
 
 The SEC asks an automated reader to name a contact in its User-Agent, so with no contact set nothing
 is asked at all. What leaves is that contact and a company's number, never who holds it or how much.
@@ -18,8 +19,8 @@ does it say whether a large holder's filing is about this company or by it about
 from __future__ import annotations
 
 import re
-from collections.abc import Callable
-from datetime import date, datetime
+from collections.abc import Callable, Iterator
+from datetime import date, datetime, timedelta
 from threading import Lock
 from time import monotonic, sleep
 
@@ -40,10 +41,15 @@ OFF = (
 _SECONDS_BETWEEN = 0.2
 _KEEP_TICKERS = 24 * 60 * 60.0
 _AFTER_REFUSAL = 60 * 60.0
+# One answer reads this many lists of older filings at most, and starts no more after this long: the
+# API waits 30 seconds, and a large bank has dozens of lists.
+_OLDER_AT_ONCE = 6
+_SECONDS_FOR_OLDER = 15.0
 
 # Plain ASCII with no space: it goes into a header.
 _CONTACT = re.compile(r"[!-?A-~]+@[!-?A-~]+\.[!-?A-~]+")
 _ACCESSION = re.compile(r"\d{10}-\d{2}-\d{6}")
+_OLDER = re.compile(r"CIK\d{10}-submissions-\d{3,}\.json")
 _DOCUMENT = re.compile(r"[A-Za-z0-9_\-][A-Za-z0-9._\-]*(/[A-Za-z0-9_\-][A-Za-z0-9._\-]*)*")
 
 # The SEC's titles for the items of Form 8-K. The longest are cut to what they are about.
@@ -118,6 +124,45 @@ class SecFilings:
         found.sort(key=lambda f: (f.filed_on, f.accession_number), reverse=True)
         return answer("found" if found else "nothing_in_range", cik=cik, filings=found)
 
+    def results(self, symbol: str, since: date, until: date) -> SymbolFilings:
+        """The days it reported results: every 8-K with item 2.02 filed in these days, newest first.
+
+        The lists of older filings are read from the newest back, a few in one answer. ``since`` in
+        the answer is the first day all of which was read, so one later than was asked for means
+        there is more: ask again with ``until`` the day before it.
+        """
+
+        def answer(outcome: str, reached: date, **more: object) -> SymbolFilings:
+            return SymbolFilings(
+                symbol=symbol, outcome=outcome, source=self.name, since=reached, **more
+            )
+
+        try:
+            with self._lock:
+                began = self._clock()
+                cik = self._tickers().get(symbol.upper().replace(".", "-"))
+                if cik is None:
+                    return answer("not_carried", since)
+                body = self._read(f"{self._data_url}/submissions/CIK{cik:010d}.json")
+                rows = list(_results(_recent(body)))
+                older = [f for f in _older(body) if f[1] <= until and f[2] >= since]
+                read = 0
+                while read < len(older) and read < _OLDER_AT_ONCE:
+                    if read and self._clock() - began >= _SECONDS_FOR_OLDER:
+                        break
+                    page = self._read(f"{self._data_url}/submissions/{older[read][0]}")
+                    rows += _results(page)
+                    read += 1
+            # A day can be on two lists, so only the days after the next list's last are all read.
+            reached = since if read == len(older) else older[read][2] + timedelta(days=1)
+            # One filing can be on two lists as well.
+            by_number = {row[0]: _filing_of(cik, row) for row in rows}
+        except MarketDataError as exc:
+            return answer("could_not_ask", since, detail=str(exc))
+        found = [f for f in by_number.values() if reached <= f.filed_on <= until]
+        found.sort(key=lambda f: (f.filed_on, f.accession_number), reverse=True)
+        return answer("found" if found else "nothing_in_range", reached, cik=cik, filings=found)
+
     def _tickers(self) -> dict[str, int]:
         if self._ciks_until is None or self._clock() >= self._ciks_until:
             body = self._read(f"{self._files_url}/files/company_tickers.json")
@@ -158,22 +203,70 @@ class SecFilings:
         return body
 
 
-def _filings(body: dict, cik: int) -> list[Filing]:
-    """The ``recent`` block is parallel arrays, one entry a filing in each."""
+_UNREADABLE = "The SEC's list of filings could not be read"
+Row = tuple[str, str, str, str, str, str]
+
+
+def _recent(body: dict) -> dict:
     try:
-        recent = body["filings"]["recent"]
-        rows = zip(
-            recent["accessionNumber"],
-            recent["filingDate"],
-            recent["acceptanceDateTime"],
-            recent["form"],
-            recent["items"],
-            recent["primaryDocument"],
-            strict=True,
+        return body["filings"]["recent"]
+    except (KeyError, TypeError) as exc:
+        raise MarketDataError(_UNREADABLE) from exc
+
+
+def _rows(block: dict) -> list[Row]:
+    """A list is parallel arrays, one entry a filing in each."""
+    try:
+        return list(
+            zip(
+                block["accessionNumber"],
+                block["filingDate"],
+                block["acceptanceDateTime"],
+                block["form"],
+                block["items"],
+                block["primaryDocument"],
+                strict=True,
+            )
         )
-        return [_filing(cik, *row) for row in rows]
-    except (AttributeError, KeyError, TypeError, ValueError) as exc:
-        raise MarketDataError("The SEC's list of filings could not be read") from exc
+    except (KeyError, TypeError, ValueError) as exc:
+        raise MarketDataError(_UNREADABLE) from exc
+
+
+def _filings(body: dict, cik: int) -> list[Filing]:
+    return [_filing_of(cik, row) for row in _rows(_recent(body))]
+
+
+def _results(block: dict) -> Iterator[Row]:
+    """An amended one is about results already out, so only the first filing is here."""
+    for row in _rows(block):
+        if row[3] == "8-K" and "2.02" in _numbers(row[4]):
+            yield row
+
+
+def _older(body: dict) -> list[tuple[str, date, date]]:
+    """The lists of older filings, each with its first and last day, the newest first."""
+    try:
+        older = [
+            (f["name"], date.fromisoformat(f["filingFrom"]), date.fromisoformat(f["filingTo"]))
+            for f in body["filings"]["files"]
+        ]
+        # The name goes into an address, so it has to be the shape of one.
+        if not all(_OLDER.fullmatch(name) for name, _, _ in older):
+            raise ValueError("name")
+    except (KeyError, TypeError, ValueError) as exc:
+        raise MarketDataError(_UNREADABLE) from exc
+    return sorted(older, key=lambda f: (f[2], f[1]), reverse=True)
+
+
+def _filing_of(cik: int, row: Row) -> Filing:
+    try:
+        return _filing(cik, *row)
+    except (AttributeError, TypeError, ValueError) as exc:
+        raise MarketDataError(_UNREADABLE) from exc
+
+
+def _numbers(items: str | None) -> list[str]:
+    return [item.strip() for item in (items or "").split(",") if item.strip()]
 
 
 def _filing(
@@ -183,7 +276,7 @@ def _filing(
         raise ValueError(accession)
     # A name this does not know the shape of gets no link rather than a wrong one.
     document = document if document and _DOCUMENT.fullmatch(document) else None
-    numbers = [item.strip() for item in (items or "").split(",") if item.strip()]
+    numbers = _numbers(items)
     kind, words = _what(form.strip(), numbers)
     return Filing(
         accession_number=accession,

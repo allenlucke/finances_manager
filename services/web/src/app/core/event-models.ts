@@ -85,6 +85,22 @@ export interface EventHorizon {
   later: EventPart | null;
 }
 
+/** Results days told apart at the close of day 0. `key` is a fact about the share, never about the news. */
+export interface EventGroup {
+  key: 'ahead' | 'behind';
+  name: string;
+  events: number;
+  tooFew: string | null;
+  says: string | null;
+  after: { sessions: number; counted: number; fromDay0: EventMeasure | null }[];
+}
+
+export interface EventSplit {
+  groups: EventGroup[];
+  inNeither: number;
+  says: string;
+}
+
 export interface EventStudy {
   id: number;
   setId: number | null;
@@ -107,6 +123,10 @@ export interface EventStudy {
     says: string;
   }[];
   waitingFor: string[];
+  /** Companies whose older results days have been asked for and are not all in. */
+  waitingForResults: string[];
+  /** Null for a set of events, and in a study kept from before there was one. */
+  split: EventSplit | null;
 }
 
 /** One question by its newest run. */

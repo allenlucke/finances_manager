@@ -1027,7 +1027,8 @@ def run_event_study(set_id: int | None = None, results_of: list[str] | None = No
     """Measure what the shares did 1, 5 and 20 sessions after each event, less what SPY did over the
     same sessions, and keep the answer. It works only from closing prices kept here; what is missing
     is asked for and comes in with the price refreshes, so run it again later when ``waitingFor``
-    names a symbol.
+    names a symbol. The same goes for results days back to 2016, which ``waitingForResults`` names
+    the companies of.
 
     Args:
         set_id: a set from ``list_event_sets``.
@@ -1051,6 +1052,13 @@ def event_study(study_id: int) -> Any:
     that said down its sign is turned round. ``chance`` says what the t statistic means: repeat
     those words, and never call it a probability that the idea is right. ``leftOut`` has the
     events not counted and why.
+
+    A study of results days has them in two as well, in ``split``: by whether the share did better
+    or worse than SPY from the close before the news to the close of day 0. Use each group's own
+    ``name``. What was announced is not known here, so never call a group good or bad news, and
+    never say a company beat or missed expectations. A group has its own count, ``tooFew`` and
+    ``chance``: say those before its average. When ``waitingForResults`` names a company, say that
+    its older results days are still to come.
 
     A result is a lead worth testing further, never a win and never a reason to buy or sell.
     """

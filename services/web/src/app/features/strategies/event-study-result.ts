@@ -15,6 +15,10 @@ interface MeasureRow {
   measure: EventMeasure;
 }
 
+interface BarRow extends MeasureRow {
+  value: number;
+}
+
 interface OwnRow {
   label: string;
   counted: number;
@@ -60,8 +64,22 @@ export class EventStudyResultComponent {
 
   protected readonly fromDay0 = computed(() => this.rows((h) => h.fromDay0));
   protected readonly fromBefore = computed(() => this.rows((h) => h.fromBefore));
-  protected readonly bars = computed(() =>
+  protected readonly bars = computed<BarRow[]>(() =>
     this.fromDay0().map((row) => ({ ...row, value: row.measure.excess.mean })),
+  );
+  /** Both halves on one scale, so that a bar in one can be held against a bar in the other. */
+  protected readonly halves = computed(() =>
+    (this.study().split?.groups ?? []).map((group) => ({
+      ...group,
+      rows: group.after.flatMap(({ sessions, counted, fromDay0 }) =>
+        fromDay0
+          ? [{ sessions, counted, measure: fromDay0, value: fromDay0.excess.mean } as BarRow]
+          : [],
+      ),
+    })),
+  );
+  protected readonly halvesRange = computed(() =>
+    rangeOf(this.halves().flatMap((h) => h.rows.map((row) => row.value))),
   );
   protected readonly range = computed(() => rangeOf(this.bars().map((b) => b.value)));
   protected readonly parts = computed(() =>

@@ -137,6 +137,12 @@ public class MarketDataClient {
             SymbolFilings.class);
     }
 
+    /** The days a company reported results, years back. {@link MarketDataOff} when no contact is set for it. */
+    public ResultsFilings resultsFilings(String symbol, LocalDate since, LocalDate until) {
+        return get("/market/symbols/filings/results", uri -> uri.queryParam("symbol", symbol)
+            .queryParam("since", since).queryParam("until", until), ResultsFilings.class);
+    }
+
     /**
      * What a share's options did on the session just over. {@link MarketDataOff} when no source is set up.
      *
@@ -338,6 +344,18 @@ public class MarketDataClient {
 
     /** @param cik the SEC's number for the company; null when it does not list the ticker */
     public record SymbolFilings(String outcome, String detail, Long cik, List<WireFiling> filings) {
+
+        public List<WireFiling> safeFilings() {
+            return filings == null ? List.of() : filings;
+        }
+    }
+
+    /**
+     * Only 8-K filings with item 2.02.
+     *
+     * @param since how far back it got. Later than was asked for means there is more to ask for
+     */
+    public record ResultsFilings(String outcome, String detail, LocalDate since, List<WireFiling> filings) {
 
         public List<WireFiling> safeFilings() {
             return filings == null ? List.of() : filings;

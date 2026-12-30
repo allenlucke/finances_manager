@@ -121,6 +121,20 @@ describe('MarketsComponent', () => {
     expect(text()).toContain('alerts are recorded but not pushed anywhere');
   });
 
+  it('has the orders directly under the watchlist, before the holdings and the alerts', () => {
+    answerAll({ '/api/v1/market/quotes': { body: [aapl] } });
+    fixture.detectChanges();
+    const cards = [...(fixture.nativeElement as HTMLElement).querySelectorAll('mat-card')];
+    expect(cards.map((c) => c.querySelector('h2')?.textContent?.trim())).toEqual([
+      'Watchlist',
+      'Orders',
+      'Holdings at last quote',
+      'Price alerts',
+    ]);
+    // Where it is changes nothing about when it is open: no draft waits here.
+    expect(cards[1].querySelector('details')!.open).toBe(false);
+  });
+
   const menuOf = (what: string) => {
     (fixture.nativeElement as HTMLElement)
       .querySelector<HTMLButtonElement>(`button[aria-label="More for ${what}"]`)!

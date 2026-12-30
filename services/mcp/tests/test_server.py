@@ -724,6 +724,8 @@ def test_an_event_study_runs_on_a_set_or_on_results_days_and_is_read_back(api):
         assert tools[name].annotations.read_only_hint is False
     assert "Never give an average without its count" in tools["event_study"].description
     assert "never a win" in tools["event_study"].description
+    assert "never call a group good or bad news" in tools["event_study"].description
+    assert "waitingForResults" in tools["run_event_study"].description
 
 
 def test_an_idea_is_the_assistants_unless_it_passes_on_the_persons_own_words(api):

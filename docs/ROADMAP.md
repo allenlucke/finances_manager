@@ -843,11 +843,15 @@ claim, with who and where.
    cautions and what it left out. The Event studies screen, beside Strategies. One line in a brief when a
    study of at least 30 events is about something that just happened to a share held or watched.
 
+   *Added the same day.* Results days go back to 2016 (V53). A study leaves a request and the scheduled run
+   reads the SEC's lists of older filings, two companies at a time, into `results_filing`, which only a
+   study reads. The study also has its results days in two, by whether the share did better or worse than
+   SPY from the close before the news to the close of day 0, with what followed each. That answers "was it
+   good news or bad?" as far as the app can: it does not know what was announced.
+
    *Left out.* No data set comes with it: a fund's daily trades and a host's picks have to be entered or
-   read by a later slice. Insider purchases need the Form 4 document, which is not read. Results days go
-   back only as far as filings are kept, a year before a share was first asked about, so 30 of them takes
-   about eight companies. The t statistic is not corrected for events that share days; the cautions say how
-   many do.
+   read by a later slice. Insider purchases need the Form 4 document, which is not read. The t statistic
+   is not corrected for events that share days; the cautions say how many do.
 5. **The options watch (13e, built 2026-12-30).** Verified against the account on 2026-12-30: the free plan answers
    option snapshots (a day's volume, quotes, last trade; the indicative feed, trades delayed 15
    minutes), contracts carry open interest with its date, the real feed is refused ("OPRA agreement

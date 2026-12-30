@@ -169,6 +169,11 @@ public class FilingService {
             .stream().filter(d -> couldBeACompany(d.symbol())).limit(PER_RUN).toList();
     }
 
+    /** Whether a share held or watched is one the SEC is asked about: a company, or not known to be anything. */
+    static boolean asksAbout(String symbol, String kind) {
+        return ("equity".equals(kind) || "unknown".equals(kind)) && couldBeACompany(symbol);
+    }
+
     private static boolean couldBeACompany(String symbol) {
         return Symbols.askable(symbol) && !Symbols.crypto(symbol) && !Symbols.moneyFund(symbol);
     }
@@ -218,7 +223,7 @@ public class FilingService {
         return words == null ? new String[0] : words.toArray(String[]::new);
     }
 
-    private static String sentence(String text) {
+    static String sentence(String text) {
         String said = text == null || text.isBlank() ? "The SEC could not be asked" : text.strip();
         return said.endsWith(".") ? said : said + ".";
     }

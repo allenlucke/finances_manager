@@ -134,6 +134,15 @@ class MarketDataClientTest {
         assertThat(filing.words()).containsExactly("results");
         assertThat(filing.primaryDocument()).isEqualTo("aapl-20261102.htm");
 
+        var years = clientFor(200, """
+            {"symbol":"AAPL","outcome":"found","source":"sec","since":"2018-06-02","cik":320193,"filings":[
+             {"accession_number":"0000320193-20-000002","form":"8-K","filed_on":"2020-01-28",
+              "accepted_at":"2020-01-28T21:30:00Z","items":["2.02"],"kind":"results","words":["results"]}]}
+            """).resultsFilings("AAPL", LocalDate.of(2016, 1, 1), LocalDate.of(2026, 12, 30));
+        assertThat(years.since()).as("how far back it got").isEqualTo("2018-06-02");
+        assertThat(years.safeFilings()).extracting(MarketDataClient.WireFiling::filedOn)
+            .containsExactly(LocalDate.of(2020, 1, 28));
+
         var off = clientFor(503, "{\"detail\":\"Set SEC_CONTACT_EMAIL.\"}");
         assertThatThrownBy(() -> off.filings("AAPL", LocalDate.of(2025, 12, 30)))
             .isInstanceOf(MarketDataClient.MarketDataOff.class).hasMessage("Set SEC_CONTACT_EMAIL.");

@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.catchThrowableOfType;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -20,7 +21,10 @@ import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import llc.feelingfroggy.finances.ai.AiServiceClient;
 import llc.feelingfroggy.finances.ai.MarketDataClient;
+import llc.feelingfroggy.finances.ai.MarketDataClient.ResultsFilings;
+import llc.feelingfroggy.finances.ai.MarketDataClient.WireFiling;
 import llc.feelingfroggy.finances.domain.DomainRuleViolation;
 import llc.feelingfroggy.finances.service.BriefService;
 import llc.feelingfroggy.finances.service.CloseHistoryService;
@@ -39,6 +43,7 @@ import llc.feelingfroggy.finances.service.MarketService;
 import llc.feelingfroggy.finances.service.NoticePreferences;
 import llc.feelingfroggy.finances.service.Notifier;
 import llc.feelingfroggy.finances.service.OptionWatchService;
+import llc.feelingfroggy.finances.service.ResultsHistoryService;
 import llc.feelingfroggy.finances.service.SymbolProfileService;
 import llc.feelingfroggy.finances.service.SymbolService;
 import llc.feelingfroggy.finances.service.UnusualMoveService;
@@ -85,6 +90,7 @@ class EventStudyTest extends PostgresIntegrationTest {
     private ApiClient api;
     private MarketEventService events;
     private EventStudyService studies;
+    private ResultsHistoryService older;
     private BriefService briefs;
     private long user;
     private int filed;
@@ -100,7 +106,8 @@ class EventStudyTest extends PostgresIntegrationTest {
         user = jdbc.queryForObject("SELECT id FROM app_user", Long.class);
         when(notifier.configured()).thenReturn(true);
         events = new MarketEventService(jdbc, market, symbols, clock);
-        studies = new EventStudyService(jdbc, events, market, symbols, closeHistory, clock);
+        older = new ResultsHistoryService(symbols, marketData, jdbc, clock, transactions);
+        studies = new EventStudyService(jdbc, events, market, symbols, closeHistory, older, clock);
         briefs = new BriefService(jdbc, digest, preferences, notifier, clock, transactions,
             new UnusualMoveService(jdbc, clock), filings, profiles, studies, options, journal);
         clock.at(TODAY, "12:00");
@@ -451,6 +458,247 @@ class EventStudyTest extends PostgresIntegrationTest {
 
         assertThatThrownBy(() -> studies.ofResults(user, List.of("MSFT"))).isInstanceOf(DomainRuleViolation.class)
             .hasMessageStartingWith("No results day is kept for MSFT.");
+    }
+
+    // ---------- results days, years back ----------
+
+    private static WireFiling reported(LocalDate on, int number) {
+        return new WireFiling("0000320193-%02d-%06d".formatted(on.getYear() % 100, number), "8-K", on,
+            MovedClock.moment(on, "07:00"), List.of("2.02"), "results", List.of("results"), "r.htm");
+    }
+
+    private void sec(String symbol, String outcome, LocalDate reached, WireFiling... has) {
+        when(marketData.resultsFilings(eq(symbol), any(), any())).thenReturn(new ResultsFilings(outcome,
+            "could_not_ask".equals(outcome) ? "The SEC answered 500" : null, reached, List.of(has)));
+    }
+
+    private static final LocalDate BACK = LocalDate.of(2016, 1, 1);
+
+    @Test
+    @DisplayName("a study asks for the years before and says so, a run brings them in, and none of it is news")
+    void yearsBack() {
+        flat("SPY", "AAPL");
+        watch("AAPL");
+        filing("AAPL", "8-K", "{2.02}", june(3), "2026-06-03 08:00", false);
+
+        Study first = studies.ofResults(user, List.of("AAPL"));
+        verify(marketData, never()).resultsFilings(any(), any(), any());
+        assertThat(first.events()).as("it runs on what is there").isEqualTo(1);
+        assertThat(first.waitingForResults()).containsExactly("AAPL");
+        assertThat(first.cautions()).contains("Older results days are not all in for AAPL. They have been asked for, back "
+            + "to Jan 1, 2016, and come in a few companies at a time. Run the study again once they are in.");
+
+        // A long list comes in two runs, and the second goes on from the day the first reached.
+        LocalDate old = LocalDate.of(2016, 2, 3);
+        var kept = reported(june(3), 1);
+        jdbc.update("UPDATE company_filing SET accession_number = ?", kept.accessionNumber());
+        sec("AAPL", "found", LocalDate.of(2020, 1, 1), kept, reported(LocalDate.of(2020, 2, 5), 2));
+        assertThat(older.fill(user)).isEqualTo(1);
+        verify(marketData).resultsFilings("AAPL", BACK, TODAY);
+        assertThat(studies.ofResults(user, List.of("AAPL")).waitingForResults()).containsExactly("AAPL");
+        sec("AAPL", "found", BACK, reported(old, 3));
+        assertThat(older.fill(user)).isEqualTo(1);
+        verify(marketData).resultsFilings("AAPL", BACK, LocalDate.of(2019, 12, 31));
+        assertThat(older.fill(user)).as("settled").isZero();
+
+        Study whole = studies.ofResults(user, List.of("AAPL"));
+        assertThat(whole.events()).as("the one in both places is one").isEqualTo(3);
+        assertThat(whole.waitingForResults()).isEmpty();
+        assertThat(whole.cautions()).noneMatch(c -> c.contains("lder results days")).noneMatch(c -> c.contains("first results"));
+        // The closes they need are asked for from before the first of them, for the share and for SPY.
+        assertThat(whole.waitingFor()).as("the market is looked at first").containsExactly("SPY");
+        assertThat(jdbc.queryForList("""
+            SELECT s.symbol || ' ' || r.wanted_from FROM close_request r JOIN security s ON s.id = r.security_id ORDER BY 1
+            """, String.class)).containsExactly("AAPL 2016-01-24", "SPY 2016-01-24");
+
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM company_filing", Integer.class)).isEqualTo(1);
+        assertThat(filings.of(user, "AAPL").reports().count()).as("the page").isZero();
+        assertThat(filings.unbriefed(user, java.util.Set.of()).ids()).isEmpty();
+        assertThat(brief()).doesNotContain("AAPL filed");
+
+        jdbc.update("DELETE FROM watchlist");
+        assertThat(studies.ofResults(user, List.of("AAPL")).cautions()).as("no longer watched, and all here")
+            .noneMatch(c -> c.contains("held or watched"));
+    }
+
+    @Test
+    @DisplayName("not listed, none in those years, could not ask and not followed are four sentences, and two are settled")
+    void olderAnswers() {
+        flat("SPY", "AAPL", "MSFT", "NVDA", "ZZA", "VTI");
+        watch("AAPL");
+        watch("MSFT");
+        watch("ZZA");
+        watch("VTI");
+        jdbc.update("UPDATE security SET security_type = 'etf', type_said_by = 'person', type_said_at = now() "
+            + "WHERE symbol = 'VTI'");
+        for (String symbol : List.of("AAPL", "MSFT", "NVDA", "ZZA")) {
+            filing(symbol, "8-K", "{2.02}", june(3), "2026-06-03 08:00", false);
+        }
+        var all = List.of("AAPL", "MSFT", "NVDA", "VTI", "ZZA");
+        assertThat(studies.ofResults(user, all).cautions()).contains(
+            "Older results days are not all in for 3 of the 5 companies: AAPL, MSFT and ZZA. They have been asked for, back "
+                + "to Jan 1, 2016, and come in a few companies at a time. Run the study again once they are in.",
+            "NVDA is not held or watched, so older results days are not asked for. Watch it first.",
+            "VTI is not a single company, and only companies report results.");
+        sec("AAPL", "nothing_in_range", BACK);
+        sec("MSFT", "not_carried", BACK);
+        sec("ZZA", "could_not_ask", BACK);
+        assertThat(older.fill(user)).as("two a run").isEqualTo(2);
+        assertThat(older.fill(user)).isEqualTo(1);
+        assertThat(older.fill(user)).isZero();
+        for (String never : List.of("NVDA", "VTI")) {
+            verify(marketData, never()).resultsFilings(eq(never), any(), any());
+        }
+        Study s = studies.ofResults(user, all);
+        assertThat(s.waitingForResults()).containsExactly("ZZA");
+        assertThat(s.cautions()).contains(
+            "The SEC could not be asked for the older ones of ZZA. The SEC answered 500. It is tried again after "
+                + "Jul 31, 2026, 1:00 PM.",
+            "The SEC's list of companies does not have MSFT, as is usual for a fund or a foreign listing.",
+            "The SEC has no 8-K with results from AAPL since Jan 1, 2016.");
+
+        // An hour on, only the one that was no answer is asked again. This time it began in 2019.
+        clock.at(TODAY, "13:00");
+        sec("ZZA", "found", BACK, reported(LocalDate.of(2019, 5, 8), 9));
+        assertThat(older.fill(user)).isEqualTo(1);
+        assertThat(studies.ofResults(user, all).cautions())
+            .contains("The first results the SEC's list has for ZZA are from May 8, 2019.")
+            .noneMatch(c -> c.contains("not all in"));
+        clock.at(TODAY.plusDays(30), "12:00");
+        assertThat(older.fill(user)).as("a ticker the SEC did not list is looked up again in a month").isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("one that cannot be asked about does not hold up the others, and with no contact set nothing is remembered")
+    void olderTrouble() {
+        watch("AAPL");
+        watch("MSFT");
+        filing("AAPL", "8-K", "{2.02}", june(3), "2026-06-03 08:00", false);
+        when(marketData.status()).thenReturn(new MarketDataClient.MarketStatus("alpaca", true, null, null, null,
+            "Company filings are off."));
+        when(marketData.resultsFilings(any(), any(), any())).thenThrow(new MarketDataClient.MarketDataOff("off"));
+        Study off = studies.ofResults(user, List.of("AAPL", "MSFT"));
+        assertThat(off.waitingForResults()).as("nothing is on its way").isEmpty();
+        assertThat(off.cautions()).contains(
+            "Older results days are not all in for 2 of the 2 companies: AAPL and MSFT. Company filings are off.");
+        assertThat(older.fill(user)).isZero();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM results_history WHERE last_asked_at IS NULL", Integer.class))
+            .isEqualTo(2);
+
+        org.mockito.Mockito.doThrow(new AiServiceClient.AiServiceException("too long")).when(marketData)
+            .resultsFilings(eq("AAPL"), any(), any());
+        org.mockito.Mockito.doReturn(new ResultsFilings("nothing_in_range", null, BACK, List.of())).when(marketData)
+            .resultsFilings(eq("MSFT"), any(), any());
+        assertThat(older.fill(user)).isZero();
+        assertThat(older.fill(user)).as("the other one").isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("over HTTP: with nothing kept yet the study is refused in words, and the request stands")
+    void refusedButAsked() {
+        api.postJson("/api/v1/market/watchlist", Map.of("symbol", "AAPL"));
+        var refused = api.postJson("/api/v1/event-studies", Map.of("resultsOf", List.of("AAPL")));
+        assertThat(refused.status()).isEqualTo(422);
+        assertThat(refused.json().get("detail").asString()).isEqualTo("No results day is kept for AAPL. Filings are looked "
+            + "up for what is held or watched. Older results days are not all in for AAPL. They have been asked for, back "
+            + "to Jan 1, 2016, and come in a few companies at a time. Run the study again once they are in.");
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM results_history", Integer.class)).isEqualTo(1);
+    }
+
+    // ---------- results days in two ----------
+
+    @Test
+    @DisplayName("results days are split by the share's move against SPY on the news, worked by hand")
+    void splitByReaction() {
+        flat("SPY", "AAPL", "MSFT", "NVDA", "VTI", "ZZA", "ZZB");
+        // Every one is out before the open on Wednesday the 3rd, when SPY falls from 100 to 98 and stays.
+        jdbc.update("UPDATE daily_close SET close = 98 WHERE security_id = ? AND close_date >= ?", security("SPY"),
+            Date.valueOf(june(3)));
+        // AAPL rises 10. MSFT falls 1, which is still 1 better than SPY.
+        close("AAPL", june(3), "110");
+        close("AAPL", june(4), "112.2"); // 2% on
+        close("AAPL", june(10), "115.5"); // 5% on
+        close("MSFT", june(3), "99");
+        close("MSFT", june(4), "102.96"); // 4% on
+        close("MSFT", june(10), "98.01"); // 1% back
+        // NVDA falls 20. VTI falls 2, as SPY did.
+        close("NVDA", june(3), "80");
+        close("NVDA", june(4), "76"); // 5% back
+        close("NVDA", june(10), "84"); // 5% on
+        jdbc.update("UPDATE daily_close SET close = 98 WHERE security_id = ? AND close_date >= ?", security("VTI"),
+            Date.valueOf(june(3)));
+        // No close from before the news, so ZZA's move on it is not known.
+        jdbc.update("DELETE FROM daily_close WHERE security_id = ? AND close_date = ?", security("ZZA"), Date.valueOf(june(2)));
+        for (String symbol : List.of("AAPL", "MSFT", "NVDA", "VTI", "ZZA")) {
+            filing(symbol, "8-K", "{2.02}", june(3), "2026-06-03 08:00", false);
+        }
+        // Yesterday's: ZZB rose on the news, and no session after it is over.
+        close("ZZB", TODAY.minusDays(1), "105");
+        filing("ZZB", "8-K", "{2.02}", TODAY.minusDays(1), "2026-07-30 08:00", false);
+
+        Study s = studies.ofResults(user, List.of("AAPL", "MSFT", "NVDA", "VTI", "ZZA", "ZZB"));
+
+        var ahead = s.split().groups().getFirst();
+        assertThat(List.of(ahead.key(), ahead.name(), ahead.events()))
+            .containsExactly("ahead", "Rose more than the market on the news", 3);
+        assertThat(ahead.after()).extracting(EventStudyService.After::sessions, EventStudyService.After::counted)
+            .containsExactly(org.assertj.core.groups.Tuple.tuple(1, 2), org.assertj.core.groups.Tuple.tuple(5, 2),
+                org.assertj.core.groups.Tuple.tuple(20, 2));
+        // SPY did nothing after day 0. (2 + 4) / 2, and (5 - 1) / 2.
+        assertThat(ahead.after().get(0).fromDay0().excess().mean()).isEqualTo(of("3.00"));
+        assertThat(ahead.after().get(1).fromDay0().excess().mean()).isEqualTo(of("2.00"));
+        assertThat(ahead.after().get(1).fromDay0().market().mean()).isEqualTo(of("0.00"));
+        // 5 and -1: the spread is the root of 18, over the root of 2 is 3, and 2 / 3 is 0.67.
+        assertThat(ahead.after().get(1).fromDay0().t()).isEqualTo(of("0.67"));
+        assertThat(ahead.after().get(1).fromDay0().chance()).isEqualTo("Over 2 events, this could easily be chance.");
+        assertThat(ahead.says()).isEqualTo("From the close of day 0, the 2 cases studied moved 2.00% more than the market "
+            + "over the next 5 sessions on average, which could easily be chance.");
+        assertThat(ahead.tooFew()).isEqualTo("Too few to say: 2 events 1 session after, 2 events 5 sessions after, 2 events "
+            + "20 sessions after. Under 30 events, an average is mostly luck.");
+
+        var behind = s.split().groups().getLast();
+        assertThat(List.of(behind.key(), behind.name(), behind.events()))
+            .containsExactly("behind", "Fell behind the market on the news", 1);
+        assertThat(behind.after().get(0).fromDay0().excess().mean()).isEqualTo(of("-5.00"));
+        assertThat(behind.after().get(1).fromDay0().excess().mean()).isEqualTo(of("5.00"));
+
+        assertThat(s.split().inNeither()).as("VTI did as SPY did, and ZZA's is not known").isEqualTo(2);
+        assertThat(s.split().says()).endsWith("2 results days are in neither group: the share moved the same as SPY, or a "
+            + "closing price to tell by is not here.");
+        assertThat(at(s, 5).counted()).as("all of them together are as before").isEqualTo(4);
+        assertThat(s.cautions()).contains("Twelve averages are shown, twice as many as without the split in two. Look at "
+            + "enough of them and one will look like something by chance.");
+        assertThat(s.toString().toLowerCase()).doesNotContain("good news").doesNotContain("bad news")
+            .doesNotContain("expectations");
+        assertThat(studies.one(user, s.id())).as("kept as it was").contains(s);
+
+        // Only a study of results days is split.
+        Study set = study(row("AAPL", june(3), "before", null));
+        assertThat(set.split()).isNull();
+        assertThat(set.cautions()).contains("Six averages are shown. Look at enough of them and one will look like "
+            + "something by chance.");
+    }
+
+    @Test
+    @DisplayName("a group with nobody in it adds no average, and a study kept from before the split still opens")
+    void oneSided() {
+        flat("SPY", "AAPL");
+        close("AAPL", june(3), "90");
+        filing("AAPL", "8-K", "{2.02}", june(3), "2026-06-03 08:00", false);
+        Study s = studies.ofResults(user, List.of("AAPL"));
+        var ahead = s.split().groups().getFirst();
+        assertThat(ahead.events()).isZero();
+        assertThat(ahead.says()).isNull();
+        assertThat(ahead.after()).allSatisfy(a -> assertThat(a.fromDay0()).isNull());
+        assertThat(s.split().says()).doesNotContain("neither");
+        assertThat(s.cautions()).contains("Nine averages are shown, three of them from the split in two. Look at enough of "
+            + "them and one will look like something by chance.");
+
+        jdbc.update("UPDATE event_study SET result = result - 'split' - 'waitingForResults'");
+        Study kept = studies.one(user, s.id()).orElseThrow();
+        assertThat(kept.split()).isNull();
+        assertThat(kept.waitingForResults()).isEmpty();
+        assertThat(kept.cautions()).isEqualTo(s.cautions());
     }
 
     // ---------- entering and removing ----------

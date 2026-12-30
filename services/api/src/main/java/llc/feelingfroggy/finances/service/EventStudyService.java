@@ -28,11 +28,14 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.TreeMap;
 import java.util.TreeSet;
+import java.util.function.BiConsumer;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import llc.feelingfroggy.finances.domain.Dates;
 import llc.feelingfroggy.finances.domain.DomainRuleViolation;
 import llc.feelingfroggy.finances.domain.Security;
+import llc.feelingfroggy.finances.service.ResultsHistoryService.Older;
+import llc.feelingfroggy.finances.service.ResultsHistoryService.Standing;
 import llc.feelingfroggy.finances.service.SessionReturns.Prices;
 import llc.feelingfroggy.finances.service.SessionReturns.Reason;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -80,6 +83,8 @@ public class EventStudyService {
     private static final MathContext EXACT = MathContext.DECIMAL64;
     /** The size of t from which an average is unlikely to be chance alone. */
     private static final BigDecimal TWO = BigDecimal.valueOf(2);
+    private static final List<String> NUMBERS = List.of("no", "one", "two", "three", "four", "five", "six", "seven",
+        "eight", "nine", "ten", "eleven", "twelve");
     private static final ObjectMapper JSON = new ObjectMapper();
 
     private final JdbcTemplate jdbc;
@@ -87,10 +92,12 @@ public class EventStudyService {
     private final MarketService market;
     private final SymbolService symbols;
     private final SessionReturns returns;
+    private final ResultsHistoryService resultsHistory;
     private final Clock clock;
 
     public EventStudyService(JdbcTemplate jdbc, MarketEventService events, MarketService market, SymbolService symbols,
-                             CloseHistoryService closeHistory, Clock clock) {
+                             CloseHistoryService closeHistory, ResultsHistoryService resultsHistory, Clock clock) {
+        this.resultsHistory = resultsHistory;
         this.jdbc = jdbc;
         this.events = events;
         this.market = market;
@@ -145,10 +152,18 @@ public class EventStudyService {
      * @param says the answer in a sentence, or null when nothing could be counted
      * @param cautions what to read before the figures
      * @param waitingFor symbols whose closes have been asked for and are not in
+     * @param waitingForResults companies whose older results days have been asked for and are not all in
+     * @param split results days by how the share took the news; null for a set, when no day could be told,
+     *     and in a study kept from before there was one
      */
     public record Study(Long id, Long setId, String name, String kind, List<String> symbols, Instant ranAt, int events,
                         int saidDown, String says, List<String> cautions, List<Horizon> horizons, List<LeftOut> leftOut,
-                        List<String> waitingFor) {
+                        List<String> waitingFor, List<String> waitingForResults, Split split) {
+
+        /** One kept from before results days went further back has none it waits for. */
+        public Study {
+            waitingForResults = waitingForResults == null ? List.of() : waitingForResults;
+        }
 
         Horizon at(int sessions) {
             return horizons.stream().filter(h -> h.sessions() == sessions).findFirst().orElseThrow();
@@ -156,8 +171,34 @@ public class EventStudyService {
 
         private Study kept(Long newId, Long set) {
             return new Study(newId, set, name, kind, symbols, ranAt, events, saidDown, says, cautions, horizons,
-                leftOut, waitingFor);
+                leftOut, waitingFor, waitingForResults, split);
         }
+    }
+
+    /** What followed at one horizon for one group; {@code fromDay0} is null when nothing was counted. */
+    public record After(int sessions, int counted, Measure fromDay0) {
+    }
+
+    /**
+     * Results days that have one thing in common, told at the close of day 0.
+     *
+     * @param key {@code ahead} or {@code behind}
+     * @param name the fact, in words, and never whether the news was good
+     * @param events the days in it, whether or not enough sessions have passed to measure them
+     * @param tooFew that and the counts, under {@value #ENOUGH} at any horizon; null when there are enough
+     * @param says what followed over {@value #QUOTED} sessions, or null when nothing could be counted
+     */
+    public record Group(String key, String name, int events, String tooFew, String says, List<After> after) {
+    }
+
+    /**
+     * The same results days in two, by whether the share did better or worse than SPY from the close before
+     * day 0 to the close of day 0. What a company announced is not known here, so nothing says it was good.
+     *
+     * @param inNeither days that moved the same as the market, or whose move cannot be measured
+     * @param says how a day is told, and how many are in neither group
+     */
+    public record Split(List<Group> groups, int inNeither, String says) {
     }
 
     /** The newest run of one question, and how many times it was asked. */
@@ -196,11 +237,14 @@ public class EventStudyService {
             throw new DomainRuleViolation("\"" + set.name() + "\" has no events in it, so there is nothing to study.");
         }
         return keep(userId, "set " + setId, study(userId, setId, set.name(), null, cases, List.of(
-            "A person chose these events. Which ones were left out matters as much as which are in.")));
+            "A person chose these events. Which ones were left out matters as much as which are in."), List.of()));
     }
 
-    /** Measures the days these companies reported results, from the 8-K filings kept, and keeps the answer. */
-    @Transactional
+    /**
+     * Measures the days these companies reported results, from the 8-K filings kept, and keeps the answer.
+     * Where they do not go back to 2016 yet they are asked for, and that stands even when this is refused.
+     */
+    @Transactional(noRollbackFor = DomainRuleViolation.class)
     public Study ofResults(Long userId, List<String> asked) {
         var names = new TreeSet<String>();
         asked.stream().filter(s -> s != null && !s.isBlank()).forEach(s -> names.add(events.share(userId, s)));
@@ -216,9 +260,12 @@ public class EventStudyService {
                 none.add(symbol);
             }
         }
+        List<Older> older = resultsHistory.want(userId, names);
+        String off = resultsHistory.off();
+        List<String> about = olderResults(older, off);
         if (cases.isEmpty()) {
             throw new DomainRuleViolation("No results day is kept for " + and(none) + ". Filings are looked up for "
-                + "what is held or watched, from a year before a share is first asked about.");
+                + "what is held or watched." + about.stream().map(s -> " " + s).collect(Collectors.joining()));
         }
         var chosen = new ArrayList<>(List.of("A person chose these companies, knowing how they have done since. "
             + "Which ones were left out matters as much as which are in."));
@@ -226,16 +273,58 @@ public class EventStudyService {
             chosen.add("No results day is kept for " + and(none) + ", so " + (none.size() == 1 ? "it is" : "they are")
                 + " not in this. Filings are looked up for what is held or watched.");
         }
+        chosen.addAll(about);
         return keep(userId, RESULTS + " " + String.join(" ", names),
-            study(userId, null, "Results days", List.copyOf(names), cases, chosen));
+            study(userId, null, "Results days", List.copyOf(names), cases, chosen,
+                off != null ? List.of() : older.stream().filter(Older::coming).map(Older::symbol).toList()));
+    }
+
+    /** What is not in of the years before, a sentence for each way that can be. Nothing when it all is. */
+    private static List<String> olderResults(List<Older> older, String off) {
+        var out = new ArrayList<String>();
+        String back = Dates.date(ResultsHistoryService.FROM);
+        List<String> coming = older.stream().filter(Older::coming).map(Older::symbol).toList();
+        if (!coming.isEmpty()) {
+            out.add("Older results days are not all in for " + (older.size() == 1 ? coming.getFirst()
+                : coming.size() + " of the " + older.size() + " companies: " + and(coming)) + ". "
+                + (off == null ? "They have been asked for, back to " + back + ", and come in a few companies at a time. "
+                    + "Run the study again once they are in." : off));
+        }
+        if (off == null) {
+            older.stream().filter(o -> o.standing() == Standing.COULD_NOT_ASK).forEach(o ->
+                out.add("The SEC could not be asked for the older ones of " + o.symbol() + ". " + o.failure()));
+        }
+        BiConsumer<Standing, Function<List<String>, String>> say = (standing, words) -> {
+            List<String> those = older.stream().filter(o -> o.standing() == standing).map(Older::symbol).toList();
+            if (!those.isEmpty()) {
+                out.add(words.apply(those));
+            }
+        };
+        say.accept(Standing.NOT_FOLLOWED, s -> and(s) + (s.size() == 1 ? " is" : " are") + " not held or watched, so "
+            + "older results days are not asked for. Watch " + (s.size() == 1 ? "it" : "them") + " first.");
+        say.accept(Standing.NOT_A_COMPANY, s -> and(s) + (s.size() == 1 ? " is not a single company, and only companies "
+            : " are not single companies, and only companies ") + "report results.");
+        say.accept(Standing.NOT_LISTED, s -> "The SEC's list of companies does not have " + and(s) + ", as is usual for a "
+            + "fund or a foreign listing.");
+        say.accept(Standing.NONE, s -> "The SEC has no 8-K with results from " + and(s) + " since " + back + ".");
+        // A company that is younger, or that took another number at the SEC when it was reorganised.
+        older.stream().filter(o -> o.first() != null && o.first().isAfter(ResultsHistoryService.FROM.plusMonths(6)))
+            .forEach(o -> out.add("The first results the SEC's list has for " + o.symbol() + " are from "
+                + Dates.date(o.first()) + "."));
+        return out;
     }
 
     /** An amended 8-K is about results already out, so only the first filing is a results day. */
     private List<Case> resultsOf(Security security) {
         return jdbc.query("""
-            SELECT filed_on, accepted_at FROM company_filing
-            WHERE security_id = ? AND kind = 'results' AND form = '8-K' AND '2.02' = ANY (items)
-            ORDER BY filed_on, accepted_at NULLS LAST, id
+            SELECT filed_on, accepted_at FROM (
+                SELECT DISTINCT ON (accession_number) filed_on, accepted_at, accession_number FROM (
+                    SELECT security_id, filed_on, accepted_at, accession_number FROM company_filing
+                    WHERE kind = 'results' AND form = '8-K' AND '2.02' = ANY (items)
+                    UNION ALL
+                    SELECT security_id, filed_on, accepted_at, accession_number FROM results_filing) either
+                WHERE security_id = ? ORDER BY accession_number, accepted_at NULLS LAST) once
+            ORDER BY filed_on, accepted_at NULLS LAST, accession_number
             """, (rs, i) -> {
                 var accepted = rs.getObject("accepted_at", OffsetDateTime.class);
                 // The day it was accepted, not filed: one accepted in the evening is filed the next day.
@@ -271,7 +360,7 @@ public class EventStudyService {
     // ---------- the arithmetic ----------
 
     private Study study(Long userId, Long setId, String name, List<String> asked, List<Case> cases,
-                        List<String> chosen) {
+                        List<String> chosen, List<String> waitingForResults) {
         Instant now = Instant.now(clock);
         LocalDate last = SessionReturns.lastThatCanHaveClosed(now);
         LocalDate from = cases.stream().map(Case::day).min(Comparator.naturalOrder()).orElseThrow().minusDays(DAYS_BEFORE);
@@ -296,10 +385,20 @@ public class EventStudyService {
         var leftOut = new ArrayList<LeftOut>();
         var waiting = new TreeSet<String>();
         var resultsDays = new HashSet<List<Object>>();
+        var ahead = new HashSet<Case>();
+        var behind = new HashSet<Case>();
+        int different = 0;
         for (Case event : cases) {
             int zero = dayZero(sessions, event);
             var reasons = new LinkedHashMap<Reason, List<Integer>>();
             boolean again = asked != null && !resultsDays.add(List.of(event.securityId(), zero));
+            if (asked != null && !again) {
+                different++;
+                int took = reaction(shares.get(event.securityId()), spyPrices, sessions, zero, last);
+                if (took != 0) {
+                    (took > 0 ? ahead : behind).add(event);
+                }
+            }
             for (int h : HORIZONS) {
                 Reason reason = again ? new Reason("repeated", "Another filing is about the same results day, and a day is counted once.")
                     : whyNot(spyPrices, sessions, zero, h, last, waiting);
@@ -322,12 +421,50 @@ public class EventStudyService {
         List<Horizon> horizons = HORIZONS.stream().map(h -> horizon(h, counted.get(h))).toList();
         var kinds = cases.stream().map(c -> c.kind().toLowerCase(Locale.ROOT)).collect(Collectors.toSet());
         int down = (int) cases.stream().filter(c -> "down".equals(c.direction())).count();
+        Split split = ahead.isEmpty() && behind.isEmpty() ? null : new Split(List.of(
+            group("ahead", "Rose more than the market on the news", ahead, counted),
+            group("behind", "Fell behind the market on the news", behind, counted)),
+            different - ahead.size() - behind.size(), howTold(different - ahead.size() - behind.size()));
         var closes = new ArrayList<>(shares.values());
         closes.add(spyPrices);
         Horizon quoted = horizons.stream().filter(h -> h.sessions() == QUOTED).findFirst().orElseThrow();
         return new Study(null, setId, name, kinds.size() == 1 ? kinds.iterator().next() : null, asked, now, cases.size(),
             down, quoted.counted() == 0 ? null : "From the close of day 0, the " + answer(quoted, down > 0),
-            cautions(cases, down, counted, horizons, chosen, closes), horizons, leftOut, List.copyOf(waiting));
+            cautions(cases, down, counted, horizons, split, chosen, closes), horizons, leftOut, List.copyOf(waiting),
+            waitingForResults, split);
+    }
+
+    /**
+     * Whether the share did better than SPY from the close before day 0 to the close of day 0: 1, or -1 for
+     * worse. 0 when it did the same, or when that cannot be measured.
+     */
+    private static int reaction(Prices share, Prices spy, List<LocalDate> sessions, int zero, LocalDate last) {
+        // What is waited for is said by the horizons, so nothing is named from here.
+        var unsaid = new HashSet<String>();
+        if (whyNot(spy, sessions, zero, 0, last, unsaid) != null || whyNot(share, sessions, zero, 0, last, unsaid) != null) {
+            return 0;
+        }
+        LocalDate before = sessions.get(zero - 1);
+        LocalDate day0 = sessions.get(zero);
+        return move(share, before, day0).compareTo(move(spy, before, day0));
+    }
+
+    /** One half of the split, from the events already counted, so no figure in it is worked out another way. */
+    private static Group group(String key, String name, Collection<Case> its, Map<Integer, List<Counted>> counted) {
+        List<Horizon> horizons = HORIZONS.stream()
+            .map(h -> horizon(h, counted.get(h).stream().filter(c -> its.contains(c.event())).toList())).toList();
+        Horizon quoted = horizons.stream().filter(h -> h.sessions() == QUOTED).findFirst().orElseThrow();
+        return new Group(key, name, its.size(), tooFew(horizons).orElse(null),
+            quoted.counted() == 0 ? null : "From the close of day 0, the " + answer(quoted, false),
+            horizons.stream().map(h -> new After(h.sessions(), h.counted(), h.fromDay0())).toList());
+    }
+
+    private static String howTold(int inNeither) {
+        return "What the companies announced is not known here. The days are told apart by what the share did against "
+            + "SPY from the close before the news to the close of day 0. A share that fell less than SPY did counts as "
+            + "rising more, and what followed is measured from the close of day 0, when this was known."
+            + (inNeither == 0 ? "" : " " + (inNeither == 1 ? "1 results day is" : inNeither + " results days are")
+                + " in neither group: the share moved the same as SPY, or a closing price to tell by is not here.");
     }
 
     /** Where in the sessions the first close after the event is. */
@@ -453,7 +590,7 @@ public class EventStudyService {
     }
 
     private static List<String> cautions(List<Case> cases, int down, Map<Integer, List<Counted>> counted,
-                                         List<Horizon> horizons, List<String> chosen, List<Prices> prices) {
+                                         List<Horizon> horizons, Split split, List<String> chosen, List<Prices> prices) {
         var out = new ArrayList<String>();
         if (prices.stream().flatMap(p -> p.closes().values().stream()).anyMatch(c -> "fake".equals(c.source()))) {
             out.add("These closing prices are fake. The result says nothing about any market.");
@@ -494,7 +631,17 @@ public class EventStudyService {
                 + "plus means the share did what the event said. The share's own return and SPY's are as they were.");
         }
         out.add("Costs are not counted. Dividends are not in the closing prices, for the share or for SPY.");
-        out.add("Six averages are shown. Look at enough of them and one will look like something by chance.");
+        // One from day 0 and one from the close before it, at each horizon that counted something.
+        int averages = 2 * (int) horizons.stream().filter(h -> h.counted() > 0).count();
+        int added = split == null ? 0
+            : (int) split.groups().stream().flatMap(g -> g.after().stream()).filter(a -> a.counted() > 0).count();
+        if (averages > 0) {
+            String shown = NUMBERS.get(averages + added);
+            out.add(shown.substring(0, 1).toUpperCase(Locale.ROOT) + shown.substring(1) + " averages are shown"
+                + (added == 0 ? "" : added == averages ? ", twice as many as without the split in two"
+                    : ", " + NUMBERS.get(added) + " of them from the split in two")
+                + ". Look at enough of them and one will look like something by chance.");
+        }
         out.add("A past pattern is not a promise.");
         return out;
     }

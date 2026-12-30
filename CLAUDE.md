@@ -559,8 +559,10 @@ either: it runs on the Mac with `make assistant`, and only `services/api` calls 
   `close_request`, never fetched. The cautions come before the figures, under 30 events is "too few to say",
   and t is "could easily be chance" or "unlikely to be chance alone", never "significant". A list of events
   is saved whole or not at all. A kept study outlives its set, is in its own list, and is never counted
-  among the backtests. A brief quotes one only with 30 events counted at 5 sessions. `EventStudyTest` works
-  it by hand; `event-studies.spec.ts`.
+  among the backtests. A brief quotes one only with 30 events counted at 5 sessions. Results days are
+  also shown in two, by whether the share did better or worse than SPY from the close before the news to the
+  close of day 0: a group is named by that fact and never as good or bad news, has its own count, and adds to
+  the averages the cautions count. `EventStudyTest` works it by hand; `event-studies.spec.ts`.
 - **An idea is kept as it was written, and is scored whether or not anyone acted on it.** (V52, D-19) The
   database refuses an edit: a change of mind is a new idea by the same author, and the old one is still
   scored. So is one that was withdrawn. The person's ideas and the AI's are never added together, and the
@@ -599,7 +601,9 @@ either: it runs on the Mac with `make assistant`, and only `services/api` calls 
   news. A Form 4 is an "insider filing", counted, with no word about buying or selling. A form with no plain
   name is counted and is no reason to send a brief. Bankruptcy, a material impairment and earlier statements
   that cannot be relied on (8-K items 1.03, 2.06, 4.02) need a look for 30 days, and one that was hidden never
-  comes back. The SEC is sent the contact in `SEC_CONTACT_EMAIL` and a company's number, nothing with the
+  comes back. Results days back to 2016 are kept apart (V53): a study leaves a request, `ResultsHistoryService`
+  reads a few after the ordinary look, and only a study reads `results_filing`, so none of it is ever news.
+  The SEC is sent the contact in `SEC_CONTACT_EMAIL` and a company's number, nothing with the
   setting blank, and no test ever asks it. An unusual move is `UnusualMoveService`'s alone: larger than 97.5%
   of the share's own days, from at least 120 closes, never a fixed percent and never across a split nobody has
   spoken of. Sent on its own, it is inside the one daily cap (`Interruptions`). A coming dividend is dollars a

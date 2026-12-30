@@ -102,6 +102,21 @@ def filings(symbol: Ticker, since: date) -> SymbolFilings:
     return answer
 
 
+@router.get("/filings/results", response_model=SymbolFilings)
+def results_filings(symbol: Ticker, since: date, until: date) -> SymbolFilings:
+    """The days a company reported results, years back, for studying them. ``since`` in the answer
+    is how far back it got: later than was asked for means there is more. 503 with no contact."""
+    if until < since:
+        raise HTTPException(status_code=422, detail="The last day is before the first day")
+    try:
+        reader = filings_from_env(dict(os.environ))
+    except FilingsOff as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    answer = reader.results(symbol.upper(), since, until)
+    _logged("results filings", answer)
+    return answer
+
+
 @router.get("/options", response_model=SymbolOptions)
 def options(
     symbol: Ticker,

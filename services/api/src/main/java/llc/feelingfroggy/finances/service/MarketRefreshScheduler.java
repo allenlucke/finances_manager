@@ -29,6 +29,7 @@ public class MarketRefreshScheduler {
     private final SymbolProfileService profiles;
     private final OrderService orders;
     private final FilingService filings;
+    private final ResultsHistoryService resultsHistory;
     private final UnusualMoveNotices unusualMoves;
     private final OptionWatchService options;
     private final NotebookService notebook;
@@ -38,7 +39,9 @@ public class MarketRefreshScheduler {
     public MarketRefreshScheduler(MarketService market, CloseHistoryService closeHistory,
                                   SymbolProfileService profiles, OrderService orders, AppUserRepository users,
                                   FilingService filings, UnusualMoveNotices unusualMoves,
-                                  OptionWatchService options, NotebookService notebook) {
+                                  OptionWatchService options, NotebookService notebook,
+                                  ResultsHistoryService resultsHistory) {
+        this.resultsHistory = resultsHistory;
         this.notebook = notebook;
         this.options = options;
         this.filings = filings;
@@ -95,6 +98,12 @@ public class MarketRefreshScheduler {
                 filings.fill(user.getId());
             } catch (RuntimeException e) {
                 log.warn("asking for company filings failed: {}", e.getMessage());
+            }
+            // After it, and never instead of it: the older results days a study asked for.
+            try {
+                resultsHistory.fill(user.getId());
+            } catch (RuntimeException e) {
+                log.warn("asking for older results days failed: {}", e.getMessage());
             }
             // Once a session is over, what a few of the shares' options did in it.
             try {
