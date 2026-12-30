@@ -849,12 +849,27 @@ claim, with who and where.
    back only as far as filings are kept, a year before a share was first asked about, so 30 of them takes
    about eight companies. The t statistic is not corrected for events that share days; the cautions say how
    many do.
-5. **The options watch (13e).** Verified against the account on 2026-12-30: the free plan answers
+5. **The options watch (13e, built 2026-12-30).** Verified against the account on 2026-12-30: the free plan answers
    option snapshots (a day's volume, quotes, last trade; the indicative feed, trades delayed 15
    minutes), contracts carry open interest with its date, the real feed is refused ("OPRA agreement
    is not signed") and comes with the paid plan, and history begins February 2024. The watch is
    daily, not live: the move the options price in before a results day, volume against open
    interest, puts against calls. Each is a fact with its figures, never a tip.
+
+   *What was built.* One reading a share a session (V50), once its official close is in, for what is watched
+   and for held companies. The Options part of a symbol's page: the move the nearest three expirations price
+   in, what traded against what was open, single contracts that traded five times what was open, and the
+   sessions kept. In a brief, once, what is unusual by the share's own last 20 sessions or more. The MCP
+   tool `options_watch`.
+
+   *Left out.* Upcoming results days: the app has no source for them, so a priced-in move is said of an
+   expiration and never of a results day. History from before a share was first read: the service has it
+   from February 2024 and it is not fetched. Options that expire on the session's own day, which are gone
+   by the time it is read. A split of the share is not allowed for, so for weeks after one its volume can
+   read as unusual. Nothing is under Needs a look.
+
+   *Known.* An official close comes in at 8:16 pm in New York, so a brief set for before that has the
+   session in the next one, by its date.
 6. **Options on paper (13f).** `TradeOrder` takes shares only. The paper account is approved to
    level 3. Start with the two covered kinds, a call sold on shares owned and a put sold against
    cash set aside, through the same propose, restate, confirm gates.

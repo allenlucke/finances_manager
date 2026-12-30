@@ -67,6 +67,12 @@ export function axisLabels(ticks: number[]): string[] {
   });
 }
 
+/** "2.5%", with as many places as the lines need, up to two. */
+export function percentLabels(ticks: number[]): string[] {
+  const places = [0, 1].find((p) => ticks.every((t) => Math.abs(t - +t.toFixed(p)) < 1e-9)) ?? 2;
+  return ticks.map((tick) => `${tick.toFixed(places)}%`);
+}
+
 /** Whole dollars, for a mark on a graph. The exact figure is in its tooltip and its table. */
 export function roughMoney(amount: number): string {
   const dollars = Math.round(Math.abs(amount)).toLocaleString('en-US');

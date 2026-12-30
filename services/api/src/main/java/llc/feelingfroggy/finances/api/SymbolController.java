@@ -10,6 +10,7 @@ import llc.feelingfroggy.finances.ai.MarketDataClient.SymbolNews;
 import llc.feelingfroggy.finances.repo.PriceAlertRepository;
 import llc.feelingfroggy.finances.service.BacktestQuestionService;
 import llc.feelingfroggy.finances.service.FilingService;
+import llc.feelingfroggy.finances.service.OptionWatchService;
 import llc.feelingfroggy.finances.service.SymbolProfileService;
 import llc.feelingfroggy.finances.service.SymbolProfileService.Told;
 import llc.feelingfroggy.finances.service.SymbolService;
@@ -37,9 +38,12 @@ public class SymbolController {
     private final PriceAlertRepository alerts;
     private final CurrentUser currentUser;
     private final FilingService filings;
+    private final OptionWatchService options;
 
     public SymbolController(SymbolService symbols, SymbolProfileService profiles, BacktestQuestionService tests,
-                            PriceAlertRepository alerts, CurrentUser currentUser, FilingService filings) {
+                            PriceAlertRepository alerts, CurrentUser currentUser, FilingService filings,
+                            OptionWatchService options) {
+        this.options = options;
         this.filings = filings;
         this.symbols = symbols;
         this.profiles = profiles;
@@ -91,6 +95,12 @@ public class SymbolController {
     @GetMapping("/filings")
     public FilingService.Filings filings(@RequestParam String symbol) {
         return filings.of(currentUser.id(), symbol);
+    }
+
+    /** What its options did in each session kept (M13e). Opening a page asks nobody. */
+    @GetMapping("/options")
+    public OptionWatchService.Watch options(@RequestParam String symbol) {
+        return options.of(currentUser.id(), symbol);
     }
 
     /** All of it at once, for the MCP server. The line is its last month only; the ranges have the rest. */

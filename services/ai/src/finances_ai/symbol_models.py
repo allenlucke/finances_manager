@@ -113,3 +113,63 @@ class SymbolFilings(SymbolAnswer):
     since: date
     cik: int | None = None
     filings: list[Filing] = Field(default_factory=list)
+
+
+class OptionExpiration(BaseModel):
+    """What a call and a put at the strike nearest the share's price cost together, by the midpoint
+    of estimated quotes, and that as a percent of the share's price."""
+
+    expires_on: date
+    strike: Decimal
+    straddle: Decimal
+    move_pct: Decimal
+
+
+class SkippedExpiration(BaseModel):
+    expires_on: date
+    why: str
+
+
+class LargeContract(BaseModel):
+    """One contract whose volume was at least 500 and five times what was open."""
+
+    kind: Literal["call", "put"]
+    strike: Decimal
+    expires_on: date
+    volume: int
+    open_interest: int
+
+
+class SymbolOptions(BaseModel):
+    """One share's options after one session (M13e): those that expire after ``day`` and by
+    ``until``. Estimates, from a feed whose trades are 15 minutes late."""
+
+    symbol: str
+    # nothing_listed: the source answered, and the share has no options in those dates.
+    outcome: Literal["found", "nothing_listed", "could_not_ask"]
+    source: str
+    detail: str | None = Field(default=None, description="Why it could not be asked")
+    day: date
+    until: date
+    # The share's close that day, as the caller gave it.
+    price: Decimal
+    contracts: int = 0
+    # False when there were more pages than are read, so the totals are of a part.
+    whole: bool = True
+    # Nearest first.
+    expirations: list[OptionExpiration] = Field(default_factory=list)
+    skipped: list[SkippedExpiration] = Field(default_factory=list)
+    call_volume: int = 0
+    put_volume: int = 0
+    # Puts for each call. Null when no call traded.
+    put_call_ratio: Decimal | None = None
+    # Null when the source gave none. The newest day any of it is as of.
+    call_open_interest: int | None = None
+    put_open_interest: int | None = None
+    open_interest_date: date | None = None
+    # Largest first, at most five.
+    large: list[LargeContract] = Field(default_factory=list)
+    # The source's own, 0.31 for 31%. Null when it gave none.
+    implied_volatility: Decimal | None = None
+    implied_volatility_expires_on: date | None = None
+    notes: list[str] = Field(default_factory=list)

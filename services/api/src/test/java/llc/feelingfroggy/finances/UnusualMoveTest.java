@@ -30,6 +30,7 @@ import llc.feelingfroggy.finances.service.FilingService;
 import llc.feelingfroggy.finances.service.Interruptions;
 import llc.feelingfroggy.finances.service.NoticePreferences;
 import llc.feelingfroggy.finances.service.Notifier;
+import llc.feelingfroggy.finances.service.OptionWatchService;
 import llc.feelingfroggy.finances.service.SymbolProfileService;
 import llc.feelingfroggy.finances.service.UnusualMoveNotices;
 import llc.feelingfroggy.finances.service.UnusualMoveService;
@@ -61,6 +62,7 @@ class UnusualMoveTest extends PostgresIntegrationTest {
     @Autowired private NoticePreferences preferences;
     @Autowired private FilingService filings;
     @Autowired private SymbolProfileService profiles;
+    @Autowired private OptionWatchService options;
     @Autowired private EventStudyService studies;
     @Autowired private PlatformTransactionManager transactions;
     @MockitoBean private MarketDataClient marketData;
@@ -87,7 +89,7 @@ class UnusualMoveTest extends PostgresIntegrationTest {
         unusual = new UnusualMoveService(jdbc, clock);
         notices = new UnusualMoveNotices(unusual, new Interruptions(preferences, jdbc, clock), notifier, jdbc, clock);
         briefs = new BriefService(jdbc, digest, preferences, notifier, clock, transactions, unusual, filings, profiles,
-            studies);
+            studies, options);
         clock.at(DAY, "11:00");
     }
 

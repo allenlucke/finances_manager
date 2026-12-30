@@ -544,6 +544,21 @@ def test_filings_reads_what_is_kept_and_passes_each_kind_of_answer_on(api):
     assert "never say either" in tool.description
 
 
+def test_options_watch_reads_what_is_kept_and_passes_the_sentences_on(api):
+    import asyncio
+
+    answer = {"symbol": "AAPL", "outcome": "found", "pricedIn": ["A move of about 4.8%."]}
+    api.reply("GET", "/api/v1/market/symbols/options", 200, answer)
+
+    assert server.options_watch("AAPL") == answer
+    assert api.last.method == "GET"
+    assert dict(api.last.url.params) == {"symbol": "AAPL"}
+
+    tool = next(t for t in asyncio.run(server.mcp.list_tools()) if t.name == "options_watch")
+    assert tool.annotations == server.READS
+    assert "estimate" in tool.description and "bullish or bearish" in tool.description
+
+
 def test_a_proposed_order_is_recorded_as_the_assistants_and_sends_strings(api):
     import json
 

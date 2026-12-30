@@ -1,0 +1,99 @@
+@if (watch(); as w) {
+  @if (w.says) {
+    <p class="muted">{{ w.says }}</p>
+  }
+  @if (w.outcome === 'found') {
+    <p class="caution">{{ w.caution }}</p>
+
+    @if (w.unusual.length || w.large.length) {
+      <h3>Out of the ordinary</h3>
+      <ul class="facts">
+        @for (said of w.unusual; track said) {
+          <li class="unusual-options">{{ said }}</li>
+        }
+        @for (said of w.large; track said) {
+          <li class="large">{{ said }}</li>
+        }
+      </ul>
+    }
+    @if (w.history) {
+      <p class="muted history">{{ w.history }}</p>
+    }
+
+    <h3>The move they price in</h3>
+    <ul class="facts">
+      @for (said of w.pricedIn; track said) {
+        <li class="priced-in">{{ said }}</li>
+      } @empty {
+        <li class="muted">No expiration had quotes good enough to say.</li>
+      }
+    </ul>
+
+    <h3>What traded</h3>
+    <ul class="facts">
+      @for (said of w.figures; track said) {
+        <li>{{ said }}</li>
+      }
+    </ul>
+
+    @if (w.sessions.length) {
+      <h3>The sessions kept</h3>
+      @if (line(); as points) {
+        <app-time-chart
+          label="The move priced in by the nearest expiration, by session"
+          valueName="Priced in"
+          [points]="points"
+          [percent]="true"
+          [height]="160"
+          [table]="false"
+          [details]="expires"
+        />
+        <p class="muted small">
+          The move priced in by the nearest expiration. That day gets closer with each session, so
+          the line falls toward it and rises again when the next one takes its place.
+        </p>
+      }
+      <table class="sessions">
+        <thead>
+          <tr>
+            <th scope="col">Session</th>
+            <th scope="col" class="amount">Contracts</th>
+            <th scope="col" class="amount">Puts for each call</th>
+            <th scope="col" class="amount">Priced in, nearest expiration</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (s of shown(); track s.day) {
+            <tr>
+              <th scope="row">{{ shortDate(s.day) }}</th>
+              <td class="amount">
+                {{ s.volume.toLocaleString('en-US') }}{{ s.whole ? '' : ' in part' }}
+              </td>
+              <td class="amount">
+                {{ s.putCallRatio === null ? '—' : s.putCallRatio.toFixed(2) }}
+              </td>
+              <td class="amount">
+                {{ s.movePct === null ? '—' : s.movePct.toFixed(1) + '%' }}
+                @if (s.moveExpiresOn) {
+                  <span class="muted small">by {{ shortDate(s.moveExpiresOn) }}</span>
+                }
+              </td>
+            </tr>
+          }
+        </tbody>
+      </table>
+      @if (shown().length < w.sessions.length) {
+        <button mat-button type="button" (click)="all.set(true)">
+          Show all {{ counted(w.sessions.length, 'session') }}
+        </button>
+      }
+    }
+
+    @for (note of w.notes; track note) {
+      <p class="muted small note">{{ note }}</p>
+    }
+    <p class="muted small note">
+      From {{ sourceName(w.source ?? '') }}, {{ shortMoment(w.readAt) }}.
+    </p>
+  }
+}

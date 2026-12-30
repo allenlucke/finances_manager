@@ -34,6 +34,7 @@ import llc.feelingfroggy.finances.service.GivingService;
 import llc.feelingfroggy.finances.service.HiddenFindings;
 import llc.feelingfroggy.finances.service.NoticePreferences;
 import llc.feelingfroggy.finances.service.Notifier;
+import llc.feelingfroggy.finances.service.OptionWatchService;
 import llc.feelingfroggy.finances.service.PortfolioService;
 import llc.feelingfroggy.finances.service.PriceLookupService;
 import llc.feelingfroggy.finances.service.RecurringService;
@@ -79,6 +80,7 @@ class FilingsTest extends PostgresIntegrationTest {
     @Autowired private SymbolService symbols;
     @Autowired private PriceLookupService lookups;
     @Autowired private EventStudyService studies;
+    @Autowired private OptionWatchService options;
     @MockitoBean private MarketDataClient marketData;
     @LocalServerPort private int port;
 
@@ -110,7 +112,7 @@ class FilingsTest extends PostgresIntegrationTest {
         digest = new DigestService(jdbc, reminders, recurring, preferences, clock, giving, refresh, hidden, statements,
             portfolio, filings);
         briefs = new BriefService(jdbc, digest, preferences, notifier, clock, transactions,
-            new UnusualMoveService(jdbc, clock), filings, profiles, studies);
+            new UnusualMoveService(jdbc, clock), filings, profiles, studies, options);
         clock.at(DAY, "09:00");
     }
 

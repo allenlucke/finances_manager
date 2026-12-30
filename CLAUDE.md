@@ -577,6 +577,16 @@ either: it runs on the Mac with `make assistant`, and only `services/api` calls 
   of the share's own days, from at least 120 closes, never a fixed percent and never across a split nobody has
   spoken of. Sent on its own, it is inside the one daily cap (`Interruptions`). A coming dividend is dollars a
   share, never what the holding would get. `FilingsTest`, `UnusualMoveTest`, `test_filings.py`.
+- **Options are watched, never traded, and every sentence about them is a fact with its figures.** (V50)
+  `OptionWatchService` is the only place one is made: never "bullish", never that somebody is betting, never a
+  company's results day, which the app does not know. A share is read once a session, when `OfficialCloseService`
+  has its close and before the next session opens, because after that the service's figures are the next
+  day's. A contract's daily bar is of the last day it traded: only one of the session's own day is its volume.
+  Only the `indicative` feed is asked for, and the screen, the brief and the MCP tool each say it is estimated.
+  Unusual is more than on 95% of the share's own earlier sessions, from at least 20, and one of which only a
+  part was read is never ranked. A single contract is named at 500 traded and five times what was open; two at
+  most in a brief, and none is a reason to send one. Asked about: what is watched, and what is held and known
+  to be a company. `OptionWatchTest`, `test_options.py`, `symbol.spec.ts`.
 - **"Could not ask" is never "does not have it".** Mutual funds come from a second price source, a
   free plan with an hourly limit. A clean no from both sources backs a symbol off for days and the
   holding says nobody prices it; a refusal, a timeout or an unreadable answer is a warning and is
@@ -584,7 +594,7 @@ either: it runs on the Mac with `make assistant`, and only `services/api` calls 
   answered is kept in `price_lookup` (V25) by `PriceLookupService`, never in the AI service. A
   daily close has a `close_date`, and is always shown as "close of" that day.
 - **A symbol's page draws what is kept and asks for the rest to be fetched later.** (V33)
-  `/markets/{symbol}` has eight parts, each with its own request and its own failure. Opening it never
+  `/markets/{symbol}` has nine parts, each with its own request and its own failure. Opening it never
   fetches a price history: it leaves a `close_request` that `CloseHistoryService` fills in after what
   the accounts need. The symbol is a query parameter in the API, because a crypto pair has a slash and
   an encoded one in a path is refused. "The plan does not cover it" (`not_in_plan`) joins "not

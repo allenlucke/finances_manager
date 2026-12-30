@@ -4,6 +4,7 @@ import {
   Tone,
   apart,
   axisLabels,
+  percentLabels,
   dateTicks,
   daysBetween,
   hostWidth,
@@ -49,7 +50,7 @@ const LANES = 3;
 const CHAR = 6;
 
 /**
- * Money over days: one line on a dollar axis, with the day under the pointer or the arrow keys
+ * Money, or a percent, over days: one line on one axis, with the day under the pointer or the arrow keys
  * named with its figure, and a table of the same figures.
  *
  * <p>Points are placed by date, not by position. The stretch from `lighterFrom`, or from the start,
@@ -84,10 +85,12 @@ export class TimeChartComponent {
   readonly endOf = input<number | null>(null);
   /** Off where the screen has a table of the same figures already. */
   readonly table = input(true);
+  /** The figures are percents and not dollars. */
+  readonly percent = input(false);
 
   protected readonly width = hostWidth();
   protected readonly active = signal<number | null>(null);
-  protected readonly money = money;
+  protected readonly said = (n: number) => (this.percent() ? `${n.toFixed(1)}%` : money(n));
   protected readonly shortDate = shortDate;
   protected readonly right = RIGHT;
 
@@ -97,7 +100,9 @@ export class TimeChartComponent {
       false,
     ),
   );
-  private readonly labels = computed(() => axisLabels(this.axis().ticks));
+  private readonly labels = computed(() =>
+    this.percent() ? percentLabels(this.axis().ticks) : axisLabels(this.axis().ticks),
+  );
   protected readonly left = computed(
     () => Math.max(...this.labels().map((l) => l.length)) * (CHAR + 0.5) + 10,
   );

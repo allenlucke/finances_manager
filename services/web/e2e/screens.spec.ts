@@ -143,6 +143,14 @@ test.describe('What each screen opens on', () => {
         }
         await expect(filings.getByText(/SEC_CONTACT_EMAIL/)).toBeVisible({ timeout: 2000 });
       }).toPass();
+      // Nor does this stack have a source of options.
+      const options = page.locator('mat-card.options');
+      await expect(async () => {
+        if (!(await options.locator('details').evaluate((d) => (d as HTMLDetailsElement).open))) {
+          await options.locator('summary').click();
+        }
+        await expect(options.getByText(/The options watch is off/)).toBeVisible({ timeout: 2000 });
+      }).toPass();
       await expect(page.locator('.unusual')).toHaveCount(0);
       expect(await tooWide(page)).toEqual([]);
     });

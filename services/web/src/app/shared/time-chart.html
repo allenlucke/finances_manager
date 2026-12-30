@@ -83,7 +83,7 @@
   </svg>
   @if (pointed(); as p) {
     <div class="tip" aria-hidden="true" [style.--x]="p.x + 'px'" [style.top.px]="tall() + 4">
-      <strong>{{ money(p.amount) }}</strong>
+      <strong>{{ said(p.amount) }}</strong>
       <span>{{ valueName() }}, {{ shortDate(p.asOf) }}</span>
       @for (line of p.details; track line) {
         <span>{{ line }}</span>
@@ -92,7 +92,7 @@
   }
   <span class="visually-hidden" aria-live="polite">
     @if (pointed(); as p) {
-      {{ shortDate(p.asOf) }}: {{ money(p.amount) }}. {{ p.details.join(' ') }}
+      {{ shortDate(p.asOf) }}: {{ said(p.amount) }}. {{ p.details.join(' ') }}
     }
   </span>
 </div>
@@ -111,7 +111,7 @@
           @for (p of newestFirst(); track p.asOf) {
             <tr>
               <th scope="row">{{ shortDate(p.asOf) }}</th>
-              <td class="amount">{{ money(p.amount) }}</td>
+              <td class="amount">{{ said(p.amount) }}</td>
             </tr>
           }
         </tbody>

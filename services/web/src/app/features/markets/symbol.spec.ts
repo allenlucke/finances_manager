@@ -8,7 +8,7 @@ import { SymbolComponent } from './symbol';
 import { answerAsked, asked as question } from '../../shared/ask-first.testing';
 
 /**
- * Eight parts, each with a request of its own. What is pinned is what a person reads: which part
+ * Nine parts, each with a request of its own. What is pinned is what a person reads: which part
  * is loading, which failed, which has nothing, and who said each figure and when.
  */
 describe('SymbolComponent', () => {
@@ -171,6 +171,38 @@ describe('SymbolComponent', () => {
     insider: none,
     other: none,
   };
+  const CAUTION =
+    'All of this is estimated, from a feed whose trades are 15 minutes late. A put can be a hedge ' +
+    'as easily as a bet, and none of it says what the share will do.';
+  const session = (day: string, movePct: number | null = 1.88) => ({
+    day,
+    volume: 6700,
+    putCallRatio: 0.1754 as number | null,
+    movePct,
+    moveExpiresOn: movePct === null ? null : '2026-12-31',
+    whole: true,
+  });
+  const PRICED =
+    'Options that expire on Dec 31, 2026 price in a move of about 1.9% either way by then (estimated).';
+  const NOT_YET =
+    'There is not enough history yet to say what is unusual for it: 20 earlier sessions are needed, and 0 are kept.';
+  const options = {
+    symbol: 'AAPL',
+    outcome: 'found',
+    says: null as string | null,
+    day: '2026-12-23',
+    readAt: AT as string | null,
+    price: 125,
+    source: 'alpaca' as string | null,
+    pricedIn: [PRICED],
+    unusual: [] as string[],
+    history: NOT_YET as string | null,
+    large: [] as string[],
+    figures: ['6,700 contracts traded on Dec 23, 2026: 5,700 calls and 1,000 puts.'],
+    notes: ['Options that expire after Dec 23, 2026 and by Feb 6, 2027 are counted.'],
+    caution: CAUTION as string | null,
+    sessions: [session('2026-12-23')],
+  };
   const alert = {
     id: 9,
     securityId: 1,
@@ -192,6 +224,7 @@ describe('SymbolComponent', () => {
     [`${PARTS}actions`]: told('found', actions),
     [`${PARTS}news`]: told('found', news),
     [`${PARTS}filings`]: filings,
+    [`${PARTS}options`]: options,
     [ALERTS]: [alert, { ...alert, id: 10, symbol: 'SPY', threshold: 700 }],
     '/api/v1/strategies/catalog': [
       { kind: 'sma_cross', label: 'Moving-average crossover', params: [] },
@@ -243,6 +276,7 @@ describe('SymbolComponent', () => {
     expect(card('actions')).toContain('Loading its dividends and splits.');
     expect(card('news')).toContain('Loading its news.');
     expect(card('filings')).toContain('Loading its filings.');
+    expect(card('options')).toContain('Loading its options.');
     answer();
     expect(text()).not.toContain('Loading');
   });
@@ -262,7 +296,8 @@ describe('SymbolComponent', () => {
     expect(strip()).toContain(
       'What you own, by the positions file$1,200.00 $1,265.00 at the latest quote',
     );
-    expect(['tested', 'about', 'actions', 'news', 'filings'].map(isOpen)).toEqual([
+    expect(['tested', 'about', 'actions', 'news', 'filings', 'options'].map(isOpen)).toEqual([
+      false,
       false,
       false,
       false,
@@ -303,6 +338,7 @@ describe('SymbolComponent', () => {
     ['actions', `${PARTS}actions`, 'Could not load its dividends and splits.', 'None since'],
     ['news', `${PARTS}news`, 'Could not load its news.', 'No headlines'],
     ['filings', `${PARTS}filings`, 'Could not load its filings.', 'The SEC has no filings'],
+    ['options', `${PARTS}options`, 'Could not load its options.', 'estimated, from'],
   ];
   it.each(failures)(
     'a failed request for %s is said in its own card only',
@@ -311,7 +347,7 @@ describe('SymbolComponent', () => {
       answer({ [url]: FAILS });
       expect(card(name)).toContain(says);
       expect(card(name)).not.toContain(not);
-      if (['tested', 'about', 'actions', 'news', 'filings'].includes(name))
+      if (['tested', 'about', 'actions', 'news', 'filings', 'options'].includes(name))
         expect(isOpen(name)).toBe(true);
       expect(element().querySelectorAll('[role="alert"]')).toHaveLength(1);
     },
@@ -434,7 +470,7 @@ describe('SymbolComponent', () => {
       open();
       answer();
       expect(element().querySelector('.unusual')).toBeNull();
-      expect(text()).not.toContain('sessions kept');
+      expect(text()).not.toContain('moved more');
       params.next(convertToParamMap({ symbol: 'MSFT' }));
       answer({ [`${PARTS}prices`]: { ...prices, move: null } });
       expect(element().querySelector('.unusual')).toBeNull();
@@ -534,6 +570,129 @@ describe('SymbolComponent', () => {
       expect(card('filings')).not.toContain('From the SEC,');
       expect(element().querySelectorAll('.filings li')).toHaveLength(0);
       expect(isOpen('filings')).toBe(opens);
+      answer();
+    });
+  });
+
+  describe('its options', () => {
+    const UNUSUAL =
+      'AAPL options traded 412,000 contracts today, more than on 19 of the 20 earlier sessions kept.';
+    const LARGE =
+      '5,200 of the AAPL 270 calls expiring Jan 15, 2027 traded today against 310 open.';
+
+    it('say what is priced in and what traded, that it is all estimated, and what is not known yet', () => {
+      open();
+      answer();
+      expect(card('options')).toContain(PRICED);
+      expect(card('options')).toContain('6,700 contracts traded on Dec 23, 2026');
+      expect(card('options').split(CAUTION)).toHaveLength(2);
+      expect(card('options')).toContain(NOT_YET);
+      expect(card('options')).toContain('by Feb 6, 2027 are counted.');
+      expect(card('options')).toMatch(/From Alpaca, Dec 24, 2026/);
+      expect(card('options')).not.toContain('Out of the ordinary');
+      expect(card('options')).not.toContain('No expiration had quotes');
+    });
+
+    it('name what is unusual and a large contract only when there is one, and in no colour', () => {
+      open();
+      part('options', { ...options, history: null, unusual: [UNUSUAL], large: [LARGE] });
+      expect(card('options')).toContain('Out of the ordinary');
+      expect(card('options')).toContain(UNUSUAL);
+      expect(card('options')).toContain(LARGE);
+      expect(card('options')).not.toContain('not enough history');
+      expect(element().querySelector('.options .amount--positive')).toBeNull();
+      expect(card('options')).not.toMatch(/bullish|bearish|betting/i);
+      answer();
+    });
+
+    it('with no expiration that can say, says that and draws nothing for it', () => {
+      open();
+      part('options', { ...options, pricedIn: [], sessions: [session('2026-12-23', null)] });
+      expect(card('options')).toContain('No expiration had quotes good enough to say.');
+      expect(card('options')).not.toContain('price in a move');
+      expect(element().querySelector('.sessions tbody')!.textContent).toContain('—');
+      answer();
+    });
+
+    it('have a line only from five sessions, in percent, in blue', () => {
+      const days = ['17', '18', '21', '22', '23'].map((d) => session(`2026-12-${d}`));
+      open();
+      part('options', { ...options, sessions: days.slice(1) });
+      expect(element().querySelector('.options app-time-chart')).toBeNull();
+      expect(element().querySelectorAll('.sessions tbody tr')).toHaveLength(4);
+      answer();
+
+      params.next(convertToParamMap({ symbol: 'MSFT' }));
+      fixture.detectChanges();
+      part('options', { ...options, sessions: days });
+      const chart = element().querySelector('.options app-time-chart')!;
+      expect(chart.querySelector('.tone-in polyline.line')).not.toBeNull();
+      const labels = [...chart.querySelectorAll('text.dollars')].map((t) => t.textContent!.trim());
+      expect(labels.every((l) => /^[\d.]+%$/.test(l))).toBe(true);
+      expect(card('options')).toContain('rises again when the next one takes its place');
+      answer();
+    });
+
+    it('list the sessions newest first, ten until the rest are asked for', () => {
+      open();
+      const days = Array.from({ length: 12 }, (_, i) =>
+        session(`2026-12-${String(i + 1).padStart(2, '0')}`),
+      );
+      days[11] = { ...days[11], whole: false, putCallRatio: null };
+      part('options', { ...options, sessions: days });
+      const rows = () =>
+        [...element().querySelectorAll('.sessions tbody tr')].map((r) =>
+          r.textContent!.replace(/\s+/g, ' ').trim(),
+        );
+      expect(rows()).toHaveLength(10);
+      expect(rows()[0]).toMatch(/^Dec 12, 2026 ?6,700 in part ?— ?1\.9% by Dec 31, 2026$/);
+      expect(rows()[1]).toContain('0.18');
+      button('Show all 12 sessions')!.click();
+      fixture.detectChanges();
+      expect(rows()).toHaveLength(12);
+      answer();
+    });
+
+    const nothing: [string, string, boolean][] = [
+      ['could_not_ask', 'Alpaca answered 403: OPRA agreement is not signed.', true],
+      ['off', 'The options watch is off. The stand-in price source has no options.', false],
+      ['nothing_listed', 'It has no options listed.', false],
+      ['not_asked', 'Its options have not been looked at yet.', false],
+      ['not_applicable', 'This is a coin. Options are looked at for shares and ETFs only.', false],
+    ];
+    it.each(nothing)('with %s have its own sentence and no figures', (outcome, says, opens) => {
+      open();
+      part('options', {
+        ...options,
+        outcome,
+        says,
+        day: null,
+        readAt: null,
+        source: null,
+        pricedIn: [],
+        history: null,
+        figures: [],
+        notes: [],
+        caution: null,
+        sessions: [],
+      });
+      expect(card('options')).toContain(says);
+      for (const [other, words] of nothing) {
+        if (other !== outcome) expect(card('options')).not.toContain(words);
+      }
+      expect(card('options')).not.toContain('No expiration had quotes');
+      expect(card('options')).not.toContain('From ');
+      expect(element().querySelector('.options table')).toBeNull();
+      expect(isOpen('options')).toBe(opens);
+      answer();
+    });
+
+    it('from an earlier session say which and why, and the figures stay', () => {
+      open();
+      const says = 'This is from the session of Dec 23, 2026. Alpaca answered 500.';
+      part('options', { ...options, says });
+      expect(card('options')).toContain(says);
+      expect(card('options')).toContain(PRICED);
       answer();
     });
   });
@@ -791,7 +950,7 @@ describe('SymbolComponent', () => {
   it('sends a crypto pair whole, as a parameter', () => {
     open('BTC/USD');
     const requests = backend.match((r) => r.url.startsWith(PARTS));
-    expect(requests).toHaveLength(7);
+    expect(requests).toHaveLength(8);
     for (const request of requests) {
       expect(request.request.params.get('symbol')).toBe('BTC/USD');
     }

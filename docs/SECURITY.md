@@ -144,10 +144,12 @@ panel says so.
   address, in the User-Agent beside a generic client name, because it asks every automated reader to
   name a contact; and a company's own number (CIK), in the address asked for. It is never sent a
   ticker, that a share is held or watched, or anything else about the person. With the setting blank
-  nothing is sent at all. The SEC can still see that this address asked about these companies. One read uses the
-  paper broker's host with trading off: a symbol's own page asks `/v2/assets/{symbol}` there for its
+  nothing is sent at all. The SEC can still see that this address asked about these companies. Two reads use the
+  paper broker's host with trading off. A symbol's own page asks `/v2/assets/{symbol}` there for its
   name and exchange, with the market-data key. That page also asks the vendor for news and corporate
-  actions and the second source for a fund's description. Each request carries the symbol and dates,
+  actions and the second source for a fund's description. The options watch (M13e) asks the vendor for
+  option snapshots and the paper broker's host for `/v2/options/contracts`, once a session for each share watched
+  or held as a company: a ticker and a range of expiration dates. Each request carries the symbol and dates,
   never that it is held or how much of it. Compose gives it no egress control yet, so
   "nothing else" is a rule rather than an enforced property; an internal-only network with a proxy
   is the homelab follow-up. The API's own outbound connections are to the ntfy topic in `NTFY_URL`

@@ -23,6 +23,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.function.IntFunction;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import llc.feelingfroggy.finances.domain.Dates;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -109,7 +110,7 @@ public class BriefService {
     }
 
     private record Brief(String body, boolean quiet, boolean news, List<DigestService.Item> items, List<Long> alerts,
-                         List<Long> filings, List<SymbolProfileService.Coming> dividends, List<Long> events) {
+                         List<Long> filings, List<SymbolProfileService.Coming> dividends, List<Long> events, List<Long> options) {
     }
 
     private final JdbcTemplate jdbc;
@@ -122,10 +123,13 @@ public class BriefService {
     private final FilingService filings;
     private final SymbolProfileService profiles;
     private final EventStudyService studies;
+    private final OptionWatchService options;
 
     public BriefService(JdbcTemplate jdbc, DigestService digest, NoticePreferences preferences, Notifier notifier,
                         Clock clock, PlatformTransactionManager transactions, UnusualMoveService unusualMoves,
-                        FilingService filings, SymbolProfileService profiles, EventStudyService studies) {
+                        FilingService filings, SymbolProfileService profiles, EventStudyService studies,
+                        OptionWatchService options) {
+        this.options = options;
         this.studies = studies;
         this.unusualMoves = unusualMoves;
         this.filings = filings;
@@ -210,6 +214,7 @@ public class BriefService {
                 filings.briefed(brief.filings(), run.ranAt());
                 profiles.briefed(userId, brief.dividends(), run.ranAt());
                 studies.briefed(brief.events(), run.ranAt());
+                options.briefed(brief.options(), run.ranAt());
             }
             return jdbc.queryForObject("""
                 INSERT INTO digest_run (user_id, for_date, ran_at, manual, slot, slot_time, items, sent,
@@ -261,6 +266,10 @@ public class BriefService {
         LocalDate today = now.atZone(clock.getZone()).toLocalDate();
         var studied = studies.forBrief(userId, filed.reported());
         var dividends = profiles.dividendsComing(userId, today, today.plusDays(DIVIDEND_DAYS));
+        var optioned = options.unbriefed(userId);
+        // A day of small moves is not news. They are counted in a brief that has something else to say.
+        boolean news = !named.isEmpty() || !alerts.isEmpty() || !fresh.isEmpty() || filed.news()
+            || !dividends.isEmpty() || !studied.lines().isEmpty() || !optioned.unusual().isEmpty();
 
         var parts = new ArrayList<Part>();
         if (!moves.isEmpty()) {
@@ -284,12 +293,17 @@ public class BriefService {
                 left -> left == 0 ? null : left + " more " + (left == 1 ? "goes" : "go") + " ex-dividend within "
                     + DIVIDEND_DAYS + " days."));
         }
+        // Large single contracts alone are no news, and do not stand under "Nothing new". They wait for the next.
+        var optionLines = news ? Stream.concat(optioned.unusual().stream(), optioned.large().stream()).toList()
+            : List.<String>of();
+        if (!optionLines.isEmpty()) {
+            parts.add(new Part("Options, estimated from a delayed feed:",
+                optionLines.stream().map(l -> "• " + l).toList(),
+                left -> left == 0 ? null : left + " more " + (left == 1 ? "is" : "are") + " on the symbols' own pages."));
+        }
         if (!items.isEmpty()) {
             parts.add(lookPart(items.size(), fresh, before != null));
         }
-        // A day of small moves is not news. They are counted in a brief that has something else to say.
-        boolean news = !named.isEmpty() || !alerts.isEmpty() || !fresh.isEmpty() || filed.news()
-            || !dividends.isEmpty() || !studied.lines().isEmpty();
         var lines = fitted(parts, news || parts.isEmpty() ? LINES : LINES - 1);
         if (parts.isEmpty()) {
             lines.add("All quiet: nothing needs a look.");
@@ -297,7 +311,7 @@ public class BriefService {
             lines.add(0, "Nothing new since the last brief.");
         }
         return new Brief(String.join("\n", lines), parts.isEmpty(), news, items,
-            alerts.stream().map(Fired::id).toList(), filed.ids(), dividends, studied.events());
+            alerts.stream().map(Fired::id).toList(), filed.ids(), dividends, studied.events(), news ? optioned.ids() : List.of());
     }
 
     /** Each part takes a line in turn until there is no room for another; what is left over is counted. */

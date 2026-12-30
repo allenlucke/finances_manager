@@ -10,12 +10,14 @@ from __future__ import annotations
 import logging
 import os
 from datetime import date
+from decimal import Decimal
 from typing import Annotated
 
 from fastapi import APIRouter, HTTPException, Query
 
 from finances_ai.market.closes import second_source_from_env
 from finances_ai.market.filings import FilingsOff, filings_from_env
+from finances_ai.market.options import OptionsOff, options_from_env
 from finances_ai.market.profile import (
     Profile,
     profile_from_env,
@@ -30,6 +32,7 @@ from finances_ai.symbol_models import (
     SymbolAnswer,
     SymbolFilings,
     SymbolNews,
+    SymbolOptions,
 )
 
 logger = logging.getLogger(__name__)
@@ -53,7 +56,7 @@ def _profile() -> Profile:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
 
 
-def _logged(part: str, answer: SymbolAnswer) -> None:
+def _logged(part: str, answer: SymbolAnswer | SymbolOptions) -> None:
     # Never the symbol: it says what someone is thinking of buying.
     if answer.outcome == "could_not_ask":
         logger.warning("symbol %s: %s", part, answer.detail)
@@ -95,4 +98,21 @@ def filings(symbol: Ticker, since: date) -> SymbolFilings:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     answer = reader.filings(symbol.upper(), since)
     _logged("filings", answer)
+    return answer
+
+
+@router.get("/options", response_model=SymbolOptions)
+def options(
+    symbol: Ticker,
+    day: date,
+    price: Annotated[Decimal, Query(gt=0, allow_inf_nan=False)],
+) -> SymbolOptions:
+    """What the share's options did on the session just over (M13e). ``price`` is the share's close
+    that day, which the API has. 503 when no source of options is set up."""
+    try:
+        reader = options_from_env(dict(os.environ))
+    except OptionsOff as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    answer = reader.summary(symbol.upper(), day, price)
+    _logged("options", answer)
     return answer

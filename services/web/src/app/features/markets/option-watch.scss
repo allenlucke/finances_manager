@@ -1,0 +1,58 @@
+h3 {
+  margin: 20px 0 4px;
+  font: var(--mat-sys-title-small);
+}
+
+.facts {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+
+  li {
+    padding: 4px 0;
+  }
+}
+
+.small {
+  font: var(--mat-sys-body-small);
+}
+
+.note {
+  margin: 4px 0 0;
+}
+
+.sessions {
+  width: 100%;
+  max-width: 640px;
+  margin-top: 8px;
+  border-collapse: collapse;
+
+  th,
+  td {
+    padding: 6px 0 6px 12px;
+    border-bottom: 1px solid var(--mat-sys-outline-variant);
+    font: var(--mat-sys-body-medium);
+    vertical-align: top;
+  }
+
+  th:first-child {
+    padding-left: 0;
+    text-align: left;
+    white-space: nowrap;
+  }
+
+  thead th {
+    color: var(--mat-sys-on-surface-variant);
+    font: var(--mat-sys-label-medium);
+    vertical-align: bottom;
+  }
+
+  .amount {
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .small {
+    display: block;
+  }
+}

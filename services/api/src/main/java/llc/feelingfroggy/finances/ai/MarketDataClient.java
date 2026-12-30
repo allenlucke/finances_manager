@@ -137,6 +137,16 @@ public class MarketDataClient {
             SymbolFilings.class);
     }
 
+    /**
+     * What a share's options did on the session just over. {@link MarketDataOff} when no source is set up.
+     *
+     * @param close what the share closed at that day, which stays on this machine: it only picks the strikes
+     */
+    public SymbolOptions options(String symbol, LocalDate day, BigDecimal close) {
+        return get("/market/symbols/options", uri -> uri.queryParam("symbol", symbol).queryParam("day", day)
+            .queryParam("price", close.toPlainString()), SymbolOptions.class);
+    }
+
     private <T> T part(String part, String symbol, boolean second, Class<T> type) {
         return get("/market/symbols/" + part,
             uri -> uri.queryParam("symbol", symbol).queryParam("second", second), type);
@@ -336,16 +346,80 @@ public class MarketDataClient {
     }
 
     /**
+     * Mirrors {@code finances_ai.symbol_models.SymbolOptions}. The names are read as the service writes them
+     * and kept as this API does.
+     *
+     * @param outcome {@code found}, {@code nothing_listed} or {@code could_not_ask}
+     * @param until the last day an option counted here expires
+     * @param whole false when there were more contracts than are read
+     * @param putCallRatio puts for each call; null when no call traded
+     * @param openInterestDate the newest day any of the open interest is as of
+     * @param impliedVolatility the source's own, 0.31 for 31%; null when it gave none
+     */
+    public record SymbolOptions(String outcome, String source, String detail, LocalDate day, LocalDate until,
+                                BigDecimal price, boolean whole, List<OptionExpiration> expirations,
+                                List<SkippedExpiration> skipped, @JsonAlias("call_volume") long callVolume,
+                                @JsonAlias("put_volume") long putVolume,
+                                @JsonAlias("put_call_ratio") BigDecimal putCallRatio,
+                                @JsonAlias("call_open_interest") Long callOpenInterest,
+                                @JsonAlias("put_open_interest") Long putOpenInterest,
+                                @JsonAlias("open_interest_date") LocalDate openInterestDate,
+                                List<LargeContract> large,
+                                @JsonAlias("implied_volatility") BigDecimal impliedVolatility,
+                                @JsonAlias("implied_volatility_expires_on") LocalDate impliedVolatilityExpiresOn,
+                                List<String> notes) {
+
+        public List<OptionExpiration> safeExpirations() {
+            return expirations == null ? List.of() : expirations;
+        }
+
+        public List<SkippedExpiration> safeSkipped() {
+            return skipped == null ? List.of() : skipped;
+        }
+
+        public List<LargeContract> safeLarge() {
+            return large == null ? List.of() : large;
+        }
+
+        public List<String> safeNotes() {
+            return notes == null ? List.of() : notes;
+        }
+    }
+
+    /**
+     * @param straddle what a call and a put at the strike nearest the share's price cost together
+     * @param movePct that as a percent of the share's price
+     */
+    public record OptionExpiration(@JsonAlias("expires_on") LocalDate expiresOn, BigDecimal strike,
+                                   BigDecimal straddle, @JsonAlias("move_pct") BigDecimal movePct) {
+    }
+
+    public record SkippedExpiration(@JsonAlias("expires_on") LocalDate expiresOn, String why) {
+    }
+
+    /** @param kind {@code call} or {@code put} */
+    public record LargeContract(String kind, BigDecimal strike, @JsonAlias("expires_on") LocalDate expiresOn,
+                                long volume, @JsonAlias("open_interest") long openInterest) {
+    }
+
+    /**
      * Mirrors {@code finances_ai.models.MarketStatus}.
      *
      * @param fundSource who prices mutual funds; null when nobody does
      * @param fundSourceDetail that in a sentence, or the setting that would change it
      * @param filingsOff why company filings cannot be asked for; null when they can, or nobody could say
+     * @param optionsOff the same of the options watch
      */
     public record MarketStatus(String provider, boolean available, String detail,
                                @JsonProperty("fund_source") String fundSource,
                                @JsonProperty("fund_source_detail") String fundSourceDetail,
-                               @JsonProperty("filings_off") String filingsOff) {
+                               @JsonProperty("filings_off") String filingsOff,
+                               @JsonProperty("options_off") String optionsOff) {
+
+        public MarketStatus(String provider, boolean available, String detail, String fundSource,
+                            String fundSourceDetail, String filingsOff) {
+            this(provider, available, detail, fundSource, fundSourceDetail, filingsOff, null);
+        }
 
         public MarketStatus(String provider, boolean available, String detail, String fundSource,
                             String fundSourceDetail) {

@@ -620,6 +620,28 @@
         </mat-card-content>
       </mat-card>
 
+      <mat-card class="options fold-card">
+        <mat-card-content>
+          <details
+            [open]="options.error() !== null || options.value()?.outcome === 'could_not_ask'"
+          >
+            <summary>
+              <h2 class="card-title">Options</h2>
+              &ngsp;<span class="muted"
+                >what they did after each session, by estimated figures</span
+              >
+            </summary>
+            @if (options.error()) {
+              <p class="state-error-inline" role="alert">{{ options.error() }}</p>
+            } @else if (options.value(); as o) {
+              <app-option-watch [watch]="o" />
+            } @else {
+              <p class="muted">Loading its options.</p>
+            }
+          </details>
+        </mat-card-content>
+      </mat-card>
+
       <mat-card class="news fold-card">
         <mat-card-content>
           <details [open]="news.error() !== null || news.value()?.outcome === 'could_not_ask'">

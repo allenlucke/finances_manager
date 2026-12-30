@@ -142,6 +142,36 @@ class MarketDataClientTest {
     }
 
     @Test
+    @DisplayName("options cross the wire with what was not given left unsaid, and no source is 'off' in its words")
+    void parsesOptions() throws IOException {
+        var answer = clientFor(200, """
+            {"symbol":"AAPL","outcome":"found","source":"alpaca","detail":null,"day":"2026-12-29",
+             "until":"2027-02-12","price":"271","contracts":6,"whole":true,
+             "expirations":[{"expires_on":"2027-01-15","strike":"270","straddle":"12.90","move_pct":"4.76"}],
+             "skipped":[{"expires_on":"2027-01-02","why":"the 270 put is not listed"}],
+             "call_volume":5700,"put_volume":1000,"put_call_ratio":"0.1754","call_open_interest":null,
+             "put_open_interest":4010,"open_interest_date":"2026-12-28",
+             "large":[{"kind":"call","strike":"270","expires_on":"2027-01-15","volume":5200,"open_interest":310}],
+             "implied_volatility":null,"implied_volatility_expires_on":null,"notes":["A note."]}
+            """).options("AAPL", LocalDate.of(2026, 12, 29), new BigDecimal("271"));
+        assertThat(answer.safeExpirations().getFirst().movePct()).isEqualByComparingTo("4.76");
+        assertThat(answer.safeExpirations().getFirst().expiresOn()).isEqualTo("2027-01-15");
+        assertThat(answer.safeSkipped().getFirst().why()).isEqualTo("the 270 put is not listed");
+        assertThat(answer.callVolume()).isEqualTo(5700);
+        assertThat(answer.putCallRatio()).isEqualByComparingTo("0.1754");
+        assertThat(answer.callOpenInterest()).isNull();
+        assertThat(answer.putOpenInterest()).isEqualTo(4010);
+        assertThat(answer.safeLarge().getFirst().openInterest()).isEqualTo(310);
+        assertThat(answer.impliedVolatility()).isNull();
+
+        var off = clientFor(503, "{\"detail\":\"The options watch is off.\"}");
+        assertThatThrownBy(() -> off.options("AAPL", LocalDate.of(2026, 12, 29), BigDecimal.TEN))
+            .isInstanceOf(MarketDataClient.MarketDataOff.class).hasMessage("The options watch is off.");
+        assertThat(clientFor(200, "{\"provider\":\"none\",\"available\":false,\"options_off\":\"Off.\"}")
+            .status().optionsOff()).isEqualTo("Off.");
+    }
+
+    @Test
     @DisplayName("what a symbol is, its payouts and its news cross the wire, and what was not said stays unsaid")
     void parsesASymbol() throws IOException {
         var about = clientFor(200, """

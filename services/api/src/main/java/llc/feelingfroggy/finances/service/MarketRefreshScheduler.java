@@ -30,12 +30,15 @@ public class MarketRefreshScheduler {
     private final OrderService orders;
     private final FilingService filings;
     private final UnusualMoveNotices unusualMoves;
+    private final OptionWatchService options;
     private final AppUserRepository users;
     private boolean saidOff;
 
     public MarketRefreshScheduler(MarketService market, CloseHistoryService closeHistory,
                                   SymbolProfileService profiles, OrderService orders, AppUserRepository users,
-                                  FilingService filings, UnusualMoveNotices unusualMoves) {
+                                  FilingService filings, UnusualMoveNotices unusualMoves,
+                                  OptionWatchService options) {
+        this.options = options;
         this.filings = filings;
         this.unusualMoves = unusualMoves;
         this.market = market;
@@ -84,6 +87,12 @@ public class MarketRefreshScheduler {
                 filings.fill(user.getId());
             } catch (RuntimeException e) {
                 log.warn("asking for company filings failed: {}", e.getMessage());
+            }
+            // Once a session is over, what a few of the shares' options did in it.
+            try {
+                options.fill(user.getId());
+            } catch (RuntimeException e) {
+                log.warn("asking for options failed: {}", e.getMessage());
             }
             // Open orders learn their fate on the same beat. With no broker this is a no-op.
             try {

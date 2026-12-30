@@ -53,6 +53,7 @@ from finances_ai.market import (
     second_source_from_env,
 )
 from finances_ai.market.filings import filings_off
+from finances_ai.market.options import options_off
 from finances_ai.models import (
     BacktestRequest,
     BacktestResult,
@@ -269,6 +270,7 @@ def market_status() -> MarketStatus:
         fund_source=second.name if second else None,
         fund_source_detail=describe_second_source(second, primary_on=detail is None),
         filings_off=filings_off(dict(os.environ)),
+        options_off=options_off(dict(os.environ)),
     )
 
 

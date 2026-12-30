@@ -352,6 +352,8 @@ class MarketStatus(BaseModel):
     fund_source_detail: str | None = None
     # Why company filings cannot be asked for, naming the setting. None when they can (M13c).
     filings_off: str | None = None
+    # Why the options watch cannot ask, in a sentence. Null when it can.
+    options_off: str | None = None
 
 
 class OrderRequest(BaseModel):

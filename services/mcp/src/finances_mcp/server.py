@@ -446,7 +446,8 @@ def symbol_detail(symbol: str) -> Any:
     under.
 
     ``prices.move`` ranks the latest move against the share's own past ones. Repeat its ``says``; it
-    is about the past and not a forecast. For what the company filed, use ``filings``.
+    is about the past and not a forecast. For what the company filed, use ``filings``,
+    and for its options ``options_watch``.
 
     Each tested rule comes with ``holdReturnPct``. Never give its return without that beside it.
 
@@ -483,6 +484,28 @@ def filings(symbol: str) -> Any:
         symbol: a share's ticker, such as ``AAPL``.
     """
     return _guard(lambda: client().get("/api/v1/market/symbols/filings", symbol=symbol))
+
+
+@mcp.tool(annotations=READS)
+def options_watch(symbol: str) -> Any:
+    """What a share's options did in the last session kept: the move they price in, what traded
+    against what was open, and what was unusual for this share. Read from what is kept; nothing is
+    fetched and nothing is traded.
+
+    ``outcome`` says what kind of answer it is. ``nothing_listed`` means the share has no options;
+    ``could_not_ask``, ``off``, ``not_applicable`` and ``not_asked`` are four other things, and none
+    of them means "nothing happened". Repeat ``says`` when it is there, and give ``day``.
+
+    Every figure is an estimate from a delayed feed: say so, and repeat ``caution``. Give the
+    sentences in ``pricedIn``, ``unusual``, ``large`` and ``figures`` as they are. When ``history``
+    is there, nothing can be called unusual yet: say that. Never say what anybody thinks the share
+    will do, never call any of it a bet, bullish or bearish, and never tie a date to a company's
+    results: the app does not know when those are. These are facts, not advice to buy or sell.
+
+    Args:
+        symbol: a share's or an ETF's ticker, such as ``AAPL``.
+    """
+    return _guard(lambda: client().get("/api/v1/market/symbols/options", symbol=symbol))
 
 
 @mcp.tool(annotations=READS)

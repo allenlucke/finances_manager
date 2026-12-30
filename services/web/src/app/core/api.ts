@@ -587,7 +587,7 @@ export class ApiClient {
 
   // One symbol (V33). A query parameter and never part of the path: a crypto pair has a slash in it.
   symbolPart<T>(
-    part: 'prices' | 'owned' | 'tested' | 'about' | 'actions' | 'news' | 'filings',
+    part: 'prices' | 'owned' | 'tested' | 'about' | 'actions' | 'news' | 'filings' | 'options',
     symbol: string,
   ): Observable<T> {
     const params = new HttpParams().set('symbol', symbol);

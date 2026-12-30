@@ -15,6 +15,7 @@ from finances_ai.market import (
     provider_from_env,
 )
 from finances_ai.market.filings import filings_off
+from finances_ai.market.options import options_off
 
 client = TestClient(app)
 
@@ -123,6 +124,7 @@ def test_the_endpoint_says_market_data_is_off_when_no_provider_is_configured(mon
         "fund_source_detail": "Mutual funds are not priced. "
         "Set TIINGO_API_TOKEN to price them at each day's close.",
         "filings_off": filings_off({}),
+        "options_off": options_off({}),
     }
 
 

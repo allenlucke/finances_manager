@@ -131,6 +131,7 @@ export type ToldOutcome =
   | 'found'
   | 'nothing_in_range'
   | 'not_carried'
+  | 'nothing_listed'
   | 'not_in_plan'
   | 'could_not_ask'
   | 'off'
@@ -213,4 +214,39 @@ export interface SymbolFilings {
   reports: FilingGroup;
   insider: FilingGroup;
   other: FilingGroup;
+}
+
+/** What a share's options did in one session, as it is kept. */
+export interface OptionSession {
+  day: string;
+  volume: number;
+  /** Null when no call traded. */
+  putCallRatio: number | null;
+  /** The move the nearest expiration priced in, in percent. Null when none could say. */
+  movePct: number | null;
+  moveExpiresOn: string | null;
+  /** False when only a part of its contracts was read. */
+  whole: boolean;
+}
+
+/** The options watch of one share. Every figure is an estimate, and every sentence is the server's. */
+export interface OptionWatch {
+  symbol: string;
+  outcome: ToldOutcome;
+  says: string | null;
+  /** The session the sentences are about. */
+  day: string | null;
+  readAt: string | null;
+  source: string | null;
+  pricedIn: string[];
+  /** Only when it is more than usual for this share. */
+  unusual: string[];
+  /** Why nothing can be called unusual yet. */
+  history: string | null;
+  large: string[];
+  figures: string[];
+  notes: string[];
+  caution: string | null;
+  /** Oldest first. */
+  sessions: OptionSession[];
 }

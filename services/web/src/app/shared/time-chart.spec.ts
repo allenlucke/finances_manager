@@ -44,6 +44,20 @@ describe('TimeChartComponent', () => {
     expect(root.querySelector('.lighter')).toBeNull();
   });
 
+  it('draws percents as percents, on the axis, in the tip and in the table', () => {
+    const { root, all, key } = draw({
+      percent: true,
+      points: [
+        { asOf: '2026-12-01', amount: 1.5 },
+        { asOf: '2026-12-11', amount: 4.76 },
+      ],
+    });
+    expect(all('text.dollars')).toEqual(['0%', '2%', '4%', '6%']);
+    key('End');
+    expect(all('.tip strong')).toEqual(['4.8%']);
+    expect(root.textContent).not.toContain('$');
+  });
+
   it('holds a stated figure level until the next one, and does not slope to it', () => {
     const { root } = draw({ stepped: true });
     expect(readLine(root)).toEqual([

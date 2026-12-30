@@ -19,6 +19,7 @@ import { LoadState } from '../../core/load-state';
 import { AlertRule, PriceAlert, StrategyInfo } from '../../core/models';
 import { money, shortDate, shortMoment, toneClass } from '../../core/money';
 import {
+  OptionWatch,
   OwnedPosition,
   OwnedTrade,
   PriceRange,
@@ -45,6 +46,7 @@ import {
   since,
   sourceName,
 } from './price-words';
+import { OptionWatchComponent } from './option-watch';
 import { SymbolChartComponent } from './symbol-chart';
 
 /** Trades and dividends listed before a person asks for the rest. */
@@ -81,6 +83,7 @@ type Refusal = { status?: number; error?: { detail?: string | null } | null };
     MatSelectModule,
     MatMenuModule,
     MatTooltipModule,
+    OptionWatchComponent,
     SymbolChartComponent,
   ],
   templateUrl: './symbol.html',
@@ -103,6 +106,7 @@ export class SymbolComponent {
   );
   protected readonly news = new LoadState<Told<SymbolNews>>('Could not load its news.');
   protected readonly filings = new LoadState<SymbolFilings>('Could not load its filings.');
+  protected readonly options = new LoadState<OptionWatch>('Could not load its options.');
   /** Only for the rules' names. Without it a rule goes by its short one. */
   private readonly catalog = new LoadState<StrategyInfo[]>('');
 
@@ -208,6 +212,7 @@ export class SymbolComponent {
       this.actions,
       this.news,
       this.filings,
+      this.options,
     ]) {
       part.clear();
     }
@@ -219,6 +224,7 @@ export class SymbolComponent {
     this.actions.run(this.api.symbolPart<Told<SymbolActions>>('actions', symbol));
     this.news.run(this.api.symbolPart<Told<SymbolNews>>('news', symbol));
     this.filings.run(this.api.symbolPart<SymbolFilings>('filings', symbol));
+    this.options.run(this.api.symbolPart<OptionWatch>('options', symbol));
     if (!this.catalog.value()) this.catalog.run(this.api.strategyCatalog());
   }
 
