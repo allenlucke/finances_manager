@@ -576,6 +576,25 @@ default, so results from before there were two still match their question and th
 *Each list says its own hindsight.* The fund list's is small and not zero: the rule was written in 2026,
 funds that closed are missing, and a fund dilutes the big winners inside it.
 
+**Addendum: event studies (2026-12-30).** The owner asked whether news moves prices the way people say. An
+event study takes dated events and measures each share against SPY over the same sessions.
+
+*What it claims.* That after these events, these shares moved this much more or less than the market on
+average, over this many cases, from a close somebody who heard it could have bought at. A t statistic says
+whether an average like that could easily be chance.
+
+*What it does not claim.* That the event caused the move, that the next one will do the same, or that a
+trade on it would have paid: costs and dividends are not in it. The t statistic takes the events as separate
+cases, and events in the same weeks or on the same shares are not. It is never worded as a probability
+that the idea is right.
+
+*It is kept beside the backtests and never counted among them.* "N of M beat buying and holding" counts
+rules that were compared with holding. An event study has no rule, no trades and no holding, so adding it
+to M would change what the sentence means.
+
+*The answer outlives its events.* Removing a set keeps its studies, or a set that disappointed could be tried
+again as if for the first time. A study is removed on its own, with every run of it.
+
 ### D-20 — The app speaks up: one list, said once a day
 *Decided 2026-09-26 with Allen, who asked whether there were reminders. There were not.*
 

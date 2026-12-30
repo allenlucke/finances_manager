@@ -538,6 +538,17 @@ either: it runs on the Mac with `make assistant`, and only `services/api` calls 
   newest run, and the screen, the studies card and the MCP `tested_so_far` tool all read it. "Nothing
   beat holding" is said only when that is true of every question put to more than one symbol.
   `BacktestQuestionTest` works the counts and medians by hand.
+- **An event study is a claim with a count, measured from a close somebody could have had.** (V49, D-19)
+  `EventStudyService` is the only place it is worked out, from `daily_close` only, against SPY over the same
+  sessions. Day 0 is the first session whose close came after the event was public, and a time nobody knows
+  is taken as after the close. The figures from the close of day 0 lead; those from the close before it
+  have the move the news made. An event without a close it needs, or with a split inside its days, is left
+  out of that horizon, counted and named, never zero. History that is missing is asked for with a
+  `close_request`, never fetched. The cautions come before the figures, under 30 events is "too few to say",
+  and t is "could easily be chance" or "unlikely to be chance alone", never "significant". A list of events
+  is saved whole or not at all. A kept study outlives its set, is in its own list, and is never counted
+  among the backtests. A brief quotes one only with 30 events counted at 5 sessions. `EventStudyTest` works
+  it by hand; `event-studies.spec.ts`.
 - **A study may trade at a close only if it did not read that close to decide, and its tests must catch
   a rule that peeks.** `test_study_daily.py` replaces every price after a day and requires the decisions
   up to it to stand. A portfolio rule is judged against the whole list held equally, is kept as one run

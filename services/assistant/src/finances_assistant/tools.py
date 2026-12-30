@@ -45,6 +45,8 @@ READ: dict[str, str] = {
     "study_universe": "Looking at the lists a study can use",
     "study_progress": "Checking the running study",
     "study_summary": "Reading a study",
+    "list_event_sets": "Looking at your event studies",
+    "event_study": "Reading an event study",
     "list_strategies": "Looking at your saved strategies",
     "system_status": "Checking the system",
     "needs_a_look": "Looking at what needs a look",
@@ -70,6 +72,7 @@ READ: dict[str, str] = {
 
 WRITE: frozenset[str] = frozenset(
     {
+        "add_events",
         "add_reminder",
         "cancel_order",
         "categorize_transaction",
@@ -109,6 +112,7 @@ WRITE: frozenset[str] = frozenset(
         "rename_entity",
         "restore_transaction",
         "run_backtest",
+        "run_event_study",
         "save_benefit",
         "save_strategy",
         "send_digest",

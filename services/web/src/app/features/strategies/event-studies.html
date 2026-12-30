@@ -1,0 +1,322 @@
+<div class="page">
+  <h1 class="page-title">Event studies</h1>
+  <p class="muted">
+    What shares did 1, 5 and 20 sessions after a dated event, against the market over the same days.
+    What rules did is on <a routerLink="/strategies">Strategies</a>.
+  </p>
+
+  @if (sets.value()?.length || kept.value()?.length) {
+    <dl class="strip">
+      @if (kept.value(); as all) {
+        <div class="tests">
+          <dt>Studies kept</dt>
+          <dd class="figure">{{ all.length }}</dd>
+          <dd>each a set of events, by its newest run</dd>
+        </div>
+      }
+      @if (sets.value(); as all) {
+        <div class="planned">
+          <dt>Events entered</dt>
+          <dd class="figure">{{ allEvents() }}</dd>
+          <dd>in {{ counted(all.length, 'set') }}</dd>
+        </div>
+      }
+    </dl>
+  }
+  @if (notice(); as said) {
+    <p class="state-error-inline" role="alert">{{ said }}</p>
+  }
+
+  <mat-card class="accent-blue found">
+    <mat-card-header>
+      <mat-card-title><h2 class="card-title">What was found</h2></mat-card-title>
+      <mat-card-subtitle
+        >A result is a lead worth testing further, not a promise.</mat-card-subtitle
+      >
+    </mat-card-header>
+    <mat-card-content>
+      @if (kept.error()) {
+        <p class="state-error-inline" role="alert">{{ kept.error() }}</p>
+      } @else if (kept.isEmpty() && !study.value()) {
+        <p>No event studies yet.</p>
+        <p class="muted">
+          Add dated events to a set below and study it, or study the results days of companies you
+          hold or watch.
+        </p>
+      } @else if (kept.value()?.length) {
+        <ul class="rows kept">
+          @for (row of kept.value(); track row.id) {
+            <li [attr.data-study]="row.id">
+              <div class="words">
+                <strong>{{ row.name }}</strong>
+                @if (row.tooFew) {
+                  <span class="few">too few to say</span>
+                }
+                <div class="muted small">
+                  {{ counted(row.events, 'event') }}, studied {{ shortDate(row.ranAt)
+                  }}{{ row.runs > 1 ? ', ' + row.runs + ' runs' : '' }}
+                </div>
+              </div>
+              <button
+                mat-button
+                type="button"
+                (click)="open(row.id)"
+                [disabled]="study.value()?.id === row.id"
+                [attr.aria-label]="'Show the study of ' + row.name"
+              >
+                {{ study.value()?.id === row.id ? 'Shown' : 'Show' }}
+              </button>
+              <button
+                mat-icon-button
+                class="row-menu"
+                type="button"
+                [matMenuTriggerFor]="studyMenu"
+                [matMenuTriggerData]="{ row }"
+                [attr.aria-label]="'More for the study of ' + row.name"
+              >
+                <mat-icon aria-hidden="true" fontSet="material-symbols-outlined"
+                  >more_vert</mat-icon
+                >
+              </button>
+            </li>
+          }
+        </ul>
+      }
+      @if (study.loading() || kept.loading() || busy()) {
+        <mat-progress-bar mode="indeterminate" aria-label="Loading the study"></mat-progress-bar>
+      }
+      @if (study.error()) {
+        <p class="state-error-inline" role="alert">{{ study.error() }}</p>
+      } @else if (study.value(); as shown) {
+        <app-event-study-result [study]="shown" />
+      }
+    </mat-card-content>
+  </mat-card>
+
+  <mat-card class="accent-purple sets">
+    <mat-card-header>
+      <mat-card-title><h2 class="card-title">What to study</h2></mat-card-title>
+      <mat-card-subtitle
+        >A study runs on a whole set, and nothing here is a trade.</mat-card-subtitle
+      >
+    </mat-card-header>
+    <mat-card-content>
+      @if (sets.error()) {
+        <p class="state-error-inline" role="alert">{{ sets.error() }}</p>
+      } @else if (sets.isEmpty()) {
+        <p class="muted">No events have been entered yet.</p>
+      } @else if (sets.value()) {
+        <ul class="rows">
+          @for (set of sets.value(); track set.id) {
+            <li [attr.data-set]="set.id">
+              <div class="words">
+                <strong>{{ set.name }}</strong>
+                <div class="muted small">
+                  {{ counted(set.events, 'event') }} on {{ counted(set.symbols, 'symbol') }}.
+                  {{ days(set) }}{{ set.kinds.length ? '. ' + set.kinds.join(', ') : '' }}
+                </div>
+              </div>
+              <button
+                mat-stroked-button
+                type="button"
+                (click)="runSet(set)"
+                [disabled]="busy() || !set.events"
+                [attr.aria-label]="'Study ' + set.name"
+              >
+                Study it
+              </button>
+              <button
+                mat-icon-button
+                class="row-menu"
+                type="button"
+                [matMenuTriggerFor]="setMenu"
+                [matMenuTriggerData]="{ set }"
+                [attr.aria-label]="'More for ' + set.name"
+              >
+                <mat-icon aria-hidden="true" fontSet="material-symbols-outlined"
+                  >more_vert</mat-icon
+                >
+              </button>
+              @if (openSet() === set.id) {
+                <div class="inside">
+                  @if (opened.error()) {
+                    <p class="state-error-inline" role="alert">{{ opened.error() }}</p>
+                  } @else if (opened.value(); as detail) {
+                    <ul class="events">
+                      @for (event of detail.events; track event.id) {
+                        <li [attr.data-event]="event.id">
+                          <span
+                            ><strong>{{ event.symbol }}</strong
+                            >, {{ shortDate(event.day) }}: {{ aboutEvent(event) }}.
+                            @if (event.note) {
+                              {{ event.note }}
+                            }
+                            @if (event.link) {
+                              <a [href]="event.link" target="_blank" rel="noopener noreferrer"
+                                >Source (outside link)</a
+                              >
+                            }
+                          </span>
+                          <button
+                            mat-button
+                            type="button"
+                            (click)="askToRemoveEvent(event)"
+                            [attr.aria-label]="
+                              'Remove ' + event.symbol + ' on ' + shortDate(event.day)
+                            "
+                          >
+                            Remove
+                          </button>
+                        </li>
+                      } @empty {
+                        <li class="muted">There is nothing in this set.</li>
+                      }
+                    </ul>
+                  } @else {
+                    <p class="muted">Loading its events.</p>
+                  }
+                </div>
+              }
+            </li>
+          }
+        </ul>
+      }
+      <h3>Results days</h3>
+      <p class="muted small">
+        Nothing to enter: they are read from the SEC filings kept for what you hold or watch.
+      </p>
+      <form class="line" [formGroup]="results" (ngSubmit)="runResults()">
+        <mat-form-field appearance="outline" subscriptSizing="dynamic">
+          <mat-label>Companies</mat-label>
+          <input
+            matInput
+            formControlName="companies"
+            autocapitalize="characters"
+            placeholder="AAPL, MSFT, NVDA"
+          />
+        </mat-form-field>
+        <button mat-stroked-button type="submit" [disabled]="busy()">Study results days</button>
+      </form>
+    </mat-card-content>
+  </mat-card>
+
+  <mat-card class="fold-card tool">
+    <mat-card-content>
+      <details class="add">
+        <summary>
+          <h2 class="card-title">Add events</h2>
+          &ngsp;<span class="muted">one at a time, or a list</span>
+        </summary>
+        <p class="muted">
+          Put in every event of its kind, the ones that went badly too. A set picked by how the
+          shares did shows nothing.
+        </p>
+        <form class="fields" [formGroup]="where">
+          <mat-form-field appearance="outline" subscriptSizing="dynamic">
+            <mat-label>Set</mat-label>
+            <input matInput formControlName="set" maxlength="80" placeholder="TV picks 2026" />
+            <mat-hint>A new name makes a new set</mat-hint>
+          </mat-form-field>
+          <mat-form-field appearance="outline" subscriptSizing="dynamic">
+            <mat-label>Kind of event</mat-label>
+            <input matInput formControlName="kind" maxlength="40" placeholder="tv pick" />
+            <mat-hint>The same words for events of one kind</mat-hint>
+          </mat-form-field>
+        </form>
+        @if (added(); as said) {
+          <p role="status">{{ said }}</p>
+        }
+
+        <h3>One event</h3>
+        <form class="fields one" [formGroup]="one" (ngSubmit)="addOne()">
+          <mat-form-field appearance="outline" subscriptSizing="dynamic">
+            <mat-label>Symbol</mat-label>
+            <input matInput formControlName="symbol" autocapitalize="characters" />
+          </mat-form-field>
+          <mat-form-field appearance="outline" subscriptSizing="dynamic">
+            <mat-label>Day it was public</mat-label>
+            <input matInput type="date" formControlName="day" />
+          </mat-form-field>
+          <mat-form-field appearance="outline" subscriptSizing="dynamic">
+            <mat-label>Time of day</mat-label>
+            <mat-select formControlName="timing">
+              <mat-option value="">Not known</mat-option>
+              <mat-option value="before">Before the open</mat-option>
+              <mat-option value="during">During the session</mat-option>
+              <mat-option value="after">After the close</mat-option>
+            </mat-select>
+          </mat-form-field>
+          <mat-form-field appearance="outline" subscriptSizing="dynamic">
+            <mat-label>Who</mat-label>
+            <input matInput formControlName="who" maxlength="120" />
+          </mat-form-field>
+          <mat-form-field appearance="outline" subscriptSizing="dynamic">
+            <mat-label>Said it would go</mat-label>
+            <mat-select formControlName="direction">
+              <mat-option value="">Did not say</mat-option>
+              <mat-option value="up">Up</mat-option>
+              <mat-option value="down">Down</mat-option>
+            </mat-select>
+          </mat-form-field>
+          <mat-form-field appearance="outline" subscriptSizing="dynamic">
+            <mat-label>Link</mat-label>
+            <input matInput formControlName="link" inputmode="url" maxlength="500" />
+          </mat-form-field>
+          <button mat-stroked-button type="submit" [disabled]="adding()">Add the event</button>
+        </form>
+        @if (oneRefused().length) {
+          <div class="refused" role="alert">
+            <p>Nothing was saved.</p>
+            <ul>
+              @for (line of oneRefused(); track $index) {
+                <li>{{ line }}</li>
+              }
+            </ul>
+          </div>
+        }
+
+        <h3>A list</h3>
+        <p class="muted small">
+          One a line: symbol, day, time of day, who, up or down, link. Only the first two are
+          needed. All are saved, or none.
+        </p>
+        <form class="stack" [formGroup]="list" (ngSubmit)="addList()">
+          <mat-form-field appearance="outline" subscriptSizing="dynamic">
+            <mat-label>Events</mat-label>
+            <textarea
+              matInput
+              rows="6"
+              formControlName="text"
+              placeholder="MSFT, 2026-06-03, after, A. Host, up"
+            ></textarea>
+          </mat-form-field>
+          <button mat-stroked-button type="submit" [disabled]="adding()">Add the list</button>
+        </form>
+        @if (listRefused().length) {
+          <div class="refused" role="alert">
+            <p>Nothing was saved.</p>
+            <ul>
+              @for (line of listRefused(); track $index) {
+                <li>{{ line }}</li>
+              }
+            </ul>
+          </div>
+        }
+      </details>
+    </mat-card-content>
+  </mat-card>
+
+  <mat-menu #setMenu="matMenu">
+    <ng-template matMenuContent let-set="set">
+      <button mat-menu-item type="button" (click)="toggle(set)">
+        {{ openSet() === set.id ? 'Put its events away' : 'Show its events' }}
+      </button>
+      <button mat-menu-item type="button" (click)="askToRemoveSet(set)">Remove this set</button>
+    </ng-template>
+  </mat-menu>
+  <mat-menu #studyMenu="matMenu">
+    <ng-template matMenuContent let-row="row">
+      <button mat-menu-item type="button" (click)="askToRemoveStudy(row)">Remove this study</button>
+    </ng-template>
+  </mat-menu>
+</div>

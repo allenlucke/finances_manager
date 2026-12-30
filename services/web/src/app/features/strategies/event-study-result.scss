@@ -1,0 +1,90 @@
+:host {
+  display: block;
+}
+
+.small {
+  font: var(--mat-sys-body-small);
+}
+
+h3 {
+  font: var(--mat-sys-title-medium);
+  margin: 16px 0 4px;
+}
+
+ul {
+  margin: 4px 0 0;
+  padding-left: 20px;
+}
+
+li {
+  overflow-wrap: anywhere;
+}
+
+.cautions {
+  margin: 12px 0;
+  padding: 8px 12px;
+  border-left: 4px solid var(--app-warn);
+  border-radius: 8px;
+  background: var(--app-warn-container);
+  color: var(--app-on-warn-container);
+
+  h3 {
+    margin-top: 0;
+  }
+}
+
+.answer {
+  font: var(--mat-sys-body-large);
+}
+
+// One axis for the three: the same zero, and the same width for one percent.
+.chart {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 8px 12px;
+  align-items: center;
+  max-width: 640px;
+
+  strong {
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+.key {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+
+  i {
+    display: inline-block;
+    margin-right: 4px;
+    vertical-align: middle;
+  }
+
+  .events {
+    width: 16px;
+    height: 8px;
+    border-radius: 2px;
+    background: var(--series-in);
+  }
+
+  .market {
+    width: 1px;
+    height: 14px;
+    background: var(--mat-sys-outline);
+  }
+}
+
+.chance {
+  margin: 4px 0 0;
+}
+
+table {
+  width: 100%;
+  background: transparent;
+}
+
+details {
+  margin-top: 12px;
+}

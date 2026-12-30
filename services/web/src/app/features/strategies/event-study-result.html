@@ -1,0 +1,200 @@
+<p class="muted small">
+  {{ study().name }}{{ study().symbols ? ': ' + study().symbols!.join(', ') : '' }}.
+  {{ counted(study().events, 'event') }}, studied {{ shortMoment(study().ranAt) }}.
+</p>
+
+<div class="cautions" role="note" aria-label="Read this first">
+  <h3>Read this first</h3>
+  <ul>
+    @for (line of study().cautions; track $index) {
+      <li>{{ line }}</li>
+    }
+  </ul>
+</div>
+
+@if (study().waitingFor.length) {
+  <p class="waiting">
+    Waiting for the closing prices of {{ study().waitingFor.join(', ') }}. They come in with the
+    price refreshes, a few symbols at a time. Run the study again then.
+  </p>
+}
+
+@if (bars().length) {
+  @if (study().says; as says) {
+    <p class="answer">{{ says }}</p>
+  }
+  <h3>Against the market, from the close of day 0</h3>
+  <div class="chart">
+    @for (bar of bars(); track bar.sessions) {
+      <span>After {{ after(bar.sessions) }}</span>
+      <app-return-bars [bars]="[{ of: 'rule', value: bar.value }]" [range]="range()" />
+      <strong>{{ pct(bar.value) }}</strong>
+    }
+  </div>
+  <p class="key muted small">
+    <span><i class="events" aria-hidden="true"></i>the events, their mean excess</span>
+    <span><i class="market" aria-hidden="true"></i>the market, at zero</span>
+  </p>
+
+  <ng-container
+    [ngTemplateOutlet]="figures"
+    [ngTemplateOutletContext]="{ rows: fromDay0(), from: 'day0' }"
+  />
+  @for (row of fromDay0(); track row.sessions) {
+    <p class="muted small chance">After {{ after(row.sessions) }}: {{ row.measure.chance }}</p>
+  }
+
+  @if (parts().length) {
+    <h3>The earlier part and the later part</h3>
+    <ul class="parts">
+      @for (p of parts(); track p.sessions) {
+        <li>
+          After {{ after(p.sessions) }}: {{ pct(p.earlier.meanExcess) }} over
+          {{ counted(p.earlier.counted, 'event') }} from {{ shortDate(p.earlier.from) }} to
+          {{ shortDate(p.earlier.to) }}, then {{ pct(p.later.meanExcess) }} over
+          {{ counted(p.later.counted, 'event') }} from {{ shortDate(p.later.from) }} to
+          {{ shortDate(p.later.to) }}.
+        </li>
+      }
+    </ul>
+  }
+
+  <details class="before">
+    <summary>Measured from the close before day 0</summary>
+    <p class="muted small">
+      This has the move the news made as well. Nobody who heard it could have bought at that price.
+    </p>
+    <ng-container
+      [ngTemplateOutlet]="figures"
+      [ngTemplateOutletContext]="{ rows: fromBefore(), from: 'before' }"
+    />
+  </details>
+  <details class="own">
+    <summary>The shares and SPY on their own</summary>
+    <p class="muted small">From the close of day 0, as they were, with no sign turned round.</p>
+    <table mat-table class="phone-list" [dataSource]="own()">
+      <tr mat-header-row *matHeaderRowDef="ownColumns"></tr>
+      <tr mat-row *matRowDef="let row; columns: ownColumns"></tr>
+      <ng-container matColumnDef="label">
+        <th mat-header-cell *matHeaderCellDef>Whose</th>
+        <td mat-cell *matCellDef="let row" class="cell-main">{{ row.label }}</td>
+      </ng-container>
+      <ng-container matColumnDef="mean">
+        <th mat-header-cell *matHeaderCellDef class="amount">Mean</th>
+        <td mat-cell *matCellDef="let row" class="amount cell-figure">{{ pct(row.stats.mean) }}</td>
+      </ng-container>
+      <ng-container matColumnDef="counted">
+        <th mat-header-cell *matHeaderCellDef class="amount">Events</th>
+        <td mat-cell *matCellDef="let row" class="amount" data-label="Events">{{ row.counted }}</td>
+      </ng-container>
+      <ng-container matColumnDef="median">
+        <th mat-header-cell *matHeaderCellDef class="amount">Median</th>
+        <td mat-cell *matCellDef="let row" class="amount" data-label="Median">
+          {{ pct(row.stats.median) }}
+        </td>
+      </ng-container>
+      <ng-container matColumnDef="positive">
+        <th mat-header-cell *matHeaderCellDef class="amount">Above zero</th>
+        <td mat-cell *matCellDef="let row" class="amount" data-label="Above zero">
+          {{ row.stats.positive }} of {{ row.counted }}
+        </td>
+      </ng-container>
+      <ng-container matColumnDef="range">
+        <th mat-header-cell *matHeaderCellDef class="amount">Worst to best</th>
+        <td mat-cell *matCellDef="let row" class="amount" data-label="Worst to best">
+          {{ pct(row.stats.worst) }} to {{ pct(row.stats.best) }}
+        </td>
+      </ng-container>
+    </table>
+  </details>
+}
+
+@if (study().leftOut.length) {
+  <details class="left-out">
+    <summary>What was left out, and why ({{ study().leftOut.length }})</summary>
+    <ul>
+      @for (l of study().leftOut; track $index) {
+        <li>
+          <strong>{{ l.symbol }}</strong
+          >, {{ shortDate(l.day) }}, {{ l.kind }}{{ l.who ? ', ' + l.who : '' }}. Not in
+          {{ at(l.sessions) }}. {{ l.says }}
+        </li>
+      }
+    </ul>
+  </details>
+}
+
+<app-words [of]="['excess', 'dayZero', 'session', 'tStatistic']" />
+
+<ng-template #figures let-rows="rows" let-from="from">
+  <table mat-table class="phone-list" [dataSource]="rows" [attr.data-from]="from">
+    <tr mat-header-row *matHeaderRowDef="columns"></tr>
+    <tr mat-row *matRowDef="let row; columns: columns"></tr>
+    <ng-container matColumnDef="sessions">
+      <th mat-header-cell *matHeaderCellDef>After</th>
+      <td mat-cell *matCellDef="let row" class="cell-main">{{ after(row.sessions) }}</td>
+    </ng-container>
+    <ng-container matColumnDef="excess">
+      <th
+        mat-header-cell
+        *matHeaderCellDef
+        class="amount"
+        tabindex="0"
+        [matTooltip]="WORDS.excess.means"
+      >
+        Mean excess
+      </th>
+      <td mat-cell *matCellDef="let row" class="amount cell-figure">
+        {{ pct(row.measure.excess.mean) }}
+      </td>
+    </ng-container>
+    <ng-container matColumnDef="counted">
+      <th mat-header-cell *matHeaderCellDef class="amount">Events</th>
+      <td mat-cell *matCellDef="let row" class="amount" data-label="Events">{{ row.counted }}</td>
+    </ng-container>
+    <ng-container matColumnDef="median">
+      <th mat-header-cell *matHeaderCellDef class="amount">Median excess</th>
+      <td mat-cell *matCellDef="let row" class="amount" data-label="Median excess">
+        {{ pct(row.measure.excess.median) }}
+      </td>
+    </ng-container>
+    <ng-container matColumnDef="positive">
+      <th mat-header-cell *matHeaderCellDef class="amount">Above zero</th>
+      <td mat-cell *matCellDef="let row" class="amount" data-label="Above zero">
+        {{ row.measure.excess.positive }} of {{ row.counted }}
+      </td>
+    </ng-container>
+    <ng-container matColumnDef="range">
+      <th mat-header-cell *matHeaderCellDef class="amount">Worst to best</th>
+      <td mat-cell *matCellDef="let row" class="amount" data-label="Worst to best">
+        {{ pct(row.measure.excess.worst) }} to {{ pct(row.measure.excess.best) }}
+      </td>
+    </ng-container>
+    <ng-container matColumnDef="share">
+      <th mat-header-cell *matHeaderCellDef class="amount">The shares</th>
+      <td mat-cell *matCellDef="let row" class="amount" data-label="The shares">
+        {{ pct(row.measure.share.mean) }}
+      </td>
+    </ng-container>
+    <ng-container matColumnDef="market">
+      <th mat-header-cell *matHeaderCellDef class="amount">SPY</th>
+      <td mat-cell *matCellDef="let row" class="amount" data-label="SPY">
+        {{ pct(row.measure.market.mean) }}
+      </td>
+    </ng-container>
+    <ng-container matColumnDef="t">
+      <th
+        mat-header-cell
+        *matHeaderCellDef
+        class="amount"
+        tabindex="0"
+        [matTooltip]="WORDS.tStatistic.means"
+      >
+        t
+      </th>
+      <td mat-cell *matCellDef="let row" class="amount" data-label="t statistic">
+        {{ row.measure.t === null ? '—' : row.measure.t.toFixed(2) }}
+      </td>
+    </ng-container>
+  </table>
+</ng-template>

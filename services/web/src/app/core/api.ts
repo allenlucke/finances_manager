@@ -71,6 +71,7 @@ import {
   YearReview,
 } from './models';
 import { SymbolPrices } from './symbol-models';
+import { EventSet, EventSetDetail, EventStudy, KeptEventStudy, NewEvent } from './event-models';
 import {
   AskRequest,
   AssistantConversation,
@@ -745,6 +746,47 @@ export class ApiClient {
   deleteStudy(backtestId: number, kind: string, symbols: number): Observable<void> {
     const params = new HttpParams().set('kind', kind).set('symbols', symbols);
     return this.http.delete<void>(`${this.base}/studies/${backtestId}`, { params });
+  }
+
+  // --- event studies (M13d, D-19): what shares did after dated events ---
+
+  eventSets(): Observable<EventSet[]> {
+    return this.http.get<EventSet[]>(`${this.base}/event-studies/sets`);
+  }
+
+  eventSet(id: number): Observable<EventSetDetail> {
+    return this.http.get<EventSetDetail>(`${this.base}/event-studies/sets/${id}`);
+  }
+
+  /** All of them or none. A refusal has each wrong row in `refused`. */
+  addEvents(set: string, events: NewEvent[]): Observable<EventSet> {
+    return this.http.post<EventSet>(`${this.base}/event-studies/events`, { set, events });
+  }
+
+  removeEvent(id: number): Observable<void> {
+    return this.http.delete<void>(`${this.base}/event-studies/events/${id}`);
+  }
+
+  removeEventSet(id: number): Observable<void> {
+    return this.http.delete<void>(`${this.base}/event-studies/sets/${id}`);
+  }
+
+  /** On a set, or on the results days of the companies named. The answer is kept. */
+  runEventStudy(on: { setId: number } | { resultsOf: string[] }): Observable<EventStudy> {
+    return this.http.post<EventStudy>(`${this.base}/event-studies`, on);
+  }
+
+  eventStudies(): Observable<KeptEventStudy[]> {
+    return this.http.get<KeptEventStudy[]>(`${this.base}/event-studies`);
+  }
+
+  eventStudy(id: number): Observable<EventStudy> {
+    return this.http.get<EventStudy>(`${this.base}/event-studies/${id}`);
+  }
+
+  /** Every run of the same question. The events stay. */
+  removeEventStudy(id: number): Observable<void> {
+    return this.http.delete<void>(`${this.base}/event-studies/${id}`);
   }
 
   // --- the app speaks up (M8, D-20) ---

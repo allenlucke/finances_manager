@@ -109,6 +109,13 @@ export const routes: Routes = [
       import('./features/strategies/strategies').then((m) => m.StrategiesComponent),
   },
   {
+    path: 'strategies/events',
+    title: 'Event studies · Finances',
+    canActivate: [signedInGuard],
+    loadComponent: () =>
+      import('./features/strategies/event-studies').then((m) => m.EventStudiesComponent),
+  },
+  {
     path: 'new-files',
     title: 'New files · Finances',
     canActivate: [signedInGuard],

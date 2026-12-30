@@ -28,6 +28,7 @@ import llc.feelingfroggy.finances.ai.MarketDataClient.WireFiling;
 import llc.feelingfroggy.finances.repo.ReminderRepository;
 import llc.feelingfroggy.finances.service.BriefService;
 import llc.feelingfroggy.finances.service.DigestService;
+import llc.feelingfroggy.finances.service.EventStudyService;
 import llc.feelingfroggy.finances.service.FilingService;
 import llc.feelingfroggy.finances.service.GivingService;
 import llc.feelingfroggy.finances.service.HiddenFindings;
@@ -77,6 +78,7 @@ class FilingsTest extends PostgresIntegrationTest {
     @Autowired private PortfolioService portfolio;
     @Autowired private SymbolService symbols;
     @Autowired private PriceLookupService lookups;
+    @Autowired private EventStudyService studies;
     @MockitoBean private MarketDataClient marketData;
     @LocalServerPort private int port;
 
@@ -108,7 +110,7 @@ class FilingsTest extends PostgresIntegrationTest {
         digest = new DigestService(jdbc, reminders, recurring, preferences, clock, giving, refresh, hidden, statements,
             portfolio, filings);
         briefs = new BriefService(jdbc, digest, preferences, notifier, clock, transactions,
-            new UnusualMoveService(jdbc, clock), filings, profiles);
+            new UnusualMoveService(jdbc, clock), filings, profiles, studies);
         clock.at(DAY, "09:00");
     }
 

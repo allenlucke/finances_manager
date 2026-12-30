@@ -613,6 +613,45 @@ def test_everything_tested_is_one_read_with_no_size_and_the_short_list_points_at
     assert "tested_so_far" in tools["list_backtests"].description
 
 
+def test_events_go_as_one_list_and_a_refusal_comes_back_whole(api):
+    events = [{"symbol": "MSFT", "day": "2026-06-03", "kind": "tv pick", "who": "A. Host"}]
+    server.add_events("TV picks", events)
+    assert (api.last.method, api.last.url.path) == ("POST", "/api/v1/event-studies/events")
+    assert json.loads(api.last.read()) == {
+        "set": "TV picks",
+        "events": events,
+        "saidBy": "assistant",
+    }
+
+    why = "Nothing was saved. Row 1 (MSFT): This is in the set already."
+    api.reply("POST", "/api/v1/event-studies/events", 422, {"detail": why, "refused": []})
+    assert server.add_events("TV picks", events) == {"error": why, "status": 422}
+
+
+def test_sets_and_studies_are_read_together(api):
+    api.reply("GET", "/api/v1/event-studies/sets", 200, [{"id": 4}])
+    api.reply("GET", "/api/v1/event-studies", 200, [{"id": 9}])
+    assert server.list_event_sets() == {"sets": [{"id": 4}], "studies": [{"id": 9}]}
+
+
+def test_an_event_study_runs_on_a_set_or_on_results_days_and_is_read_back(api):
+    server.run_event_study(set_id=4)
+    assert (api.last.method, api.last.url.path) == ("POST", "/api/v1/event-studies")
+    assert json.loads(api.last.read()) == {"setId": 4}
+    server.run_event_study(results_of=["AAPL", "MSFT"])
+    assert json.loads(api.last.read()) == {"resultsOf": ["AAPL", "MSFT"]}
+
+    server.event_study(9)
+    assert (api.last.method, api.last.url.path) == ("GET", "/api/v1/event-studies/9")
+    tools = {t.name: t for t in server.mcp._tool_manager.list_tools()}
+    for name in ("event_study", "list_event_sets"):
+        assert tools[name].annotations.read_only_hint is True
+    for name in ("add_events", "run_event_study"):
+        assert tools[name].annotations.read_only_hint is False
+    assert "Never give an average without its count" in tools["event_study"].description
+    assert "never a win" in tools["event_study"].description
+
+
 def test_a_study_of_the_whole_list_sends_no_symbols_and_lets_the_rule_choose_its_bars(api):
     import json
 

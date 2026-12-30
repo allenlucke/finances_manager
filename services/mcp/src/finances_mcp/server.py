@@ -868,6 +868,82 @@ def delete_study(backtest_id: int, kind: str, symbols: int) -> Any:
     )
 
 
+# --- Event studies (M13d, D-19): what shares did after dated events, against the market ----------
+
+
+@mcp.tool(annotations=READS)
+def list_event_sets() -> Any:
+    """The named sets of dated events (``sets``) and everything studied so far (``studies``),
+    one row a question by its newest run, with nothing left out.
+
+    ``says`` is a study's answer in a sentence. When ``tooFew`` is true, say so before quoting it.
+    An event study is not a backtest: it does not measure whether a rule beat holding, and it is not
+    in ``tested_so_far``.
+    """
+    return _guard(
+        lambda: {
+            "sets": client().get("/api/v1/event-studies/sets"),
+            "studies": client().get("/api/v1/event-studies"),
+        }
+    )
+
+
+@mcp.tool(annotations=WRITES)
+def add_events(set_name: str, events: list[dict[str, str]]) -> Any:
+    """Add dated events to a named set, which is made when there is none. All are saved or none: a
+    refusal names every row that is wrong and why, counted from 1.
+
+    Enter only what the person gave you or a source you read says, with its day. Never fill in a
+    day, a time or a name from memory. Do not leave out events because of how the share did: a set
+    chosen by its results shows nothing.
+
+    Args:
+        set_name: such as "TV picks 2026".
+        events: each with ``symbol``, ``day`` (YYYY-MM-DD in New York, when it became public) and
+            ``kind`` (a few words, the same for events of one kind, such as "tv pick"). Optional:
+            ``timing`` (``before``, ``during`` or ``after`` the session; leave it out when not
+            known, and it is taken as after the close), ``who``, ``direction`` (``up`` or
+            ``down``, what the event says the share will do), ``link`` (http or https), ``note``.
+    """
+    body = {"set": set_name, "events": events, "saidBy": "assistant"}
+    return _guard(lambda: client().post("/api/v1/event-studies/events", body))
+
+
+@mcp.tool(annotations=WRITES)
+def run_event_study(set_id: int | None = None, results_of: list[str] | None = None) -> Any:
+    """Measure what the shares did 1, 5 and 20 sessions after each event, less what SPY did over the
+    same sessions, and keep the answer. It works only from closing prices kept here; what is missing
+    is asked for and comes in with the price refreshes, so run it again later when ``waitingFor``
+    names a symbol.
+
+    Args:
+        set_id: a set from ``list_event_sets``.
+        results_of: tickers whose results days to study instead, from the SEC filings kept. Give one
+            of the two and not both.
+
+    Read the answer as ``event_study`` says.
+    """
+    body = {"setId": set_id, "resultsOf": results_of}
+    return _guard(lambda: client().post("/api/v1/event-studies", body))
+
+
+@mcp.tool(annotations=READS)
+def event_study(study_id: int) -> Any:
+    """One kept event study whole.
+
+    Repeat ``cautions`` first. Never give an average without its count, and never the share's
+    return without the market's beside it. Lead with ``fromDay0``, from the close of the first
+    session after the event: ``fromBefore`` has the move the news made, which nobody who heard
+    it could have had. ``excess`` is the share's return less SPY's, in percent, and for an event
+    that said down its sign is turned round. ``chance`` says what the t statistic means: repeat
+    those words, and never call it a probability that the idea is right. ``leftOut`` has the
+    events not counted and why.
+
+    A result is a lead worth testing further, never a win and never a reason to buy or sell.
+    """
+    return _guard(lambda: client().get(f"/api/v1/event-studies/{study_id}"))
+
+
 @mcp.tool(annotations=READS)
 def list_strategies() -> Any:
     """Saved strategies: rule, symbol, bars, shares per signal, whether it is on, and what it said

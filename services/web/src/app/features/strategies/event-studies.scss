@@ -1,0 +1,135 @@
+@use '../../shared/strip' as strip;
+
+@include strip.strip;
+@include strip.flows;
+
+.strip {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+
+  .tests {
+    background: color-mix(in srgb, var(--series-in) 18%, var(--mat-sys-surface));
+  }
+}
+
+.small {
+  font: var(--mat-sys-body-small);
+}
+
+h3 {
+  font: var(--mat-sys-title-medium);
+  margin: 16px 0 4px;
+
+  + p {
+    margin-top: 0;
+  }
+}
+
+.rows,
+.events {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.rows > li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  gap: 4px 8px;
+  align-items: center;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--mat-sys-outline-variant);
+
+  > * {
+    min-width: 0;
+  }
+
+  .words {
+    overflow-wrap: anywhere;
+  }
+
+  .inside {
+    grid-column: 1 / -1;
+    padding-left: 12px;
+    border-left: 3px solid var(--mat-sys-primary);
+  }
+}
+
+.kept {
+  margin-bottom: 16px;
+}
+
+.events li {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  justify-content: space-between;
+  overflow-wrap: anywhere;
+
+  > span {
+    min-width: 0;
+  }
+}
+
+.few {
+  margin-left: 8px;
+  padding: 0 8px;
+  border-radius: 8px;
+  background: var(--app-warn-container);
+  color: var(--app-on-warn-container);
+  font: var(--mat-sys-body-small);
+}
+
+.row-menu {
+  color: var(--mat-sys-on-surface-variant);
+}
+
+.fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 1fr));
+  gap: 12px;
+  align-items: start;
+
+  > button {
+    align-self: center;
+    justify-self: start;
+  }
+}
+
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  align-items: flex-start;
+
+  mat-form-field {
+    width: 100%;
+  }
+}
+
+.line {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: center;
+
+  mat-form-field {
+    flex: 1 1 240px;
+    min-width: 0;
+    max-width: 480px;
+  }
+}
+
+.refused {
+  margin: 12px 0;
+  color: var(--mat-sys-error);
+  overflow-wrap: anywhere;
+
+  p,
+  ul {
+    margin: 0;
+  }
+
+  ul {
+    padding-left: 20px;
+  }
+}

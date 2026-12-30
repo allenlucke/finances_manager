@@ -31,6 +31,7 @@ import llc.feelingfroggy.finances.repo.SecurityRepository;
 import llc.feelingfroggy.finances.repo.WatchlistRepository;
 import llc.feelingfroggy.finances.service.BriefService;
 import llc.feelingfroggy.finances.service.DigestService;
+import llc.feelingfroggy.finances.service.EventStudyService;
 import llc.feelingfroggy.finances.service.FilingService;
 import llc.feelingfroggy.finances.service.Interruptions;
 import llc.feelingfroggy.finances.service.MarketService;
@@ -80,6 +81,7 @@ class BriefTest extends PostgresIntegrationTest {
     @Autowired private OfficialCloseService officialCloses;
     @Autowired private FilingService filings;
     @Autowired private SymbolProfileService profiles;
+    @Autowired private EventStudyService studies;
     @MockitoBean private Notifier notifier;
     @LocalServerPort private int port;
 
@@ -122,7 +124,7 @@ class BriefTest extends PostgresIntegrationTest {
         entityId = api.get("/api/v1/entities").json().get(0).get("id").asLong();
         when(notifier.configured()).thenReturn(true);
         briefs = new BriefService(jdbc, digest, preferences, notifier, clock, transactions,
-            new UnusualMoveService(jdbc, clock), filings, profiles);
+            new UnusualMoveService(jdbc, clock), filings, profiles, studies);
         market = new MarketService(marketData, securities, watchlist, quotes, alerts, events, notifier, lookups,
             jdbc, clock, officialCloses, new Interruptions(preferences, jdbc, clock));
         at(DAY, "06:00");

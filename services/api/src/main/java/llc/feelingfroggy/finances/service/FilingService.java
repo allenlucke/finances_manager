@@ -330,8 +330,9 @@ public class FilingService {
      *     other forms counted
      * @param news whether any of it is worth a brief by itself. Forms with no plain name are not: a bank
      *     files dozens in a day
+     * @param reported the symbols that filed results, an amended filing not being one
      */
-    public record Unbriefed(List<Long> ids, List<String> lines, boolean news) {
+    public record Unbriefed(List<Long> ids, List<String> lines, boolean news, List<String> reported) {
     }
 
     private record Told(long id, String symbol, String accession, String form, LocalDate on, String kind,
@@ -357,7 +358,9 @@ public class FilingService {
                 .forEach((symbol, n) -> lines.add(symbol + ": " + n + " " + kind + (n == 1 ? " filing." : " filings.")));
         }
         return new Unbriefed(all.stream().map(Told::id).toList(), lines,
-            all.stream().anyMatch(t -> !"other".equals(t.kind())));
+            all.stream().anyMatch(t -> !"other".equals(t.kind())),
+            all.stream().filter(t -> "results".equals(t.kind()) && "8-K".equals(t.form())).map(Told::symbol).distinct()
+                .toList());
     }
 
     private static String said(Told t) {

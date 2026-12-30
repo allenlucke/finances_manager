@@ -109,7 +109,7 @@ public class BriefService {
     }
 
     private record Brief(String body, boolean quiet, boolean news, List<DigestService.Item> items, List<Long> alerts,
-                         List<Long> filings, List<SymbolProfileService.Coming> dividends) {
+                         List<Long> filings, List<SymbolProfileService.Coming> dividends, List<Long> events) {
     }
 
     private final JdbcTemplate jdbc;
@@ -121,10 +121,12 @@ public class BriefService {
     private final UnusualMoveService unusualMoves;
     private final FilingService filings;
     private final SymbolProfileService profiles;
+    private final EventStudyService studies;
 
     public BriefService(JdbcTemplate jdbc, DigestService digest, NoticePreferences preferences, Notifier notifier,
                         Clock clock, PlatformTransactionManager transactions, UnusualMoveService unusualMoves,
-                        FilingService filings, SymbolProfileService profiles) {
+                        FilingService filings, SymbolProfileService profiles, EventStudyService studies) {
+        this.studies = studies;
         this.unusualMoves = unusualMoves;
         this.filings = filings;
         this.profiles = profiles;
@@ -207,6 +209,7 @@ public class BriefService {
             if (told && (run.sent() || brief.news())) {
                 filings.briefed(brief.filings(), run.ranAt());
                 profiles.briefed(userId, brief.dividends(), run.ranAt());
+                studies.briefed(brief.events(), run.ranAt());
             }
             return jdbc.queryForObject("""
                 INSERT INTO digest_run (user_id, for_date, ran_at, manual, slot, slot_time, items, sent,
@@ -256,6 +259,7 @@ public class BriefService {
             .filter(k -> k.startsWith("filing:")).map(k -> k.substring("filing:".length()))
             .collect(Collectors.toSet()));
         LocalDate today = now.atZone(clock.getZone()).toLocalDate();
+        var studied = studies.forBrief(userId, filed.reported());
         var dividends = profiles.dividendsComing(userId, today, today.plusDays(DIVIDEND_DAYS));
 
         var parts = new ArrayList<Part>();
@@ -269,6 +273,12 @@ public class BriefService {
             parts.add(new Part("Filed with the SEC:", filed.lines().stream().map(l -> "• " + l).toList(),
                 left -> left == 0 ? null : left + " more " + (left == 1 ? "is" : "are") + " on the symbols' own pages."));
         }
+        if (!studied.lines().isEmpty()) {
+            parts.add(new Part("Studied before, about the past and not a forecast:",
+                studied.lines().stream().map(l -> "• " + l).toList(),
+                left -> left == 0 ? null : left + " more " + (left == 1 ? "study is" : "studies are")
+                    + " on the Event studies screen."));
+        }
         if (!dividends.isEmpty()) {
             parts.add(new Part("Dividends coming:", dividends.stream().map(BriefService::said).toList(),
                 left -> left == 0 ? null : left + " more " + (left == 1 ? "goes" : "go") + " ex-dividend within "
@@ -279,7 +289,7 @@ public class BriefService {
         }
         // A day of small moves is not news. They are counted in a brief that has something else to say.
         boolean news = !named.isEmpty() || !alerts.isEmpty() || !fresh.isEmpty() || filed.news()
-            || !dividends.isEmpty();
+            || !dividends.isEmpty() || !studied.lines().isEmpty();
         var lines = fitted(parts, news || parts.isEmpty() ? LINES : LINES - 1);
         if (parts.isEmpty()) {
             lines.add("All quiet: nothing needs a look.");
@@ -287,7 +297,7 @@ public class BriefService {
             lines.add(0, "Nothing new since the last brief.");
         }
         return new Brief(String.join("\n", lines), parts.isEmpty(), news, items,
-            alerts.stream().map(Fired::id).toList(), filed.ids(), dividends);
+            alerts.stream().map(Fired::id).toList(), filed.ids(), dividends, studied.events());
     }
 
     /** Each part takes a line in turn until there is no room for another; what is left over is counted. */

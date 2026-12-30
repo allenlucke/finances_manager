@@ -76,6 +76,14 @@ public class ApiExceptionHandler {
         return problem;
     }
 
+    /** The same for a list of events, with each refused row apart so a screen can say it beside its line. */
+    @ExceptionHandler(llc.feelingfroggy.finances.service.EventsRefused.class)
+    ProblemDetail onEventsRefused(llc.feelingfroggy.finances.service.EventsRefused exception) {
+        var problem = onRuleViolation(exception);
+        problem.setProperty("refused", exception.refused());
+        return problem;
+    }
+
     /**
      * A controller's own refusal, carrying the sentence it wrote.
      *

@@ -832,12 +832,23 @@ claim, with who and where.
    *Not checked against the live service.* Whether Alpaca lists a dividend before its ex-date when asked
    for processing dates up to 90 days ahead. Its documentation does not say. If it refuses the question it
    is asked up to today, as before, and no coming dividend is known.
-4. **Event studies (13d).** The first slow-quant tool. An event is who, what, which symbol and when;
+4. **Event studies (13d, built 2026-12-30, D-19 addendum).** The first slow-quant tool. An event is who, what, which symbol and when;
    the study measures the 1, 5 and 20 trading day return after it against the market over the same
    days, and says the count beside every average. First data sets: a fund manager's published daily
    trades, insider purchases, results days. A study obeys D-19: no return without the market's
    beside it, held-out period, and "too few cases" said first. What a study found can then be quoted
    in a brief when the same kind of event happens to something held.
+
+   *What was built.* Named sets of dated events (V49), entered one at a time or as a list, and results
+   days read from the 8-K filings kept. A study at 1, 5 and 20 sessions against SPY, kept with its
+   cautions and what it left out. The Event studies screen, beside Strategies. One line in a brief when a
+   study of at least 30 events is about something that just happened to a share held or watched.
+
+   *Left out.* No data set comes with it: a fund's daily trades and a host's picks have to be entered or
+   read by a later slice. Insider purchases need the Form 4 document, which is not read. Results days go
+   back only as far as filings are kept, a year before a share was first asked about, so 30 of them takes
+   about eight companies. The t statistic is not corrected for events that share days; the cautions say how
+   many do.
 5. **The options watch (13e).** Verified against the account on 2026-12-30: the free plan answers
    option snapshots (a day's volume, quotes, last trade; the indicative feed, trades delayed 15
    minutes), contracts carry open interest with its date, the real feed is refused ("OPRA agreement

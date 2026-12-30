@@ -128,6 +128,22 @@ export const WORDS = {
     means:
       "In a margin account the broker works out whether the day's trading left an intraday margin deficit. It has to be covered as promptly as possible, and a practice of covering late, with one still open after the fifth business day, brings a 90-day restriction on opening or adding to short positions or debit balances. A deficit up to the lesser of $1,000 or 5% of equity does not count toward a practice. FINRA put this in place of the pattern day trader rule on June 4, 2026. Alpaca has been on the new rule since that day: it refuses an order that would leave a deficit, and gives four times intraday buying power from $2,000 of equity. Another broker may still be on the old rule, with its $25,000 minimum, until October 20, 2027, so ask it. A cash account was never under that rule: there, trades wait for settlement.",
   },
+  excess: {
+    term: 'Excess',
+    means:
+      'What the share did less what SPY did over the same sessions. For an event that said the share would fall, the sign is turned round, so a plus means it did what the event said. The mean is their average and the median is the middle one, which one large move cannot pull.',
+  },
+  dayZero: {
+    term: 'Day 0',
+    means:
+      'The first session whose close came after the event was public. An event after the close, or on a day the market was shut, belongs to the next session. One with no time of day is taken as after the close.',
+  },
+  session: { term: 'Session', means: 'A day the market was open. Five are about a week.' },
+  tStatistic: {
+    term: 't statistic',
+    means:
+      'How large the mean excess is beside how much the events differ from one another, and how many there are. Under 2 in size, an average like this could easily be chance. At 2 or more it is unlikely to be chance alone. It takes the events as separate cases, and events on the same days or the same symbols are not. It does not say how likely the idea is to be right.',
+  },
 } satisfies Record<string, Word>;
 
 /**

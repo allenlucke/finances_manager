@@ -78,4 +78,75 @@ test.describe('Backtests and studies', () => {
     await expect(page.getByText('2 symbols together')).toHaveCount(0);
     expect(await (await page.request.get('/api/v1/backtests')).json()).toEqual([]);
   });
+
+  test('events are entered, studied once their prices are in, and removed after a question', async ({
+    page,
+  }) => {
+    await resetDatabase();
+    await signIn(page);
+    await page.goto('/strategies');
+    await page.getByRole('link', { name: 'Event studies' }).click();
+    await expect(page.getByText('No events have been entered yet.')).toBeVisible();
+
+    // A Wednesday far enough back that 20 sessions have passed.
+    const wednesday = new Date();
+    wednesday.setDate(wednesday.getDate() - 100);
+    while (wednesday.getDay() !== 3) wednesday.setDate(wednesday.getDate() - 1);
+    const day = [wednesday.getFullYear(), wednesday.getMonth() + 1, wednesday.getDate()]
+      .map((n) => String(n).padStart(2, '0'))
+      .join('-');
+    const list = page.getByRole('textbox', { name: 'Events' });
+    await expect(async () => {
+      if (!(await page.locator('details.add').evaluate((d) => (d as HTMLDetailsElement).open))) {
+        await page.getByRole('heading', { name: 'Add events' }).click();
+      }
+      await expect(list).toBeVisible({ timeout: 2000 });
+    }).toPass();
+    await page.getByLabel('Set', { exact: true }).fill('Made-up picks');
+    await page.getByLabel('Kind of event').fill('tv pick');
+    await list.fill(`MSFT, ${day}, after, A. Host, up\nAAPL, someday`);
+    await page.getByRole('button', { name: 'Add the list' }).click();
+    await expect(page.locator('.refused')).toContainText(
+      "Line 2 (AAPL): 'someday' is not a day written as 2026-06-02.",
+    );
+    await expect(page.locator('[data-set]')).toHaveCount(0);
+    await list.fill(`MSFT, ${day}, after, A. Host, up\nAAPL, ${day}`);
+    await page.getByRole('button', { name: 'Add the list' }).click();
+    await expect(page.locator('.refused')).toHaveCount(0);
+    await expect(page.locator('[data-set]')).toContainText('2 events on 2 symbols');
+
+    await page.getByRole('button', { name: 'Study Made-up picks' }).click();
+    await expect(page.getByText('Waiting for the closing prices of')).toBeVisible();
+    await expect(page.locator('.cautions')).toContainText('No event could be counted yet.');
+
+    const token = (await page.context().cookies()).find((c) => c.name === 'XSRF-TOKEN')?.value;
+    const refreshed = await page.request.post('/api/v1/market/quotes/refresh', {
+      headers: { 'X-XSRF-TOKEN': token ?? '' },
+      data: {},
+    });
+    expect(refreshed.ok(), await refreshed.text()).toBe(true);
+    await page.getByRole('button', { name: 'Study Made-up picks' }).click();
+    await expect(page.locator('.chart strong')).toHaveCount(3);
+    await expect(page.locator('.cautions')).toContainText('These closing prices are fake.');
+    await expect(page.locator('.cautions')).toContainText('Too few to say');
+    await expect(page.locator('[data-study]')).toContainText('2 runs');
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.evaluate(() =>
+      document.querySelectorAll('details').forEach((d) => ((d as HTMLDetailsElement).open = true)),
+    );
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      ),
+    ).toBeLessThanOrEqual(1);
+
+    await page.getByRole('button', { name: 'More for Made-up picks' }).click();
+    await page.getByRole('menuitem', { name: 'Remove this set' }).click();
+    const question = page.getByRole('alertdialog', { name: 'Remove the set "Made-up picks"?' });
+    await expect(question).toContainText('What its studies found stays.');
+    await question.getByRole('button', { name: 'Remove the set' }).click();
+    await expect(page.locator('[data-set]')).toHaveCount(0);
+    await expect(page.locator('[data-study]')).toHaveCount(1);
+  });
 });
