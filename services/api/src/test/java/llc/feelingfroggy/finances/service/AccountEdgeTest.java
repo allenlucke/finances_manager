@@ -35,6 +35,15 @@ class AccountEdgeTest {
         "REDEMPTION FROM CORE ACCOUNT (Cash), 1, INSIDE",
         "Exchange In SPY, 1, INSIDE",
         "EXPIRED CALL (AAPL) APPLE INC (Cash), -1, INSIDE",
+        "Exchanges, 1, INSIDE",
+        "Exchanges, -1, INSIDE",
+        "REVENUE CREDIT, 1, INSIDE",
+        "Initial Allocation (Made Up Plan) SPY, 1, INSIDE",
+        "Transfer of assets, 1, ACROSS",
+        "Transfer of assets from an exchange, 1, ACROSS",
+        "Employer credit, 1, ACROSS",
+        "Initial deposit, 1, ACROSS",
+        "Initial contribution allocation, 1, ACROSS",
         "SOMETHING NOBODY HAS SEEN, 1, UNKNOWN",
     })
     void eachKindOfRow(String description, int sign, Side side) {

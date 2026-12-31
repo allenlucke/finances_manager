@@ -444,10 +444,14 @@ def performance_beside_index() -> Any:
     Each of ``periods`` (``since`` is as far back as each account is known) has a ``sentence``
     with the answer in dollars. ``household`` is null when no account can be compared over it.
     ``leftOut`` names each account that is not in it and why: repeat it, and never take such an
-    account as zero. ``others`` are accounts held for someone else and are in none of the
-    household's figures: never add them in. ``rate`` and ``indexRate`` are percent with the
-    timing of the money taken into account, for a year when ``yearly`` and otherwise over the
-    days from ``from`` to ``to``.
+    account as zero.
+
+    ``keys`` has more than one when periods come to the same days, and ``same`` says so. ``small``
+    counts accounts with next to nothing in them, which are not listed. ``others`` are accounts
+    held for someone else, with ``why`` when one cannot be compared, and are in none of the
+    household's figures: never add them in. ``rate`` and ``indexRate`` are percent with the timing
+    of the money taken into account, for a year when ``yearly`` and otherwise over the days from
+    ``from`` to ``to``.
 
     ``holdings`` has the same for each thing held now whose purchases are all on record. The
     rest are in ``notCompared`` with why, and must not be guessed at. ``recent`` says one has

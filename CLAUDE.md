@@ -377,7 +377,10 @@ either: it runs on the Mac with `make assistant`, and only `services/api` calls 
   in `index_dividend`, never in `daily_close`, and the list is good only for the stretch in which every quarter
   has one, because a list with a hole makes the index look worse. Opening the screen leaves a request; a price
   refresh fills it. Until then there is a sentence and no figure. An account not known for a period is left out by
-  name, and books held for someone else have rows apart. A rate takes the timing of the money into account and
+  name, and books held for someone else have rows apart, with the reason on the row when one cannot be measured yet.
+  The household is one pool of money: an account that took out more than its own money in SPY had come to took it
+  from the rest, and only the pool itself running out is said of the household. An account with under $1.00 in it and
+  no money moved is counted and not listed. Periods that come to the same days are shown once, with both names. A rate takes the timing of the money into account and
   is never stretched to a year from less than one. A holding is compared only when every share is traced to
   what was paid; the rest are named with why. Ours is blue, SPY is grey, and ahead or behind has no colour.
   `PerformanceTest` works it by hand; `AccountEdgeTest`, `IndexTrackTest`, `performance-card.spec.ts`,

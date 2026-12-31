@@ -33,12 +33,16 @@ describe('PerformanceCard', () => {
   const period = (over: Partial<BesidePeriod>): BesidePeriod => ({
     key: 'since',
     label: 'Since known',
+    keys: ['since'],
+    same: null,
     sentence:
       'This account is worth $1,305.00. The same money put into the S&P 500 (SPY) on the same days would be worth $1,590.75.',
     household: beside(),
-    accounts: [{ accountId: 7, name: 'Example brokerage', comparison: beside() }],
+    accounts: [{ accountId: 7, name: 'Example brokerage', comparison: beside(), why: null }],
     others: [],
     leftOut: [],
+    small: null,
+    othersSmall: null,
     points: [
       { asOf: '2025-06-02', worth: 1000, index: 1000, putIn: 1000 },
       { asOf: '2025-06-24', worth: 1305, index: 1590.75, putIn: 1200 },
@@ -48,6 +52,7 @@ describe('PerformanceCard', () => {
   const never = period({
     key: '5y',
     label: '5 years',
+    keys: ['5y'],
     sentence: "None of the household's accounts can be compared over this.",
     household: null,
     accounts: [],
@@ -165,7 +170,12 @@ describe('PerformanceCard', () => {
       periods: [
         period({
           others: [
-            { accountId: 9, name: "A child's brokerage", comparison: beside({ worth: 40 }) },
+            {
+              accountId: 9,
+              name: "A child's brokerage",
+              comparison: beside({ worth: 40 }),
+              why: null,
+            },
           ],
         }),
       ],
@@ -174,6 +184,52 @@ describe('PerformanceCard', () => {
     expect(words(root().querySelector('table.others'))).toContain("A child's brokerage");
     expect(words(root().querySelector('table.accounts'))).not.toContain("A child's brokerage");
     expect(text()).toContain('In none of the figures above.');
+  });
+
+  it('says on its own row why one held for someone else cannot be measured yet', () => {
+    const why = "A child's brokerage has only one day in this that can be used.";
+    show({
+      periods: [
+        period({ others: [{ accountId: 9, name: "A child's brokerage", comparison: null, why }] }),
+      ],
+    });
+
+    expect(words(root().querySelector('table.others'))).toContain(why);
+    expect(words(root().querySelector('table.others'))).not.toContain('$');
+    expect(root().querySelector('.left-out')).toBeNull();
+  });
+
+  it('counts accounts with next to nothing in them, and says nothing when there are none', () => {
+    const small = '2 accounts with less than $1.00 in each are not listed.';
+    show({ periods: [period({ small })] });
+    expect(words(root().querySelector('.next-to-nothing'))).toBe(small);
+    expect(root().querySelectorAll('.next-to-nothing').length).toBe(1);
+  });
+
+  it('shows two periods that are the same days once, and says so', () => {
+    sessionStorage.setItem('investments.beside', '1y');
+    fixture = TestBed.createComponent(PerformanceCard);
+    fixture.detectChanges();
+    const same = 'These come to the same days today, so they are shown once: This year, 1 year.';
+    const answers = backend.match('/api/v1/portfolio/performance');
+    answers.forEach((a) =>
+      a.flush({
+        ...answer,
+        periods: [
+          period({}),
+          period({ key: 'year', keys: ['year', '1y'], label: 'This year, 1 year', same }),
+        ],
+      }),
+    );
+    fixture.detectChanges();
+
+    expect(root().querySelectorAll('mat-button-toggle').length).toBe(2);
+    // The choice kept was the one that is now under the other's name.
+    expect(words(root().querySelector('.mat-button-toggle-checked'))).toBe('This year, 1 year');
+    expect(words(root().querySelector('.same'))).toBe(same);
+    choose('Since known');
+    expect(root().querySelector('.same')).toBeNull();
+    expect(root().querySelector('.next-to-nothing')).toBeNull();
   });
 
   it('gives a yearly rate when there is a year of it, and a dash when there is no rate', () => {

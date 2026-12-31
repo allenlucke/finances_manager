@@ -48,7 +48,7 @@ export class PerformanceCard {
   );
   protected readonly chosen = signal(rememberedChoice(KEY, PERIODS, 'since'));
   protected readonly period = computed(
-    () => this.report.value()?.periods.find((p) => p.key === this.chosen()) ?? null,
+    () => this.report.value()?.periods.find((p) => p.keys.includes(this.chosen())) ?? null,
   );
   protected readonly series = computed<DaySeries[]>(() => {
     const points = this.period()?.points ?? [];
@@ -82,8 +82,8 @@ export class PerformanceCard {
   }
 
   /** "8.5% a year", or "8.5% over 22 days" for less than one. */
-  protected rate(of: number | null, beside: Beside): string {
-    if (of === null) return '—';
+  protected rate(of: number | null | undefined, beside: Beside | null): string {
+    if (!beside || of === null || of === undefined) return '—';
     const days = Math.round((Date.parse(beside.to) - Date.parse(beside.from)) / 86_400_000);
     return `${of.toFixed(1)}% ${beside.yearly ? 'a year' : `over ${days} ${days === 1 ? 'day' : 'days'}`}`;
   }

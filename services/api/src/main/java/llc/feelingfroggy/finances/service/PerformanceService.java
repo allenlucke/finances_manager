@@ -18,6 +18,7 @@ import java.util.NavigableSet;
 import java.util.Objects;
 import java.util.TreeMap;
 import java.util.TreeSet;
+import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
@@ -61,7 +62,7 @@ public class PerformanceService {
     /** What a file may hold beside what its history says: rounding, and a price a moment later. */
     private static final BigDecimal UNEXPLAINED = new BigDecimal("0.0025");
     private static final Pattern OPTION = Pattern.compile("^-?[A-Z.]{1,6}\\d{6}[CP]\\d+(\\.\\d+)?$");
-    private static final Pattern REINVESTED = Pattern.compile("(?i)\\b(reinvest\\w*|dividends?|interest|cap(ital)? gains?)\\b");
+    private static final Pattern REINVESTED = Pattern.compile("(?i)\\b(reinvest\\w*|dividends?|interest|cap(ital)? gains?|revenue credits?)\\b");
     private static final Pattern CHARGED = Pattern.compile("(?i)\\b(fees?|expenses?|charges?)\\b");
     private static final Pattern CAME_OF = Pattern.compile("(?i)\\b(merger|spin-?off)\\b");
     private static final Pattern MOVED = Pattern.compile("(?i)\\b(transfer\\w*|acat|journal\\w*|conversion|rollover)\\b");
@@ -103,7 +104,8 @@ public class PerformanceService {
                              String verdict, String note, BigDecimal putIn, BigDecimal rate, BigDecimal indexRate, boolean yearly) {
     }
 
-    public record AccountRow(Long accountId, String name, Comparison comparison) {
+    /** @param why there is no comparison, in a sentence; null when there is one. Only for books held for someone else */
+    public record AccountRow(Long accountId, String name, Comparison comparison, String why) {
     }
 
     /** One day of the graph. Each account stands at its last known day on or before it. */
@@ -112,13 +114,18 @@ public class PerformanceService {
 
     /**
      * @param key {@code since}, {@code year}, {@code 1y}, {@code 3y} or {@code 5y}
+     * @param keys every period this is, when more than one comes to the same thing; {@code key} is the first
+     * @param same that in a sentence; null when it is one period
      * @param sentence the answer in dollars, or why there is none
      * @param household null when no account can be compared over it
      * @param others accounts in books held for someone else, in none of the household's figures
-     * @param leftOut each account that is not in it, with why, in a sentence
+     * @param leftOut each of the household's accounts that is not in it, with why, in a sentence
+     * @param small accounts with next to nothing in them, counted and not listed; null when there are none
+     * @param othersSmall the same for books held for someone else
      */
-    public record Period(String key, String label, String sentence, Comparison household, List<AccountRow> accounts,
-                         List<AccountRow> others, List<String> leftOut, List<Point> points) {
+    public record Period(String key, String label, List<String> keys, String same, String sentence,
+                         Comparison household, List<AccountRow> accounts, List<AccountRow> others,
+                         List<String> leftOut, String small, String othersSmall, List<Point> points) {
     }
 
     /** @param recent why the figures say little yet; null for one held longer than a month */
@@ -233,7 +240,8 @@ public class PerformanceService {
         periods.add(period("5y", "5 years", today.minusYears(5), tracks, index));
         return new Performance(SessionReturns.MARKET, null,
             cautions(periods.getFirst(), index, known, paid.madeUp() || spyPrices.closes().values().stream().anyMatch(c -> "fake".equals(c.source()))),
-            notes, periods, holdings(userId, whole, prices, index, today));
+            notes,
+            once(periods, today.minusYears(1).equals(LocalDate.of(today.getYear() - 1, 12, 31))), holdings(userId, whole, prices, index, today));
     }
 
     /** Why nothing can be worked out yet; null when it can. */
@@ -557,8 +565,47 @@ public class PerformanceService {
 
     // ---------- a period ----------
 
-    /** One account over one period. */
-    private record Run(Track track, LocalDate start, LocalDate end, List<Flow> flows, Shadow shadow) {
+    /**
+     * Periods that come to the same thing, said once. On the last day of a year this year and one year are the
+     * same days, and an account that opened a year ago is the same over three years and over five. Two that
+     * have no figure are joined only on that last day, because nothing else says they are the same days.
+     */
+    static List<Period> once(List<Period> periods, boolean lastDayOfYear) {
+        var once = new ArrayList<Period>();
+        for (Period p : periods) {
+            Period first = once.stream().filter(o -> (p.household() != null
+                    || lastDayOfYear && "1y".equals(p.key()) && "year".equals(o.key()))
+                && Objects.equals(p.household(), o.household())
+                && p.accounts().equals(o.accounts()) && p.others().equals(o.others())
+                && p.leftOut().equals(o.leftOut())).findFirst().orElse(null);
+            if (first == null) {
+                once.add(p);
+                continue;
+            }
+            String label = first.label() + ", " + p.label();
+            once.set(once.indexOf(first), new Period(first.key(), label,
+                Stream.concat(first.keys().stream(), p.keys().stream()).toList(),
+                "These come to the same days today, so they are shown once: " + label + ".", first.sentence(),
+                first.household(), first.accounts(), first.others(), first.leftOut(), first.small(),
+                first.othersSmall(), first.points()));
+        }
+        return once;
+    }
+
+    /**
+     * One account over one period.
+     *
+     * @param shadow its own money in SPY, which cannot hold less than none
+     * @param moved what it moved of the household's, which can
+     */
+    private record Run(Track track, LocalDate start, LocalDate end, List<Flow> flows, Shadow shadow,
+                       NavigableMap<LocalDate, BigDecimal> moved) {
+
+        /** Next to nothing in it at either end, and nothing went in or out. */
+        boolean small() {
+            return flows.size() == 1 && worth(start).abs().compareTo(BigDecimal.ONE) < 0
+                && worth(end).abs().compareTo(BigDecimal.ONE) < 0;
+        }
 
         BigDecimal worth(LocalDate day) {
             return track.worth(day);
@@ -572,10 +619,18 @@ public class PerformanceService {
     /** @param from its first day; null for as far back as each account is known */
     private static Period period(String key, String label, LocalDate from, List<Track> tracks, IndexTrack index) {
         var runs = new ArrayList<Run>();
-        var leftOut = new ArrayList<String>();
+        var ours = new ArrayList<String>();
+        var others = new ArrayList<AccountRow>();
         for (Track t : tracks) {
+            Consumer<String> leftOut = why -> {
+                if (t.others()) {
+                    others.add(new AccountRow(t.account().accountId(), t.name(), null, why));
+                } else {
+                    ours.add(why);
+                }
+            };
             if (t.why() != null) {
-                leftOut.add(t.why());
+                leftOut.accept(t.why());
                 continue;
             }
             LocalDate start;
@@ -583,34 +638,34 @@ public class PerformanceService {
                 start = t.ceiling(t.first().isBefore(index.first()) ? index.first() : t.first());
             } else if (t.first().isAfter(from)) {
                 if (!t.account().opened()) {
-                    leftOut.add(t.name() + " is known only from " + Dates.date(t.first()) + ", so it is not in this.");
+                    leftOut.accept(t.name() + " is known only from " + Dates.date(t.first()) + ", so it is not in this.");
                     continue;
                 }
                 start = t.first();
             } else {
                 start = t.floor(from);
                 if (start.isBefore(from.minusDays(NEAR_ENOUGH))) {
-                    leftOut.add(t.last().isBefore(from.minusDays(NEAR_ENOUGH))
+                    leftOut.accept(t.last().isBefore(from.minusDays(NEAR_ENOUGH))
                         ? t.name() + " can be followed only up to " + Dates.date(t.last()) + ", so it is not in this."
                         : t.name() + " has no value on record within a month before " + Dates.date(from)
                             + ", so it is not in this.");
                     continue;
                 }
                 if (start.isBefore(index.first())) {
-                    leftOut.add("SPY is known here only from " + Dates.date(index.first()) + ", so " + t.name()
+                    leftOut.accept("SPY is known here only from " + Dates.date(index.first()) + ", so " + t.name()
                         + " is not in this.");
                     continue;
                 }
             }
             if (start == null || !start.isBefore(t.last())) {
-                leftOut.add(t.name() + " has only one day in this that can be used, so there is nothing to measure yet.");
+                leftOut.accept(t.name() + " has only one day in this that can be used, so there is nothing to measure yet.");
                 continue;
             }
             LocalDate first = start;
             LocalDate crossed = t.unpriced().stream().filter(d -> d.isAfter(first) && !d.isAfter(t.last())).findFirst()
                 .orElse(null);
             if (crossed != null) {
-                leftOut.add("Shares came into or left " + t.name() + " on " + Dates.date(crossed)
+                leftOut.accept("Shares came into or left " + t.name() + " on " + Dates.date(crossed)
                     + " and nobody has a price for them, so it is not in this.");
                 continue;
             }
@@ -619,28 +674,76 @@ public class PerformanceService {
             t.flows().stream().filter(f -> f.day().isAfter(first) && !f.day().isAfter(t.last())).forEach(flows::add);
             Shadow shadow = index.of(flows, t.last());
             if (shadow.without() != null) {
-                leftOut.add("There is no closing price for SPY on " + Dates.date(shadow.without()) + ", so " + t.name()
+                leftOut.accept("There is no closing price for SPY on " + Dates.date(shadow.without()) + ", so " + t.name()
                     + " is not in this.");
                 continue;
             }
-            runs.add(new Run(t, start, t.last(), flows, shadow));
+            runs.add(new Run(t, start, t.last(), flows, shadow, index.moved(flows)));
         }
         List<Run> mine = runs.stream().filter(r -> !r.track().others()).toList();
-        Comparison household = mine.isEmpty() ? null : compare(mine);
-        return new Period(key, label, sentence(household, mine), household, rows(runs, false), rows(runs, true), leftOut,
-            points(mine));
+        List<Run> theirs = runs.stream().filter(r -> r.track().others()).toList();
+        Pool pool = mine.isEmpty() ? null : Pool.of(mine, index);
+        Comparison household = pool == null ? null : compare(pool);
+        others.addAll(rows(theirs));
+        others.sort(Comparator.comparing(AccountRow::name).thenComparing(AccountRow::accountId));
+        return new Period(key, label, List.of(key), null, sentence(household, mine), household, rows(mine), others, ours,
+            small(mine, " What is in %s is counted above."), small(theirs, ""),
+            pool == null ? List.of() : points(pool));
     }
 
-    private static List<AccountRow> rows(List<Run> runs, boolean others) {
-        return runs.stream().filter(r -> r.track().others() == others)
-            .map(r -> new AccountRow(r.track().account().accountId(), r.track().name(), compare(List.of(r)))).toList();
+    /** How many are not listed. {@code after} has a place for "it" or "them". */
+    private static String small(List<Run> runs, String after) {
+        long small = runs.stream().filter(Run::small).count();
+        return small == 0 ? null : (small == 1 ? "1 account with less than $1.00 in it is not listed."
+            : small + " accounts with less than $1.00 in each are not listed.")
+                + after.formatted(small == 1 ? "it" : "them");
     }
 
-    private static Comparison compare(List<Run> runs) {
-        return compare(runs.stream().flatMap(r -> r.flows().stream()).toList(),
-            runs.stream().map(r -> new Flow(r.end(), r.worth(r.end()))).toList(),
-            runs.stream().map(r -> new Flow(r.end(), r.shadow().on(r.end()))).toList(),
-            runs.stream().map(r -> r.shadow().ranOut()).filter(Objects::nonNull).min(Comparator.naturalOrder()).orElse(null));
+    private static List<AccountRow> rows(List<Run> runs) {
+        return runs.stream().filter(r -> !r.small()).map(r -> new AccountRow(r.track().account().accountId(),
+            r.track().name(), compare(r.flows(), List.of(new Flow(r.end(), r.worth(r.end()))),
+                List.of(new Flow(r.end(), r.shadow().on(r.end()))), r.shadow().ranOut()), null)).toList();
+    }
+
+    /**
+     * The household's accounts as one pool of money. What leaves one and goes into another the same day never
+     * left, and an account that took out more than its own money in SPY had come to took it from the rest.
+     * Each still stands at its own last known day, on both sides.
+     *
+     * @param putBack shares put back where the pool itself would have held less than none; usually empty
+     */
+    private record Pool(List<Run> runs, IndexTrack index, List<Flow> flows, NavigableMap<LocalDate, BigDecimal> putBack) {
+
+        static Pool of(List<Run> runs, IndexTrack index) {
+            List<Flow> flows = runs.stream().flatMap(r -> r.flows().stream()).toList();
+            return new Pool(runs, index, flows, index.putBack(flows));
+        }
+
+        /** What an account's part of SPY came to on its last known day by this one; null without a close. */
+        Flow part(Run r, LocalDate day) {
+            LocalDate at = r.track().floor(day);
+            BigDecimal price = index.on(at);
+            return price == null ? null : new Flow(at, r.moved().floorEntry(at).getValue().multiply(price, IndexTrack.EXACT));
+        }
+
+        /** All the parts, and never less than nothing. */
+        BigDecimal worth(Collection<Flow> parts, LocalDate day) {
+            BigDecimal all = parts.stream().map(Flow::amount).reduce(BigDecimal.ZERO, BigDecimal::add);
+            var back = putBack.floorEntry(day);
+            BigDecimal price = back == null ? null : index.on(day);
+            return (price == null ? all : all.add(back.getValue().multiply(price, IndexTrack.EXACT)))
+                .max(BigDecimal.ZERO).setScale(2, RoundingMode.HALF_UP);
+        }
+    }
+
+    private static Comparison compare(Pool pool) {
+        List<Flow> left = pool.runs().stream().map(r -> new Flow(r.end(), r.worth(r.end()))).toList();
+        List<Flow> parts = pool.runs().stream().map(r -> pool.part(r, r.end())).toList();
+        boolean ranOut = !pool.putBack().isEmpty();
+        LocalDate end = left.stream().map(Flow::day).max(Comparator.naturalOrder()).orElseThrow();
+        // The rate is not given once it ran out, so the days of the parts matter only when it did not.
+        return compare(pool.flows(), left, ranOut ? List.of(new Flow(end, pool.worth(parts, end))) : parts,
+            ranOut ? pool.putBack().firstKey() : null);
     }
 
     /** @param ranOut the day the money in SPY would have been used up; null when it never was */
@@ -669,28 +772,26 @@ public class PerformanceService {
             + dollars(household.index()) + ".";
     }
 
-    private static List<Point> points(List<Run> runs) {
-        if (runs.isEmpty()) {
-            return List.of();
-        }
+    private static List<Point> points(Pool pool) {
+        List<Run> runs = pool.runs();
         LocalDate end = runs.stream().map(Run::end).max(Comparator.naturalOrder()).orElseThrow();
         return NetWorthHistoryService.days(end, runs.stream().map(Run::start).toArray(LocalDate[]::new)).stream().map(day -> {
             BigDecimal worth = BigDecimal.ZERO;
-            BigDecimal index = BigDecimal.ZERO;
+            var parts = new ArrayList<Flow>();
             BigDecimal putIn = BigDecimal.ZERO;
             for (Run r : runs) {
                 if (!day.isBefore(r.start())) {
                     LocalDate at = r.track().floor(day);
-                    BigDecimal same = r.shadow().index().on(at) == null ? null : r.shadow().on(at);
-                    if (same == null) {
+                    Flow part = pool.part(r, day);
+                    if (part == null) {
                         return null;
                     }
                     worth = worth.add(r.worth(at));
-                    index = index.add(same);
+                    parts.add(part);
                     putIn = putIn.add(r.putIn(at));
                 }
             }
-            return new Point(day, worth, index, putIn);
+            return new Point(day, worth, pool.worth(parts, day), putIn);
         }).filter(Objects::nonNull).toList();
     }
 

@@ -78,6 +78,40 @@ record IndexTrack(Prices prices, NavigableMap<LocalDate, BigDecimal> grown, Loca
         }
     }
 
+    /**
+     * The shares of SPY that one account's money moved, below nothing where more was taken out than it had
+     * come to. That is no holding anybody could have, and it is right as a part of a larger one: what left
+     * this account and went into another is still there. For days with a close only.
+     */
+    NavigableMap<LocalDate, BigDecimal> moved(Collection<Flow> flows) {
+        var byDay = new TreeMap<LocalDate, BigDecimal>();
+        flows.forEach(f -> byDay.merge(f.day(), f.amount(), BigDecimal::add));
+        BigDecimal held = BigDecimal.ZERO;
+        for (var e : byDay.entrySet()) {
+            held = held.add(e.getValue().divide(on(e.getKey()), EXACT), EXACT);
+            e.setValue(held);
+        }
+        return byDay;
+    }
+
+    /**
+     * Shares that had to be put back so that the money as a whole never held less than none, by the day they
+     * were first missing. Empty when it never ran out.
+     */
+    NavigableMap<LocalDate, BigDecimal> putBack(Collection<Flow> flows) {
+        var back = new TreeMap<LocalDate, BigDecimal>();
+        BigDecimal all = BigDecimal.ZERO;
+        for (var e : moved(flows).entrySet()) {
+            BigDecimal held = e.getValue().add(all, EXACT);
+            // Half a cent under nothing is rounding.
+            if (held.multiply(on(e.getKey()), EXACT).compareTo(new BigDecimal("-0.005")) < 0) {
+                all = all.subtract(held, EXACT);
+                back.put(e.getKey(), all);
+            }
+        }
+        return back;
+    }
+
     Shadow of(Collection<Flow> flows, LocalDate end) {
         var byDay = new TreeMap<LocalDate, BigDecimal>();
         flows.forEach(f -> byDay.merge(f.day(), f.amount(), BigDecimal::add));

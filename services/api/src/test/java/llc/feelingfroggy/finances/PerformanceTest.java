@@ -200,7 +200,7 @@ class PerformanceTest extends PostgresIntegrationTest {
 
     private static JsonNode period(JsonNode all, String key) {
         return StreamSupport.stream(all.get("periods").spliterator(), false)
-            .filter(p -> key.equals(p.get("key").asText())).findFirst().orElseThrow();
+            .filter(p -> texts(p.get("keys")).contains(key)).findFirst().orElseThrow();
     }
 
     private static List<String> texts(JsonNode list) {
@@ -465,6 +465,108 @@ class PerformanceTest extends PostgresIntegrationTest {
         assertThat(since.get("others").size()).isEqualTo(1);
         // Ten shares and not twenty.
         assertMoney(both.get("holdings").get("rows").get(0).get("comparison").get("worth"), "600.00");
+    }
+
+    @Test
+    @DisplayName("one that cannot be measured yet says why on its own row, and is not among the household's")
+    void heldBooksWithOneDay() {
+        long others = api.postJson("/api/v1/entities", Map.of("name", "Kept for a child", "kind", "held")).id();
+        brokerage("Example brokerage", books);
+        long child = account("A child's brokerage", others);
+        held(child, FILE, "AAPL", "2", "60.00", "120.00");
+        api.postJson("/api/v1/transactions", Map.of("accountId", child, "transactionDate", "2025-06-24",
+            "amount", "120.00", "direction", "credit", "description", "Electronic Funds Transfer Received"));
+
+        var all = worked();
+        var since = period(all, "since");
+        assertThat(since.get("leftOut").size()).isZero();
+        assertThat(since.get("others").size()).isEqualTo(1);
+        assertThat(since.get("others").get(0).get("comparison").isNull()).isTrue();
+        assertThat(since.get("others").get(0).get("why").asText()).isEqualTo("A child's brokerage has only one day in this "
+            + "that can be used, so there is nothing to measure yet.");
+        assertThat(period(all, "5y").get("others").get(0).get("why").asText()).isEqualTo(
+            "A child's brokerage is known only from Jun 24, 2025, so it is not in this.");
+        assertThat(texts(period(all, "5y").get("leftOut"))).containsExactly(
+            "Example brokerage is known only from Jun 2, 2025, so it is not in this.");
+        // One that can be measured has no reason.
+        assertThat(since.get("accounts").get(0).get("why").isNull()).isTrue();
+    }
+
+    /**
+     * 1,000 in on Jun 2 and 950 out on Jun 9: two shares of SPY, less 950 / 400 = 2.375, is 0.375 short. By
+     * itself its money in SPY ran out. Beside the first account's 2.65125 it is 0.375 x 1.01 = 0.37875 fewer.
+     */
+    private long overdrawn() {
+        long id = account("Nearly emptied", books);
+        held(id, FILE, "SPAXX", null, null, "50.00");
+        cash(id, 2, "1000", "Electronic Funds Transfer Received (Cash)");
+        cash(id, 9, "-950", "Electronic Funds Transfer Paid (Cash)");
+        return id;
+    }
+
+    @Test
+    @DisplayName("the household is one pool: one account that ran out against SPY does not say the household did")
+    void onePool() {
+        brokerage("Example brokerage", books);
+        overdrawn();
+
+        var since = period(worked(), "since");
+        var all = since.get("household");
+        assertMoney(all.get("worth"), "1355.00");
+        // (2.65125 - 0.37875) x 600, and not 1,590.75 with a floor of nothing added.
+        assertMoney(all.get("index"), "1363.50");
+        assertMoney(all.get("putIn"), "1250.00");
+        assertThat(all.get("note").isNull()).isTrue();
+        // 2,000 for 22 days, 450 taken out for the last 15, 300 for the last 8, on both sides.
+        assertMoney(all.get("rate"), "6.6");
+        assertMoney(all.get("indexRate"), "7.1");
+
+        var own = since.get("accounts").get(1);
+        assertThat(own.get("name").asText()).isEqualTo("Nearly emptied");
+        assertMoney(own.get("comparison").get("index"), "0.00");
+        assertThat(own.get("comparison").get("note").asText()).contains("used up on Jun 9, 2025");
+        assertThat(own.get("comparison").get("indexRate").isNull()).isTrue();
+        assertThat(since.get("accounts").get(0).get("comparison").get("note").isNull()).isTrue();
+
+        // The graph ends where the figures do.
+        var points = since.get("points");
+        assertMoney(points.get(points.size() - 1).get("index"), "1363.50");
+    }
+
+    @Test
+    @DisplayName("an account with next to nothing in it is counted, and not listed")
+    void nextToNothing() {
+        brokerage("Example brokerage", books);
+        long id = account("All but empty", books);
+        held(id, june(9), "SPAXX", null, null, "0.40");
+        held(id, FILE, "SPAXX", null, null, "0.40");
+        cash(id, 9, "0.40", "Electronic Funds Transfer Received (Cash)");
+
+        var since = period(worked(), "since");
+        assertThat(since.get("accounts").size()).isEqualTo(1);
+        assertThat(since.get("small").asText()).isEqualTo(
+            "1 account with less than $1.00 in it is not listed. What is in it is counted above.");
+        assertThat(since.get("othersSmall").isNull()).isTrue();
+        assertMoney(since.get("household").get("worth"), "1305.40");
+        // 0.40 / 400 x 1.01 x 600 = 0.606 more.
+        assertMoney(since.get("household").get("index"), "1591.36");
+    }
+
+    @Test
+    @DisplayName("periods that come to the same days are one, with both names, and others are not joined")
+    void theSameDays() {
+        long id = brokerage("Example brokerage", books);
+        jdbc.update("UPDATE account SET opened_on = '2025-06-02' WHERE id = ?", id);
+
+        // It was not there three or five years ago, so both begin on the day it opened.
+        var all = worked();
+        var since = period(all, "since");
+        assertThat(texts(since.get("keys"))).contains("since", "5y");
+        assertThat(since.get("same").asText()).startsWith("These come to the same days today, so they are shown once: Since known");
+        assertThat(since.get("label").asText()).startsWith("Since known, ").endsWith("5 years");
+        // Each of the five is in one period, whatever day of the year this runs on.
+        assertThat(StreamSupport.stream(all.get("periods").spliterator(), false).flatMap(p -> texts(p.get("keys")).stream()))
+            .containsExactlyInAnyOrder("since", "year", "1y", "3y", "5y");
     }
 
     @Test

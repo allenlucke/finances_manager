@@ -24,7 +24,7 @@
           }
         </ul>
         <mat-button-toggle-group
-          [value]="chosen()"
+          [value]="period()?.key"
           (change)="choose($event.value)"
           aria-label="Over which days to compare"
           hideSingleSelectionIndicator
@@ -35,6 +35,9 @@
         </mat-button-toggle-group>
 
         @if (period(); as p) {
+          @if (p.same) {
+            <p class="muted small same">{{ p.same }}</p>
+          }
           <p class="answer">{{ p.sentence }}</p>
           @if (p.household; as h) {
             <dl class="strip">
@@ -73,68 +76,77 @@
 
           @for (
             group of [
-              { rows: p.accounts, name: 'Each account', others: false },
-              { rows: p.others, name: 'Held for someone else', others: true },
+              { rows: p.accounts, small: p.small, name: 'Each account', others: false },
+              { rows: p.others, small: p.othersSmall, name: 'Held for someone else', others: true },
             ];
             track group.name
           ) {
-            @if (group.rows.length) {
+            @if (group.rows.length || group.small) {
               <h3 class="group">{{ group.name }}</h3>
               @if (group.others) {
                 <p class="muted small">In none of the figures above.</p>
               }
-              <table
-                mat-table
-                class="phone-list"
-                [class.others]="group.others"
-                [class.accounts]="!group.others"
-                [dataSource]="group.rows"
-              >
-                <tr mat-header-row *matHeaderRowDef="columns"></tr>
-                <tr mat-row *matRowDef="let row; columns: columns"></tr>
-                <ng-container matColumnDef="name">
-                  <th mat-header-cell *matHeaderCellDef>Account</th>
-                  <td mat-cell *matCellDef="let row" class="cell-main">
-                    <a class="name-link" [routerLink]="['/accounts', row.accountId]">{{
-                      row.name
-                    }}</a>
-                    <div class="muted small">
-                      {{ shortDate(row.comparison.from) }} to {{ shortDate(row.comparison.to)
-                      }}{{ row.comparison.note ? '. ' + row.comparison.note : '' }}
-                    </div>
-                  </td>
-                </ng-container>
-                <ng-container matColumnDef="worth">
-                  <th mat-header-cell *matHeaderCellDef class="amount">Worth</th>
-                  <td mat-cell *matCellDef="let row" class="amount cell-left" data-label="Worth">
-                    {{ money(row.comparison.worth) }}
-                  </td>
-                </ng-container>
-                <ng-container matColumnDef="index">
-                  <th mat-header-cell *matHeaderCellDef class="amount">In SPY</th>
-                  <td mat-cell *matCellDef="let row" class="amount cell-side" data-label="In SPY">
-                    {{ money(row.comparison.index) }}
-                  </td>
-                </ng-container>
-                <ng-container matColumnDef="difference">
-                  <th mat-header-cell *matHeaderCellDef class="amount">Difference</th>
-                  <td mat-cell *matCellDef="let row" class="amount cell-figure">
-                    {{ money(row.comparison.difference) }}
-                  </td>
-                </ng-container>
-                <ng-container matColumnDef="rate">
-                  <th mat-header-cell *matHeaderCellDef class="amount">Its rate</th>
-                  <td mat-cell *matCellDef="let row" class="amount cell-wide">
-                    {{ rate(row.comparison.rate, row.comparison) }}
-                  </td>
-                </ng-container>
-                <ng-container matColumnDef="indexRate">
-                  <th mat-header-cell *matHeaderCellDef class="amount">SPY's rate</th>
-                  <td mat-cell *matCellDef="let row" class="amount cell-wide">
-                    {{ rate(row.comparison.indexRate, row.comparison) }}
-                  </td>
-                </ng-container>
-              </table>
+              @if (group.rows.length) {
+                <table
+                  mat-table
+                  class="phone-list"
+                  [class.others]="group.others"
+                  [class.accounts]="!group.others"
+                  [dataSource]="group.rows"
+                >
+                  <tr mat-header-row *matHeaderRowDef="columns"></tr>
+                  <tr mat-row *matRowDef="let row; columns: columns"></tr>
+                  <ng-container matColumnDef="name">
+                    <th mat-header-cell *matHeaderCellDef>Account</th>
+                    <td mat-cell *matCellDef="let row" class="cell-main">
+                      <a class="name-link" [routerLink]="['/accounts', row.accountId]">{{
+                        row.name
+                      }}</a>
+                      <div class="muted small">
+                        @if (row.comparison; as c) {
+                          {{ shortDate(c.from) }} to {{ shortDate(c.to)
+                          }}{{ c.note ? '. ' + c.note : '' }}
+                        } @else {
+                          {{ row.why }}
+                        }
+                      </div>
+                    </td>
+                  </ng-container>
+                  <ng-container matColumnDef="worth">
+                    <th mat-header-cell *matHeaderCellDef class="amount">Worth</th>
+                    <td mat-cell *matCellDef="let row" class="amount cell-left" data-label="Worth">
+                      {{ money(row.comparison?.worth) }}
+                    </td>
+                  </ng-container>
+                  <ng-container matColumnDef="index">
+                    <th mat-header-cell *matHeaderCellDef class="amount">In SPY</th>
+                    <td mat-cell *matCellDef="let row" class="amount cell-side" data-label="In SPY">
+                      {{ money(row.comparison?.index) }}
+                    </td>
+                  </ng-container>
+                  <ng-container matColumnDef="difference">
+                    <th mat-header-cell *matHeaderCellDef class="amount">Difference</th>
+                    <td mat-cell *matCellDef="let row" class="amount cell-figure">
+                      {{ money(row.comparison?.difference) }}
+                    </td>
+                  </ng-container>
+                  <ng-container matColumnDef="rate">
+                    <th mat-header-cell *matHeaderCellDef class="amount">Its rate</th>
+                    <td mat-cell *matCellDef="let row" class="amount cell-wide">
+                      {{ rate(row.comparison?.rate, row.comparison) }}
+                    </td>
+                  </ng-container>
+                  <ng-container matColumnDef="indexRate">
+                    <th mat-header-cell *matHeaderCellDef class="amount">SPY's rate</th>
+                    <td mat-cell *matCellDef="let row" class="amount cell-wide">
+                      {{ rate(row.comparison?.indexRate, row.comparison) }}
+                    </td>
+                  </ng-container>
+                </table>
+              }
+              @if (group.small) {
+                <p class="muted small next-to-nothing">{{ group.small }}</p>
+              }
             }
           }
           @if (p.leftOut.length) {

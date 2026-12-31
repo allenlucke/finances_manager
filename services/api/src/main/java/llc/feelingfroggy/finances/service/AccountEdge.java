@@ -25,7 +25,8 @@ final class AccountEdge {
     private static final Pattern INSIDE = Pattern.compile("(?i)\\b(dividends?|interest|cap(ital)? gains?|reinvest\\w*"
         + "|foreign tax|expenses?|charges?|commissions?|in lieu|merger|spin-?off|split|redemption|redeemed|matured"
         + "|return of capital|royalty|bought|sold|buy|sell|purchased?|sale|realized"
-        + "|expired|expiration|assigned|assignment|exercised?|exchanged?|rebalanc\\w*|reallocat\\w*|adjust\\w*)\\b");
+        + "|expired|expiration|assigned|assignment|exercised?"
+        + "|exchange[ds]?|revenue credits?|initial allocation|rebalanc\\w*|reallocat\\w*|adjust\\w*)\\b");
     private static final Pattern ACROSS = Pattern.compile("(?i)\\b(transfer\\w*|journal\\w*|deposit\\w*|withdr[ae]w\\w*"
         + "|rollover|match\\w*|conversion|acat|ach|employer|payroll|cash advance|tax withheld)\\b");
     private static final Pattern DISTRIBUTION = Pattern.compile("(?i)\\bdistr(ibutions?)?\\b");

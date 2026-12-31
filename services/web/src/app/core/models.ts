@@ -667,7 +667,9 @@ export interface Beside {
 export interface BesideAccount {
   accountId: number;
   name: string;
-  comparison: Beside;
+  comparison: Beside | null;
+  /** Why there is no comparison. Only for books held for someone else. */
+  why: string | null;
 }
 
 export type BesidePeriodKey = 'since' | 'year' | '1y' | '3y' | '5y';
@@ -675,12 +677,18 @@ export type BesidePeriodKey = 'since' | 'year' | '1y' | '3y' | '5y';
 export interface BesidePeriod {
   key: BesidePeriodKey;
   label: string;
+  /** Every period this is, when more than one comes to the same thing; `same` says so. */
+  keys: BesidePeriodKey[];
+  same: string | null;
   sentence: string;
   household: Beside | null;
   accounts: BesideAccount[];
   /** Accounts in books held for someone else, in none of the household's figures. */
   others: BesideAccount[];
   leftOut: string[];
+  /** Accounts with next to nothing in them, counted and not listed. */
+  small: string | null;
+  othersSmall: string | null;
   points: { asOf: string; worth: number; index: number; putIn: number }[];
 }
 
