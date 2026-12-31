@@ -918,8 +918,10 @@ claim, with who and where.
    too, and one line on the Dashboard. No channel is no longer recorded as an error. The Security page keeps
    the settings and leads to the page.
 
-   *Left out.* With no channel set up an unusual move is not looked for between briefs, so the next brief is
-   the first to say it. A strategy's note about a draft is not in the feed: the draft is on the Markets page.
+   With no channel set up an unusual move is kept there too, once a share a day (V55), and the System fold
+   on the Security page says there is no channel without counting it as something to know about.
+
+   *Left out.* A strategy's note about a draft is not in the feed: the draft is on the Markets page.
 
 **Sources looked into on 2026-12-30, to be checked again when each is used.** SEC EDGAR needs no
 key: `data.sec.gov/submissions/` lists a company's filings, insider and 13F filings are read from

@@ -91,8 +91,9 @@ export class SystemStatusComponent {
       label: 'Notifications',
       text: s.notifierConfigured
         ? s.channels.map((c) => `${c.name} ${c.configured ? 'set up' : 'not set up'}`).join(', ')
-        : 'no channel (NTFY_URL and SLACK_WEBHOOK_URL are blank): alerts and briefs are recorded, not pushed',
-      state: s.notifierConfigured ? 'ok' : 'warn',
+        : 'no channel is set up: briefs and alerts are kept on the Briefs page',
+      // Having none is a choice. One that is set up and fails is said on the Briefs row.
+      state: s.notifierConfigured ? 'ok' : 'off',
     });
     rows.push({
       label: 'Net worth snapshot',

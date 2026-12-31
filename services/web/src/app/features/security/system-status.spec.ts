@@ -68,7 +68,7 @@ describe('SystemStatusComponent', () => {
     expect(text()).toContain('never since the API started');
     expect(text()).toContain("none (TRADING_BROKER is 'none'.); trading off");
     expect(text()).toContain('scheduled, has not run yet');
-    expect(text()).toContain('no channel (NTFY_URL and SLACK_WEBHOOK_URL are blank)');
+    expect(text()).toContain('no channel is set up: briefs and alerts are kept on the Briefs page');
     expect(text()).toContain('none yet: the first is taken once an account has a balance');
     expect(text()).toContain('none live');
     expect((fixture.nativeElement as HTMLElement).querySelector('details')!.open).toBe(false);
@@ -156,6 +156,56 @@ describe('SystemStatusComponent', () => {
     expect(text()).toContain('2 items, kept on the Briefs page: no channel is set up');
     expect(text()).not.toContain('not delivered');
     expect(text()).not.toContain('kept quiet');
+  });
+
+  it('no channel is a quiet line, and one that is set up and fails is a caution', () => {
+    const allWell = {
+      ...quiet,
+      aiService: 'ok',
+      lastSnapshot: '2026-09-26',
+      lastDigest: {
+        forDate: '2026-09-26',
+        items: 2,
+        sent: false,
+        noChannel: true,
+        deliveryError: null,
+      },
+    };
+    const page = fixture.nativeElement as HTMLElement;
+    const row = (label: string) =>
+      [...page.querySelectorAll('.fact')].find((f) =>
+        f.querySelector('dt')!.textContent!.includes(label),
+      )!;
+
+    backend.expectOne('/api/v1/system/status').flush(allWell);
+    fixture.detectChanges();
+
+    expect(row('Notifications').querySelector('dd')!.textContent).toBe(
+      'no channel is set up: briefs and alerts are kept on the Briefs page',
+    );
+    expect(row('Notifications').querySelector('.sr-only')!.textContent).toBe('off:');
+    expect(page.querySelector('.state-warn')).toBeNull();
+    expect(page.querySelector('.caution')).toBeNull();
+    expect(text()).not.toContain('to know about');
+    expect(text()).toContain('whether each part of the app is running');
+    expect(page.querySelector('details')!.open).toBe(false);
+
+    page.querySelector<HTMLButtonElement>('.again')!.click();
+    backend.expectOne('/api/v1/system/status').flush({
+      ...allWell,
+      notifierConfigured: true,
+      channels: [
+        { name: 'ntfy', configured: false },
+        { name: 'Slack', configured: true },
+      ],
+      lastDigest: { ...allWell.lastDigest, noChannel: false, deliveryError: 'Slack answered 500' },
+    });
+    fixture.detectChanges();
+
+    expect(page.querySelector('.caution')!.textContent).toContain('1 thing to know about');
+    expect(row('Briefs').classList).toContain('state-warn');
+    expect(row('Briefs').textContent).toContain('not delivered: Slack answered 500');
+    expect(text()).not.toContain('no channel is set up');
   });
 
   it('says why there is no net worth snapshot, and a balance is not the reason once there is one', () => {

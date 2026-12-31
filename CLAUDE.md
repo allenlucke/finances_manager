@@ -516,11 +516,12 @@ either: it runs on the Mac with `make assistant`, and only `services/api` calls 
   days by hand on its own clock; `SlackNotifierTest` posts to a real server.
 - **A brief is kept in the app and read on the Briefs page, whether or not a channel took it.** (V54, D-20)
   `v_brief_feed`, read by `BriefFeedService`, is the only place the feed is made: every brief, every price
-  alert that fired and every unusual move that was sent, newest first, with how many there are in all. The
+  alert that fired and every unusual move said on its own, newest first, with how many there are in all. The
   page, the mark in the navigation and the Dashboard's line all read it. One is unread until a person opens it
   or presses "Mark all read", which stops at the newest one on their screen; opening the page reads nothing. A
   brief with nothing new is never unread, and those are folded under their count. No channel is `no_channel`,
-  said as "Kept here", and is not a failure: never red or amber, and not under Needs a look. A tab left alone
+  said as "Kept here", and is not a failure: never red or amber, and not under Needs a look. An unusual move
+  is kept this way too (V55), still once a share a day, and the day's cap neither stops nor counts it. A tab left alone
   for 12 hours stops asking for the count, or it would keep its session alive. `BriefFeedTest`,
   `BriefReadMigrationTest`, `briefs.spec.ts`, `e2e/briefs.spec.ts`.
 - **Hidden means hidden while it is the same finding.** (V29) An item's key is its kind and its

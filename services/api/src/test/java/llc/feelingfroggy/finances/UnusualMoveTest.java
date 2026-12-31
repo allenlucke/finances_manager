@@ -336,7 +336,7 @@ class UnusualMoveTest extends PostgresIntegrationTest {
     }
 
     @Test
-    @DisplayName("nothing is sent outside the session, of a price from before it, of a fake one, or with no channel")
+    @DisplayName("nothing is sent outside the session, of a price from before it, or of a fake one")
     void notSent() {
         long nvda = watched("NVDA");
         history(nvda, days(200, 0));
@@ -350,12 +350,88 @@ class UnusualMoveTest extends PostgresIntegrationTest {
         clock.at(DAY, "14:59");
         jdbc.update("UPDATE quote SET source = 'fake'");
         assertThat(notices.send(user)).isZero();
-        jdbc.update("UPDATE quote SET source = 'alpaca'");
+        // Nor is any of it kept, with no channel to send it to.
         when(notifier.configured()).thenReturn(false);
         assertThat(notices.send(user)).isZero();
+        clock.at(DAY, "15:00");
+        jdbc.update("UPDATE quote SET source = 'alpaca'");
+        assertThat(notices.send(user)).isZero();
         verify(notifier, never()).send(anyString(), anyString());
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM unusual_move_notice", Integer.class)).isZero();
         when(notifier.configured()).thenReturn(true);
+        clock.at(DAY, "14:59");
         assertThat(notices.send(user)).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("with no channel it is kept on the Briefs page, unread, once a share a day, and a channel set up later does not say it again")
+    void keptHere() {
+        long nvda = watched("NVDA");
+        history(nvda, days(200, 0));
+        trade(nvda, "93.80", "100", "10:55");
+        when(notifier.configured()).thenReturn(false);
+
+        assertThat(notices.send(user)).as("none was sent").isZero();
+
+        var feed = api.get("/api/v1/briefs").json();
+        assertThat(feed.get("total").asLong()).isEqualTo(1);
+        assertThat(feed.get("unread").asLong()).isEqualTo(1);
+        var entry = feed.get("entries").get(0);
+        assertThat(entry.get("kind").asText()).isEqualTo("move");
+        assertThat(entry.get("outcome").asText()).isEqualTo("kept_here");
+        assertThat(entry.get("deliveryError").isNull()).isTrue();
+        assertThat(entry.get("body").asText())
+            .isEqualTo("NVDA fell 6.2% today. In the 200 sessions kept, no day moved more.");
+
+        trade(nvda, "90", "100", "11:05");
+        clock.at(DAY, "11:06");
+        notices.send(user);
+        when(notifier.configured()).thenReturn(true);
+        assertThat(notices.send(user)).isZero();
+        assertThat(api.get("/api/v1/briefs").json().get("total").asLong()).isEqualTo(1);
+        verify(notifier, never()).send(anyString(), anyString());
+    }
+
+    @Test
+    @DisplayName("one kept here is past no cap and uses none of it up")
+    void keptHereIsNoInterruption() {
+        for (String symbol : List.of("AAPL", "MSFT", "NVDA", "SPY", "VTI")) {
+            long id = watched(symbol);
+            history(id, days(200, 0));
+            trade(id, "93.80", "100", "10:55");
+        }
+        when(notifier.configured()).thenReturn(false);
+        notices.send(user);
+        // Three a day may be sent, and all five are kept.
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM unusual_move_notice WHERE no_channel", Integer.class))
+            .isEqualTo(5);
+        assertThat(new Interruptions(preferences, jdbc, clock).leftToday(user)).isEqualTo(3);
+    }
+
+    @Test
+    @DisplayName("the next brief says what it would have said, whether or not the move was kept here first")
+    void theBriefIsTheSame() {
+        long nvda = watched("NVDA");
+        history(nvda, days(200, 0));
+        when(notifier.configured()).thenReturn(false);
+        clock.at(DAY, "10:00");
+        briefs.send(user, null);
+        trade(nvda, "93.80", "100", "10:55");
+        clock.at(DAY, "12:00");
+        String without = briefs.send(user, null).body();
+        jdbc.update("DELETE FROM digest_run WHERE id = (SELECT max(id) FROM digest_run)");
+
+        clock.at(DAY, "11:00");
+        notices.send(user);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM unusual_move_notice", Integer.class)).isEqualTo(1);
+        clock.at(DAY, "12:00");
+        String with = briefs.send(user, null).body();
+
+        assertThat(with).isEqualTo(without).containsOnlyOnce("NVDA")
+            .contains("• NVDA -6.20% to $93.80 (Jun 2, 2026, 10:55 AM). In the 200 sessions kept, no day moved more.");
+        // And the one after it does not have it again.
+        clock.at(DAY, "13:00");
+        assertThat(briefs.send(user, null).body()).doesNotContain("NVDA");
     }
 
     @Test

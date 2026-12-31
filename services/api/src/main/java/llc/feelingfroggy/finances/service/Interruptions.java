@@ -21,7 +21,8 @@ public class Interruptions {
     }
 
     /**
-     * How many more may be sent today. Only one that got through has interrupted anybody. With no brief on
+     * How many more may be sent today. Only one that got through has interrupted anybody, so one kept in
+     * the app for want of a channel is not counted. With no brief on
      * there is nothing to hold one for, so there is no limit.
      */
     public int leftToday(Long userId) {

@@ -1005,7 +1005,7 @@ WHERE NOT (o.venue = 'manual' AND EXISTS (
 -- Briefs, and what was said on its own between them
 -- ---------------------------------------------------------------------------------------------
 
--- One row for each brief, each price alert that fired and each unusual move that was sent. The Briefs page,
+-- One row for each brief, each price alert that fired and each unusual move said on its own. The Briefs page,
 -- the count in the navigation and the line on the Dashboard all read this and nothing else.
 --
 -- outcome: sent; kept_here (no channel was set up, which is no failure); failed; held (past the day's
@@ -1029,7 +1029,7 @@ FROM (
     JOIN security s ON s.id = a.security_id
     UNION ALL
     SELECT n.user_id, 'move', n.id, 'move:' || n.id, n.sent_at, NULL, NULL, false, s.symbol::TEXT, n.message,
-           CASE WHEN n.delivered THEN 'sent' ELSE 'failed' END,
+           CASE WHEN n.delivered THEN 'sent' WHEN n.no_channel THEN 'kept_here' ELSE 'failed' END,
            n.delivered_to, n.delivery_error, NULL, n.read_at
     FROM unusual_move_notice n
     JOIN security s ON s.id = n.security_id

@@ -134,6 +134,27 @@ describe('BriefsComponent', () => {
     expect(tile(0)).toBe('Unread—');
   });
 
+  it('an unusual move with no channel set up is kept here, unread, and not said as a failure', () => {
+    answer(
+      feed([
+        entry({
+          key: 'move:1',
+          kind: 'move',
+          at: at(3, 10),
+          symbol: 'MSFT',
+          body: 'MSFT fell 6.2% today. In the 200 sessions kept, no day moved more.',
+        }),
+      ]),
+    );
+
+    const row = element().querySelector('.entry')!;
+    expect(words(row.querySelector('.kind'))).toBe('Unusual move');
+    expect(words(row.querySelector('.became'))).toBe('Kept here. No channel is set up.');
+    expect(row.querySelector('.failed')).toBeNull();
+    expect(words(row)).not.toContain('Not sent');
+    expect(row.classList.contains('unread') || row.querySelector('.unread') !== null).toBe(true);
+  });
+
   it('is one list by day, newest first, and each says what it is and what became of it', () => {
     answer(
       feed([

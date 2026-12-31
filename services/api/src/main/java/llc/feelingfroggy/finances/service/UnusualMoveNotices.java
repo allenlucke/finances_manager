@@ -19,6 +19,9 @@ import org.springframework.stereotype.Service;
  * Sends an unusual move on its own while the market is open (M13c): once a share a day, inside the cap that
  * price alerts have. One past the cap is not sent, and the next brief has it with the other prices.
  *
+ * <p>With no channel set up it is kept in the app instead, still once a share a day. That interrupts nobody,
+ * so the cap neither holds one back nor counts it. A channel set up later that day does not send it again.
+ *
  * <p>Runs after a scheduled price refresh, so it only ever speaks of a price just asked for.
  */
 @Service
@@ -47,16 +50,16 @@ public class UnusualMoveNotices {
     private record Candidate(long securityId, UnusualMoveService.Verdict verdict) {
     }
 
-    /** @return how many were sent */
+    /** @return how many were sent; one only kept in the app is not */
     public int send(Long userId) {
         Instant now = Instant.now(clock);
         var there = now.atZone(NEW_YORK);
         if (there.getDayOfWeek() == DayOfWeek.SATURDAY || there.getDayOfWeek() == DayOfWeek.SUNDAY
-                || there.toLocalTime().isBefore(OPENS) || !there.toLocalTime().isBefore(CLOSES)
-                || !notifier.configured()) {
+                || there.toLocalTime().isBefore(OPENS) || !there.toLocalTime().isBefore(CLOSES)) {
             return 0;
         }
-        int left = interruptions.leftToday(userId);
+        boolean noChannel = !notifier.configured();
+        int left = noChannel ? Integer.MAX_VALUE : interruptions.leftToday(userId);
         if (left <= 0) {
             return 0;
         }
@@ -78,10 +81,13 @@ public class UnusualMoveNotices {
             }
             // Kept before it is sent, or a channel that keeps failing would be tried every five minutes.
             Long id = jdbc.queryForObject("""
-                INSERT INTO unusual_move_notice (user_id, security_id, for_date, message, sent_at)
-                VALUES (?, ?, ?, ?, ?) RETURNING id
+                INSERT INTO unusual_move_notice (user_id, security_id, for_date, message, sent_at, no_channel)
+                VALUES (?, ?, ?, ?, ?, ?) RETURNING id
                 """, Long.class, userId, c.securityId(), Date.valueOf(there.toLocalDate()), c.verdict().says(),
-                now.atOffset(ZoneOffset.UTC));
+                now.atOffset(ZoneOffset.UTC), noChannel);
+            if (noChannel) {
+                continue;
+            }
             boolean delivered = true;
             String error = null;
             try {

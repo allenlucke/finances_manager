@@ -1,6 +1,7 @@
 package llc.feelingfroggy.finances;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.when;
@@ -64,11 +65,12 @@ class BriefFeedTest extends PostgresIntegrationTest {
             """, Long.class, userId, alertId, at, delivered, held, noChannel, error);
     }
 
-    private String move(String at, boolean delivered, String error) {
+    private String move(String at, boolean delivered, boolean noChannel, String error) {
         return "move:" + jdbc.queryForObject("""
-            INSERT INTO unusual_move_notice (user_id, security_id, for_date, message, sent_at, delivered, delivery_error)
-            VALUES (?, ?, ?::timestamptz::date, 'AAPL moved', ?::timestamptz, ?, ?) RETURNING id
-            """, Long.class, userId, securityId, at, at, delivered, error);
+            INSERT INTO unusual_move_notice (user_id, security_id, for_date, message, sent_at, delivered,
+                                             no_channel, delivery_error)
+            VALUES (?, ?, ?::timestamptz::date, 'AAPL moved', ?::timestamptz, ?, ?, ?) RETURNING id
+            """, Long.class, userId, securityId, at, at, delivered, noChannel, error);
     }
 
     private static List<String> each(JsonNode feed, String field) {
@@ -86,7 +88,7 @@ class BriefFeedTest extends PostgresIntegrationTest {
     void oneList() {
         String first = brief("2026-06-02T13:30:00Z", 1, false, true, null);
         String kept = alert("2026-06-02T14:00:00Z", false, false, true, null);
-        String move = move("2026-06-02T15:00:00Z", false, "Slack answered 500");
+        String move = move("2026-06-02T15:00:00Z", false, false, "Slack answered 500");
         String held = alert("2026-06-02T16:00:00Z", false, true, false, null);
         String quiet = brief("2026-06-02T17:00:00Z", 2, false, false, null);
         String third = brief("2026-06-02T21:30:00Z", 3, true, false, null);
@@ -147,7 +149,7 @@ class BriefFeedTest extends PostgresIntegrationTest {
     void readOne() {
         String brief = brief("2026-06-02T13:30:00Z", 1, false, true, null);
         String alert = alert("2026-06-02T14:00:00Z", true, false, false, null);
-        String move = move("2026-06-02T15:00:00Z", true, null);
+        String move = move("2026-06-02T15:00:00Z", true, false, null);
         assertThat(api.get("/api/v1/briefs/unread").json().get("newest").get("key").asText()).isEqualTo(move);
 
         var left = api.putJson("/api/v1/briefs/" + move + "/read", Map.of()).json();
@@ -162,6 +164,27 @@ class BriefFeedTest extends PostgresIntegrationTest {
         assertThat(unread()).isZero();
         // Read is not gone.
         assertThat(api.get("/api/v1/briefs").json().get("total").asLong()).isEqualTo(3);
+    }
+
+    @Test
+    @DisplayName("a move with no channel set up is kept here and no failure, and is unread until it is opened")
+    void moveKeptHere() {
+        String kept = move("2026-06-02T15:00:00Z", false, true, null);
+
+        var entry = api.get("/api/v1/briefs").json().get("entries").get(0);
+        assertThat(entry.get("key").asText()).isEqualTo(kept);
+        assertThat(entry.get("outcome").asText()).isEqualTo("kept_here");
+        assertThat(entry.get("deliveryError").isNull()).isTrue();
+        assertThat(entry.get("unread").asBoolean()).isTrue();
+        assertThat(unread()).isEqualTo(1);
+
+        api.putJson("/api/v1/briefs/" + kept + "/read", Map.of());
+        assertThat(unread()).isZero();
+        // It is one or the other: kept here for want of a channel, or tried.
+        assertThatThrownBy(() -> move("2026-06-03T15:00:00Z", false, true, "Slack answered 500"))
+            .hasMessageContaining("ck_unusual_move_notice_no_channel");
+        assertThatThrownBy(() -> move("2026-06-03T15:00:00Z", true, true, null))
+            .hasMessageContaining("ck_unusual_move_notice_no_channel");
     }
 
     @Test

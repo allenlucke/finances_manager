@@ -1,6 +1,8 @@
 package llc.feelingfroggy.finances;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.when;
 
 import java.math.BigDecimal;
@@ -87,6 +89,17 @@ class SystemStatusTest extends PostgresIntegrationTest {
         assertThat(after.get("lastDigest").get("sent").asBoolean()).isFalse();
         assertThat(after.get("lastDigest").get("noChannel").asBoolean()).isTrue();
         assertThat(after.get("lastDigest").get("deliveryError").isNull()).isTrue();
+        // No channel is a fact about the setup, and not a failure.
+        assertThat(after.get("notifierConfigured").asBoolean()).isFalse();
         assertThat(after.get("lastSnapshot").asText()).isEqualTo(LocalDate.now(ZoneId.of("America/Chicago")).toString());
+
+        // A channel that is set up and does not take it is another thing, and says why.
+        when(notifier.configured()).thenReturn(true);
+        doThrow(new Notifier.NotificationFailed("Slack answered 500")).when(notifier).send(anyString(), anyString());
+        api.postJson("/api/v1/digest/send", Map.of());
+        var failing = api.get("/api/v1/system/status").json();
+        assertThat(failing.get("notifierConfigured").asBoolean()).isTrue();
+        assertThat(failing.get("lastDigest").get("noChannel").asBoolean()).isFalse();
+        assertThat(failing.get("lastDigest").get("deliveryError").asText()).isEqualTo("Slack answered 500");
     }
 }
