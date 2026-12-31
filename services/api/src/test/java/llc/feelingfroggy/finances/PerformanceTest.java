@@ -254,6 +254,21 @@ class PerformanceTest extends PostgresIntegrationTest {
     }
 
     @Test
+    @DisplayName("an event study asking for SPY years further back does not put the comparison back to waiting")
+    void askedForFurtherBackBySomethingElse() {
+        brokerage("Example brokerage", books);
+        worked();
+
+        // What an event study does: the same request, widened to days no account needs.
+        assertThat(jdbc.update("UPDATE close_request SET wanted_from = wanted_from - 3000 WHERE security_id = ?",
+            security("SPY"))).isEqualTo(1);
+
+        var all = performance();
+        assertThat(all.get("waiting").isNull()).isTrue();
+        assertMoney(period(all, "since").get("household").get("worth"), "1305.00");
+    }
+
+    @Test
     @DisplayName("a holding: 500 into one share of SPY the day it was bought, and its dividend taken out of both")
     void aHolding() {
         brokerage("Example brokerage", books);

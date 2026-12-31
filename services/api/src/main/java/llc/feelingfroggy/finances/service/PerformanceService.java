@@ -150,17 +150,9 @@ public class PerformanceService {
     @Transactional
     public void prepare(Long userId) {
         List<Known> accounts = history.investmentAccounts(userId);
-        LocalDate first = accounts.stream().map(Known::measured).min(Comparator.naturalOrder()).orElse(null);
+        LocalDate first = firstNeeded(userId, accounts);
         if (first == null) {
             return;
-        }
-        // As far back as a history could take an account, before its prices are in and it is known that far.
-        LocalDate traded = jdbc.queryForObject("""
-            SELECT MIN(m.trade_date) FROM security_movement m JOIN account a ON a.id = m.account_id
-            WHERE m.user_id = ? AND a.is_active AND a.account_type IN ('brokerage', 'retirement')
-            """, LocalDate.class, userId);
-        if (traded != null && traded.isBefore(first)) {
-            first = traded;
         }
         jdbc.update("""
             INSERT INTO security (user_id, symbol, name) VALUES (?, ?, NULL) ON CONFLICT (user_id, symbol) DO NOTHING
@@ -179,6 +171,24 @@ public class PerformanceService {
                 .filter(k -> k.accountId().equals(held) && k.walk() != null).flatMap(k -> k.walk().needs().stream())
                 .filter(n -> !n.from().isAfter(n.to()))
                 .forEach(n -> closes.want(userId, n.securityId(), n.from(), n.to())));
+    }
+
+    /**
+     * The first day the comparison needs the index for. Worked out here and never read back from
+     * {@code close_request}: an event study widens that row to days no account needs, and the comparison
+     * would then wait for years of prices it never reads.
+     */
+    private LocalDate firstNeeded(Long userId, List<Known> accounts) {
+        LocalDate first = accounts.stream().map(Known::measured).min(Comparator.naturalOrder()).orElse(null);
+        if (first == null) {
+            return null;
+        }
+        // As far back as a history could take an account, before its prices are in and it is known that far.
+        LocalDate traded = jdbc.queryForObject("""
+            SELECT MIN(m.trade_date) FROM security_movement m JOIN account a ON a.id = m.account_id
+            WHERE m.user_id = ? AND a.is_active AND a.account_type IN ('brokerage', 'retirement')
+            """, LocalDate.class, userId);
+        return traded != null && traded.isBefore(first) ? traded : first;
     }
 
     private Long index(Long userId) {
@@ -200,8 +210,8 @@ public class PerformanceService {
         Map<Long, Prices> prices = walks.prices(userId);
         Prices spyPrices = spy == null ? Prices.NOTHING : prices.getOrDefault(spy, Prices.NOTHING);
         IndexDividendService.Kept paid = spy == null ? null : dividends.kept(spy);
-        LocalDate wanted = spy == null ? null : jdbc.queryForList(
-            "SELECT wanted_from FROM close_request WHERE security_id = ?", LocalDate.class, spy).stream().findFirst().orElse(null);
+        LocalDate needed = firstNeeded(userId, known);
+        LocalDate wanted = spy == null || needed == null ? null : needed.minusDays(A_WEEK);
         String waiting = waiting(spyPrices, paid, wanted);
         IndexTrack index = waiting != null ? null
             : IndexTrack.of(spyPrices, paid.paid(), paid.from(), paid.to());
