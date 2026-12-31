@@ -283,10 +283,11 @@ test.describe('What each screen opens on', () => {
       await unfold();
       await expect(settings.getByLabel('First brief at')).toHaveValue('07:15');
       await expect(settings.getByRole('switch', { name: 'Second brief' })).not.toBeChecked();
-      const briefs = page.locator('.briefs');
-      await briefs.locator('summary').first().click();
-      await expect(briefs.locator('.when').first()).toContainText('asked for · not sent: No');
-      await expect(briefs.locator('.said').first()).toBeVisible();
+      // Read in one place, and this leads there.
+      await expect(settings.getByRole('link', { name: 'Briefs page' })).toHaveAttribute(
+        'href',
+        '/briefs',
+      );
       expect(await tooWide(page)).toEqual([]);
     });
 

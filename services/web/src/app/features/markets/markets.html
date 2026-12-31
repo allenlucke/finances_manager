@@ -528,6 +528,8 @@
                         ? 'in the brief of ' + shortMoment(row.briefedAt)
                         : 'held for the next brief'
                     }}
+                  } @else if (row.noChannel) {
+                    kept here, no channel is set up
                   } @else {
                     <span class="failed">no</span>: {{ row.deliveryError }}
                   }

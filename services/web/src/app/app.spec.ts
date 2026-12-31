@@ -3,6 +3,7 @@ import { provideRouter } from '@angular/router';
 import { provideHttpClient } from '@angular/common/http';
 import { provideHttpClientTesting, HttpTestingController } from '@angular/common/http/testing';
 import { App } from './app';
+import { UnreadBriefs } from './core/unread-briefs';
 
 describe('App', () => {
   beforeEach(async () => {
@@ -44,7 +45,8 @@ describe('App', () => {
     expect(strip).not.toContain('Giving');
     expect(strip).toContain('Benefits');
     expect(strip.indexOf('Investments')).toBe(strip.indexOf('Markets') - 1);
-    expect(strip.length).toBe(14);
+    expect(strip.indexOf('Briefs')).toBe(1);
+    expect(strip.length).toBe(15);
 
     (root.querySelector('button.nav-menu') as HTMLButtonElement).click();
     fixture.detectChanges();
@@ -52,6 +54,34 @@ describe('App', () => {
       a.textContent?.trim(),
     );
     expect(menu).toEqual(strip);
+  });
+
+  it('counts what is unread beside Briefs, in the strip, the menu and its button, and nowhere at none', () => {
+    const fixture = TestBed.createComponent(App);
+    const httpMock = TestBed.inject(HttpTestingController);
+    httpMock.expectOne('/api/v1/auth/csrf').flush({});
+    httpMock
+      .expectOne('/api/v1/auth/me')
+      .flush({ id: 1, email: 'owner@finances.invalid', displayName: 'Owner' });
+    const root = fixture.nativeElement as HTMLElement;
+    const count = (n: number) => {
+      TestBed.inject(UnreadBriefs).load();
+      httpMock.expectOne('/api/v1/briefs/unread').flush({ count: n, newest: null });
+      fixture.detectChanges();
+    };
+    const link = () => root.querySelector('nav.nav a[href="/briefs"]')!;
+    const menu = () => root.querySelector('button.nav-menu')!;
+
+    count(3);
+    expect(link().querySelector('.unread-count')?.textContent?.trim()).toBe('3');
+    expect(link().querySelector('.visually-hidden')?.textContent?.trim()).toBe('3 unread');
+    expect(root.querySelectorAll('nav.nav .unread-count').length).toBe(1);
+    expect(menu().getAttribute('aria-label')).toBe('Pages menu, 3 unread in Briefs');
+    expect(menu().querySelector('.unread-count')).not.toBeNull();
+
+    count(0);
+    expect(root.querySelector('.unread-count')).toBeNull();
+    expect(menu().getAttribute('aria-label')).toBe('Pages menu');
   });
 
   it('opens the assistant from the Ask button, and only for somebody signed in', async () => {

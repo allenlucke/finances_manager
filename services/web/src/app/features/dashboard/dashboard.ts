@@ -19,12 +19,14 @@ import { MatTooltipModule } from '@angular/material/tooltip';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { ApiClient } from '../../core/api';
 import { LoadState } from '../../core/load-state';
+import { UnreadBriefs } from '../../core/unread-briefs';
 import { counted } from '../../core/words';
 import { AskFirst } from '../../shared/ask-first';
 import { PickedCategory } from '../../shared/donut';
 import { SpendingDonutComponent } from '../../shared/spending-donut';
 import { BudgetBarComponent } from '../budget/budget-bar';
 import { monthTotals } from '../budget/budget-groups';
+import { UnreadLineComponent } from '../briefs/unread-line';
 import { BudgetWatchComponent } from './budget-watch';
 import { LookState } from './look-state';
 import { DashboardPart, NeedsALookComponent } from './needs-a-look';
@@ -69,6 +71,7 @@ import {
     NetWorthHistoryComponent,
     RemindersComponent,
     SpendingDonutComponent,
+    UnreadLineComponent,
     MatCardModule,
     MatTableModule,
     MatFormFieldModule,
@@ -91,6 +94,7 @@ export class DashboardComponent {
   private readonly injector = inject(Injector);
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
   protected readonly look = inject(LookState);
+  private readonly unread = inject(UnreadBriefs);
 
   /**
    * The moment this dashboard last loaded. A `computed` over a bare `new Date()` evaluates once
@@ -308,6 +312,7 @@ export class DashboardComponent {
   protected refresh(): void {
     this.now.set(new Date());
     this.look.load();
+    this.unread.load();
     this.load();
   }
 

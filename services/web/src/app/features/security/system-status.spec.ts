@@ -140,6 +140,24 @@ describe('SystemStatusComponent', () => {
     expect(text()).not.toContain('not delivered');
   });
 
+  it('a brief kept here because no channel is set up is not a failure either', () => {
+    backend.expectOne('/api/v1/system/status').flush({
+      ...quiet,
+      lastDigest: {
+        forDate: '2026-09-26',
+        items: 2,
+        sent: false,
+        noChannel: true,
+        deliveryError: null,
+      },
+    });
+    fixture.detectChanges();
+
+    expect(text()).toContain('2 items, kept on the Briefs page: no channel is set up');
+    expect(text()).not.toContain('not delivered');
+    expect(text()).not.toContain('kept quiet');
+  });
+
   it('says why there is no net worth snapshot, and a balance is not the reason once there is one', () => {
     const needsOne = 'none yet: the first is taken once an account has a balance';
     const notRun = 'none yet: the daily job that takes them has not run';

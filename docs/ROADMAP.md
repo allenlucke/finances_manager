@@ -910,6 +910,16 @@ claim, with who and where.
    the two begin a part of a day apart.
 8. **A fenced account (13h).** A stated sum apart from the core, where a rule with a paper record
    may be allowed more. Not before 13d and 13g have a record to judge by.
+9. **The Briefs page (13i, asked for and built 2026-12-31).** Three briefs in a day were missed because the
+   only place to read one was a fold on the Security page, and no channel is set up yet.
+
+   *What was built.* A page in the navigation with every brief, price alert and unusual move, newest first,
+   each with what became of it (V54). Read and unread, with a count in the navigation, on the phone's menu
+   too, and one line on the Dashboard. No channel is no longer recorded as an error. The Security page keeps
+   the settings and leads to the page.
+
+   *Left out.* With no channel set up an unusual move is not looked for between briefs, so the next brief is
+   the first to say it. A strategy's note about a draft is not in the feed: the draft is on the Markets page.
 
 **Sources looked into on 2026-12-30, to be checked again when each is used.** SEC EDGAR needs no
 key: `data.sec.gov/submissions/` lists a company's filings, insider and 13F filings are read from

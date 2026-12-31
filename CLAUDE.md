@@ -427,8 +427,9 @@ either: it runs on the Mac with `make assistant`, and only `services/api` calls 
   donut's own total from `SpendingController`. The budget there is only what is over or nearly used (nine
   tenths gone and some left), as figures and a bar, and one line counts the rest. How far over is said by
   `DigestService` in Needs a look and by nothing else on the screen. Low items beside worse ones, and three
-  or more notes under a graph, fold under their count. Each card has its own request and says its own
-  failure; there is no banner for all of them. `dashboard.spec.ts`, `needs-a-look.spec.ts`,
+  or more notes under a graph, fold under their count. One line under the figures has the first
+  words of the newest unread brief or notification and leads to the Briefs page; with none unread it is not
+  there. Each card has its own request and says its own failure; there is no banner for all of them. `dashboard.spec.ts`, `needs-a-look.spec.ts`,
   `e2e/dashboard.spec.ts`.
 - **Cash flow is three figures, then what looks wrong, then what is coming, then the list in a fold.** What
   is expected in and out comes from the report's own totals, and the weeks under them are its expected
@@ -513,6 +514,15 @@ either: it runs on the Mac with `make assistant`, and only `services/api` calls 
   none is held. The channel is a setting: `ChannelNotifier` sends to each that is set up, one that fails
   does not stop another, and a channel's address is never logged or in an answer. `BriefTest` works the
   days by hand on its own clock; `SlackNotifierTest` posts to a real server.
+- **A brief is kept in the app and read on the Briefs page, whether or not a channel took it.** (V54, D-20)
+  `v_brief_feed`, read by `BriefFeedService`, is the only place the feed is made: every brief, every price
+  alert that fired and every unusual move that was sent, newest first, with how many there are in all. The
+  page, the mark in the navigation and the Dashboard's line all read it. One is unread until a person opens it
+  or presses "Mark all read", which stops at the newest one on their screen; opening the page reads nothing. A
+  brief with nothing new is never unread, and those are folded under their count. No channel is `no_channel`,
+  said as "Kept here", and is not a failure: never red or amber, and not under Needs a look. A tab left alone
+  for 12 hours stops asking for the count, or it would keep its session alive. `BriefFeedTest`,
+  `BriefReadMigrationTest`, `briefs.spec.ts`, `e2e/briefs.spec.ts`.
 - **Hidden means hidden while it is the same finding.** (V29) An item's key is its kind and its
   subject, never its sentence. `HiddenFindings.covers` is the one rule: a new fact, a higher severity,
   or worse by more than its slack brings it back. `DigestService` says per kind what those are, so a

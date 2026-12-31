@@ -27,7 +27,7 @@ public class ChannelNotifier implements Notifier {
     @Override
     public void send(String title, String message) {
         if (!configured()) {
-            throw new NotificationFailed(NO_CHANNEL);
+            throw new NoChannel();
         }
         var failures = new ArrayList<String>();
         var reached = new ArrayList<String>();

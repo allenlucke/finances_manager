@@ -1,14 +1,16 @@
-import { Component, computed, inject, output, signal } from '@angular/core';
+import { Component, computed, inject, signal } from '@angular/core';
 import { FormArray, FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
 import { MatCardModule } from '@angular/material/card';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatInputModule } from '@angular/material/input';
 import { MatSlideToggleModule } from '@angular/material/slide-toggle';
+import { RouterLink } from '@angular/router';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { ApiClient } from '../../core/api';
 import { LoadState } from '../../core/load-state';
-import { DigestRun, DigestSettings } from '../../core/models';
+import { DigestSettings } from '../../core/models';
+import { UnreadBriefs } from '../../core/unread-briefs';
 
 type Detail = { error?: { detail?: string | null } | null };
 
@@ -18,6 +20,7 @@ const AT = /^([01]\d|2[0-3]):[0-5]\d$/;
 @Component({
   selector: 'app-notification-settings',
   imports: [
+    RouterLink,
     ReactiveFormsModule,
     MatCardModule,
     MatFormFieldModule,
@@ -32,9 +35,7 @@ export class NotificationSettingsComponent {
   private readonly api = inject(ApiClient);
   private readonly forms = inject(FormBuilder);
   private readonly snackBar = inject(MatSnackBar);
-
-  /** A brief went out from here, so the list of them has one more. */
-  readonly sent = output<DigestRun>();
+  private readonly unread = inject(UnreadBriefs);
 
   protected readonly settings = new LoadState<DigestSettings>(
     'Could not load the notification settings.',
@@ -121,7 +122,11 @@ export class NotificationSettingsComponent {
           run.deliveryError ? `${run.sent ? 'Sent, but' : 'Not sent:'} ${run.deliveryError}` : null,
         );
         if (run.sent) this.snackBar.open('Sent a brief.', undefined, { duration: 5000 });
-        this.sent.emit(run);
+        else if (run.noChannel)
+          this.snackBar.open('Kept on the Briefs page. No channel is set up.', undefined, {
+            duration: 5000,
+          });
+        this.unread.load();
       },
       error: (error: Detail) => {
         this.sending.set(false);

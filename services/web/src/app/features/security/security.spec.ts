@@ -2,6 +2,7 @@ import { TestBed } from '@angular/core/testing';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { provideZonelessChangeDetection } from '@angular/core';
+import { provideRouter } from '@angular/router';
 import { SecurityComponent } from './security';
 import { answerAsked, asked as question } from '../../shared/ask-first.testing';
 
@@ -24,6 +25,7 @@ describe('SecurityComponent', () => {
         provideZonelessChangeDetection(),
         provideHttpClient(),
         provideHttpClientTesting(),
+        provideRouter([]),
       ],
     });
     fixture = TestBed.createComponent(SecurityComponent);

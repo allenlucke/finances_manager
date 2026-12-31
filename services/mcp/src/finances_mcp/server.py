@@ -558,7 +558,8 @@ def delete_price_alert(alert_id: int) -> Any:
 @mcp.tool(annotations=READS)
 def alert_events(size: int = 50) -> Any:
     """Recent alert firings, newest first, each with the price that fired it and whether the
-    notification was delivered (and why not, when it was not)."""
+    notification was delivered (and why not, when it was not). ``noChannel`` means no channel is set
+    up, so it is kept in the app, which is not a failure."""
     return _guard(lambda: client().get("/api/v1/market/alerts/events", size=size))
 
 
@@ -1300,8 +1301,9 @@ def unhide_item(key: str) -> Any:
 def send_digest() -> Any:
     """Send the person a brief now, even with nothing new in it: what is held or watched and moved
     2% or more since the last brief, price alerts that fired since, then what is new under
-    ``needs_a_look``. It goes to every channel that is set up (ntfy, Slack). It is recorded either
-    way; ``sent`` false with ``deliveryError`` says why not, and ``sent`` true with one says which
+    ``needs_a_look``. It goes to every channel that is set up (ntfy, Slack), and is kept on the
+    app's Briefs page either way. ``noChannel`` true means none is set up, which is not a failure.
+    ``sent`` false with ``deliveryError`` says why not, and ``sent`` true with one says which
     channel did not take it."""
     return _guard(lambda: client().post("/api/v1/digest/send", {}))
 
@@ -1319,8 +1321,10 @@ def digest_settings() -> Any:
 @mcp.tool(annotations=READS)
 def recent_briefs(size: int = 10) -> Any:
     """The latest briefs, newest first: when, which of the day's three (``slot``, or null when it
-    was asked for), whether it was sent or why not, and what it said. Not sent with no
-    ``deliveryError`` means nothing in it was new."""
+    was asked for), whether it was sent or why not, and what it said. ``noChannel`` means no channel
+    is set up, so it is kept in the app, which is not a failure. Not sent with neither that nor a
+    ``deliveryError`` means nothing in it was new. ``unread`` is true until the person opens it on
+    the Briefs page; reading it here does not change that."""
     return _guard(lambda: client().get("/api/v1/digest/runs", size=size))
 
 

@@ -1,0 +1,139 @@
+@use '../../shared/strip' as strip;
+
+@include strip.strip;
+
+@media (min-width: 701px) {
+  .strip {
+    grid-template-columns: 2fr 3fr 3fr;
+  }
+}
+
+.unread-tile {
+  background: var(--mat-sys-surface-container-highest);
+
+  // Not a caution: something to read is not something wrong.
+  &.some {
+    background: color-mix(in srgb, var(--mat-sys-primary) 20%, var(--mat-sys-surface));
+  }
+}
+
+h3 {
+  margin: 20px 0 4px;
+  font: var(--mat-sys-title-small);
+  color: var(--mat-sys-on-surface-variant);
+}
+
+section:first-of-type h3 {
+  margin-top: 0;
+}
+
+ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+li {
+  border-bottom: 1px solid var(--mat-sys-outline-variant);
+}
+
+.entry summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 12px;
+}
+
+// A flex line has no triangle of its own.
+.entry summary::before {
+  content: '▸' / '';
+  color: var(--mat-sys-on-surface-variant);
+}
+
+.entry[open] summary::before {
+  content: '▾' / '';
+}
+
+.time {
+  min-width: 68px;
+  font-variant-numeric: tabular-nums;
+  color: var(--mat-sys-on-surface-variant);
+}
+
+.unread .kind {
+  font-weight: 500;
+}
+
+.tag {
+  padding: 0 8px;
+  border-radius: 8px;
+  background: var(--mat-sys-primary);
+  color: var(--mat-sys-on-primary);
+  font: var(--mat-sys-label-small);
+  line-height: 18px;
+}
+
+.failed {
+  color: var(--mat-sys-error);
+}
+
+.first {
+  flex: 0 0 100%;
+  display: -webkit-box;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.entry[open] .first {
+  display: none;
+}
+
+.said {
+  max-width: 80ch;
+  overflow-wrap: anywhere;
+
+  p {
+    margin: 0 0 4px;
+  }
+
+  .bullet {
+    padding-left: 1em;
+    text-indent: -0.75em;
+  }
+}
+
+.became {
+  margin: 8px 0 12px;
+
+  &:not(.failed) {
+    color: var(--mat-sys-on-surface-variant);
+  }
+}
+
+.entry > a {
+  display: inline-block;
+  margin-bottom: 12px;
+}
+
+.quiet {
+  padding-bottom: 0;
+
+  .when {
+    margin: 4px 0;
+    color: var(--mat-sys-on-surface-variant);
+  }
+
+  .said {
+    margin-bottom: 12px;
+  }
+}
+
+.end {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  margin-top: 16px;
+}

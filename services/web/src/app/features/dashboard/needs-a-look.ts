@@ -9,6 +9,7 @@ import { RouterLink } from '@angular/router';
 import { ApiClient } from '../../core/api';
 import { LoadState } from '../../core/load-state';
 import { DigestItem, DigestSettings } from '../../core/models';
+import { UnreadBriefs } from '../../core/unread-briefs';
 import { AskAboutComponent } from '../../shared/ask-about';
 import { HiddenListComponent } from '../findings/hidden-list';
 import { HideFindingComponent } from '../findings/hide-finding';
@@ -46,6 +47,7 @@ const FEW = 2;
 export class NeedsALookComponent {
   private readonly api = inject(ApiClient);
   private readonly snackBar = inject(MatSnackBar);
+  private readonly unread = inject(UnreadBriefs);
   protected readonly look = inject(LookState);
 
   /** An item about something on this same screen: a link to the screen would go nowhere. */
@@ -84,6 +86,11 @@ export class NeedsALookComponent {
           run.deliveryError ? `${run.sent ? 'Sent, but' : 'Not sent:'} ${run.deliveryError}` : null,
         );
         if (run.sent) this.snackBar.open('Sent a brief.', undefined, { duration: 5000 });
+        else if (run.noChannel)
+          this.snackBar.open('Kept on the Briefs page. No channel is set up.', undefined, {
+            duration: 5000,
+          });
+        this.unread.load();
       },
       error: (error: Detail) => {
         this.sending.set(false);

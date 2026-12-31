@@ -243,7 +243,7 @@ class DigestTest extends PostgresIntegrationTest {
     }
 
     @Test
-    @DisplayName("with no channel, the run says so instead of pretending")
+    @DisplayName("with no channel, the run says so instead of pretending, and not as a failure")
     void noChannel() {
         when(notifier.configured()).thenReturn(false);
         api.postJson("/api/v1/reminders", Map.of("title", "Now", "dueOn", LocalDate.now().toString()));
@@ -251,7 +251,9 @@ class DigestTest extends PostgresIntegrationTest {
         var run = api.postJson("/api/v1/digest/send", Map.of()).json();
 
         assertThat(run.get("sent").asBoolean()).isFalse();
-        assertThat(run.get("deliveryError").asText()).contains("NTFY_URL", "SLACK_WEBHOOK_URL");
+        assertThat(run.get("noChannel").asBoolean()).isTrue();
+        // It is kept in the app, which is no failure.
+        assertThat(run.get("deliveryError").isNull()).isTrue();
         verify(notifier, never()).send(anyString(), anyString());
     }
 

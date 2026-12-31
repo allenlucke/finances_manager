@@ -52,6 +52,14 @@ public class AlertEvent {
     @Column(name = "held", nullable = false)
     private boolean held;
 
+    /** No channel was set up, so it is kept here. Not a failure. */
+    @Column(name = "no_channel", nullable = false)
+    private boolean noChannel;
+
+    /** The channels that took it, by name. */
+    @Column(name = "delivered_to")
+    private String deliveredTo;
+
     /** When a brief named it, written by {@code BriefService}. Null until one has. */
     @Column(name = "briefed_at", insertable = false, updatable = false)
     private Instant briefedAt;
@@ -67,8 +75,9 @@ public class AlertEvent {
         this.message = message;
     }
 
-    public void delivered() {
+    public void delivered(String to) {
         this.delivered = true;
+        this.deliveredTo = to;
         this.deliveryError = null;
     }
 
@@ -81,6 +90,10 @@ public class AlertEvent {
     public void deliveredExcept(String why) {
         this.delivered = true;
         this.deliveryError = why;
+    }
+
+    public void keepHere() {
+        this.noChannel = true;
     }
 
     public void hold() {
@@ -113,6 +126,10 @@ public class AlertEvent {
 
     public String getDeliveryError() {
         return deliveryError;
+    }
+
+    public boolean isNoChannel() {
+        return noChannel;
     }
 
     public boolean isHeld() {

@@ -1000,3 +1000,37 @@ LEFT JOIN purchase_answer p ON p.trade_order_id = o.id
 WHERE NOT (o.venue = 'manual' AND EXISTS (
     SELECT 1 FROM bought b WHERE b.security_id = o.security_id
       AND b.bought_on BETWEEN o.bought_on - 1 AND o.bought_on + 5));
+
+-- ---------------------------------------------------------------------------------------------
+-- Briefs, and what was said on its own between them
+-- ---------------------------------------------------------------------------------------------
+
+-- One row for each brief, each price alert that fired and each unusual move that was sent. The Briefs page,
+-- the count in the navigation and the line on the Dashboard all read this and nothing else.
+--
+-- outcome: sent; kept_here (no channel was set up, which is no failure); failed; held (past the day's
+-- limit, so the next brief has it); nothing_new (a brief kept quiet on purpose, which is never unread).
+CREATE OR REPLACE VIEW v_brief_feed AS
+SELECT f.*, f.read_at IS NULL AND f.outcome <> 'nothing_new' AS unread
+FROM (
+    SELECT user_id, 'brief'::TEXT AS kind, id AS source_id, 'brief:' || id AS entry_key, ran_at AS said_at,
+           slot::INTEGER AS slot, slot_time, manual, NULL::TEXT AS symbol, body,
+           CASE WHEN sent THEN 'sent' WHEN no_channel THEN 'kept_here'
+                WHEN delivery_error IS NOT NULL THEN 'failed' ELSE 'nothing_new' END AS outcome,
+           delivered_to, delivery_error, NULL::TIMESTAMPTZ AS briefed_at, read_at
+    FROM digest_run
+    UNION ALL
+    SELECT e.user_id, 'alert', e.id, 'alert:' || e.id, e.fired_at, NULL, NULL, false, s.symbol::TEXT, e.message,
+           CASE WHEN e.delivered THEN 'sent' WHEN e.held THEN 'held' WHEN e.no_channel THEN 'kept_here'
+                ELSE 'failed' END,
+           e.delivered_to, e.delivery_error, e.briefed_at, e.read_at
+    FROM alert_event e
+    JOIN price_alert a ON a.id = e.alert_id
+    JOIN security s ON s.id = a.security_id
+    UNION ALL
+    SELECT n.user_id, 'move', n.id, 'move:' || n.id, n.sent_at, NULL, NULL, false, s.symbol::TEXT, n.message,
+           CASE WHEN n.delivered THEN 'sent' ELSE 'failed' END,
+           n.delivered_to, n.delivery_error, NULL, n.read_at
+    FROM unusual_move_notice n
+    JOIN security s ON s.id = n.security_id
+) f;

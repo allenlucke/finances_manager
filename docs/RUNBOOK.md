@@ -43,8 +43,8 @@ stacks are up.
    * **The briefs (M8, M13b):** on by default (`DIGEST_SCHEDULED=true`) and sent to `NTFY_URL` and
      `SLACK_WEBHOOK_URL`, whichever are set, up to three times a day at the times set in the app — Sign-in security → Notifications, which also has a
      "Send a test now" button that says in words when there is no channel; or the MCP
-     `digest_settings` tools. With neither set, each brief is recorded as not sent and can be read under
-     Briefs on the same screen. Slack needs an incoming webhook: Slack, your apps, a new app,
+     `digest_settings` tools. Each brief is kept on the Briefs page, sent or not; with neither set
+     that is the only place. Slack needs an incoming webhook: Slack, your apps, a new app,
      Incoming Webhooks, add one to a channel.
    * **Strategies (M7c):** nothing to configure beyond market data. Backtests fetch bars from the
      configured provider on demand (a year of minute bars is a few seconds). A strategy switched

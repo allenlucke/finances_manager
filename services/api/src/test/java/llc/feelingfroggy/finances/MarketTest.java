@@ -178,9 +178,11 @@ class MarketTest extends PostgresIntegrationTest {
         assertThat(events).hasSize(2);
         assertThat(events.get(0).get("message").asText()).isEqualTo("AAPL is above 190: 195");
         assertThat(new BigDecimal(events.get(0).get("price").asText())).isEqualByComparingTo("195");
-        // No channel configured in tests: the firing is recorded, and the event says why it went nowhere.
+        // No channel configured in tests: the firing is recorded, and it is kept here, which is no failure.
         assertThat(events.get(0).get("delivered").asBoolean()).isFalse();
-        assertThat(events.get(0).get("deliveryError").asText()).contains("NTFY_URL");
+        assertThat(events.get(0).get("noChannel").asBoolean()).isTrue();
+        assertThat(events.get(0).get("deliveryError").isNull()).isTrue();
+        assertThat(api.get("/api/v1/digest/preview").json().toString()).doesNotContain("could not be delivered");
     }
 
     @Test

@@ -250,7 +250,9 @@ public class MarketService {
             } else {
                 try {
                     notifier.send("Price alert", event.getMessage());
-                    event.delivered();
+                    event.delivered(notifier.reached());
+                } catch (Notifier.NoChannel e) {
+                    event.keepHere();
                 } catch (Notifier.NotificationFailed e) {
                     if (e.reachedAnother()) {
                         event.deliveredExcept(e.getMessage());

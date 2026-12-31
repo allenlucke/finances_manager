@@ -274,7 +274,7 @@ describe('NeedsALookComponent', () => {
     expect(text()).not.toContain('Nothing needs a look');
   });
 
-  it('sending reports a channel that is not there, in the channel’s own words', () => {
+  it('sending reports a channel that failed, in the channel’s own words', () => {
     answerAll();
     fixture.detectChanges();
 
@@ -286,12 +286,15 @@ describe('NeedsALookComponent', () => {
       manual: true,
       items: 0,
       sent: false,
-      deliveryError: 'No notification channel is configured (NTFY_URL is blank).',
+      deliveryError: 'ntfy answered 502',
       body: 'All quiet: nothing needs a look.',
     });
     fixture.detectChanges();
 
-    expect(element().querySelector('[role="alert"]')?.textContent).toContain('NTFY_URL');
+    backend.expectOne('/api/v1/briefs/unread').flush({ count: 1, newest: null });
+    expect(element().querySelector('[role="alert"]')?.textContent).toContain(
+      'Not sent: ntfy answered 502',
+    );
   });
 
   it('offers to send a brief only when a channel is set up', () => {

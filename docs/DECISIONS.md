@@ -682,7 +682,9 @@ brief before it, the moves and the price alerts, and then has the same one list,
 rest counted. One with nothing new is recorded and not sent. An app that was off sends the latest one due
 and not the ones it missed. Between briefs at most a set number of price alerts are sent a day, 3 unless
 changed, and the ones after wait for the next brief. *The channel is a setting:* ntfy, Slack by webhook,
-both or neither, because the owner has not decided on one and nothing may wait for that.
+both or neither, because the owner has not decided on one and nothing may wait for that. The app itself is
+where every brief is kept and read, on the Briefs page (V54, 2026-12-31), so having no channel is not a
+failure and is not recorded as one.
 
 ### D-21 — The ledger's rhythm: recurring charges found, not declared; net worth kept by day
 *Decided 2026-09-26 with Allen, as the next step of "complete financial awareness".*

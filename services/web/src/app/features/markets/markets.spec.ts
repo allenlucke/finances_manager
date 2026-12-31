@@ -609,7 +609,7 @@ describe('MarketsComponent', () => {
             firedAt: '2026-09-25T15:20:00Z',
             message: 'AAPL is above 190: 195',
             delivered: false,
-            deliveryError: 'No notification channel is configured (NTFY_URL is blank).',
+            deliveryError: 'ntfy answered 502',
           },
         ],
       },
@@ -617,8 +617,35 @@ describe('MarketsComponent', () => {
     fixture.detectChanges();
 
     expect(text()).toContain('AAPL is above 190: 195');
-    expect(text()).toContain('NTFY_URL');
+    expect(text()).toContain('no: ntfy answered 502');
     expect(text()).not.toContain('held for the next brief');
+    expect(text()).not.toContain('kept here');
+  });
+
+  it('a firing with no channel set up is kept here, and is not a failure', () => {
+    answerAll({
+      '/api/v1/market/alerts/events': {
+        body: [
+          {
+            id: 1,
+            alertId: 1,
+            symbol: 'AAPL',
+            rule: 'above',
+            threshold: 190,
+            price: 195,
+            firedAt: '2026-09-25T15:20:00Z',
+            message: 'AAPL is above 190: 195',
+            delivered: false,
+            deliveryError: null,
+            noChannel: true,
+          },
+        ],
+      },
+    });
+    fixture.detectChanges();
+
+    expect(text()).toContain('kept here, no channel is set up');
+    expect((fixture.nativeElement as HTMLElement).querySelector('td .failed')).toBeNull();
   });
 
   it('a firing held for a brief is not shown as a failure, and says which brief once it was in one', () => {

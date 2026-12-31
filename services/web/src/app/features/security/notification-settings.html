@@ -19,13 +19,18 @@
       } @else if (settings.value(); as s) {
         @if (!s.notifierConfigured) {
           <p class="not-connected">
-            Nothing is sent anywhere. What needs a look is on the dashboard, each brief is kept
-            under Briefs below, and price alerts are listed on the Markets screen. There are two
-            ways to be reached, and either will do. For ntfy, install its app on a phone, subscribe
-            to a topic with a long name nobody would guess, and put that topic's address in
-            <code>NTFY_URL</code>. For Slack, add an incoming webhook to a channel and put its
-            address in <code>SLACK_WEBHOOK_URL</code>. Both go in the app's <code>.env</code> file,
-            and the app has to be restarted after.
+            Nothing is sent anywhere, and nothing is lost: each brief and each price alert is kept
+            on the <a routerLink="/briefs">Briefs page</a>. There are two ways to be reached, and
+            either will do. For ntfy, install its app on a phone, subscribe to a topic with a long
+            name nobody would guess, and put that topic's address in <code>NTFY_URL</code>. For
+            Slack, add an incoming webhook to a channel and put its address in
+            <code>SLACK_WEBHOOK_URL</code>. Both go in the app's <code>.env</code> file, and the app
+            has to be restarted after.
+          </p>
+        }
+        @if (s.notifierConfigured) {
+          <p class="muted">
+            Each one is also kept on the <a routerLink="/briefs">Briefs page</a>, sent or not.
           </p>
         }
         <ul class="channels" aria-label="Channels">

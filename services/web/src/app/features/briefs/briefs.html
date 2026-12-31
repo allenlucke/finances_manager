@@ -1,0 +1,181 @@
+<div class="page">
+  <div class="page-head">
+    <h1 class="page-title">Briefs</h1>
+    @if (feed.value()?.unread) {
+      <button mat-stroked-button type="button" (click)="readAll()" [disabled]="marking()">
+        Mark all read
+      </button>
+    }
+  </div>
+
+  @if (feed.loading()) {
+    <mat-progress-bar mode="indeterminate" aria-label="Loading the briefs"></mat-progress-bar>
+  }
+
+  <dl class="strip">
+    <div class="unread-tile" [class.some]="!feed.error() && feed.value()?.unread">
+      <dt>Unread</dt>
+      <dd class="figure">{{ feed.error() ? '—' : (feed.value()?.unread ?? '—') }}</dd>
+      @if (!feed.error() && feed.value()?.unread) {
+        <dd>One is read once you open it.</dd>
+      }
+    </div>
+    <div class="looks">
+      <dt>Newest brief</dt>
+      @if (!feed.error() && feed.value(); as f) {
+        <dd class="figure">{{ f.newestBriefAt ? shortMoment(f.newestBriefAt) : 'None yet' }}</dd>
+      } @else {
+        <dd class="figure">—</dd>
+      }
+    </div>
+    <div class="looks where">
+      <dt>Where they go</dt>
+      @if (settings.error()) {
+        <dd class="figure">—</dd>
+        <dd class="state-error-inline" role="alert">{{ settings.error() }}</dd>
+      } @else {
+        <dd class="figure">{{ where() ?? '—' }}</dd>
+        @if (settings.value(); as s) {
+          <dd>
+            {{
+              s.notifierConfigured
+                ? 'Each one is kept here too.'
+                : 'No channel is set up, so nothing is sent to a phone. Every brief is on this page.'
+            }}
+          </dd>
+        }
+      }
+    </div>
+  </dl>
+
+  @if (notice(); as said) {
+    <p class="state-error-inline" role="alert">{{ said }}</p>
+  }
+  @if (cameIn()) {
+    <p class="came-in" role="status">
+      Something new came in.
+      <button mat-button type="button" (click)="load()">Show it</button>
+    </p>
+  }
+
+  <mat-card class="feed">
+    <mat-card-header>
+      <mat-card-title><h2 class="card-title">Everything written, newest first</h2></mat-card-title>
+    </mat-card-header>
+    <mat-card-content>
+      @if (feed.error()) {
+        <p class="state-error-inline" role="alert">{{ feed.error() }}</p>
+      } @else if (feed.value(); as f) {
+        @if (f.total === 0) {
+          <p class="muted">
+            Nothing has been written yet. Each brief, price alert and unusual move is kept here,
+            sent or not.
+          </p>
+        }
+        @for (day of days(); track day.day) {
+          <section>
+            <h3>{{ day.name }}</h3>
+            <ul>
+              @for (row of day.rows; track row.key) {
+                <li>
+                  @if (row.entry; as entry) {
+                    <details
+                      class="entry"
+                      [class.unread]="entry.unread"
+                      (toggle)="toggled(entry, $any($event.target).open)"
+                    >
+                      <summary>
+                        <span class="time">{{ timeOfDay(entry.at) }}</span>
+                        <span class="kind">{{ kindOf(entry) }}</span>
+                        @if (entry.unread) {
+                          <span class="tag">Unread</span>
+                        }
+                        @if (wentWrong(entry)) {
+                          <span class="failed">{{
+                            entry.outcome === 'failed' ? 'Not sent' : 'One channel failed'
+                          }}</span>
+                        }
+                        <span class="first">{{ firstLines(entry.body) }}</span>
+                      </summary>
+                      <div class="said">
+                        @for (line of lines(entry.body); track $index) {
+                          <p [class.bullet]="line.startsWith('•')">{{ line }}</p>
+                        }
+                      </div>
+                      <p class="became" [class.failed]="wentWrong(entry)">
+                        {{ whatBecame(entry) }}
+                      </p>
+                      @if (entry.symbol; as symbol) {
+                        <a [routerLink]="['/markets', symbol]">Open {{ symbol }}</a>
+                      }
+                    </details>
+                  } @else {
+                    <details class="quiet">
+                      <summary class="muted">
+                        {{ counted(row.quiet.length, 'brief') }} with nothing new, kept and not sent
+                      </summary>
+                      @for (entry of row.quiet; track entry.key) {
+                        <p class="when">{{ timeOfDay(entry.at) }} · {{ kindOf(entry) }}</p>
+                        <div class="said">
+                          @for (line of lines(entry.body); track $index) {
+                            <p [class.bullet]="line.startsWith('•')">{{ line }}</p>
+                          }
+                        </div>
+                      }
+                    </details>
+                  }
+                </li>
+              }
+            </ul>
+          </section>
+        }
+        @if (f.total > 0) {
+          <div class="end">
+            <span class="muted">{{
+              f.more
+                ? 'Showing the newest ' + f.entries.length + ' of ' + f.total + '.'
+                : 'That is all ' + f.total + '.'
+            }}</span>
+            @if (f.more) {
+              <button
+                mat-stroked-button
+                type="button"
+                (click)="showOlder()"
+                [disabled]="older.loading()"
+              >
+                Show older
+              </button>
+            }
+          </div>
+          @if (older.error()) {
+            <p class="state-error-inline" role="alert">{{ older.error() }}</p>
+          }
+        }
+      } @else {
+        <p class="muted">Loading the briefs.</p>
+      }
+    </mat-card-content>
+  </mat-card>
+
+  @if (settings.value()) {
+    <mat-card class="fold-card times">
+      <mat-card-content>
+        <details [open]="timesOpen()" (toggle)="timesOpen.set($any($event.target).open)">
+          <summary>
+            <h2 class="card-title">When a brief is written</h2>
+            &ngsp;<span class="muted">{{ off() ? 'turned off' : times().join(', ') }}</span>
+          </summary>
+          <p>
+            {{
+              off()
+                ? 'Briefs are turned off, so no new one is written on its own.'
+                : 'Each says what changed since the one before it. The app has to be running at the time; if it was not, the latest one due is written when it starts.'
+            }}
+            The times, the switches and the channels are under Notifications on the
+            <a routerLink="/security">Security page</a>.
+          </p>
+        </details>
+      </mat-card-content>
+    </mat-card>
+  }
+</div>

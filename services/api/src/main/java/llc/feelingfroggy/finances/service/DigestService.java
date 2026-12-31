@@ -398,10 +398,14 @@ public class DigestService {
             .stream().filter(java.util.Objects::nonNull).toList();
     }
 
-    /** Comes back when another alert could not be delivered. One held for the next brief is not a failure. */
+    /**
+     * Comes back when another alert could not be delivered. One held for the next brief is not a failure, nor
+     * is one kept here because no channel is set up.
+     */
     private List<Found> undeliveredAlerts(Long userId, Instant now) {
         List<String> events = jdbc.queryForList("""
-            SELECT id::text FROM alert_event WHERE user_id = ? AND delivered = false AND NOT held AND fired_at > ?
+            SELECT id::text FROM alert_event
+            WHERE user_id = ? AND delivered = false AND NOT held AND NOT no_channel AND fired_at > ?
             """, String.class, userId, Timestamp.from(now.minus(Duration.ofHours(24))));
         int count = events.size();
         if (count == 0) {

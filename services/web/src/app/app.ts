@@ -1,3 +1,4 @@
+import { NgTemplateOutlet } from '@angular/common';
 import { Component, computed, inject, viewChild } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { NavigationEnd, Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
@@ -10,6 +11,7 @@ import { MatToolbarModule } from '@angular/material/toolbar';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { Assistant } from './core/assistant';
 import { Auth } from './core/auth';
+import { UnreadBriefs } from './core/unread-briefs';
 import { DueReminders } from './features/reminders/due-reminders';
 import { AssistantPanelComponent } from './features/assistant/assistant-panel';
 
@@ -22,6 +24,7 @@ import { AssistantPanelComponent } from './features/assistant/assistant-panel';
 @Component({
   selector: 'app-root',
   imports: [
+    NgTemplateOutlet,
     RouterOutlet,
     RouterLink,
     RouterLinkActive,
@@ -40,12 +43,14 @@ export class App {
   private readonly auth = inject(Auth);
   private readonly router = inject(Router);
   protected readonly assistant = inject(Assistant);
+  protected readonly unread = inject(UnreadBriefs);
   /** Where the cursor goes back to when the panel closes. */
   protected readonly askButton = viewChild<MatButton>('askButton');
 
   /** One list for the wide strip and the narrow menu, so the two can never disagree. */
   protected readonly links = [
     { path: '/dashboard', label: 'Dashboard' },
+    { path: '/briefs', label: 'Briefs' },
     { path: '/transactions', label: 'Transactions' },
     { path: '/accounts', label: 'Accounts' },
     { path: '/budget', label: 'Budget' },

@@ -101,6 +101,7 @@ describe('DashboardComponent', () => {
       '/api/v1/digest/hidden': ok([]),
       '/api/v1/digest/settings': ok({ notifierConfigured: true }),
       '/api/v1/reminders': ok([]),
+      '/api/v1/briefs/unread': ok({ count: 0, newest: null }),
       '/api/v1/entities': ok([]),
       '/api/v1/reports/net-worth': ok([]),
       '/api/v1/reports/net-worth/worked-history': ok(nothingYet),
@@ -116,7 +117,9 @@ describe('DashboardComponent', () => {
       );
       if (
         pending.length === 0 &&
-        (path.startsWith('/api/v1/digest') || path.startsWith('/api/v1/reminders'))
+        (path.startsWith('/api/v1/digest') ||
+          path.startsWith('/api/v1/briefs') ||
+          path.startsWith('/api/v1/reminders'))
       )
         continue;
       expect(pending.length, path).toBeGreaterThan(0);

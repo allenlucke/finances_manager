@@ -308,18 +308,19 @@ public class MarketController {
     /**
      * @param held past the day's cap, so it waits for the next brief instead of being sent on its own
      * @param briefedAt when a brief named it, or null when none has
+     * @param noChannel none was set up, so it is kept in the app and nothing failed
      */
     public record AlertEventView(Long id, Long alertId, String symbol, String rule,
                                  BigDecimal threshold, BigDecimal price, Instant firedAt,
                                  String message, boolean delivered, String deliveryError,
-                                 boolean held, Instant briefedAt) {
+                                 boolean held, Instant briefedAt, boolean noChannel) {
         static AlertEventView of(AlertEvent e) {
             var alert = e.getAlert();
             return new AlertEventView(e.getId(), alert.getId(), alert.getSecurity().getSymbol(),
                 alert.getRule(), alert.getThreshold(),
                 e.getQuote() == null ? null : e.getQuote().getPrice(), e.getFiredAt(),
                 e.getMessage(), e.isDelivered(), e.getDeliveryError(), e.isHeld(),
-                e.getBriefedAt());
+                e.getBriefedAt(), e.isNoChannel());
         }
     }
 }

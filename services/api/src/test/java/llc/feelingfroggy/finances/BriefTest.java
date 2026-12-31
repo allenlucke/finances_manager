@@ -481,6 +481,33 @@ class BriefTest extends PostgresIntegrationTest {
         assertThat(partly.deliveryError()).contains("Slack answered 500");
     }
 
+    @Test
+    @DisplayName("with no channel set up a brief is kept here, which is no failure, and the next is measured from it")
+    void keptHere() {
+        when(notifier.configured()).thenReturn(false);
+        strategyInTrouble("Cross");
+        at(DAY, "08:30");
+        var kept = tick();
+        assertThat(kept.sent()).isFalse();
+        assertThat(kept.noChannel()).isTrue();
+        assertThat(kept.deliveryError()).isNull();
+        assertThat(kept.unread()).isTrue();
+        assertThat(jdbc.queryForObject("SELECT told FROM digest_run", Boolean.class)).isTrue();
+
+        strategyInTrouble("Breakout");
+        at(DAY, "12:00");
+        assertThat(lines(tick())).containsExactly("Needs a look:", "• New: " + trouble("Breakout"),
+            "1 other is still on the list.");
+
+        // Nothing new is still something else than no channel, and is not waiting to be read.
+        at(DAY, "16:30");
+        var quiet = tick();
+        assertThat(quiet.noChannel()).isFalse();
+        assertThat(quiet.unread()).isFalse();
+        assertThat(briefs.runs(userId, 10)).extracting(BriefService.Run::unread).containsExactly(false, true, true);
+        verify(notifier, never()).send(anyString(), anyString());
+    }
+
     // ---------- the cap ----------
 
     @Test

@@ -675,6 +675,8 @@ export interface AlertEvent {
   held: boolean;
   /** When a brief named it, or null when none has yet. */
   briefedAt: string | null;
+  /** No channel was set up, so it is kept in the app. Not a failure. */
+  noChannel: boolean;
 }
 
 export interface CreateTransaction {
@@ -1156,9 +1158,47 @@ export interface DigestRun {
   slotTime: string | null;
   items: number;
   sent: boolean;
-  /** Why it was not sent, or which channel failed. Null and not sent: nothing in it was new. */
+  /** Why it was not sent, or which channel failed. */
   deliveryError: string | null;
   body: string;
+  /** No channel was set up, so it is kept in the app. Not a failure. */
+  noChannel: boolean;
+  deliveredTo: string | null;
+  unread: boolean;
+}
+
+/** A brief, or a price alert or unusual move said on its own, on the Briefs page. */
+export interface BriefEntry {
+  /** "brief:12", "alert:5" or "move:7". */
+  key: string;
+  kind: 'brief' | 'alert' | 'move';
+  at: string;
+  /** Which of the day's three, and the time it was set for then. */
+  slot: number | null;
+  slotTime: string | null;
+  manual: boolean;
+  symbol: string | null;
+  body: string;
+  /** `nothing_new` is a brief kept quiet on purpose, and is never unread. */
+  outcome: 'sent' | 'kept_here' | 'failed' | 'held' | 'nothing_new';
+  deliveredTo: string | null;
+  deliveryError: string | null;
+  briefedAt: string | null;
+  unread: boolean;
+}
+
+/** A page of them. `total` and `unread` count all there are, never the page. */
+export interface BriefFeed {
+  entries: BriefEntry[];
+  total: number;
+  unread: number;
+  newestBriefAt: string | null;
+  more: boolean;
+}
+
+export interface Unread {
+  count: number;
+  newest: BriefEntry | null;
 }
 
 /** One of the day's three briefs. */

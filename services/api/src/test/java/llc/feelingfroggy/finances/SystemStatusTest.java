@@ -85,7 +85,8 @@ class SystemStatusTest extends PostgresIntegrationTest {
         var after = api.get("/api/v1/system/status").json();
 
         assertThat(after.get("lastDigest").get("sent").asBoolean()).isFalse();
-        assertThat(after.get("lastDigest").get("deliveryError").asText()).contains("NTFY_URL");
+        assertThat(after.get("lastDigest").get("noChannel").asBoolean()).isTrue();
+        assertThat(after.get("lastDigest").get("deliveryError").isNull()).isTrue();
         assertThat(after.get("lastSnapshot").asText()).isEqualTo(LocalDate.now(ZoneId.of("America/Chicago")).toString());
     }
 }

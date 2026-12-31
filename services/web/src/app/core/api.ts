@@ -23,6 +23,8 @@ import {
   ConfirmOrder,
   DigestItem,
   DigestRun,
+  BriefFeed,
+  Unread,
   DigestSettings,
   HiddenItem,
   GivingReport,
@@ -894,9 +896,23 @@ export class ApiClient {
     return this.http.post<DigestRun>(`${this.base}/digest/send`, {});
   }
 
-  digestRuns(size = 20): Observable<DigestRun[]> {
-    const params = new HttpParams().set('size', size);
-    return this.http.get<DigestRun[]>(`${this.base}/digest/runs`, { params });
+  /** Every brief and notification, newest first; `before` is the key of the last one already shown. */
+  briefs(before?: string): Observable<BriefFeed> {
+    const params = before ? new HttpParams().set('before', before) : undefined;
+    return this.http.get<BriefFeed>(`${this.base}/briefs`, { params });
+  }
+
+  unreadBriefs(): Observable<Unread> {
+    return this.http.get<Unread>(`${this.base}/briefs/unread`);
+  }
+
+  readBrief(key: string): Observable<Unread> {
+    return this.http.put<Unread>(`${this.base}/briefs/${encodeURIComponent(key)}/read`, {});
+  }
+
+  /** All of them up to this one, which is the newest that was on the screen. */
+  readBriefsThrough(key: string): Observable<Unread> {
+    return this.http.post<Unread>(`${this.base}/briefs/read-through`, { key });
   }
 
   digestSettings(): Observable<DigestSettings> {

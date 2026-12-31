@@ -7,22 +7,37 @@
 
       <nav class="nav" aria-label="Pages">
         @for (link of links; track link.path) {
-          <a mat-button [routerLink]="link.path" routerLinkActive="active">{{ link.label }}</a>
+          <a mat-button [routerLink]="link.path" routerLinkActive="active"
+            >{{ link.label }}
+            @if (link.path === '/briefs') {
+              <ng-container [ngTemplateOutlet]="unreadCount" />
+            }
+          </a>
         }
       </nav>
 
-      <!-- On a narrow screen fourteen links do not fit a strip: three showed, overlapping, and the
+      <!-- On a narrow screen fifteen links do not fit a strip: three showed, overlapping, and the
            page you were on was usually off the edge. One button names where you are and opens
            the whole list. -->
-      <button mat-button class="nav-menu" [matMenuTriggerFor]="pages" aria-label="Pages menu">
+      <button
+        mat-button
+        class="nav-menu"
+        [matMenuTriggerFor]="pages"
+        [attr.aria-label]="
+          'Pages menu' + (unread.words() ? ', ' + unread.words() + ' in Briefs' : '')
+        "
+      >
         <mat-icon aria-hidden="true" fontSet="material-symbols-outlined">menu</mat-icon>
-        <span>{{ currentLabel() }}</span>
+        <span>{{ currentLabel() }}<ng-container [ngTemplateOutlet]="unreadCount" /></span>
       </button>
       <mat-menu #pages="matMenu">
         @for (link of links; track link.path) {
-          <a mat-menu-item [routerLink]="link.path" routerLinkActive="menu-active">{{
-            link.label
-          }}</a>
+          <a mat-menu-item [routerLink]="link.path" routerLinkActive="menu-active"
+            >{{ link.label }}
+            @if (link.path === '/briefs') {
+              <ng-container [ngTemplateOutlet]="unreadCount" />
+            }
+          </a>
         }
       </mat-menu>
 
@@ -72,3 +87,13 @@
     <app-assistant-panel (closed)="askButton()?.focus()" />
   }
 }
+
+<!-- How many nobody has read. One that could not be counted says so: no mark would mean none. -->
+<ng-template #unreadCount>
+  @if (unread.words(); as words) {
+    <span class="unread-count" [class.unknown]="unread.state.error()" aria-hidden="true">{{
+      unread.mark()
+    }}</span
+    ><span class="visually-hidden"> {{ words }}</span>
+  }
+</ng-template>

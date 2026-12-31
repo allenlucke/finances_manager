@@ -1,6 +1,7 @@
 package llc.feelingfroggy.finances.service;
 
 import java.util.List;
+import java.util.stream.Collectors;
 
 /**
  * Where an alert or a brief goes: every channel that is set up ({@link ChannelNotifier}). With none set
@@ -8,8 +9,6 @@ import java.util.List;
  */
 public interface Notifier {
 
-    /** The settings by name, because the person who reads this is the one who sets them. */
-    String NO_CHANNEL = "No notification channel is configured (NTFY_URL and SLACK_WEBHOOK_URL are blank).";
 
     /** @throws NotificationFailed when a channel refused or could not be reached */
     void send(String title, String message);
@@ -19,6 +18,13 @@ public interface Notifier {
 
     /** Every channel there is, by name, and whether it is set up. Never its address: that is a secret. */
     List<ChannelState> channels();
+
+    /** "ntfy and Slack": the ones that are set up, which are the ones that took what {@link #send} did not refuse. */
+    default String reached() {
+        String names = channels().stream().filter(ChannelState::configured).map(ChannelState::name)
+            .collect(Collectors.joining(" and "));
+        return names.isEmpty() ? null : names;
+    }
 
     record ChannelState(String name, boolean configured) {
     }
@@ -44,6 +50,14 @@ public interface Notifier {
         /** One channel failed and another took it, so the person has it. */
         public boolean reachedAnother() {
             return reachedAnother;
+        }
+    }
+
+    /** None is set up, so nothing was tried and nothing failed: what was to be sent is kept here. */
+    class NoChannel extends NotificationFailed {
+
+        public NoChannel() {
+            super("No channel is set up (NTFY_URL and SLACK_WEBHOOK_URL are blank).");
         }
     }
 }

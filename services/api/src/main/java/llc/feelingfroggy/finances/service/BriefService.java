@@ -63,10 +63,14 @@ public class BriefService {
      * @param items how many things needed a look, in the brief or counted in it
      * @param sent whether any channel took it
      * @param deliveryError why not, or which channel did not. Null with {@code sent} false is a brief that
-     *     had nothing new in it and was kept quiet
+     *     had nothing new in it and was kept quiet, unless {@code noChannel}
+     * @param noChannel none was set up, so it is kept in the app and nothing failed
+     * @param deliveredTo the channels that took it, by name
+     * @param unread whether nobody has opened it. One that was kept quiet never is
      */
     public record Run(Long id, LocalDate forDate, Instant ranAt, boolean manual, Integer slot, LocalTime slotTime,
-                      int items, boolean sent, String deliveryError, String body) {
+                      int items, boolean sent, String deliveryError, String body, boolean noChannel, String deliveredTo,
+                      boolean unread) {
     }
 
     /** The brief before this one. {@code keys} is null when it is from before they were kept. */
@@ -185,15 +189,18 @@ public class BriefService {
 
         boolean sent = false;
         boolean told = true;
+        boolean noChannel = false;
         String error = null;
+        String to = null;
         if (brief.news() || slot == null || !p.quietWhenEmpty()) {
             if (!notifier.configured()) {
-                error = Notifier.NO_CHANNEL;
+                noChannel = true;
             } else {
                 try {
                     notifier.send(brief.quiet() ? "Finances: all quiet"
                         : at == null ? "Finances brief" : "Finances, " + Dates.time(at) + " brief", brief.body());
                     sent = true;
+                    to = notifier.reached();
                 } catch (Notifier.NotificationFailed e) {
                     error = e.getMessage();
                     sent = e.reachedAnother();
@@ -203,7 +210,7 @@ public class BriefService {
             }
         }
         return record(userId, new Run(null, today, now, slot == null, slot, at, brief.items().size(), sent, error,
-            brief.body()), brief, told);
+            brief.body(), noChannel, to, true), brief, told);
     }
 
     private Run record(Long userId, Run run, Brief brief, boolean told) {
@@ -221,26 +228,29 @@ public class BriefService {
             }
             return jdbc.queryForObject("""
                 INSERT INTO digest_run (user_id, for_date, ran_at, manual, slot, slot_time, items, sent,
-                                        delivery_error, body, item_keys, told, purchases_said)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id
+                                        delivery_error, body, item_keys, told, purchases_said, no_channel, delivered_to)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id
                 """, Long.class, userId, run.forDate(), Timestamp.from(run.ranAt()), run.manual(), run.slot(),
                 run.slotTime(), run.items(), run.sent(), run.deliveryError(), run.body(),
                 brief.items().stream().map(DigestService.Item::key).toArray(String[]::new), told,
-                told && (run.sent() || brief.news()) && brief.purchasesSaid());
+                told && (run.sent() || brief.news()) && brief.purchasesSaid(),
+                run.noChannel(), run.deliveredTo());
         });
         return new Run(id, run.forDate(), run.ranAt(), run.manual(), run.slot(), run.slotTime(), run.items(),
-            run.sent(), run.deliveryError(), run.body());
+            run.sent(), run.deliveryError(), run.body(), run.noChannel(), run.deliveredTo(),
+            run.sent() || run.noChannel() || run.deliveryError() != null);
     }
 
     public List<Run> runs(Long userId, int size) {
         return jdbc.query("""
-            SELECT id, for_date, ran_at, manual, slot, slot_time, items, sent, delivery_error, body
-            FROM digest_run WHERE user_id = ? ORDER BY ran_at DESC, id DESC LIMIT ?
+            SELECT r.*, f.unread FROM digest_run r JOIN v_brief_feed f ON f.kind = 'brief' AND f.source_id = r.id
+            WHERE r.user_id = ? ORDER BY r.ran_at DESC, r.id DESC LIMIT ?
             """,
             (rs, i) -> new Run(rs.getLong("id"), rs.getObject("for_date", LocalDate.class),
                 instant(rs, "ran_at"), rs.getBoolean("manual"), rs.getObject("slot", Integer.class),
                 rs.getObject("slot_time", LocalTime.class), rs.getInt("items"), rs.getBoolean("sent"),
-                rs.getString("delivery_error"), rs.getString("body")),
+                rs.getString("delivery_error"), rs.getString("body"), rs.getBoolean("no_channel"),
+                rs.getString("delivered_to"), rs.getBoolean("unread")),
             userId, Math.min(Math.max(size, 1), 100));
     }
 

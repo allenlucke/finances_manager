@@ -381,6 +381,8 @@ class UnusualMoveTest extends PostgresIntegrationTest {
         doThrow(new Notifier.NotificationFailed("ntfy answered 500")).when(notifier).send(anyString(), anyString());
         assertThat(notices.send(user)).isZero();
         verify(notifier, times(5)).send(anyString(), anyString());
+        assertThat(jdbc.queryForList("SELECT DISTINCT delivery_error FROM unusual_move_notice", String.class))
+            .containsExactly("ntfy answered 500");
         doNothing().when(notifier).send(anyString(), anyString());
         assertThat(notices.send(user)).isZero();
         verify(notifier, times(5)).send(anyString(), anyString());

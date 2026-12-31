@@ -187,6 +187,10 @@ sentence with the number in it, and the screen to go to. Three callers, no other
 - `DigestScheduler`, every ten minutes behind `finances.digest.scheduled`, which sends each
   person's briefs, up to three a day, each once after its time.
 
+`BriefFeedService` over `v_brief_feed` reads back what was written, with the price alerts and unusual
+moves said on their own: `GET /api/v1/briefs` (a page at a time), `/briefs/unread`, and the two that mark
+them read (V54).
+
 Reminders (`/api/v1/reminders`) are the person's own dated items and feed the same list once they
 are within their lead time. One can be put off until tomorrow (`POST /reminders/{id}/snooze`, V35)
 without moving the day it is due. The web app lists what is due today or overdue in a dialog when it

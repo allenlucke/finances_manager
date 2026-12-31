@@ -11,6 +11,7 @@ import { DigestRun, SystemStatus } from '../../core/models';
 /** What became of the last brief. One with nothing new in it is kept quiet on purpose. */
 function delivery(run: DigestRun): string {
   if (run.sent) return run.deliveryError ? `delivered, but ${run.deliveryError}` : 'delivered';
+  if (run.noChannel) return 'kept on the Briefs page: no channel is set up';
   return run.deliveryError
     ? `not delivered: ${run.deliveryError}`
     : 'kept quiet: nothing in it was new';

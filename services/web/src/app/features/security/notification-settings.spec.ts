@@ -2,6 +2,8 @@ import { TestBed } from '@angular/core/testing';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { provideZonelessChangeDetection } from '@angular/core';
+import { provideRouter } from '@angular/router';
+import { MatSnackBar } from '@angular/material/snack-bar';
 import { NotificationSettingsComponent } from './notification-settings';
 
 /** The settings arrive before the form claims anything, save as numbers, and a missing channel is said. */
@@ -38,6 +40,7 @@ describe('NotificationSettingsComponent', () => {
         provideZonelessChangeDetection(),
         provideHttpClient(),
         provideHttpClientTesting(),
+        provideRouter([]),
       ],
     });
     fixture = TestBed.createComponent(NotificationSettingsComponent);
@@ -118,7 +121,8 @@ describe('NotificationSettingsComponent', () => {
     expect(element().querySelector('[role="alert"]')).toBeNull();
   });
 
-  it('a test send with no channel says so, in the channel’s words', () => {
+  it('a test send with no channel set up any more says it is kept here, and not as a failure', () => {
+    const said = vi.spyOn(TestBed.inject(MatSnackBar), 'open');
     backend.expectOne('/api/v1/digest/settings').flush(settings);
     fixture.detectChanges();
 
@@ -130,17 +134,18 @@ describe('NotificationSettingsComponent', () => {
       manual: true,
       items: 0,
       sent: false,
-      deliveryError: 'No notification channel is configured (NTFY_URL is blank).',
+      deliveryError: null,
+      noChannel: true,
       body: 'All quiet: nothing needs a look.',
     });
     fixture.detectChanges();
 
-    expect(element().querySelector('[role="alert"]')?.textContent).toContain('Not sent: No');
+    backend.expectOne('/api/v1/briefs/unread').flush({ count: 1, newest: null });
+    expect(said.mock.calls[0][0]).toBe('Kept on the Briefs page. No channel is set up.');
+    expect(element().querySelector('[role="alert"]')).toBeNull();
   });
 
-  it('a brief one channel took and another did not says both, and tells the list it went out', () => {
-    const sent = vi.fn();
-    fixture.componentInstance.sent.subscribe(sent);
+  it('a brief one channel took and another did not says both, and the unread are counted again', () => {
     backend.expectOne('/api/v1/digest/settings').flush(settings);
     fixture.detectChanges();
 
@@ -154,7 +159,7 @@ describe('NotificationSettingsComponent', () => {
     expect(element().querySelector('[role="alert"]')?.textContent).toContain(
       'Sent, but Slack answered 500; ntfy took it',
     );
-    expect(sent).toHaveBeenCalledTimes(1);
+    backend.expectOne('/api/v1/briefs/unread').flush({ count: 1, newest: null });
   });
 
   it('with no channel it says so, says what would set one up, and offers no test', () => {
@@ -164,7 +169,8 @@ describe('NotificationSettingsComponent', () => {
     fixture.detectChanges();
 
     expect(text()).toContain('No channel is set up');
-    expect(text()).toContain('Nothing is sent anywhere.');
+    expect(text()).toContain('Nothing is sent anywhere, and nothing is lost');
+    expect(element().querySelector('a[href="/briefs"]')?.textContent).toBe('Briefs page');
     expect(text()).toContain('NTFY_URL');
     expect(text()).toContain('SLACK_WEBHOOK_URL');
     expect(text()).toMatch(/ntfy: ?not set up.*Slack: ?not set up/);

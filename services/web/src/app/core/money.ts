@@ -134,6 +134,11 @@ export function shortMoment(iso: string | null | undefined): string {
   });
 }
 
+/** "6:19 PM", on this browser's clock, for a moment whose day is said beside it. */
+export function timeOfDay(iso: string): string {
+  return written(iso, { hour: 'numeric', minute: '2-digit' });
+}
+
 /**
  * When a price bar was. A daily bar is a trading day, stamped at midnight in New York, so read on
  * a clock further west it is the evening before: it is given as New York's date and no time.

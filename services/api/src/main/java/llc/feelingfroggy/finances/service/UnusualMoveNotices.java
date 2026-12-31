@@ -83,14 +83,17 @@ public class UnusualMoveNotices {
                 """, Long.class, userId, c.securityId(), Date.valueOf(there.toLocalDate()), c.verdict().says(),
                 now.atOffset(ZoneOffset.UTC));
             boolean delivered = true;
+            String error = null;
             try {
                 notifier.send("Unusual move", c.verdict().says());
             } catch (Notifier.NotificationFailed e) {
                 delivered = e.reachedAnother();
+                error = e.getMessage();
                 log.warn("an unusual move was not delivered everywhere: {}", e.getMessage());
             }
+            jdbc.update("UPDATE unusual_move_notice SET delivered = ?, delivery_error = ?, delivered_to = ? WHERE id = ?",
+                delivered, error, error == null ? notifier.reached() : null, id);
             if (delivered) {
-                jdbc.update("UPDATE unusual_move_notice SET delivered = true WHERE id = ?", id);
                 sent++;
             }
         }

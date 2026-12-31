@@ -25,6 +25,12 @@ export const routes: Routes = [
     loadComponent: () => import('./features/dashboard/dashboard').then((m) => m.DashboardComponent),
   },
   {
+    path: 'briefs',
+    title: 'Briefs · Finances',
+    canActivate: [signedInGuard],
+    loadComponent: () => import('./features/briefs/briefs').then((m) => m.BriefsComponent),
+  },
+  {
     path: 'transactions',
     title: 'Transactions · Finances',
     canActivate: [signedInGuard],
