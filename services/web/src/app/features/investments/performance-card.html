@@ -1,0 +1,237 @@
+<mat-card class="beside accent-blue">
+  <mat-card-header>
+    <mat-card-title><h2 class="card-title">Beside the S&amp;P 500</h2></mat-card-title>
+    <mat-card-subtitle
+      >The same money, put into SPY on the same days, with its dividends put back in.
+    </mat-card-subtitle>
+  </mat-card-header>
+  <mat-card-content>
+    @if (report.loading()) {
+      <mat-progress-bar
+        mode="indeterminate"
+        aria-label="Loading how the investments have done"
+      ></mat-progress-bar>
+    }
+    @if (report.error()) {
+      <p class="state-error-inline" role="alert">{{ report.error() }}</p>
+    } @else if (report.value(); as r) {
+      @if (r.waiting) {
+        <p class="waiting">{{ r.waiting }}</p>
+      } @else {
+        <ul class="cautions">
+          @for (c of r.cautions; track c) {
+            <li>{{ c }}</li>
+          }
+        </ul>
+        <mat-button-toggle-group
+          [value]="chosen()"
+          (change)="choose($event.value)"
+          aria-label="Over which days to compare"
+          hideSingleSelectionIndicator
+        >
+          @for (p of r.periods; track p.key) {
+            <mat-button-toggle [value]="p.key">{{ p.label }}</mat-button-toggle>
+          }
+        </mat-button-toggle-group>
+
+        @if (period(); as p) {
+          <p class="answer">{{ p.sentence }}</p>
+          @if (p.household; as h) {
+            <dl class="strip">
+              <div class="ours">
+                <dt>These accounts</dt>
+                <dd class="figure">{{ money(h.worth) }}</dd>
+                <dd>
+                  <span class="rate" [matTooltip]="weighted">{{ rate(h.rate, h) }}</span>
+                </dd>
+              </div>
+              <div class="looks">
+                <dt>The same money in SPY</dt>
+                <dd class="figure">{{ money(h.index) }}</dd>
+                <dd>
+                  <span class="rate" [matTooltip]="weighted">{{ rate(h.indexRate, h) }}</span>
+                </dd>
+              </div>
+              <div class="looks">
+                <dt>The difference</dt>
+                <dd class="figure">{{ money(h.difference) }}</dd>
+                <dd>{{ h.verdict }}.{{ h.note ? ' ' + h.note : '' }}</dd>
+              </div>
+            </dl>
+            <p class="muted small">
+              From {{ shortDate(h.from) }} to {{ shortDate(h.to) }}, with {{ money(h.putIn) }} put
+              in less what was taken out. An account's value on its first day counts as put in that
+              day. The rates take the timing of the money into account. {{ weighted }}
+            </p>
+            <app-lines-chart
+              label="These accounts and the same money in SPY"
+              [series]="series()"
+              [from]="h.from"
+              [to]="h.to"
+            ></app-lines-chart>
+          }
+
+          @for (
+            group of [
+              { rows: p.accounts, name: 'Each account', others: false },
+              { rows: p.others, name: 'Held for someone else', others: true },
+            ];
+            track group.name
+          ) {
+            @if (group.rows.length) {
+              <h3 class="group">{{ group.name }}</h3>
+              @if (group.others) {
+                <p class="muted small">In none of the figures above.</p>
+              }
+              <table
+                mat-table
+                class="phone-list"
+                [class.others]="group.others"
+                [class.accounts]="!group.others"
+                [dataSource]="group.rows"
+              >
+                <tr mat-header-row *matHeaderRowDef="columns"></tr>
+                <tr mat-row *matRowDef="let row; columns: columns"></tr>
+                <ng-container matColumnDef="name">
+                  <th mat-header-cell *matHeaderCellDef>Account</th>
+                  <td mat-cell *matCellDef="let row" class="cell-main">
+                    <a class="name-link" [routerLink]="['/accounts', row.accountId]">{{
+                      row.name
+                    }}</a>
+                    <div class="muted small">
+                      {{ shortDate(row.comparison.from) }} to {{ shortDate(row.comparison.to)
+                      }}{{ row.comparison.note ? '. ' + row.comparison.note : '' }}
+                    </div>
+                  </td>
+                </ng-container>
+                <ng-container matColumnDef="worth">
+                  <th mat-header-cell *matHeaderCellDef class="amount">Worth</th>
+                  <td mat-cell *matCellDef="let row" class="amount cell-left" data-label="Worth">
+                    {{ money(row.comparison.worth) }}
+                  </td>
+                </ng-container>
+                <ng-container matColumnDef="index">
+                  <th mat-header-cell *matHeaderCellDef class="amount">In SPY</th>
+                  <td mat-cell *matCellDef="let row" class="amount cell-side" data-label="In SPY">
+                    {{ money(row.comparison.index) }}
+                  </td>
+                </ng-container>
+                <ng-container matColumnDef="difference">
+                  <th mat-header-cell *matHeaderCellDef class="amount">Difference</th>
+                  <td mat-cell *matCellDef="let row" class="amount cell-figure">
+                    {{ money(row.comparison.difference) }}
+                  </td>
+                </ng-container>
+                <ng-container matColumnDef="rate">
+                  <th mat-header-cell *matHeaderCellDef class="amount">Its rate</th>
+                  <td mat-cell *matCellDef="let row" class="amount cell-wide">
+                    {{ rate(row.comparison.rate, row.comparison) }}
+                  </td>
+                </ng-container>
+                <ng-container matColumnDef="indexRate">
+                  <th mat-header-cell *matHeaderCellDef class="amount">SPY's rate</th>
+                  <td mat-cell *matCellDef="let row" class="amount cell-wide">
+                    {{ rate(row.comparison.indexRate, row.comparison) }}
+                  </td>
+                </ng-container>
+              </table>
+            }
+          }
+          @if (p.leftOut.length) {
+            <ul class="left-out">
+              @for (l of p.leftOut; track l) {
+                <li>{{ l }}</li>
+              }
+            </ul>
+          }
+        }
+        @if (r.notes.length) {
+          <ul class="notes">
+            @for (n of r.notes; track n) {
+              <li>{{ n }}</li>
+            }
+          </ul>
+        }
+
+        @if (r.holdings; as h) {
+          <details class="holdings">
+            <summary>
+              <h3 class="group">Each holding</h3>
+              &ngsp;<span class="muted">{{ h.rows.length || 'none' }}</span>
+            </summary>
+            <p class="muted small">
+              What was paid for it put into SPY the same day, for all the days it has been held.
+              What a sale or a cash dividend brought is taken out of both on its day.
+            </p>
+            @if (h.rows.length) {
+              <table mat-table class="phone-list" [dataSource]="h.rows">
+                <tr mat-header-row *matHeaderRowDef="columns"></tr>
+                <tr
+                  mat-row
+                  *matRowDef="let row; columns: columns"
+                  [attr.data-beside]="row.symbol"
+                ></tr>
+                <ng-container matColumnDef="name">
+                  <th mat-header-cell *matHeaderCellDef>Holding</th>
+                  <td mat-cell *matCellDef="let row" class="cell-main">
+                    <a class="name-link" [routerLink]="['/markets', row.symbol]"
+                      ><strong>{{ row.symbol }}</strong></a
+                    >
+                    <div class="muted small">
+                      {{ row.recent ?? 'Since ' + shortDate(row.comparison.from)
+                      }}{{ row.comparison.note ? ' ' + row.comparison.note : '' }}
+                    </div>
+                  </td>
+                </ng-container>
+                <ng-container matColumnDef="worth">
+                  <th mat-header-cell *matHeaderCellDef class="amount">Worth</th>
+                  <td mat-cell *matCellDef="let row" class="amount cell-left" data-label="Worth">
+                    {{ money(row.comparison.worth) }}
+                  </td>
+                </ng-container>
+                <ng-container matColumnDef="index">
+                  <th mat-header-cell *matHeaderCellDef class="amount">In SPY</th>
+                  <td mat-cell *matCellDef="let row" class="amount cell-side" data-label="In SPY">
+                    {{ money(row.comparison.index) }}
+                  </td>
+                </ng-container>
+                <ng-container matColumnDef="difference">
+                  <th mat-header-cell *matHeaderCellDef class="amount">Difference</th>
+                  <td mat-cell *matCellDef="let row" class="amount cell-figure">
+                    {{ money(row.comparison.difference) }}
+                  </td>
+                </ng-container>
+                <ng-container matColumnDef="rate">
+                  <th mat-header-cell *matHeaderCellDef class="amount">Its rate</th>
+                  <td mat-cell *matCellDef="let row" class="amount cell-wide">
+                    {{ rate(row.comparison.rate, row.comparison) }}
+                  </td>
+                </ng-container>
+                <ng-container matColumnDef="indexRate">
+                  <th mat-header-cell *matHeaderCellDef class="amount">SPY's rate</th>
+                  <td mat-cell *matCellDef="let row" class="amount cell-wide">
+                    {{ rate(row.comparison.indexRate, row.comparison) }}
+                  </td>
+                </ng-container>
+              </table>
+            }
+            @if (h.cannot) {
+              <p class="cannot">{{ h.cannot }}</p>
+              <ul class="not-compared">
+                @for (n of h.notCompared; track n.symbol) {
+                  <li>
+                    <strong>{{ n.symbol }}</strong
+                    >: {{ n.why }}.
+                  </li>
+                }
+              </ul>
+            }
+            @if (h.leftOut) {
+              <p class="muted small options">{{ h.leftOut }}</p>
+            }
+          </details>
+        }
+      }
+    }
+  </mat-card-content>
+</mat-card>

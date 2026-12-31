@@ -433,6 +433,31 @@ def portfolio() -> Any:
 
 
 @mcp.tool(annotations=READS)
+def performance_beside_index() -> Any:
+    """How the household's investments have done beside the S&P 500: the same money, put into SPY on
+    the same days, with SPY's dividends put back in.
+
+    ``waiting`` is a sentence when SPY's prices or dividends are not in yet. Then there is no
+    figure: say that, and never work one out from something else. ``cautions`` come before any
+    figure, so say them first, and ``notes`` are what the records leave open.
+
+    Each of ``periods`` (``since`` is as far back as each account is known) has a ``sentence``
+    with the answer in dollars. ``household`` is null when no account can be compared over it.
+    ``leftOut`` names each account that is not in it and why: repeat it, and never take such an
+    account as zero. ``others`` are accounts held for someone else and are in none of the
+    household's figures: never add them in. ``rate`` and ``indexRate`` are percent with the
+    timing of the money taken into account, for a year when ``yearly`` and otherwise over the
+    days from ``from`` to ``to``.
+
+    ``holdings`` has the same for each thing held now whose purchases are all on record. The
+    rest are in ``notCompared`` with why, and must not be guessed at. ``recent`` says one has
+    been held for less than a month. Say "ahead of" and "behind" with the dollars. This is what
+    happened: it is not a forecast and not a reason to do anything.
+    """
+    return _guard(lambda: client().get("/api/v1/portfolio/performance"))
+
+
+@mcp.tool(annotations=READS)
 def symbol_detail(symbol: str) -> Any:
     """Everything known here about one ticker, fund or crypto pair, as its page shows it: price over
     time, what is owned of it, its alerts, what was tested on it, details, dividends and splits,

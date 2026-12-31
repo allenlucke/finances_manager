@@ -80,6 +80,8 @@ class Profile(Protocol):
 
     def actions(self, symbol: str, since: date) -> SymbolActions: ...
 
+    def dividends(self, symbol: str, since: date) -> SymbolActions: ...
+
     def news(self, symbol: str, since: date) -> SymbolNews: ...
 
 
@@ -157,6 +159,9 @@ class AlpacaProfile:
             },
             symbol,
         )
+
+    def dividends(self, symbol: str, since: date) -> SymbolActions:
+        return self.actions(symbol, since)
 
     def news(self, symbol: str, since: date) -> SymbolNews:
         # Its start defaults to today. A pair is written without its slash here.
@@ -317,6 +322,11 @@ def _actions(
     )
 
 
+def third_friday(year: int, month: int) -> date:
+    first = date(year, month, 1)
+    return first + timedelta(days=(4 - first.weekday()) % 7 + 14)
+
+
 class FakeProfile:
     """Made-up answers for a stack with no vendor. Every one says ``fake``, and so do the words."""
 
@@ -356,6 +366,22 @@ class FakeProfile:
             ],
             splits if symbol == name else [],
         )
+
+    def dividends(self, symbol: str, since: date) -> SymbolActions:
+        """A quarter of a dollar on the third Friday of each March, June, September and December."""
+        self._has(symbol)
+        today = datetime.now(NEW_YORK).date()
+        fridays = [
+            third_friday(year, month)
+            for year in range(since.year, today.year + 1)
+            for month in (3, 6, 9, 12)
+        ]
+        paid = [
+            Dividend(ex_date=day, amount=Decimal("0.25"))
+            for day in fridays
+            if since <= day <= today
+        ]
+        return _actions(symbol, self.name, since, paid, [])
 
     def news(self, symbol: str, since: date) -> SymbolNews:
         self._has(symbol)
@@ -446,6 +472,37 @@ def symbol_actions(
     return _actions(symbol, second.name, since, *paid).model_copy(update={"second_asked": True})
 
 
+def symbol_dividends(
+    profile: Profile, second: CloseSource | None, symbol: str, since: date, ask_second: bool
+) -> SymbolActions:
+    """What a symbol paid out since a day, from one source and never from two put together.
+
+    The first source's documentation does not say how far back it goes, and says it leaves out what
+    it has not processed yet. So a short list can look whole. The caller knows how often the symbol
+    pays, and asks for the ``second`` source's list instead when the first one's has a hole in it.
+    """
+    if ask_second:
+        if second is None:
+            return _no_actions(
+                symbol, since, "could_not_ask", "There is no second price source to ask"
+            )
+        try:
+            paid = second.payouts(symbol, since, datetime.now(NEW_YORK).date())
+        except MarketDataError as exc:
+            return _no_actions(symbol, since, "could_not_ask", str(exc), asked=True)
+        if paid is None:
+            return _no_actions(symbol, since, "not_carried", asked=True)
+        return _actions(symbol, second.name, since, *paid).model_copy(update={"second_asked": True})
+    try:
+        return profile.dividends(symbol, since)
+    except MarketDataError as exc:
+        return _no_actions(symbol, since, "could_not_ask", str(exc))
+    except NotInPlan:
+        return _no_actions(symbol, since, "not_in_plan")
+    except NotCarried:
+        return _no_actions(symbol, since, "not_carried")
+
+
 def _no_actions(
     symbol: str, since: date, outcome: str, detail: str | None = None, asked: bool = False
 ) -> SymbolActions:
@@ -477,5 +534,6 @@ __all__ = [
     "profile_from_env",
     "symbol_about",
     "symbol_actions",
+    "symbol_dividends",
     "symbol_news",
 ]

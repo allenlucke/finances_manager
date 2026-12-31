@@ -17,6 +17,7 @@ from finances_ai.market.profile import (
     AlpacaProfile,
     symbol_about,
     symbol_actions,
+    symbol_dividends,
     symbol_news,
 )
 
@@ -55,6 +56,7 @@ FUND = """{"ticker":"VFINX","name":"Example 500 Index Fund","exchangeCode":"NMFQ
 FUND_ROWS = """[
  {"date":"2026-09-28T00:00:00.000Z","close":141.07,"divCash":0.0,"splitFactor":1.0},
  {"date":"2026-09-29T00:00:00.000Z","close":140.92,"divCash":0.4132,"splitFactor":1.0}]"""
+SINCE = date(2016, 1, 4)
 NO_FUND = '{"detail":"Not found."}'
 
 
@@ -254,6 +256,54 @@ def test_the_endpoints_with_the_fake_provider_say_fake(monkeypatch):
     assert pair["asset_class"] == "crypto"
     fund = client.get("/market/symbols/about", params={"symbol": "VFINX", "second": True}).json()
     assert (fund["outcome"], fund["source"], fund["second_asked"]) == ("found", "fake", True)
+
+
+def test_dividends_since_a_day_ask_one_source_and_carry_only_the_symbol():
+    seen, other = [], []
+    paid = symbol_dividends(
+        alpaca(ACTIONS, seen=seen), tiingo(FUND_ROWS, seen=other), "FCF", SINCE, False
+    )
+
+    assert (paid.outcome, paid.source, paid.second_asked) == ("found", "alpaca", False)
+    assert paid.since == SINCE
+    assert [d.ex_date for d in paid.dividends] == [date(2026, 8, 4), date(2026, 5, 4)]
+    assert seen[0].url.params["start"] == "2016-01-04"
+    assert seen[0].url.params["symbols"] == "FCF"
+    assert other == [], "the second source's requests are the caller's to spend"
+
+
+def test_dividends_can_be_asked_of_the_second_source_instead():
+    seen = []
+    paid = symbol_dividends(alpaca(ACTIONS, seen=seen), tiingo(FUND_ROWS), "SPY", SINCE, True)
+
+    assert seen == [], "two lists are never put together"
+    assert (paid.outcome, paid.source, paid.second_asked) == ("found", "tiingo", True)
+    assert [(d.ex_date, d.amount) for d in paid.dividends] == [
+        (date(2026, 9, 29), Decimal("0.4132"))
+    ]
+
+
+@pytest.mark.parametrize(
+    ("second", "outcome", "asked"),
+    [
+        (None, "could_not_ask", False),
+        (tiingo("{}", 429), "could_not_ask", True),
+        (tiingo(NO_FUND, 404), "not_carried", True),
+    ],
+)
+def test_a_second_source_that_has_no_list_says_which_kind_of_no(second, outcome, asked):
+    paid = symbol_dividends(alpaca(ACTIONS), second, "SPY", SINCE, True)
+    assert (paid.outcome, paid.second_asked, paid.dividends) == (outcome, asked, [])
+
+
+def test_the_made_up_dividends_have_no_quarter_missing(monkeypatch):
+    monkeypatch.setenv("MARKET_DATA_PROVIDER", "fake")
+    body = client.get(
+        "/market/symbols/dividends", params={"symbol": "spy", "since": "2024-01-01"}
+    ).json()
+    assert (body["symbol"], body["outcome"], body["source"]) == ("SPY", "found", "fake")
+    days = [d["ex_date"] for d in body["dividends"]]
+    assert days[-4:] == ["2024-12-20", "2024-09-20", "2024-06-21", "2024-03-15"]
 
 
 def test_no_provider_is_a_503_and_nonsense_a_422(monkeypatch):

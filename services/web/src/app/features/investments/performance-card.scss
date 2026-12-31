@@ -1,0 +1,56 @@
+@use '../../shared/strip';
+
+.strip {
+  grid-template-columns: 1fr 1fr 1fr;
+
+  // Ours is blue and SPY is grey, as in the graph. Ahead or behind has no colour.
+  .ours {
+    background: color-mix(in srgb, var(--series-in) 22%, var(--mat-sys-surface));
+  }
+}
+
+@include strip.strip;
+
+table {
+  width: 100%;
+  background: transparent;
+}
+
+.small {
+  font: var(--mat-sys-body-small);
+}
+
+.cautions,
+.left-out,
+.notes,
+.not-compared {
+  margin: 0 0 16px;
+  padding-left: 20px;
+  color: var(--mat-sys-on-surface-variant);
+}
+
+.left-out,
+.notes {
+  margin-top: 12px;
+}
+
+mat-button-toggle-group {
+  max-width: 100%;
+  flex-wrap: wrap;
+}
+
+.answer {
+  margin: 16px 0;
+  font: var(--mat-sys-body-large);
+}
+
+.rate {
+  text-decoration: underline dotted;
+  text-underline-offset: 3px;
+}
+
+.group {
+  display: inline-block;
+  margin: 20px 0 4px;
+  font: var(--mat-sys-title-small);
+}

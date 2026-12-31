@@ -931,6 +931,29 @@ claim, with who and where.
 
    *Left out.* A strategy's note about a draft is not in the feed: the draft is on the Markets page.
 
+10. **The investments beside the index (13j, asked for and built 2026-12-31).** "How are we doing against the
+    S&P 500?" answered in dollars: what the accounts are worth, and what the same money put into SPY on the
+    same days would be worth.
+
+    *What was built.* `PerformanceService`, a card on the Investments screen and the MCP tool
+    `performance_beside_index`, which the in-app assistant has too. Since each account is known, this year, 1,
+    3 and 5 years; each account; books held for someone else apart; a graph; and each holding whose purchases
+    are all on record. A yearly rate that takes the timing of the money into account. SPY's dividends are kept
+    in a table of their own (V56) and read with a price refresh, from the second source when the first one's
+    list has a quarter missing.
+
+    *Left out.* An index other than SPY, and a mix of stocks and bonds to hold a target-date fund beside.
+    Options and crypto among the holdings. Taxes, on either side.
+
+    *Known.* Which rows are money put in is read from the words in the history, because nothing else on
+    record says it. An account is counted only as far as its history explains its files, so after a new
+    positions file the history for the same days has to come in too. A deposit on the very day a positions
+    file was downloaded can fall on the wrong side of it. When a dividend of SPY's is not listed yet, the
+    comparison stops just before that quarter's day until it is.
+
+    *Not checked against the live service.* How far back either source's list of SPY's dividends goes, and
+    how soon after the day a new one is in it.
+
 **Sources looked into on 2026-12-30, to be checked again when each is used.** SEC EDGAR needs no
 key: `data.sec.gov/submissions/` lists a company's filings, insider and 13F filings are read from
 their own documents or the quarterly data sets, at no more than 10 requests a second, with a

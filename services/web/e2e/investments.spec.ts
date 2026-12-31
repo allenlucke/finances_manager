@@ -383,3 +383,102 @@ Z99990004,Example plan,BND,VANGUARD TOTAL BOND MARKET,14,$71.43,$1000.00,$1100.0
     await expect(page).toHaveURL(/\/markets\/VTI$/);
   });
 });
+
+/**
+ * The same money in SPY, through the real parser, database, price path and dividends. The prices are made
+ * up, so the figures are only held against each other. The figures by hand are in PerformanceTest.
+ */
+test.describe('The investments beside the index', () => {
+  test.beforeAll(() => resetDatabase());
+  test.afterAll(() => resetDatabase());
+
+  const HISTORY = `Run Date,Account,Account Number,Action,Symbol,Description,Type,Price,Quantity,Commission,Fees,Accrued Interest,Amount,Settlement Date
+07/15/2026,Example brokerage,Z99990005,Electronic Funds Transfer Paid (Cash),,No Description,Cash,,,,,,-200,
+06/12/2026,Example brokerage,Z99990005,DIVIDEND RECEIVED MADE UP CORP (ZZTEST) (Cash),ZZTEST,MADE UP CORP,Cash,,,,,,5,
+05/04/2026,Example brokerage,Z99990005,Electronic Funds Transfer Received (Cash),,No Description,Cash,,,,,,500,
+03/03/2026,Example brokerage,Z99990005,YOU BOUGHT MADE UP CORP (ZZTEST) (Cash),ZZTEST,MADE UP CORP,Cash,10,50,,,,-500,03/04/2026
+03/02/2026,Example brokerage,Z99990005,Electronic Funds Transfer Received (Cash),,No Description,Cash,,,,,,1000,
+`;
+
+  test('waits for the index in words, and then answers in dollars', async ({ page }) => {
+    await signIn(page);
+    const call = async (method: 'post' | 'get', path: string, options: object = {}) => {
+      const token = (await page.context().cookies()).find((c) => c.name === 'XSRF-TOKEN')?.value;
+      const headers = { 'X-XSRF-TOKEN': token ?? '' };
+      const r = await page.request[method](`/api/v1${path}`, { ...options, headers });
+      expect(r.ok(), `${path}: ${await r.text()}`).toBe(true);
+      return r.json();
+    };
+    const upload = (path: string, body: string) =>
+      call('post', path, {
+        multipart: { file: { name: 'f.csv', mimeType: 'text/csv', buffer: Buffer.from(body) } },
+      });
+
+    await call('post', '/market/watchlist', { data: { symbol: 'ZZTEST' } });
+    await call('post', '/market/quotes/refresh', { data: {} });
+    const price = (await call('get', '/market/quotes')).find(
+      (q: { symbol: string }) => q.symbol === 'ZZTEST',
+    ).price;
+    const books = (await call('get', '/entities')).find(
+      (e: { kind: string }) => e.kind === 'personal',
+    ).id;
+    const missing = (await upload('/imports', HISTORY)).unlinkedAccounts[0];
+    await call('post', '/accounts', {
+      data: {
+        name: missing.name,
+        accountType: 'brokerage',
+        ledgerEntityId: books,
+        mask: missing.mask,
+        externalId: missing.key,
+      },
+    });
+    await upload('/imports', HISTORY);
+    await upload(
+      '/imports/positions',
+      `Account number,Account name,Symbol,Description,Quantity,Last price,Current value,Cost basis total,Type
+Z99990005,Example brokerage,ZZTEST,MADE UP CORP,50,$${price},$${(50 * price).toFixed(2)},$500.00,Cash
+Z99990005,Example brokerage,SPAXX**,MONEY MARKET,,,$805.00,,Cash
+
+"Date downloaded Aug-14-2026 2:14 p.m ET"
+`,
+    );
+
+    // Opening the screen is what leaves the request. It asks nobody itself.
+    await page.goto('/investments');
+    const card = page.locator('app-performance-card');
+    await expect(card.locator('.waiting')).toContainText("SPY's closing prices are not in yet");
+    await expect(card.locator('.strip')).toHaveCount(0);
+
+    await call('post', '/market/quotes/refresh', { data: {} });
+    await page.reload();
+    await expect(card.locator('.cautions')).toContainText('made up');
+    await expect(card.locator('.waiting')).toHaveCount(0);
+    const dollars = (n: number) =>
+      n.toLocaleString('en-US', { style: 'currency', currency: 'USD' });
+    await expect(card.locator('.answer')).toContainText(
+      `This account is worth ${dollars(50 * price + 805)}. The same money put into the S&P 500 (SPY)`,
+    );
+    const since = (await call('get', '/portfolio/performance')).periods[0].household;
+    // 1,000 and 500 put in, 200 taken out. The dividend and the purchase are neither.
+    expect(since.putIn).toBe(1300);
+    expect(since.index).toBeGreaterThan(0);
+    await expect(card.locator('.strip')).toContainText(dollars(since.index));
+    await expect(card.locator('app-lines-chart polyline')).toHaveCount(2);
+
+    await card.locator('details.holdings > summary').click();
+    await expect(card.locator('[data-beside="ZZTEST"]')).toContainText('Since Mar 3, 2026');
+    await card.getByRole('radio', { name: '5 years' }).click();
+    await expect(card.locator('.left-out')).toContainText(
+      'Example brokerage is known only from Mar 2, 2026, so it is not in this.',
+    );
+    await card.getByRole('radio', { name: 'Since known' }).click();
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    const wider = await page.evaluate(() =>
+      [document.documentElement, ...document.querySelectorAll('app-investments mat-card')]
+        .filter((e) => e.scrollWidth > e.clientWidth)
+        .map((e) => e.className),
+    );
+    expect(wider).toEqual([]);
+  });
+});

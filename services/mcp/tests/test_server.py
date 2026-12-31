@@ -517,6 +517,21 @@ def test_portfolio_reads_the_whole_and_passes_the_answer_on(api):
     assert tool.annotations == server.READS
 
 
+def test_performance_beside_index_only_reads_and_passes_the_answer_on(api):
+    import asyncio
+
+    answer = {"index": "SPY", "waiting": "SPY's dividends are not in yet.", "periods": []}
+    api.reply("GET", "/api/v1/portfolio/performance", 200, answer)
+
+    assert server.performance_beside_index() == answer
+    assert api.last.method == "GET"
+    assert api.last.url.path == "/api/v1/portfolio/performance"
+
+    tools = asyncio.run(server.mcp.list_tools())
+    tool = next(t for t in tools if t.name == "performance_beside_index")
+    assert tool.annotations == server.READS
+
+
 def test_symbol_detail_sends_a_pair_as_a_parameter_and_only_reads(api):
     import asyncio
 

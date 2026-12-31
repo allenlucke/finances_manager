@@ -62,7 +62,7 @@ import org.springframework.transaction.annotation.Transactional;
 public class HoldingsWalkService {
 
     /** The longest a price is good for: a Thursday's over a Friday holiday and a weekend, and a day. */
-    private static final int LONGEST_CLOSURE = 4;
+    static final int LONGEST_CLOSURE = 4;
     /** Prices are asked for from this long before the first day, so that day has one to carry. */
     private static final int LOOK_BACK = 7;
     /** A broker's split row can be dated some days off the first day at the new price. */
@@ -78,7 +78,7 @@ public class HoldingsWalkService {
     private static final BigDecimal SMALL_SPLIT = new BigDecimal("0.04");
     private static final ZoneId NEW_YORK = ZoneId.of("America/New_York");
     /** Fidelity's line for trades that have not settled. The walk is by trade date, so it is cash. */
-    private static final String UNSETTLED = "PENDING ACTIVITY";
+    static final String UNSETTLED = "PENDING ACTIVITY";
 
     private final JdbcTemplate jdbc;
     private final Clock clock;
@@ -324,7 +324,7 @@ public class HoldingsWalkService {
         }
     }
 
-    /** One account's history up to its first positions file, and what is known about it. */
+    /** One account's history, up to its first positions file unless all of it was asked for, and what is known about it. */
     record Account(long id, LocalDate fileDay, List<Held> held, List<Move> moves, List<Match> matches,
                    boolean moneyOnly) {
 
@@ -369,19 +369,36 @@ public class HoldingsWalkService {
     /** Every counted account with a positions file. Books held for someone else are in no total. */
     @Transactional(readOnly = true)
     public List<Walk> walks(Long userId) {
-        List<Account> accounts = accounts(userId);
+        return walked(userId, accounts(userId));
+    }
+
+    /** The same with accounts in books held for someone else, which are in no figure of the household's. */
+    @Transactional(readOnly = true)
+    List<Walk> everyWalk(Long userId) {
+        return walked(userId, accounts(userId, true, false));
+    }
+
+    private List<Walk> walked(Long userId, List<Account> accounts) {
         Map<Long, Prices> prices = accounts.stream().allMatch(a -> a.moves().isEmpty()) ? Map.of() : prices(userId);
         return accounts.stream().map(a -> walk(a, prices)).toList();
     }
 
     List<Account> accounts(Long userId) {
+        return accounts(userId, false, false);
+    }
+
+    /**
+     * @param others books held for someone else as well
+     * @param whole  every row on record, and not only those up to the first positions file
+     */
+    List<Account> accounts(Long userId, boolean others, boolean whole) {
         Map<Long, LocalDate> files = new TreeMap<>();
         jdbc.query("""
             SELECT account_id, known_from FROM v_account_known_since
-            WHERE user_id = ? AND counts AND from_holdings
+            WHERE user_id = ? AND (counts OR ?) AND from_holdings
             """, rs -> {
                 files.put(rs.getLong("account_id"), rs.getObject("known_from", LocalDate.class));
-            }, userId);
+            }, userId, others);
         if (files.isEmpty()) {
             return List.of();
         }
@@ -392,7 +409,7 @@ public class HoldingsWalkService {
         return files.entrySet().stream().map(e -> new Account(e.getKey(), e.getValue(),
                 held.getOrDefault(e.getKey(), List.of()),
                 moves.getOrDefault(e.getKey(), List.of()).stream()
-                    .filter(m -> !m.day().isAfter(e.getValue())).toList(),
+                    .filter(m -> whole || !m.day().isAfter(e.getValue())).toList(),
                 matches.getOrDefault(e.getKey(), List.of()), moneyOnly.contains(e.getKey())))
             .toList();
     }

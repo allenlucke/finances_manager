@@ -20,6 +20,7 @@ import llc.feelingfroggy.finances.repo.AlertEventRepository;
 import llc.feelingfroggy.finances.repo.PriceAlertRepository;
 import llc.feelingfroggy.finances.repo.WatchlistRepository;
 import llc.feelingfroggy.finances.service.CloseHistoryService;
+import llc.feelingfroggy.finances.service.IndexDividendService;
 import llc.feelingfroggy.finances.service.MarketService;
 import llc.feelingfroggy.finances.service.NotebookService;
 import llc.feelingfroggy.finances.service.Notifier;
@@ -52,6 +53,7 @@ public class MarketController {
 
     private final MarketService market;
     private final CloseHistoryService closeHistory;
+    private final IndexDividendService indexDividends;
     private final NotebookService notebook;
     private final MarketDataClient marketData;
     private final MarketProperties properties;
@@ -62,13 +64,15 @@ public class MarketController {
     private final JdbcTemplate jdbc;
     private final CurrentUser currentUser;
 
-    public MarketController(MarketService market, CloseHistoryService closeHistory, NotebookService notebook,
+    public MarketController(MarketService market, CloseHistoryService closeHistory,
+                            IndexDividendService indexDividends, NotebookService notebook,
                             MarketDataClient marketData,
                             MarketProperties properties, Notifier notifier,
                             WatchlistRepository watchlist, PriceAlertRepository alerts,
                             AlertEventRepository events, JdbcTemplate jdbc, CurrentUser currentUser) {
         this.market = market;
         this.closeHistory = closeHistory;
+        this.indexDividends = indexDividends;
         this.notebook = notebook;
         this.marketData = marketData;
         this.properties = properties;
@@ -156,6 +160,7 @@ public class MarketController {
         var refreshed = market.refresh(currentUser.id());
         // A few past closing prices on the same beat, after the quotes so they cannot cost one.
         var warnings = new ArrayList<>(refreshed.warnings());
+        warnings.addAll(indexDividends.fill(currentUser.id()));
         warnings.addAll(closeHistory.fill(currentUser.id()).warnings());
         notebook.track(currentUser.id());
         return new MarketService.RefreshResult(refreshed.provider(), refreshed.fetched(), refreshed.stored(),

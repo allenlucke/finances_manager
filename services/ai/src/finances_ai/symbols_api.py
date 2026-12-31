@@ -23,6 +23,7 @@ from finances_ai.market.profile import (
     profile_from_env,
     symbol_about,
     symbol_actions,
+    symbol_dividends,
     symbol_news,
 )
 from finances_ai.market.provider import MarketDataError, MarketDataUnavailable
@@ -79,6 +80,16 @@ def actions(symbol: Ticker, second: Second = False) -> SymbolActions:
     source = second_source_from_env(dict(os.environ))
     answer = symbol_actions(_profile(), source, symbol.upper(), second)
     _logged("actions", answer)
+    return answer
+
+
+@router.get("/dividends", response_model=SymbolActions)
+def dividends(symbol: Ticker, since: date, second: Second = False) -> SymbolActions:
+    """What it paid out since a day, however long ago (M13j). ``second`` asks the second source
+    instead of the first, for when the first one's list has a hole in it."""
+    source = second_source_from_env(dict(os.environ))
+    answer = symbol_dividends(_profile(), source, symbol.upper(), since, second)
+    _logged("dividends", answer)
     return answer
 
 

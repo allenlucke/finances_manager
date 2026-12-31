@@ -203,6 +203,14 @@ class MarketDataClientTest {
         assertThat(actions.dividends().getFirst().payableDate()).isEqualTo("2026-11-13");
         assertThat(actions.splits().getFirst().newShares()).isEqualByComparingTo("4");
 
+        var paid = clientFor(200, """
+            {"symbol":"SPY","outcome":"found","source":"alpaca","second_asked":false,"detail":null,
+             "since":"2025-06-02","dividends":[{"ex_date":"2025-06-20","amount":"1.761117",
+             "payable_date":null,"special":false}],"splits":[]}
+            """).dividends("SPY", LocalDate.of(2025, 6, 2), false);
+        assertThat(paid.dividends().getFirst().amount()).isEqualByComparingTo("1.761117");
+        assertThat(paid.dividends().getFirst().exDate()).isEqualTo("2025-06-20");
+
         var news = clientFor(200, """
             {"symbol":"BTC/USD","outcome":"found","source":"alpaca","second_asked":false,"detail":null,
              "since":"2026-11-25","articles":[{"headline":"Words","source":"example wire",

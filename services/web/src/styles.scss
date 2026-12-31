@@ -535,6 +535,13 @@ summary {
   }
 }
 
+@media (max-width: 700px) {
+  // Five choices of days on one line of a phone.
+  .beside .mat-button-toggle .mat-button-toggle-label-content {
+    padding: 0 7px;
+  }
+}
+
 // --- Tables that become lists on a phone ----------------------------------------------------------
 // A phone has room for two columns, and a table with six hid its amounts and its buttons behind a
 // sideways scroll nobody would think to try. `phone-list` on the table turns each row into a small

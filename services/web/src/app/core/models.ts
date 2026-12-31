@@ -645,6 +645,69 @@ export interface Portfolio {
   costUnknown: string | null;
 }
 
+/** Something held, beside the same money put into SPY on the same days. */
+export interface Beside {
+  from: string;
+  to: string;
+  worth: number;
+  /** What the same money in SPY would have been worth on `to`. */
+  index: number;
+  difference: number;
+  /** "$120.00 ahead of SPY" */
+  verdict: string;
+  /** What else there is to know about it; usually null. */
+  note: string | null;
+  putIn: number;
+  /** Percent with the timing of the money taken into account; a year's when `yearly`. */
+  rate: number | null;
+  indexRate: number | null;
+  yearly: boolean;
+}
+
+export interface BesideAccount {
+  accountId: number;
+  name: string;
+  comparison: Beside;
+}
+
+export type BesidePeriodKey = 'since' | 'year' | '1y' | '3y' | '5y';
+
+export interface BesidePeriod {
+  key: BesidePeriodKey;
+  label: string;
+  sentence: string;
+  household: Beside | null;
+  accounts: BesideAccount[];
+  /** Accounts in books held for someone else, in none of the household's figures. */
+  others: BesideAccount[];
+  leftOut: string[];
+  points: { asOf: string; worth: number; index: number; putIn: number }[];
+}
+
+export interface BesideHolding {
+  securityId: number;
+  symbol: string;
+  name: string | null;
+  comparison: Beside;
+  /** Why it says little yet; null for one held longer than a month. */
+  recent: string | null;
+}
+
+/** How the investments have done beside the index. With `waiting` there is no figure yet. */
+export interface Performance {
+  index: string;
+  waiting: string | null;
+  cautions: string[];
+  notes: string[];
+  periods: BesidePeriod[];
+  holdings: {
+    rows: BesideHolding[];
+    cannot: string | null;
+    notCompared: { symbol: string; why: string }[];
+    leftOut: string | null;
+  } | null;
+}
+
 export type AlertRule = 'above' | 'below' | 'pct_move';
 
 export interface PriceAlert {

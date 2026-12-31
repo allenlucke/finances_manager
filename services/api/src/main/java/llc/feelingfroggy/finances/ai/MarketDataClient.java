@@ -126,6 +126,15 @@ public class MarketDataClient {
         return part("actions", symbol, second, SymbolActions.class);
     }
 
+    /**
+     * What a symbol paid out since a day, however long ago, from one source. {@code second} asks the second
+     * one instead of the first.
+     */
+    public SymbolActions dividends(String symbol, LocalDate since, boolean second) {
+        return get("/market/symbols/dividends", uri -> uri.queryParam("symbol", symbol)
+            .queryParam("since", since).queryParam("second", second), SymbolActions.class);
+    }
+
     /** Headlines, newest first. Only the first source has any. */
     public SymbolNews news(String symbol) {
         return part("news", symbol, false, SymbolNews.class);

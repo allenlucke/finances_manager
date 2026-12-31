@@ -123,6 +123,13 @@ describe('InvestmentsComponent', () => {
   const show = (over: Partial<Portfolio> = {}) => {
     backend.expectOne('/api/v1/portfolio').flush({ ...report, ...over });
     fixture.detectChanges();
+    // Its own card with its own request, in performance-card.spec.ts. With no file it is not there.
+    if (over.total !== null) {
+      backend
+        .expectOne('/api/v1/portfolio/performance')
+        .flush({ waiting: 'Not in yet.', cautions: [], notes: [], periods: [], holdings: null });
+      fixture.detectChanges();
+    }
   };
   const row = (symbol: string) => root().querySelector(`[data-holding="${symbol}"]`);
   const menuOf = (symbol: string) => {
@@ -186,6 +193,13 @@ describe('InvestmentsComponent', () => {
     expect(tiles[2]).toContain('$5,000.00');
     expect(tiles[2]).toContain('3.2% of the whole');
     expect(words(root().querySelector('.pair'))).toContain('$147,600.00');
+  });
+
+  it('has the card that holds them beside the index, with a request of its own', () => {
+    show();
+    const card = words(root().querySelector('app-performance-card'));
+    expect(card).toContain('Beside the S&P 500');
+    expect(card).toContain('Not in yet.');
   });
 
   it('names what is held for others apart, and says when no company is known', () => {

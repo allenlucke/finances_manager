@@ -366,6 +366,22 @@ either: it runs on the Mac with `make assistant`, and only `services/api` calls 
   Needs a look and over 25.0% a medium one, by the share as the screen writes it; hidden, it comes back when it
   has grown by more than 2.0 points or passed 25.0%, and not because a newer file came in. `PortfolioTest`,
   `DigestTest.concentration`, `investments.spec.ts`, `e2e/investments.spec.ts`.
+- **The investments are held beside the same money put into SPY on the same days, and only money that crossed an
+  account's edge is money put in.** (V56, D-19) `PerformanceService` is the only place it is worked out. An
+  account's value comes from the walk and the positions files as everywhere else, never from a quote, and its
+  value on its first day counts as put in that day. `AccountEdge` says by the file's own words which rows
+  crossed: contributions, deposits, transfers, withdrawals and what was paid straight out. A trade, a dividend,
+  interest, a tax held back and a fee are how the account did. A row it cannot tell is counted in a sentence.
+  From the first file on, both sides stand still between files. A file that holds more than its history explains is not
+  taken as growth: the account is counted up to the file before it, with the dollars said. SPY's dividends are
+  in `index_dividend`, never in `daily_close`, and the list is good only for the stretch in which every quarter
+  has one, because a list with a hole makes the index look worse. Opening the screen leaves a request; a price
+  refresh fills it. Until then there is a sentence and no figure. An account not known for a period is left out by
+  name, and books held for someone else have rows apart. A rate takes the timing of the money into account and
+  is never stretched to a year from less than one. A holding is compared only when every share is traced to
+  what was paid; the rest are named with why. Ours is blue, SPY is grey, and ahead or behind has no colour.
+  `PerformanceTest` works it by hand; `AccountEdgeTest`, `IndexTrackTest`, `performance-card.spec.ts`,
+  `e2e/investments.spec.ts`.
 - **A yearly target is an allowance for the calendar year, and no month is judged by it.**
   `v_spend_vs_target` leaves its monthly columns empty and fills the `year_` ones: spent since January 1
   to the end of the shown month, months before the target began included, against the yearly amount in
@@ -773,6 +789,7 @@ make fmt         # format everything
 | MCP tools for Claude Code | `services/mcp/src/finances_mcp/server.py` |
 | Categorization | `services/ai/src/finances_ai/categorize/` |
 | Investments as a whole | `PortfolioService` in the API; `services/web/src/app/features/investments/` |
+| Investments beside the index | `PerformanceService` in the API; `performance-card` in the same folder |
 | Benefits and insurance | `BenefitService` in the API; `services/web/src/app/features/benefits/` |
 | The in-app assistant | `services/assistant/src/finances_assistant/`; the panel is `services/web/src/app/features/assistant/` |
 

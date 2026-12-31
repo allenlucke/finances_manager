@@ -4,6 +4,7 @@ import { Observable } from 'rxjs';
 import {
   Benefit,
   HoldingKind,
+  Performance,
   Portfolio,
   BenefitReport,
   BudgetPlan,
@@ -438,6 +439,11 @@ export class ApiClient {
   /** The household's investments as a whole, by the newest positions file of each account. */
   portfolio(): Observable<Portfolio> {
     return this.http.get<Portfolio>(`${this.base}/portfolio`);
+  }
+
+  /** The same money in SPY on the same days, for every period and every holding. */
+  performance(): Observable<Performance> {
+    return this.http.get<Performance>(`${this.base}/portfolio/performance`);
   }
 
   /** What a security is, by the person's word, or `unknown` to take it back. The whole answer again. */

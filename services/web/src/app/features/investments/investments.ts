@@ -11,6 +11,7 @@ import { LoadState } from '../../core/load-state';
 import { HoldingKind, Portfolio, PortfolioHolding } from '../../core/models';
 import { money, sumMoney } from '../../core/money';
 import { categoryParts, DonutComponent } from '../../shared/donut';
+import { PerformanceCard } from './performance-card';
 
 const KINDS: Record<HoldingKind, string> = {
   equity: 'Company',
@@ -37,6 +38,7 @@ const KINDS: Record<HoldingKind, string> = {
     MatMenuModule,
     MatProgressBarModule,
     MatTableModule,
+    PerformanceCard,
     RouterLink,
   ],
   templateUrl: './investments.html',

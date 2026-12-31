@@ -33,6 +33,8 @@ public class MarketRefreshScheduler {
     private final UnusualMoveNotices unusualMoves;
     private final OptionWatchService options;
     private final NotebookService notebook;
+    private final PerformanceService performance;
+    private final IndexDividendService indexDividends;
     private final AppUserRepository users;
     private boolean saidOff;
 
@@ -40,7 +42,10 @@ public class MarketRefreshScheduler {
                                   SymbolProfileService profiles, OrderService orders, AppUserRepository users,
                                   FilingService filings, UnusualMoveNotices unusualMoves,
                                   OptionWatchService options, NotebookService notebook,
-                                  ResultsHistoryService resultsHistory) {
+                                  ResultsHistoryService resultsHistory, PerformanceService performance,
+                                  IndexDividendService indexDividends) {
+        this.performance = performance;
+        this.indexDividends = indexDividends;
         this.resultsHistory = resultsHistory;
         this.notebook = notebook;
         this.options = options;
@@ -68,6 +73,13 @@ public class MarketRefreshScheduler {
                 }
             } catch (RuntimeException e) {
                 log.warn("market refresh failed: {}", e.getMessage());
+            }
+            // What holding the investments beside the index needs. This only leaves the requests.
+            try {
+                performance.prepare(user.getId());
+                indexDividends.fill(user.getId());
+            } catch (RuntimeException e) {
+                log.warn("asking for the index's dividends failed: {}", e.getMessage());
             }
             // A few past closing prices a tick, until the accounts' histories have them all.
             try {

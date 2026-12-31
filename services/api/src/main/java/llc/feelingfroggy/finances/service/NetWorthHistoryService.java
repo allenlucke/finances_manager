@@ -11,6 +11,7 @@ import java.time.YearMonth;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -18,10 +19,12 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.NavigableMap;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.SortedSet;
+import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -197,7 +200,7 @@ public class NetWorthHistoryService {
      * @param measured the first day its own records give a figure for. From {@code from} until then it
      *     was worth nothing, and the two are one day unless {@code opening} says so
      */
-    private record Known(Long accountId, String name, boolean bank, Walk walk, LocalDate from, LocalDate measured,
+    record Known(Long accountId, String name, boolean bank, Walk walk, LocalDate from, LocalDate measured,
                          boolean property, boolean owed, Long securedBy, Opening opening) {
         boolean goesBack() {
             return walk != null && from.isBefore(walk.fileDay());
@@ -226,7 +229,7 @@ public class NetWorthHistoryService {
      * @param empty it was worth nothing from then to its first record
      * @param note  why the day is not used, or why the days after it are still not known; usually null
      */
-    private record Opening(LocalDate on, boolean empty, LocalDate firstRecord, LocalDate firstMoney, String note) {
+    record Opening(LocalDate on, boolean empty, LocalDate firstRecord, LocalDate firstMoney, String note) {
 
         private static final Opening NOT_SAID = new Opening(null, false, null, null, null);
 
@@ -547,16 +550,38 @@ public class NetWorthHistoryService {
 
     /** @param only one account whosever books it is in; null for every account that counts */
     private List<Known> accounts(Long userId, Long only) {
-        Map<Long, Walk> walked = walks.walks(userId).stream()
-            .collect(Collectors.toMap(Walk::accountId, Function.identity()));
+        return accounts(userId, walks.walks(userId), "CASE WHEN ?::bigint IS NULL THEN k.counts ELSE k.account_id = ? END",
+            only, only);
+    }
+
+    /**
+     * For {@link PerformanceService}: every open investment account with anything on record, those in books
+     * held for someone else as well, on the same rules as the lines here.
+     */
+    List<Known> investmentAccounts(Long userId) {
+        return knownBy(LocalDate.now(clock), accounts(userId, walks.everyWalk(userId),
+            "a.is_active AND a.account_type IN ('brokerage', 'retirement')"));
+    }
+
+    /** What each was worth on each of the days it is known on, by its account and then the day. */
+    Map<Long, NavigableMap<LocalDate, BigDecimal>> worthOn(Long userId, List<Known> known, SortedSet<LocalDate> days) {
+        var by = new HashMap<Long, NavigableMap<LocalDate, BigDecimal>>();
+        worths(userId, known, days).byDay().forEach((day, each) -> each.forEach((account, worth) ->
+            by.computeIfAbsent(account, a -> new TreeMap<>()).put(day, worth)));
+        return by;
+    }
+
+    private List<Known> accounts(Long userId, List<Walk> every, String which, Object... of) {
+        Map<Long, Walk> walked = every.stream().collect(Collectors.toMap(Walk::accountId, Function.identity()));
+        Object[] args = Stream.concat(Stream.of(userId), Arrays.stream(of)).toArray();
         return jdbc.query("""
             SELECT k.account_id, k.account_name, k.is_bank, k.known_from, a.account_type,
                    a.secured_by_account_id, k.from_holdings, k.opened_on, k.first_record, k.first_money,
                    k.first_checkpoint, k.carried, k.first_balance, k.first_opening
             FROM v_account_known_since k JOIN account a ON a.id = k.account_id
-            WHERE k.user_id = ? AND CASE WHEN ?::bigint IS NULL THEN k.counts ELSE k.account_id = ? END
+            WHERE k.user_id = ? AND %s
             ORDER BY k.account_name, k.account_id
-            """,
+            """.formatted(which),
             (rs, i) -> {
                 Walk walk = walked.get(rs.getLong("account_id"));
                 String name = rs.getString("account_name");
@@ -568,7 +593,7 @@ public class NetWorthHistoryService {
                     type == AccountType.PROPERTY, type.owed(),
                     rs.getObject("secured_by_account_id", Long.class), opening);
             },
-            userId, only, only);
+            args);
     }
 
     private static List<Known> knownBy(LocalDate today, List<Known> accounts) {
@@ -852,7 +877,7 @@ public class NetWorthHistoryService {
     }
 
     /** The day each line starts, month ends until the daily stretch, then every day to today. */
-    private static SortedSet<LocalDate> days(LocalDate today, LocalDate... starts) {
+    static SortedSet<LocalDate> days(LocalDate today, LocalDate... starts) {
         var days = new TreeSet<LocalDate>();
         for (LocalDate start : starts) {
             if (start != null) {
