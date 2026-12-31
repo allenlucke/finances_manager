@@ -852,6 +852,14 @@ claim, with who and where.
    *Left out.* No data set comes with it: a fund's daily trades and a host's picks have to be entered or
    read by a later slice. Insider purchases need the Form 4 document, which is not read. The t statistic
    is not corrected for events that share days; the cautions say how many do.
+   *Added 2026-12-31.* Events about the market itself, such as Federal Reserve statements: a set with only
+   SPY in it, measured against SPY's average over every stretch as long between its first event and its last.
+   Closing prices only, so the hours before a statement are not separated from the hours after it. No dates
+   come with the app. Beside it, two portfolio studies that trade funds of their own (D-19):
+   `volatility_managed`, less SPY when it has been swinging hard, judged against SPY alone (Moreira and
+   Muir, 2017), and `trend_allocation`, five kinds of fund each held only above its ten month average,
+   judged against all five held equally (Faber, 2007). Both are for a smaller drop more than a larger
+   return, so the drop is said beside the return. Neither has a live strategy.
 5. **The options watch (13e, built 2026-12-30).** Verified against the account on 2026-12-30: the free plan answers
    option snapshots (a day's volume, quotes, last trade; the indicative feed, trades delayed 15
    minutes), contracts carry open interest with its date, the real feed is refused ("OPRA agreement

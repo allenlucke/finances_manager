@@ -3,7 +3,7 @@
 } @else if (summary.value(); as s) {
   <h3>
     @if (s.portfolio; as held) {
-      The top {{ held.top }} of {{ sizeOfList(held) }}, held as one portfolio
+      {{ held.held ?? 'The ' + heldBy(held) }}, held as one portfolio
     } @else {
       {{ counted(s.symbols.length, 'symbol') }} together{{
         s.universe ? ', from the list ' + (listName() ?? s.universe) : ''

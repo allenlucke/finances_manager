@@ -37,12 +37,12 @@ export interface StudyReport {
   readings: StudySlice[];
   days: { label: string; days: number }[];
   handling: string[];
-  portfolio?: {
-    size: number;
-    top: number;
-    holds?: string | null;
-    picks: { bought_on: string; symbols: string[] }[];
-  } | null;
+  portfolio?:
+    | (HeldTogether & {
+        /** `parts` is each one's share of the money in percent, or null for equal parts. */
+        picks: { bought_on: string; symbols: string[]; parts?: string[] | null }[];
+      })
+    | null;
   requests: number;
 }
 
@@ -52,6 +52,25 @@ export interface StudyReport {
  */
 export const sizeOfList = (list: { size: number; holds?: string | null }): string =>
   list.holds ? `${list.size} ${list.holds}` : `${list.size}`;
+
+/** What a portfolio rule held, and what it is compared with. */
+export interface HeldTogether {
+  size: number;
+  top: number;
+  holds?: string | null;
+  /** What a rule with its own funds holds, as "SPY and BIL". Null for one that ranks a list. */
+  held?: string | null;
+  /** As "SPY alone". Null for all of the list, held equally. */
+  against?: string | null;
+}
+
+/** "top 5 of 21 funds", or "SPY and BIL" for a rule with its own. */
+export const heldBy = (p: HeldTogether): string => p.held ?? `top ${p.top} of ${sizeOfList(p)}`;
+
+/** What it has to beat, after the word "holding". */
+export const heldAgainst = (p: HeldTogether): string => p.against ?? `all ${sizeOfList(p)} equally`;
+
+export const capital = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
 
 export interface StudyUniverse {
   key: string;
@@ -135,17 +154,15 @@ export interface StudySummaryRow {
 }
 
 /** One portfolio beside the whole list held equally, and beside SPY. Drops are positive. */
-export interface StudyPortfolio {
-  size: number;
-  top: number;
-  holds?: string | null;
+export interface StudyPortfolio extends HeldTogether {
   returnPct: number;
   returnBeforeCostsPct: number;
   wholeListReturnPct: number;
-  marketReturnPct: number;
+  /** Null, with its drop, when SPY alone is what the rule is compared with already. */
+  marketReturnPct: number | null;
   maxDrawdownPct: number;
   wholeListMaxDrawdownPct: number;
-  marketMaxDrawdownPct: number;
+  marketMaxDrawdownPct: number | null;
 }
 
 export interface StudySummary {

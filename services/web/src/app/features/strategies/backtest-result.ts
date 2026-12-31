@@ -10,7 +10,7 @@ import { MatTooltipModule } from '@angular/material/tooltip';
 import { ApiClient } from '../../core/api';
 import { BacktestRun, StrategyInfo } from '../../core/models';
 import { barTime, marketDay, money, shortDate } from '../../core/money';
-import { sizeOfList } from '../../core/study-models';
+import { capital, heldAgainst, heldBy } from '../../core/study-models';
 import { counted } from '../../core/words';
 import {
   WORDS,
@@ -20,7 +20,7 @@ import {
   leadWords,
   ruleInWords,
 } from './strategy-words';
-import { barsIn, drawdown, pct, pctClass } from './figures';
+import { barsIn, drawdown, dropWords, pct, pctClass } from './figures';
 import { ReturnBar, ReturnBarsComponent, rangeOf } from './return-bars';
 import { StudyReportComponent } from './study-report';
 import { TimeChartComponent, TimePoint } from '../../shared/time-chart';
@@ -105,20 +105,31 @@ export class BacktestResultComponent {
   /** The rule and what it held. A portfolio's symbol is only what its run is kept under. */
   protected readonly title = computed(() => {
     const held = this.run().result?.study?.portfolio;
-    const on = held ? `, top ${held.top} of ${sizeOfList(held)}` : ` on ${this.run().symbol}`;
+    const on = !held
+      ? ` on ${this.run().symbol}`
+      : held.held
+        ? ` on ${held.held}`
+        : `, ${heldBy(held)}`;
     return this.label() + on;
   });
-  protected readonly size = computed(() => {
+  /** What a portfolio has to beat, in words. Null for one symbol, which has buy and hold. */
+  protected readonly against = computed(() => {
     const held = this.run().result?.study?.portfolio;
-    return held ? sizeOfList(held) : null;
+    return held ? capital(heldAgainst(held)) : null;
   });
   /** Beats or trails: the sentence beside the two returns. */
   protected readonly verdict = computed(() => {
-    const size = this.size();
-    const held = size ? `holding all ${size} equally` : 'buy and hold';
-    return this.run().totalReturnPct > this.run().benchmarkReturnPct
-      ? `beat ${held} on these bars. ${leadWords(1)}`
-      : `did not beat ${held} on these bars`;
+    const study = this.run().result?.study;
+    const held = study?.portfolio ? `holding ${heldAgainst(study.portfolio)}` : 'buy and hold';
+    const said =
+      this.run().totalReturnPct > this.run().benchmarkReturnPct
+        ? `beat ${held} on these bars. ${leadWords(1)}`
+        : `did not beat ${held} on these bars`;
+    // A rule with its own funds is for falling less, so the return is only half of its answer.
+    const drops = study?.portfolio?.held
+      ? dropWords(study.whole.max_drawdown_pct, study.whole.benchmark_max_drawdown_pct)
+      : null;
+    return drops ? `${said.replace(/\.$/, '')}. ${drops}` : said;
   });
   protected readonly ruleBar = computed<ReturnBar>(() => ({
     of: 'rule',

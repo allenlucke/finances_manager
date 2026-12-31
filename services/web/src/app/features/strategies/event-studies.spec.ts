@@ -256,6 +256,28 @@ describe('EventStudiesComponent', () => {
     expect(text().toLowerCase()).not.toMatch(/good news|bad news|expectations/);
   });
 
+  it('names both sides as SPY in a study of the market itself, with how many stretches', () => {
+    const own = (mean: number) => ({ ...measure(mean, 0.93), stretches: 2480 });
+    start([], [{ ...kept, name: 'Statements' }], {
+      ...study,
+      aboutMarket: true,
+      horizons: [{ ...study.horizons[1], fromDay0: own(0.31), fromBefore: own(2.5) }],
+    });
+    const result = words(root().querySelector('app-event-study-result'));
+    expect(result).toContain("Against SPY's own average, from the close of day 0");
+    expect(result).toContain("SPY's average over every stretch as long, at zero");
+    expect(result).not.toContain('The shares');
+    const headings = all('table[data-from="day0"] th').map(words);
+    expect(headings).toContain('SPY after the events');
+    expect(headings).toContain('SPY over every stretch');
+    const rows = all('.own tr.mat-mdc-row').map(words);
+    expect(rows[0]).toBe('SPY after the events, 5 sessions+1.31% 2 +1.00% 2 of 2 +1.00% to +5.00%');
+    expect(rows[1]).toBe(
+      'SPY over every stretch, 5 sessions+1.00% 2480 +1.00% 2 of 2480 +1.00% to +1.00%',
+    );
+    expect(words(root().querySelector('.before'))).toContain('Nobody who waited to hear it');
+  });
+
   it('has no split and nothing waited for in a study of a set', () => {
     start();
     expect(root().querySelector('.split')).toBeNull();

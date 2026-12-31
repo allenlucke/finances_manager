@@ -847,8 +847,10 @@ def tested_so_far() -> Any:
     buying and holding (``beatHold``), and the middle symbol's return beside the middle buy-and-hold
     return. A symbol asked twice counts once, by its newest run. A row with ``portfolio`` held many
     symbols at once: its hold return is the whole list held equally, and its ``symbol`` is only what
-    it is kept under. Never give a return without the
-    buy-and-hold return beside it, and say so when ``provider`` is fake.
+    it is kept under. When ``portfolio`` has
+    ``against``, the hold return is that instead (SPY alone); give ``maxDrawdownPct`` beside
+    ``holdMaxDrawdownPct`` too, because a smaller drop is what such a rule is for. Never give a
+    return without the buy-and-hold return beside it, and say so when ``provider`` is fake.
     """
     return _guard(lambda: client().get("/api/v1/backtests/questions"))
 
@@ -897,13 +899,18 @@ def start_study(
 
     Args:
         kind: ``close_overnight_agree``, ``ibs_dip``, ``dip_in_uptrend``, ``rsi2_reversion``,
-            ``overnight_hold``, ``turn_of_month``, ``trend_200`` or ``momentum_rotation``. The last
-            is one portfolio chosen from the whole list, compared with holding the whole list
-            equally and with SPY.
+            ``overnight_hold``, ``turn_of_month``, ``trend_200``, ``momentum_rotation``,
+            ``volatility_managed`` or ``trend_allocation``. The last three are one portfolio each.
+            ``momentum_rotation`` chooses from a whole list and is compared with holding all of it
+            equally and with SPY. ``volatility_managed`` holds part SPY and part Treasury bills and
+            is compared with SPY alone: it cannot return more in a rising market, so tell its
+            largest drop first. ``trend_allocation`` holds up to five funds and is compared with
+            all five equally and with SPY.
         start: first day, YYYY-MM-DD. Alpaca's history begins in 2016.
         end: last day, YYYY-MM-DD. A day still under way is left out.
         symbols: tickers, or leave out for a whole fixed list. ``momentum_rotation`` always
-            takes a whole list and refuses any.
+            takes a whole list and refuses any. ``volatility_managed`` and ``trend_allocation``
+            trade their own funds and refuse both this and ``universe``.
         universe: which fixed list, by its key from ``study_universe``; not together with
             ``symbols``. Left out, ``traded_2026``: 50 names picked from what trades most today,
             which is hindsight. ``funds_2016`` is 21 broad funds fixed by a rule about 2015, so it
@@ -912,7 +919,7 @@ def start_study(
         params: parameter name → value as a string; for a choice, the option's value.
         timeframe: leave out. The rule knows whether it reads 15Min or 1Day bars.
         initial_cash: starting cash, as a string. Left out, the rule's own: 10000, and 1000000 for
-            ``momentum_rotation``, whose whole shares of many names need more.
+            the three portfolios, whose whole shares of several names need more.
         slippage_bps: basis points paid on every fill. The open is the worst moment of the day.
         again: ask again for symbols already kept. Otherwise the same study carries on where it
             stopped and asks only for what is missing.
@@ -951,7 +958,8 @@ def study_summary(backtest_id: int) -> Any:
     """One study's symbols side by side and put together, given the id of any one of them: the
     average move per trade beside its cost, by year, in sample and held out, against buying every
     morning with no signal, and each symbol's return and largest drop beside buy and hold's. For a
-    portfolio rule read ``portfolio``: its return beside the whole list held equally and SPY.
+    portfolio rule read ``portfolio``: its return beside the whole list held equally and SPY. Where
+    it has ``against``, the ``wholeList`` figures are of that, as SPY alone.
 
     Read ``warnings`` first and repeat them to the person. Do not pick the best symbol, year or
     reading out of the tables and present it as the result.
@@ -1011,6 +1019,9 @@ def add_events(set_name: str, events: list[dict[str, str]]) -> Any:
     day, a time or a name from memory. Do not leave out events because of how the share did: a set
     chosen by its results shows nothing.
 
+    Days that were about the whole market, such as Federal Reserve statements, go in a set of their
+    own with ``SPY`` as every ``symbol``. No set has both SPY and shares.
+
     Args:
         set_name: such as "TV picks 2026".
         events: each with ``symbol``, ``day`` (YYYY-MM-DD in New York, when it became public) and
@@ -1030,6 +1041,9 @@ def run_event_study(set_id: int | None = None, results_of: list[str] | None = No
     is asked for and comes in with the price refreshes, so run it again later when ``waitingFor``
     names a symbol. The same goes for results days back to 2016, which ``waitingForResults`` names
     the companies of.
+
+    A set about the market itself, with only SPY in it, is measured against SPY's average return
+    over every stretch of the same length in the same dates.
 
     Args:
         set_id: a set from ``list_event_sets``.
@@ -1060,6 +1074,11 @@ def event_study(study_id: int) -> Any:
     never say a company beat or missed expectations. A group has its own count, ``tooFew`` and
     ``chance``: say those before its average. When ``waitingForResults`` names a company, say that
     its older results days are still to come.
+
+    When ``aboutMarket`` is true, every event is about SPY itself: ``share`` is SPY after them,
+    ``market`` is SPY over every stretch of that length in the same dates (``stretches`` of them),
+    and ``excess`` is the one less the other's average. Say that is what was compared, and that only
+    closing prices are used. Never say it was measured against the market.
 
     A result is a lead worth testing further, never a win and never a reason to buy or sell.
     """

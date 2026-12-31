@@ -726,6 +726,8 @@ def test_an_event_study_runs_on_a_set_or_on_results_days_and_is_read_back(api):
     assert "never a win" in tools["event_study"].description
     assert "never call a group good or bad news" in tools["event_study"].description
     assert "waitingForResults" in tools["run_event_study"].description
+    assert "aboutMarket" in tools["event_study"].description
+    assert "``SPY`` as every ``symbol``" in tools["add_events"].description
 
 
 def test_an_idea_is_the_assistants_unless_it_passes_on_the_persons_own_words(api):
@@ -822,6 +824,12 @@ def test_a_study_of_the_whole_list_sends_no_symbols_and_lets_the_rule_choose_its
     for kind in ("dip_in_uptrend", "rsi2_reversion", "overnight_hold", "turn_of_month"):
         assert kind in description
     assert "trend_200" in description and "with SPY" in description
+
+    server.start_study("volatility_managed", "2016-01-04", "2026-12-22")
+    body = json.loads(api.last.content)
+    assert body["kind"] == "volatility_managed" and body["params"] == {}
+    assert "symbols" not in body and "universe" not in body
+    assert "largest drop first" in description and "trend_allocation" in description
 
 
 def test_a_study_names_its_list_and_never_writes_it_out(api):

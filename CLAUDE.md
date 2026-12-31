@@ -573,7 +573,9 @@ either: it runs on the Mac with `make assistant`, and only `services/api` calls 
   among the backtests. A brief quotes one only with 30 events counted at 5 sessions. Results days are
   also shown in two, by whether the share did better or worse than SPY from the close before the news to the
   close of day 0: a group is named by that fact and never as good or bad news, has its own count, and adds to
-  the averages the cautions count. `EventStudyTest` works it by hand; `event-studies.spec.ts`.
+  the averages the cautions count. A set about the market itself has only SPY in it, and is measured against
+  SPY's average over every stretch as long in the same dates. `EventStudyTest` works it by hand;
+  `event-studies.spec.ts`.
 - **An idea is kept as it was written, and is scored whether or not anyone acted on it.** (V52, D-19) The
   database refuses an edit: a change of mind is a new idea by the same author, and the old one is still
   scored. So is one that was withdrawn. The person's ideas and the AI's are never added together, and the
@@ -592,7 +594,9 @@ either: it runs on the Mac with `make assistant`, and only `services/api` calls 
 - **A study may trade at a close only if it did not read that close to decide, and its tests must catch
   a rule that peeks.** `test_study_daily.py` replaces every price after a day and requires the decisions
   up to it to stand. A portfolio rule is judged against the whole list held equally, is kept as one run
-  under SPY, and takes no list of symbols.
+  under SPY, and takes no list of symbols. One that trades its own funds takes no list either, says what it
+  holds and what it is judged against (`held`, `against`), and its drop is said beside its return.
+  `test_study_allocation.py`.
 - **A price is not money.** Quotes (M7) have no direction, never enter the ledger, and never change
   a balance. A holding at its latest quote is shown beside its snapshot value, labelled as a
   moment; `v_account_balance` and net worth use the snapshot only. A quote from the `fake`

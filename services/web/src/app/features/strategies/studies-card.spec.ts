@@ -82,6 +82,18 @@ describe('StudiesCardComponent', () => {
         },
       ],
     },
+    {
+      kind: 'volatility_managed',
+      label: 'Volatility-managed holding',
+      description: 'Hold less of SPY when it has been swinging hard.',
+      intraday: false,
+      study: true,
+      timeframe: '1Day' as const,
+      portfolio: true,
+      funds: ['SPY', 'BIL'],
+      initial_cash: '1000000',
+      params: [],
+    },
   ];
   const universe = {
     key: 'traded_2026',
@@ -276,6 +288,26 @@ describe('StudiesCardComponent', () => {
     await choose('trend_200');
     expect(component['form'].controls['initialCash'].value).toBe('10000');
     expect(text()).toContain('Run on');
+  });
+
+  it('a rule with its own funds names them, offers no list and sends none', async () => {
+    open();
+    await choose('volatility_managed');
+    expect(text()).toContain('which are part of the rule: SPY, BIL.');
+    expect(text()).not.toContain('Fifty names');
+    expect(text()).not.toContain('Run on');
+    button('Start study')!.click();
+    const request = backend.expectOne('/api/v1/studies');
+    expect(request.request.body).toMatchObject({
+      kind: 'volatility_managed',
+      symbols: null,
+      universe: null,
+      initialCash: '1000000',
+    });
+    request.flush({ ...running, kind: 'volatility_managed', total: 1, portfolio: true });
+    fixture.detectChanges();
+    expect(text()).toContain('Reading its funds.');
+    expect(text()).not.toContain('ranked');
   });
 
   it('runs on the other list by its name, and says how that one was chosen', async () => {
@@ -502,6 +534,33 @@ describe('StudyComparisonComponent', () => {
     expect(opened).toHaveBeenCalledWith(11);
   });
 
+  it('a rule compared with SPY alone is two sides, and SPY is not said twice', () => {
+    open({
+      ...summary,
+      kind: 'volatility_managed',
+      whole: { ...pooled, exposurePct: 100 },
+      portfolio: {
+        size: 1,
+        top: 1,
+        held: 'SPY and BIL',
+        against: 'SPY alone',
+        returnPct: 120.5,
+        returnBeforeCostsPct: 121,
+        wholeListReturnPct: 240.75,
+        marketReturnPct: null,
+        maxDrawdownPct: 14.2,
+        wholeListMaxDrawdownPct: 33.7,
+        marketMaxDrawdownPct: null,
+      },
+    });
+    fixture.detectChanges();
+    const body = text();
+    expect(body).toContain('SPY and BIL, held as one portfolio');
+    expect(body).toMatch(/The rule, after costs\s*\+120\.50% -14\.20% 100%/);
+    expect(body).toMatch(/SPY alone\s*\+240\.75% -33\.70% 100%/);
+    expect(body).not.toMatch(/equally|Top 1|SPY\s*—/);
+  });
+
   it('shows how far each symbol fell beside holding it, once that was measured', () => {
     open();
     const show = (extra: object, row: object) => {
@@ -652,5 +711,22 @@ describe('StudyReportComponent', () => {
     });
     expect(onFunds).toContain('Top 5 of 21 funds, after costs');
     expect(onFunds).toContain('All 21 funds equally');
+
+    TestBed.resetTestingModule();
+    const own = render({
+      ...study,
+      whole: { ...whole, spy_return_pct: null, spy_max_drawdown_pct: null },
+      portfolio: {
+        size: 1,
+        top: 1,
+        held: 'SPY and BIL',
+        against: 'SPY alone',
+        picks: [{ bought_on: '2017-02-01', symbols: ['SPY', 'BIL'], parts: ['63.20', '36.80'] }],
+      },
+    });
+    expect(own).toContain('The rule, after costs');
+    expect(own).toContain('SPY alone');
+    expect(own).toContain('Feb 1, 2017: SPY 63%, BIL 37%');
+    expect(own).not.toContain('best ranked first');
   });
 });

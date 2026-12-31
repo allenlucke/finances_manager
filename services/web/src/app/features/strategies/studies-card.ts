@@ -152,6 +152,9 @@ export class StudiesCardComponent {
     return this.form.controls.scope.value === 'one' && !this.current()?.portfolio;
   }
 
+  /** The funds that are part of the rule. It takes no list then. */
+  protected readonly ownFunds = computed(() => this.current()?.funds ?? []);
+
   /** The list the form names. */
   protected list(): StudyUniverse | undefined {
     return this.universes.value()?.find((u) => u.key === this.form.controls.universe.value);
@@ -181,7 +184,7 @@ export class StudiesCardComponent {
         kind: v.kind,
         params,
         symbols: this.one() ? [v.symbol.toUpperCase()] : null,
-        universe: this.one() ? null : v.universe || null,
+        universe: this.one() || this.ownFunds().length ? null : v.universe || null,
         // A rule that reads the inside of a day reads it on quarter hours, so shorter bars than
         // 15Min add nothing. The rest say which bars they read.
         timeframe: (this.current()?.timeframe as '1Day' | null | undefined) ?? '15Min',
@@ -219,6 +222,10 @@ export class StudiesCardComponent {
   }
 
   protected progressText(p: StudyProgress): string {
+    if (p.portfolio && this.rules().find((r) => r.kind === p.kind)?.funds?.length) {
+      if (p.state === 'running') return 'Reading its funds.';
+      return p.done.length ? 'All of its funds were read.' : 'It was not finished.';
+    }
     if (p.portfolio) {
       if (p.state === 'running')
         return 'Reading the whole list. It is ranked once all of it is in.';

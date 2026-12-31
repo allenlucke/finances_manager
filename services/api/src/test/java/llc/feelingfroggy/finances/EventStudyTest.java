@@ -418,6 +418,147 @@ class EventStudyTest extends PostgresIntegrationTest {
         assertThat(fewer.cautions()).noneMatch(c -> c.contains("disagree"));
     }
 
+    // ---------- the market itself ----------
+
+    private static Row statement(LocalDate day, String timing) {
+        return new Row("SPY", day.toString(), timing, "made-up statement", null, null, null, null);
+    }
+
+    @Test
+    @DisplayName("events about the market are held against SPY's average over every stretch in the same dates, by hand")
+    void marketItself() {
+        flat("SPY");
+        close("SPY", june(2), "106");
+        close("SPY", june(9), "103");
+        Study s = study(statement(june(1), "during"), statement(june(8), "during"));
+        assertThat(s.aboutMarket()).isTrue();
+
+        // From June 1, 2, 3, 4, 5 and 8 to the next close: 6, -5.660377, 0, 0, 0 and 3, so 0.556604 on average.
+        // The two events are 6 and 3: 5.443396 and 2.443396 above it, and t is 3.943396 / 1.5.
+        var one = at(s, 1).fromDay0();
+        assertThat(one.stretches()).isEqualTo(6);
+        assertThat(one.market()).isEqualTo(new EventStudyService.Stats(of("0.56"), of("0.00"), 2, of("6.00"), of("-5.66")));
+        assertThat(one.share().mean()).isEqualTo(of("4.50"));
+        assertThat(one.excess()).isEqualTo(new EventStudyService.Stats(of("3.94"), of("3.94"), 2, of("5.44"), of("2.44")));
+        assertThat(one.t()).isEqualTo(of("2.63"));
+        assertThat(one.chance()).isEqualTo("Over 2 events, this is unlikely to be chance alone.");
+        // From the close before: stretches of two sessions, from May 29 to June 5. 6, 0, -5.660377, 0, 0 and 3.
+        var before = at(s, 1).fromBefore();
+        assertThat(before.stretches()).isEqualTo(6);
+        assertThat(before.market().mean()).isEqualTo(of("0.56"));
+        assertThat(before.excess().mean()).isEqualTo(of("3.94"));
+        // Over 5 only June 2 to June 9 moved, by -2.830189: -0.471698 on average, and neither event moved.
+        assertThat(at(s, 5).fromDay0().excess().mean()).isEqualTo(of("0.47"));
+        assertThat(at(s, 5).fromDay0().t()).as("no spread").isNull();
+        assertThat(s.says()).isEqualTo("From the close of day 0, the 2 cases studied moved 0.47% more over the next 5 "
+            + "sessions than SPY did over an average 5 sessions in the same span of dates.");
+
+        assertThat(s.cautions()).startsWith(
+            "Too few to say: 2 events 1 session after, 2 events 5 sessions after, 2 events 20 sessions after. "
+                + "Under 30 events, an average is mostly luck.",
+            "These events are about the market itself, so there is no market beside it to compare with. SPY's return after "
+                + "the events is compared with its average return over every stretch of the same length that began from "
+                + "Jun 1, 2026 to Jun 8, 2026, the event days included. How many stretches there were: 6 of 1 session, "
+                + "6 of 5 sessions and 6 of 20 sessions.",
+            "For an event during the session, such as a statement at 2:00 pm, the close of day 0 is that same day's, after "
+                + "it was known. The close before day 0 is the day before's, so what is measured from there has the whole "
+                + "day of the event in it.",
+            "Only closing prices are used. A move just before an announcement, which published research measured from "
+                + "2:00 pm the day before to 2:00 pm, can only be approximated here.");
+        assertThat(s.cautions()).contains("Costs are not counted. Dividends are not in the closing prices, after the events "
+            + "or in the average.", "A past pattern is not a promise.");
+        assertThat(String.join(" ", s.cautions())).doesNotContain("than the market").doesNotContain("significant")
+            .doesNotContain("no closing price at one end");
+        assertThat(studies.one(user, s.id())).as("kept as it was").contains(s);
+    }
+
+    @Test
+    @DisplayName("a stretch with no close at one end is left out of the average and counted")
+    void marketStretchMissing() {
+        flat("SPY");
+        close("SPY", june(2), "106");
+        close("SPY", june(9), "103");
+        jdbc.update("DELETE FROM daily_close WHERE close_date = ?", Date.valueOf(june(3)));
+        jdbc.update("""
+            INSERT INTO close_backfill (user_id, security_id, outcome, covered_from, covered_to, missing, ask_again_at)
+            VALUES (?, ?, 'found', '2026-01-02', '2026-07-30', '{2026-06-03}', now())
+            """, user, security("SPY"));
+        Study s = study(statement(june(1), "before"), statement(june(8), "before"));
+        // Without June 2 to 3 and June 3 to 4: 6, 0, 0 and 3.
+        assertThat(at(s, 1).fromDay0().stretches()).isEqualTo(4);
+        assertThat(at(s, 1).fromDay0().market().mean()).isEqualTo(of("2.25"));
+        assertThat(s.cautions()).contains("Up to 2 stretches have no closing price at one end and are not in that average.");
+        assertThat(s.cautions()).noneMatch(c -> c.startsWith("For an event during the session"));
+    }
+
+    @Test
+    @DisplayName("a market event that said down is turned round, and a stretch not over yet is in no average")
+    void marketDown() {
+        clock.at(june(10), "12:00");
+        flat(FIRST, june(9), "SPY");
+        close("SPY", june(9), "97");
+        Study s = study(statement(june(1), "during"),
+            new Row("SPY", "2026-06-08", "during", "made-up statement", null, "down", null, null));
+        // 0 five times and -3 once: -0.50 on average. The first is 0.50 above it, the second 2.50 the way it said.
+        assertThat(at(s, 1).fromDay0().stretches()).isEqualTo(6);
+        assertThat(at(s, 1).fromDay0().excess().mean()).isEqualTo(of("1.50"));
+        // Over 5 only what began on June 1 and June 2 is over: 0 and -3.
+        assertThat(at(s, 5).counted()).isEqualTo(1);
+        assertThat(at(s, 5).fromDay0().stretches()).isEqualTo(2);
+        assertThat(s.says()).isEqualTo("From the close of day 0, the 1 case studied moved 1.50% the way the event said over "
+            + "the next 5 sessions, measured against what SPY did over an average 5 sessions in the same span of dates.");
+        assertThat(s.cautions()).contains("1 event said down. For it the excess is turned round, so a plus means SPY did "
+            + "what the event said. SPY's own return is as it was.");
+    }
+
+    @Test
+    @DisplayName("a set is about shares or about the market, and one day of the market is nothing to compare")
+    void marketApart() {
+        long set = events.add(user, "Statements", List.of(statement(june(1), "during")), "person").id();
+        assertThatThrownBy(() -> studies.ofSet(user, set)).isInstanceOf(DomainRuleViolation.class)
+            .hasMessage("\"Statements\" is about the market itself, which is compared with all the days from its first "
+                + "event to its last. Add at least one more day.");
+        assertThat(catchThrowableOfType(EventsRefused.class, () -> events.add(user, "statements",
+            List.of(statement(june(8), "during"), row("AAPL", june(8), null, null)), "person")).refused())
+            .containsExactly(new Refused(2, "AAPL", "This set is about the market itself, SPY. Put events about a share in a "
+                + "set of their own."));
+        assertThatThrownBy(() -> studies.ofResults(user, List.of("SPY"))).isInstanceOf(DomainRuleViolation.class)
+            .hasMessageStartingWith("SPY is the market here");
+    }
+
+    @Test
+    @DisplayName("over HTTP: a list of market days with their timing is taken and studied")
+    void marketOverHttp() {
+        LocalDate day = LocalDate.now().minusDays(100);
+        var saved = api.postJson("/api/v1/event-studies/events", Map.of("set", "Statements", "saidBy", "assistant", "events",
+            List.of(Map.of("symbol", "SPY", "day", day.toString(), "timing", "during", "kind", "made-up statement"),
+                Map.of("symbol", "SPY", "day", day.plusDays(7).toString(), "timing", "during", "kind", "made-up statement"))));
+        assertThat(saved.status()).as(saved.body()).isEqualTo(201);
+        assertThat(saved.json().get("events").asInt()).isEqualTo(2);
+        var study = api.postJson("/api/v1/event-studies", Map.of("setId", saved.id()));
+        assertThat(study.status()).isEqualTo(201);
+        assertThat(study.json().get("aboutMarket").asBoolean()).isTrue();
+        assertThat(study.json().get("waitingFor").toString()).isEqualTo("[\"SPY\"]");
+    }
+
+    @Test
+    @DisplayName("a brief quotes a study of the market for a market event, and not for a share with the same kind")
+    void marketInTheBrief() {
+        flat("SPY", "AAPL");
+        List<LocalDate> days = weekdays(LocalDate.of(2026, 1, 5), june(1)).subList(0, 30);
+        long set = events.add(user, "Statements", days.stream().map(d -> statement(d, "during")).toList(), "person").id();
+        assertThat(at(studies.ofSet(user, set), 5).counted()).isEqualTo(30);
+        watch("SPY");
+        watch("AAPL");
+        LocalDate yesterday = TODAY.minusDays(1);
+        events.add(user, "Shares", List.of(new Row("AAPL", yesterday.toString(), null, "made-up statement", null, null, null,
+            null)), "person");
+        assertThat(brief()).doesNotContain("cases studied");
+        events.add(user, "Statements", List.of(statement(yesterday, "during")), "person");
+        assertThat(brief()).contains("• SPY: After \"made-up statement\", the 30 cases studied moved the same over the next "
+            + "5 sessions as SPY did over an average 5 sessions in the same span of dates.");
+    }
+
     // ---------- results days ----------
 
     private void filing(String symbol, String form, String items, LocalDate filedOn, String acceptedInNewYork, boolean news) {
@@ -694,9 +835,10 @@ class EventStudyTest extends PostgresIntegrationTest {
         assertThat(s.cautions()).contains("Nine averages are shown, three of them from the split in two. Look at enough of "
             + "them and one will look like something by chance.");
 
-        jdbc.update("UPDATE event_study SET result = result - 'split' - 'waitingForResults'");
+        jdbc.update("UPDATE event_study SET result = result - 'split' - 'waitingForResults' - 'aboutMarket'");
         Study kept = studies.one(user, s.id()).orElseThrow();
         assertThat(kept.split()).isNull();
+        assertThat(kept.aboutMarket()).isFalse();
         assertThat(kept.waitingForResults()).isEmpty();
         assertThat(kept.cautions()).isEqualTo(s.cautions());
     }
@@ -728,7 +870,8 @@ class EventStudyTest extends PostgresIntegrationTest {
             new Refused(6, "AAPL", "The link has to be a web address that begins with https:// or http://."),
             new Refused(7, "AAPL", "Aug 3, 2026 has not come yet."),
             new Refused(8, "AAPL", "Closing prices are asked for back to Jan 1, 2016, and Jun 3, 0206 is before that."),
-            new Refused(9, "SPY", "SPY is the market here, so it cannot be measured against it."),
+            new Refused(9, "SPY", "SPY is the market here. Put events about the market itself in a set of their own, "
+                + "with only SPY in it."),
             new Refused(10, null, "Give a symbol, such as MSFT."),
             new Refused(11, "AAPL", "Say what kind of event it is, such as \"tv pick\"."),
             new Refused(12, "msft", "This is the same as row 1: the same symbol, day, kind and who."));

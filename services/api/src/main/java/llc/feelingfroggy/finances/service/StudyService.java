@@ -229,11 +229,15 @@ public class StudyService {
             });
         }
         boolean named = r.symbols() != null && !r.symbols().isEmpty();
+        boolean list = r.universe() != null && !r.universe().isBlank();
+        if (!info.funds().isEmpty() && (named || list)) {
+            throw new DomainRuleViolation(info.label() + " always trades its own funds, " + String.join(", ", info.funds())
+                + ", so it takes no symbols and no list.");
+        }
         if (info.portfolio() && named) {
             throw new DomainRuleViolation(info.label() + " chooses among the whole of a fixed list, so it takes no "
                 + "symbols. Choosing the list would be choosing the result.");
         }
-        boolean list = r.universe() != null && !r.universe().isBlank();
         if (list && named) {
             throw new DomainRuleViolation("Name a list or name symbols, not both. A list is always run whole.");
         }

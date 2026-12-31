@@ -12,9 +12,11 @@ from fastapi.testclient import TestClient
 
 from finances_ai.app import app
 from finances_ai.market import BacktestError, FakeProvider
+from finances_ai.market.allocation import KINDS as PARTS
 from finances_ai.market.daily_studies import RULES, daily_bars
 from finances_ai.market.history import FakeHistory
-from finances_ai.market.strategies import resolve_params
+from finances_ai.market.rotation import Prices
+from finances_ai.market.strategies import catalog_entry, resolve_params
 from finances_ai.market.studies import run_study
 from finances_ai.market.trading_days import trading_days
 from study_days import Market, daily, request
@@ -324,6 +326,43 @@ def test_nothing_decided_by_a_day_changes_when_every_later_price_does(kind):
         assert decided(before, known)[0]
 
 
+@pytest.mark.parametrize("kind", PARTS)
+def test_no_months_shares_change_when_every_later_price_does(kind):
+    """The same test for the rules that share the money out among a few funds."""
+    history = FakeHistory(FakeProvider())
+    bars = {
+        fund: daily_bars(history.pages(fund, "1Day", date(2024, 1, 2), date(2025, 12, 30)))
+        for fund in catalog_entry(kind).funds
+    }
+    params = resolve_params(kind, {})
+    before = PARTS[kind].parts(Prices.of(bars), params)
+    days = bars["SPY"]
+    ends = [i for i in range(220, 480) if days[i].day.month != days[i + 1].day.month]
+    changes = 0
+    for cut in (*ends, *range(220, 480, 37)):
+        for times in (Decimal(3), Decimal("0.3")):
+            # The odd days more than the even ones, or no swing and no trend would change.
+            changed = {
+                fund: rows[: cut + 1]
+                + [
+                    replace(b, first_open=b.first_open * by, last=b.last * by)
+                    for n, b in enumerate(rows[cut + 1 :])
+                    for by in (times + n % 2,)
+                ]
+                for fund, rows in bars.items()
+            }
+            after = PARTS[kind].parts(Prices.of(changed), params)
+            # The day after the cut trades on what was decided at the cut.
+            assert upto(before, cut + 1) == upto(after, cut + 1) != {}
+            changes += before != after
+    # The new prices did change what came later, or this would prove nothing.
+    assert changes > 10
+
+
+def upto(parts, day):
+    return {i: shares for i, shares in parts.items() if i <= day}
+
+
 def decided(spans, known):
     bought = [s.start for s in spans if s.start <= known]
     return bought, [s.end for s in spans if s.end is not None and s.end <= known]
@@ -361,9 +400,10 @@ def test_a_daily_rule_reads_daily_bars_only():
 def test_the_catalog_and_the_endpoint_have_the_new_rules(monkeypatch):
     client = TestClient(app)
     catalog = {c["kind"]: c for c in client.get("/strategies").json()}
-    for kind in (*RULES, "momentum_rotation"):
+    for kind in (*RULES, *PARTS, "momentum_rotation"):
         assert catalog[kind]["study"] and catalog[kind]["timeframe"] == "1Day"
-        assert catalog[kind]["portfolio"] is (kind == "momentum_rotation")
+        assert catalog[kind]["portfolio"] is (kind not in RULES)
+        assert bool(catalog[kind]["funds"]) is (kind in PARTS)
     assert catalog["dip_in_uptrend"]["timeframe"] is None
     assert catalog["momentum_rotation"]["initial_cash"] == "1000000"
 

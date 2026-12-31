@@ -62,6 +62,31 @@ export class EventStudyResultComponent {
   protected readonly shortDate = shortDate;
   protected readonly shortMoment = shortMoment;
 
+  /** The two sides. In a study of the market itself both are SPY: after the events, and always. */
+  protected readonly names = computed(() =>
+    this.study().aboutMarket
+      ? {
+          share: 'SPY after the events',
+          market: 'SPY over every stretch',
+          against: "Against SPY's own average, from the close of day 0",
+          zero: "SPY's average over every stretch as long, at zero",
+          own: 'SPY after the events, and over every stretch',
+          count: 'Counted',
+          before:
+            'This has the move on the day of the event as well. Nobody who waited to hear it could have bought at that price.',
+        }
+      : {
+          share: 'The shares',
+          market: 'SPY',
+          against: 'Against the market, from the close of day 0',
+          zero: 'the market, at zero',
+          own: 'The shares and SPY on their own',
+          count: 'Events',
+          before:
+            'This has the move the news made as well. Nobody who heard it could have bought at that price.',
+        },
+  );
+
   protected readonly fromDay0 = computed(() => this.rows((h) => h.fromDay0));
   protected readonly fromBefore = computed(() => this.rows((h) => h.fromBefore));
   protected readonly bars = computed<BarRow[]>(() =>
@@ -91,8 +116,8 @@ export class EventStudyResultComponent {
   protected readonly own = computed<OwnRow[]>(() =>
     (['share', 'market'] as const).flatMap((of) =>
       this.fromDay0().map((row) => ({
-        label: `${of === 'share' ? 'The shares' : 'SPY'}, ${this.after(row.sessions)}`,
-        counted: row.counted,
+        label: `${of === 'share' ? this.names().share : this.names().market}, ${this.after(row.sessions)}`,
+        counted: of === 'market' ? (row.measure.stretches ?? row.counted) : row.counted,
         stats: row.measure[of],
       })),
     ),

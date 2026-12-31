@@ -38,8 +38,12 @@ public record StudySummary(String kind, String rule, String provider, List<Strin
                          BigDecimal maxDrawdownPct, BigDecimal holdMaxDrawdownPct) {
     }
 
-    /** One portfolio beside the whole list held equally, and beside SPY. Drops are positive. */
-    public record Portfolio(int size, int top, String holds, BigDecimal returnPct, BigDecimal returnBeforeCostsPct,
+    /**
+     * One portfolio beside the whole list held equally, and beside SPY. Drops are positive. {@code held}
+     * and {@code against} are as in {@link BacktestQuestionService.Portfolio}: where {@code against} is SPY
+     * alone, the figures of the whole list are SPY's and the market's are null.
+     */
+    public record Portfolio(int size, int top, String holds, String held, String against, BigDecimal returnPct, BigDecimal returnBeforeCostsPct,
                             BigDecimal wholeListReturnPct, BigDecimal marketReturnPct,
                             BigDecimal maxDrawdownPct, BigDecimal wholeListMaxDrawdownPct,
                             BigDecimal marketMaxDrawdownPct) {
@@ -90,7 +94,7 @@ public record StudySummary(String kind, String rule, String provider, List<Strin
         JsonNode held = study.path("portfolio");
         JsonNode whole = study.path("whole");
         return !held.isObject() ? null : new Portfolio(held.path("size").asInt(), held.path("top").asInt(),
-            text(held, "holds"),
+            text(held, "holds"), text(held, "held"), text(held, "against"),
             number(whole, "total_return_pct"), number(whole, "total_gross_return_pct"),
             number(whole, "benchmark_return_pct"), number(whole, "spy_return_pct"),
             number(whole, "max_drawdown_pct"), number(whole, "benchmark_max_drawdown_pct"),

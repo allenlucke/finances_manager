@@ -39,7 +39,7 @@ public class BacktestQuestionService {
      * is every run kept. {@code symbol}, {@code outOfSampleReturnPct} and {@code warnings} belong to
      * one run, so they are null when the question was put to more than one symbol. {@code portfolio}
      * is there only when the one run held many symbols at once: then {@code symbol} is what it is kept
-     * under and not what it traded, and "hold" is the whole list held equally.
+     * under and not what it traded, and "hold" is the whole list held equally, or what {@code against} says.
      */
     public record Question(Long runId, String kind, Map<String, String> params, String timeframe,
                            LocalDate start, LocalDate end, BigDecimal initialCash, BigDecimal slippageBps,
@@ -52,9 +52,13 @@ public class BacktestQuestionService {
 
     /**
      * How many were held out of how many, and what SPY alone returned over the same days. {@code holds}
-     * is what the list is made of, as "funds", or null for the default list.
+     * is what the list is made of, as "funds", or null for the default list. {@code held} is what a rule
+     * with its own funds holds, as "SPY and BIL", and null for one that ranks a list. {@code against} is
+     * what it is compared with, as "SPY alone", and null for all of the list held equally; with SPY alone
+     * there is no {@code marketReturnPct}, because it is the hold return. The drops are positive.
      */
-    public record Portfolio(int size, int top, String holds, BigDecimal marketReturnPct) {
+    public record Portfolio(int size, int top, String holds, String held, String against, BigDecimal marketReturnPct,
+                            BigDecimal maxDrawdownPct, BigDecimal holdMaxDrawdownPct) {
     }
 
     /** Every question ever kept, the one asked last first. */
@@ -64,7 +68,11 @@ public class BacktestQuestionService {
                    (one.study #>> '{portfolio,size}')::int            AS portfolio_size,
                    (one.study #>> '{portfolio,top}')::int             AS portfolio_top,
                    (one.study #>> '{portfolio,holds}')                AS portfolio_holds,
-                   (one.study #>> '{whole,spy_return_pct}')::numeric  AS market_return_pct
+                   (one.study #>> '{portfolio,held}')                 AS portfolio_held,
+                   (one.study #>> '{portfolio,against}')              AS portfolio_against,
+                   (one.study #>> '{whole,spy_return_pct}')::numeric  AS market_return_pct,
+                   (one.study #>> '{whole,max_drawdown_pct}')::numeric           AS portfolio_drop,
+                   (one.study #>> '{whole,benchmark_max_drawdown_pct}')::numeric AS portfolio_hold_drop
             FROM v_backtest_question q
             LEFT JOIN LATERAL (SELECT r.result::jsonb -> 'study' AS study FROM backtest_run r
                                WHERE r.id = q.newest_run_id AND q.symbols = 1) one ON true
@@ -127,6 +135,8 @@ public class BacktestQuestionService {
             rs.getString("symbol"), rs.getBigDecimal("out_of_sample_return_pct"),
             !one ? null : warnings == null || warnings.isBlank() ? List.of() : List.of(warnings.split("\n")),
             rs.getObject("portfolio_size") == null ? null : new Portfolio(rs.getInt("portfolio_size"),
-                rs.getInt("portfolio_top"), rs.getString("portfolio_holds"), rs.getBigDecimal("market_return_pct")));
+                rs.getInt("portfolio_top"), rs.getString("portfolio_holds"), rs.getString("portfolio_held"),
+                rs.getString("portfolio_against"), rs.getBigDecimal("market_return_pct"),
+                rs.getBigDecimal("portfolio_drop"), rs.getBigDecimal("portfolio_hold_drop")));
     }
 }

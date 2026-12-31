@@ -53,7 +53,7 @@ class StudySlice(BaseModel):
     # The largest fall from a high to a later low, at daily closes, for each side.
     max_drawdown_pct: Decimal | None = None
     benchmark_max_drawdown_pct: Decimal | None = None
-    # Only for a portfolio rule, whose benchmark is the whole list held equally.
+    # Only for a portfolio rule whose benchmark is not SPY itself.
     spy_return_pct: Decimal | None = None
     spy_max_drawdown_pct: Decimal | None = None
 
@@ -67,15 +67,22 @@ class MonthPicks(BaseModel):
     # The day the holdings were bought, at its open.
     bought_on: date
     symbols: list[str]
+    # Each one's share of the money, in percent. None: equal parts.
+    parts: list[Decimal] | None = None
 
 
 class PortfolioReport(BaseModel):
-    """What a rule over the whole list held. Its slices' benchmark is all of the list, equally."""
+    """What a rule that holds many at once held, and what its slices are compared with."""
 
     size: int
     top: int
     # What the list is made of, as "funds". None for the default list.
     holds: str | None = None
+    # For a rule with its own few funds: what it holds, as "SPY and BIL". None for one that ranks a
+    # list, which is said as the top so many of it.
+    held: str | None = None
+    # What it is compared with, as "SPY alone". None: all of its list, held equally.
+    against: str | None = None
     # What was held each month, best ranked first.
     picks: list[MonthPicks]
 

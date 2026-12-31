@@ -44,7 +44,7 @@
         <mat-label>Symbol</mat-label>
         <input matInput formControlName="symbol" autocapitalize="characters" />
       </mat-form-field>
-    } @else if (universes.value()?.length) {
+    } @else if (!ownFunds().length && universes.value()?.length) {
       <mat-form-field appearance="outline" subscriptSizing="dynamic" class="list">
         <mat-label>List</mat-label>
         <mat-select formControlName="universe">
@@ -80,7 +80,11 @@
       <mat-hint>share of the period, at its end</mat-hint>
     </mat-form-field>
   </div>
-  @if (universes.error()) {
+  @if (ownFunds().length) {
+    <p class="muted small">
+      It always trades the same funds, which are part of the rule: {{ ownFunds().join(', ') }}.
+    </p>
+  } @else if (universes.error()) {
     <p class="state-error-inline" role="alert">{{ universes.error() }}</p>
   } @else if (!one() && list(); as list) {
     <details class="muted small">

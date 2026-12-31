@@ -495,6 +495,9 @@ class StrategyInfo(BaseModel):
     # True when one run holds many symbols of the fixed list at once. Its symbol is only SPY, the
     # market it is shown beside, and it takes no list of symbols.
     portfolio: bool = False
+    # The few funds a portfolio rule always trades, when they are part of the rule. It takes no
+    # list then either. Empty for every other rule.
+    funds: list[str] = Field(default_factory=list)
     # What to start with when nobody says. Whole shares of fifty names need more than one does.
     initial_cash: Decimal = Decimal("10000")
     params: list[StrategyParam]

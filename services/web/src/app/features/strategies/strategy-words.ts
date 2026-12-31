@@ -33,6 +33,10 @@ const RULES: Record<string, string> = {
     "Looks once at each month's end. Holds for the next month if the price is above its 200-day average, and is in cash if not.",
   momentum_rotation:
     'Each month, holds the few symbols of a list that rose most over the past year, leaving out the latest month.',
+  volatility_managed:
+    'Each month, holds less of SPY the more it swung over the last month, with the rest in a fund of Treasury bills, and never more than all of it in SPY. It is for a smaller drop and a smoother ride, not for a higher return. Published by Moreira and Muir in 2017.',
+  trend_allocation:
+    'Keeps a fifth of the money for each of five funds: US shares, shares abroad, Treasuries, real estate and commodities. Each month it holds the ones above their average of the last 10 months, and puts the rest in a fund of Treasury bills. Published by Faber in 2007.',
 };
 
 /** What a rule does. One this file has not met is described in the list of rules' own words. */
@@ -75,7 +79,7 @@ export const WORDS = {
   beat: {
     term: 'Did it beat holding?',
     means:
-      'On how many of its symbols the rule returned more than buying the symbol at the start and keeping it, over the whole period and after the same costs. A portfolio is compared with its whole list held equally.',
+      'On how many of its symbols the rule returned more than buying the symbol at the start and keeping it, over the whole period and after the same costs. A portfolio is compared with its whole list held equally, or with SPY alone when SPY is what it holds more or less of.',
   },
   rule: {
     term: 'Rule returned',
@@ -131,7 +135,7 @@ export const WORDS = {
   excess: {
     term: 'Excess',
     means:
-      'What the share did less what SPY did over the same sessions. For an event that said the share would fall, the sign is turned round, so a plus means it did what the event said. The mean is their average and the median is the middle one, which one large move cannot pull.',
+      'What the share did less what SPY did over the same sessions. For an event that said the share would fall, the sign is turned round, so a plus means it did what the event said. The mean is their average and the median is the middle one, which one large move cannot pull. In a study of the market itself it is what SPY did after the events less what SPY did on average over every stretch as long, in the same dates.',
   },
   dayZero: {
     term: 'Day 0',

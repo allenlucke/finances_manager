@@ -122,11 +122,16 @@ public class BacktestClient {
      * {@code study}: runs in the background over years of bars, and never live. {@code timeframe}: the
      * only bars it reads, or null for a choice of short ones. {@code portfolio}: one run holds the whole
      * fixed list, and is kept under SPY. {@code initialCash}: what to start with when nobody says.
+     * {@code funds}: the few a portfolio rule always trades, which then takes no list; otherwise empty.
      */
     public record WireStrategyInfo(String kind, String label, String description, boolean intraday,
                                    boolean study, String timeframe, boolean portfolio,
                                    @JsonProperty("initial_cash") BigDecimal initialCash,
-                                   List<WireStrategyParam> params) {
+                                   List<WireStrategyParam> params, List<String> funds) {
+
+        public WireStrategyInfo {
+            funds = funds == null ? List.of() : funds;
+        }
     }
 
     /**

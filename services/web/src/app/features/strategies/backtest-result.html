@@ -31,7 +31,7 @@
       <dd>{{ verdict() }}</dd>
     </div>
     <div class="looks">
-      <dt>{{ size() ? 'All ' + size() + ' equally, same bars' : 'Buy and hold, same bars' }}</dt>
+      <dt>{{ against() ?? 'Buy and hold' }}, same bars</dt>
       <dd class="figure">{{ pct(run.benchmarkReturnPct) }}</dd>
       <dd><app-return-bars [bars]="[holdingBar()]" [range]="range()" /></dd>
     </div>
@@ -95,7 +95,7 @@
               <th></th>
               <th class="amount">Strategy</th>
               <th class="amount">
-                {{ size() ? 'All ' + size() + ' equally' : 'Buy and hold' }}
+                {{ against() ?? 'Buy and hold' }}
               </th>
               <th class="amount" tabindex="0" [matTooltip]="drawdownMeans">Largest drop</th>
               <th class="amount">Trades</th>

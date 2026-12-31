@@ -22,6 +22,12 @@ export function drawdown(value: Figure): string {
   return missing(value) ? '—' : pct(-Math.abs(Number(value)));
 }
 
+/** How far a rule fell beside holding, or null for a result with no drops in it. */
+export function dropWords(rule: Figure, holding: Figure): string | null {
+  if (missing(rule) || missing(holding)) return null;
+  return `Its largest drop was ${Number(rule).toFixed(2)}%, against ${Number(holding).toFixed(2)}%.`;
+}
+
 const BAR_WORDS: Record<Timeframe, string> = {
   '1Min': '1-minute',
   '5Min': '5-minute',

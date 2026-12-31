@@ -168,8 +168,10 @@
                 <td class="amount held" data-label="Holding">
                   {{ pct(row.medianBenchmarkReturnPct) }}
                   @if (row.portfolio; as held) {
-                    <span class="muted small note">all {{ sizeOfList(held) }} equally</span>
-                    <span class="muted small note">SPY {{ pct(held.marketReturnPct) }}</span>
+                    <span class="muted small note">{{ heldAgainst(held) }}</span>
+                    @if (held.marketReturnPct !== null) {
+                      <span class="muted small note">SPY {{ pct(held.marketReturnPct) }}</span>
+                    }
                   } @else if (row.symbols > 1) {
                     <span class="muted small note">typical</span>
                   }

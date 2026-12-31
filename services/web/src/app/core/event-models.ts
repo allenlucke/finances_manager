@@ -66,6 +66,8 @@ export interface EventMeasure {
   market: EventStats;
   t: number | null;
   chance: string;
+  /** In a study of the market itself, how many stretches `market` is over. */
+  stretches?: number | null;
 }
 
 export interface EventPart {
@@ -127,6 +129,8 @@ export interface EventStudy {
   waitingForResults: string[];
   /** Null for a set of events, and in a study kept from before there was one. */
   split: EventSplit | null;
+  /** Every event is about SPY itself, so `market` is SPY over every stretch in the same dates. */
+  aboutMarket?: boolean;
 }
 
 /** One question by its newest run. */

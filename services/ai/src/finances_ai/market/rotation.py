@@ -178,6 +178,8 @@ class Book:
     days_in: int = 0
     # The share of the money in shares, day by day.
     invested: list[Decimal] = field(default_factory=list)
+    # The same for the symbol that stands in for cash. All zero when none was named.
+    aside: list[Decimal] = field(default_factory=list)
     not_traded: int = 0
     too_small: int = 0
 
@@ -188,11 +190,15 @@ def hold(
     targets: dict[int, list[str]],
     slots: int | None,
     request: BacktestRequest,
+    parts: dict[int, dict[str, Decimal]] | None = None,
+    like_cash: str | None = None,
 ) -> Book:
     """Equal parts of whatever ``targets`` says, from each of its days' open.
 
-    ``slots`` is how many parts the money is cut into; None is one for each target. A stretch
-    starts fresh with the newest targets there are, bought at its first open.
+    ``slots`` is how many parts the money is cut into; None is one for each target. ``parts`` gives
+    each target a share of the money of its own instead. ``like_cash`` is a symbol that stands in
+    for cash, so a day with nothing else held is not a day in. A stretch starts fresh with the
+    newest targets there are, bought at its first open.
     """
     bps, commission = request.slippage_bps, request.commission_per_order
     cash = request.initial_cash
@@ -226,9 +232,8 @@ def hold(
 
     start = max((d for d in targets if d <= where.lo), default=None)
     for i in range(where.lo, where.hi + 1):
-        wanted = targets.get(i)
-        if wanted is None and i == where.lo and start is not None:
-            wanted = targets[start]
+        chosen_on = i if i in targets or i != where.lo else start
+        wanted = targets.get(chosen_on)
         if wanted is not None:
             leaving = set(lots) - set(wanted)
         for symbol in sorted(leaving):
@@ -240,7 +245,8 @@ def hold(
             worth = cash + sum(
                 lot.held * (prices.opens[s][i] or prices.known[s][i - 1]) for s, lot in lots.items()
             )
-            part = worth / (slots or len(wanted))
+            equal = worth / (slots or len(wanted))
+            shares_of = parts[chosen_on] if parts is not None else None
             buys = []
             for place, symbol in enumerate(wanted, start=1):
                 printed = prices.opens[symbol][i]
@@ -248,6 +254,7 @@ def hold(
                     book.not_traded += 1
                     continue
                 price = _fill_price(printed, "buy", bps)
+                part = equal if shares_of is None else worth * shares_of[symbol]
                 aim = max(0, int((part - commission) / price))
                 have = lots[symbol].held if symbol in lots else 0
                 if aim == 0:
@@ -255,7 +262,12 @@ def hold(
                 if aim < have:
                     sell(symbol, have - aim, i, printed, "its part was too small for one share")
                 elif aim > have:
-                    buys.append((symbol, aim - have, printed, price, f"ranked {place}"))
+                    why = (
+                        f"ranked {place}"
+                        if shares_of is None
+                        else f"{pct(shares_of[symbol])}% of the money"
+                    )
+                    buys.append((symbol, aim - have, printed, price, why))
             # Every sale first, because the buys are paid for with them.
             for symbol, shares, printed, price, why in buys:
                 shares = min(shares, int((cash - commission) / price))
@@ -264,7 +276,11 @@ def hold(
         in_shares = sum((lot.held * prices.known[s][i] for s, lot in lots.items()), Decimal(0))
         book.equity.append(cash + in_shares)
         book.invested.append(in_shares / book.equity[-1])
-        book.days_in += bool(lots)
+        aside = lots.get(like_cash)
+        book.aside.append(
+            aside.held * prices.known[like_cash][i] / book.equity[-1] if aside else Decimal(0)
+        )
+        book.days_in += any(symbol != like_cash for symbol in lots)
 
     for symbol, lot in sorted(lots.items()):
         # Not sold: valued at the last close, as every other side is.

@@ -69,18 +69,23 @@ class StudyTest extends PostgresIntegrationTest {
         api.login("owner@finances.invalid", "a-long-enough-passphrase");
         when(backtests.catalog()).thenReturn(List.of(
             new WireStrategyInfo("sma_cross", "Moving-average crossover", "", false, false, null,
-                false, null, List.of()),
+                false, null, List.of(), null),
             new WireStrategyInfo("close_overnight_agree", "Close and overnight agree", "", true, true, null,
                 false, null, List.of(
                 new WireStrategyParam("close_reading", "", "choice", "", "1", "1", "2", List.of()),
-                new WireStrategyParam("after_hours", "", "choice", "", "1", "1", "2", List.of()))),
+                new WireStrategyParam("after_hours", "", "choice", "", "1", "1", "2", List.of())), null),
             new WireStrategyInfo("trend_200", "Hold above the 200-day average", "", false, true, "1Day", false,
                 new BigDecimal("10000"), List.of(
-                    new WireStrategyParam("average", "", "int", "", "200", "2", "400", List.of()))),
+                    new WireStrategyParam("average", "", "int", "", "200", "2", "400", List.of())), null),
             new WireStrategyInfo("momentum_rotation", "Momentum rotation", "", false, true, "1Day", true,
                 new BigDecimal("1000000"), List.of(
                     new WireStrategyParam("top", "", "int", "", "5", "1", "25", List.of()),
-                    new WireStrategyParam("lookback", "", "int", "", "12", "2", "24", List.of())))));
+                    new WireStrategyParam("lookback", "", "int", "", "12", "2", "24", List.of())), null),
+            new WireStrategyInfo("volatility_managed", "Volatility-managed holding", "", false, true, "1Day", true,
+                new BigDecimal("1000000"), List.of(
+                    new WireStrategyParam("target", "", "decimal", "", "12", "1", "100", List.of()),
+                    new WireStrategyParam("window", "", "int", "", "21", "5", "252", List.of())),
+                List.of("SPY", "BIL"))));
         when(backtests.universes()).thenReturn(List.of(
             new WireUniverse("traded_2026", "Two", LocalDate.of(2026, 12, 24), "how", "caution",
                 List.of("AAPL", "MSFT"), null),
@@ -518,6 +523,48 @@ class StudyTest extends PostgresIntegrationTest {
     private List<JsonNode> questions() {
         return java.util.stream.StreamSupport.stream(
             api.get("/api/v1/backtests/questions").json().spliterator(), false).toList();
+    }
+
+    @Test
+    @DisplayName("a rule with its own funds is one run, takes no list, and is compared with what it says")
+    void ownFunds() {
+        // It returned less than SPY and fell less, which is what it is for.
+        doAnswer(call -> told(daily("35.00", "30.00", "100.00", "12.00", "25.00"),
+            ",\"portfolio\":{\"size\":1,\"top\":1,\"held\":\"SPY and BIL\",\"against\":\"SPY alone\",\"picks\":[]}"))
+            .when(backtests).study(any());
+        for (Object[] extra : List.of(new Object[] {"universe", "traded_2026"}, new Object[] {"symbols", List.of("SPY")})) {
+            assertThat(api.postJson("/api/v1/studies", body("kind", "volatility_managed", extra[0], extra[1])).body())
+                .contains("Volatility-managed holding always trades its own funds, SPY, BIL, so it takes no symbols and "
+                    + "no list.");
+        }
+        verify(backtests, never()).study(any());
+
+        var done = study("kind", "volatility_managed");
+        assertThat(done.get("total").asInt()).isEqualTo(1);
+        var sent = ArgumentCaptor.forClass(WireBacktestRequest.class);
+        verify(backtests, times(1)).study(sent.capture());
+        assertThat(sent.getValue().symbol()).isEqualTo("SPY");
+        assertThat(sent.getValue().universe()).isNull();
+        assertThat(sent.getValue().initialCash()).isEqualTo("1000000");
+        assertThat(sent.getValue().params()).isEqualTo(Map.of("target", "12", "window", "21"));
+
+        var question = questions().get(0);
+        assertThat(question.get("symbols").asInt()).isEqualTo(1);
+        assertThat(question.get("beatHold").asInt()).as("30 against 50").isZero();
+        var asked = question.get("portfolio");
+        assertThat(asked.get("held").asString()).isEqualTo("SPY and BIL");
+        assertThat(asked.get("against").asString()).isEqualTo("SPY alone");
+        assertThat(asked.get("marketReturnPct").isNull()).isTrue();
+        assertThat(new BigDecimal(asked.get("maxDrawdownPct").asString())).isEqualByComparingTo("12.00");
+        assertThat(new BigDecimal(asked.get("holdMaxDrawdownPct").asString())).isEqualByComparingTo("25.00");
+
+        var held = api.get("/api/v1/studies/summary/" + question.get("runId").asLong()).json().get("portfolio");
+        assertThat(held.get("against").asString()).isEqualTo("SPY alone");
+        assertThat(held.get("marketReturnPct").isNull()).isTrue();
+
+        // Other settings are another question, and each is counted by itself.
+        study("kind", "volatility_managed", "params", Map.of("target", "15"));
+        assertThat(questions()).hasSize(2);
     }
 
     @Test

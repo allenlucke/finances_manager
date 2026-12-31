@@ -1019,6 +1019,98 @@ describe('StrategiesComponent', () => {
       expect(text()).toContain('did not beat holding all 50 equally on these bars');
     });
 
+    it('a rule that holds less of SPY lost to SPY alone, and its drop is said with it', () => {
+      const own = {
+        ...asked,
+        runId: 92,
+        kind: 'volatility_managed',
+        params: { target: '12', window: '21' },
+        provider: 'alpaca',
+        medianReturnPct: 120.5,
+        medianBenchmarkReturnPct: 240.75,
+        beatHold: 0,
+        symbol: 'SPY',
+        portfolio: {
+          size: 1,
+          top: 1,
+          held: 'SPY and BIL',
+          against: 'SPY alone',
+          marketReturnPct: null,
+          maxDrawdownPct: 14.2,
+          holdMaxDrawdownPct: 33.7,
+        },
+      };
+      showing(own, onFifty);
+      expect(rows()[0]).toContain('SPY and BIL, held together');
+      expect(rows()[0]).toMatch(/\+240\.75%\s*SPY alone/);
+      expect(rows()[0]).not.toContain('—');
+      expect(text()).toContain(
+        'did not beat holding SPY alone: +120.50% against +240.75%. Its largest drop was 14.20%, against 33.70%.',
+      );
+      // It is one of the tests that can be judged, and it did not beat holding.
+      expect(text()).toContain('of 2');
+      expect(text()).toContain('its whole list held equally or SPY alone');
+
+      open('volatility_managed');
+      backend.expectOne('/api/v1/studies/summary/92').flush({
+        rule: 'Hold less.',
+        warnings: [],
+        whole: { madeMoney: 1, beatHold: 0, beatEveryDay: null, symbols: 1 },
+        years: [],
+        readings: [],
+        symbols: [{ symbol: 'SPY', runId: 92 }],
+        portfolio: {
+          ...own.portfolio,
+          returnPct: 120.5,
+          returnBeforeCostsPct: 121,
+          wholeListReturnPct: 240.75,
+          wholeListMaxDrawdownPct: 33.7,
+          marketMaxDrawdownPct: null,
+        },
+      });
+      fixture.detectChanges();
+      button('Show what it held')!.click();
+      backend.expectOne('/api/v1/backtests/92').flush({
+        ...run,
+        id: 92,
+        kind: 'volatility_managed',
+        symbol: 'SPY',
+        totalReturnPct: 120.5,
+        benchmarkReturnPct: 240.75,
+        result: {
+          ...run.result,
+          study: {
+            rule: 'Hold less.',
+            slippage_bps: '5',
+            commission_per_order: '0',
+            whole: {
+              label: 'Whole period',
+              trades: 9,
+              total_return_pct: '120.50',
+              benchmark_return_pct: '240.75',
+              max_drawdown_pct: '14.20',
+              benchmark_max_drawdown_pct: '33.70',
+              every_day_trades: null,
+              every_day_avg_net_pct: null,
+            },
+            in_sample: null,
+            out_of_sample: null,
+            years: [],
+            readings: [],
+            days: [],
+            handling: [],
+            portfolio: { ...own.portfolio, picks: [] },
+          },
+        },
+      });
+      fixture.detectChanges();
+      expect(text()).toContain('volatility_managed on SPY and BIL');
+      expect(text()).toContain('SPY alone, same bars');
+      expect(text()).toContain(
+        'did not beat holding SPY alone on these bars. Its largest drop was 14.20%, against 33.70%.',
+      );
+    });
+
     it('the same rule on two lists is two lines, and each says which list', () => {
       const rotation = {
         ...asked,

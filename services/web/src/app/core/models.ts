@@ -7,7 +7,7 @@
  * client-side, it must not be done with `+` on these values.
  */
 
-import type { StudyReport } from './study-models';
+import type { HeldTogether, StudyReport } from './study-models';
 
 export type Direction = 'debit' | 'credit';
 export type CategoryKind = 'expense' | 'income';
@@ -954,6 +954,8 @@ export interface StrategyInfo {
   timeframe?: Timeframe | null;
   /** One run holds many symbols of the fixed list at once. */
   portfolio?: boolean;
+  /** The few funds a portfolio rule always trades. It takes no list then. Empty for the rest. */
+  funds?: string[];
   /** What to start with when nobody says. */
   initial_cash?: string;
   params: StrategyParamSpec[];
@@ -1097,9 +1099,16 @@ export interface BacktestQuestion {
   warnings: string[] | null;
   /**
    * Only for one run that held many symbols at once. Then `symbol` is what it is kept under, and
-   * holding means the whole list held equally.
+   * holding means the whole list held equally, or what `against` says. Drops are positive.
    */
-  portfolio?: { size: number; top: number; holds?: string | null; marketReturnPct: number } | null;
+  portfolio?:
+    | (HeldTogether & {
+        /** SPY alone. Null when that is what it is compared with already. */
+        marketReturnPct: number | null;
+        maxDrawdownPct?: number | null;
+        holdMaxDrawdownPct?: number | null;
+      })
+    | null;
 }
 
 export interface RunBacktest {

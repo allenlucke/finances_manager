@@ -23,11 +23,11 @@ import { ApiClient } from '../../core/api';
 import { counted } from '../../core/words';
 import { LoadState } from '../../core/load-state';
 import { barTime, isoDate, shortDate, shortMoment, today } from '../../core/money';
-import { sizeOfList } from '../../core/study-models';
+import { heldAgainst, heldBy } from '../../core/study-models';
 import { AskFirst } from '../../shared/ask-first';
 import { StudiesCardComponent } from './studies-card';
 import { BacktestResultComponent } from './backtest-result';
-import { barsIn, pct } from './figures';
+import { barsIn, dropWords, pct } from './figures';
 import { ReturnBar, ReturnBarsComponent, rangeOf } from './return-bars';
 import { LEADS_FROM, SymbolLeadsComponent, SymbolReturns, points } from './symbol-leads';
 import { StudyComparisonComponent } from './study-comparison';
@@ -124,7 +124,7 @@ export class StrategiesComponent {
   protected readonly leadsFrom = LEADS_FROM;
   protected readonly barsIn = barsIn;
   protected readonly counted = counted;
-  protected readonly sizeOfList = sizeOfList;
+  protected readonly heldAgainst = heldAgainst;
   protected readonly barTime = barTime;
   protected readonly shortMoment = shortMoment;
   protected readonly shortDate = shortDate;
@@ -232,7 +232,9 @@ export class StrategiesComponent {
   private whatCounts(asked: BacktestQuestion[]): string {
     const together = asked.filter((q) => q.portfolio).length;
     const many = 'its rule returned more than holding on at least half its symbols';
-    const list = 'it returned more than its whole list held equally';
+    const list = asked.some((q) => q.portfolio?.against)
+      ? 'it returned more than what it is compared with, its whole list held equally or SPY alone'
+      : 'it returned more than its whole list held equally';
     const fake = asked.filter((q) => q.provider === 'fake').length;
     return (
       (together === asked.length
@@ -318,16 +320,20 @@ export class StrategiesComponent {
   private portfolioVerdict(q: BacktestQuestion): string | null {
     if (!q.portfolio) return null;
     const did = q.beatHold ? 'beat' : 'did not beat';
+    const { held, marketReturnPct, maxDrawdownPct, holdMaxDrawdownPct } = q.portfolio;
+    const market = marketReturnPct === null ? '' : `, and ${pct(marketReturnPct)} for SPY`;
+    // A rule with its own funds is for falling less, so the return is only half of its answer.
+    const drops = held ? dropWords(maxDrawdownPct, holdMaxDrawdownPct) : null;
     return (
       `${this.describeRule(q.kind, q.params)}${q.provider === 'fake' ? ' (fake bars)' : ''} ` +
-      `${did} holding all ${sizeOfList(q.portfolio)} equally: ${pct(q.medianReturnPct)} against ` +
-      `${pct(q.medianBenchmarkReturnPct)}, and ${pct(q.portfolio.marketReturnPct)} for SPY.`
+      `${did} holding ${heldAgainst(q.portfolio)}: ${pct(q.medianReturnPct)} against ` +
+      `${pct(q.medianBenchmarkReturnPct)}${market}.${drops ? ` ${drops}` : ''}`
     );
   }
 
   /** What a question was put to: a symbol, a number of them, or a few held out of the list. */
   protected whatOf(q: BacktestQuestion): string {
-    if (q.portfolio) return `top ${q.portfolio.top} of ${sizeOfList(q.portfolio)}, held together`;
+    if (q.portfolio) return `${heldBy(q.portfolio)}, held together`;
     return q.symbol ?? counted(q.symbols, 'symbol');
   }
 
@@ -577,7 +583,7 @@ export class StrategiesComponent {
       next: (summary) => {
         const symbols = summary.symbols.length;
         const on = asked.portfolio
-          ? `with the ${this.whatOf(asked)}`
+          ? `with ${asked.portfolio.held ? '' : 'the '}${this.whatOf(asked)}`
           : `on ${counted(symbols, 'symbol')}`;
         this.askFirst.ask(
           {

@@ -30,14 +30,14 @@
   @if (study().says; as says) {
     <p class="answer">{{ says }}</p>
   }
-  <h3>Against the market, from the close of day 0</h3>
+  <h3>{{ names().against }}</h3>
   <ng-container
     [ngTemplateOutlet]="chart"
     [ngTemplateOutletContext]="{ rows: bars(), range: range() }"
   />
   <p class="key muted small">
     <span><i class="events" aria-hidden="true"></i>the events, their mean excess</span>
-    <span><i class="market" aria-hidden="true"></i>the market, at zero</span>
+    <span><i class="market" aria-hidden="true"></i>{{ names().zero }}</span>
   </p>
 
   <ng-container
@@ -98,16 +98,14 @@
 
   <details class="before">
     <summary>Measured from the close before day 0</summary>
-    <p class="muted small">
-      This has the move the news made as well. Nobody who heard it could have bought at that price.
-    </p>
+    <p class="muted small">{{ names().before }}</p>
     <ng-container
       [ngTemplateOutlet]="figures"
       [ngTemplateOutletContext]="{ rows: fromBefore(), from: 'before' }"
     />
   </details>
   <details class="own">
-    <summary>The shares and SPY on their own</summary>
+    <summary>{{ names().own }}</summary>
     <p class="muted small">From the close of day 0, as they were, with no sign turned round.</p>
     <table mat-table class="phone-list" [dataSource]="own()">
       <tr mat-header-row *matHeaderRowDef="ownColumns"></tr>
@@ -121,8 +119,10 @@
         <td mat-cell *matCellDef="let row" class="amount cell-figure">{{ pct(row.stats.mean) }}</td>
       </ng-container>
       <ng-container matColumnDef="counted">
-        <th mat-header-cell *matHeaderCellDef class="amount">Events</th>
-        <td mat-cell *matCellDef="let row" class="amount" data-label="Events">{{ row.counted }}</td>
+        <th mat-header-cell *matHeaderCellDef class="amount">{{ names().count }}</th>
+        <td mat-cell *matCellDef="let row" class="amount" [attr.data-label]="names().count">
+          {{ row.counted }}
+        </td>
       </ng-container>
       <ng-container matColumnDef="median">
         <th mat-header-cell *matHeaderCellDef class="amount">Median</th>
@@ -218,14 +218,14 @@
       </td>
     </ng-container>
     <ng-container matColumnDef="share">
-      <th mat-header-cell *matHeaderCellDef class="amount">The shares</th>
-      <td mat-cell *matCellDef="let row" class="amount" data-label="The shares">
+      <th mat-header-cell *matHeaderCellDef class="amount">{{ names().share }}</th>
+      <td mat-cell *matCellDef="let row" class="amount" [attr.data-label]="names().share">
         {{ pct(row.measure.share.mean) }}
       </td>
     </ng-container>
     <ng-container matColumnDef="market">
-      <th mat-header-cell *matHeaderCellDef class="amount">SPY</th>
-      <td mat-cell *matCellDef="let row" class="amount" data-label="SPY">
+      <th mat-header-cell *matHeaderCellDef class="amount">{{ names().market }}</th>
+      <td mat-cell *matCellDef="let row" class="amount" [attr.data-label]="names().market">
         {{ pct(row.measure.market.mean) }}
       </td>
     </ng-container>

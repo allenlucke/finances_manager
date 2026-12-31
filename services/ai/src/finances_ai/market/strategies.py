@@ -521,6 +521,47 @@ CATALOG: list[StrategyInfo] = [
             _param("lookback", "Months to look back", "int", 12, "The latest is left out", 2, 24),
         ],
     ),
+    StrategyInfo(
+        kind="volatility_managed",
+        label="Volatility-managed holding",
+        description=(
+            "Hold less of SPY when it has been swinging hard. Each month's end, see how much SPY "
+            "moved from day to day over the last 21 sessions. The more it swung, the smaller the "
+            "part in SPY for the next month, with the rest in BIL, a fund of Treasury bills. Never "
+            "more than all of it. Moreira and Muir, 2017. Compared with holding SPY alone, and "
+            "what it is for is a smaller drop, not a higher return."
+        ),
+        intraday=False,
+        study=True,
+        timeframe="1Day",
+        portfolio=True,
+        funds=["SPY", "BIL"],
+        initial_cash=Decimal(1_000_000),
+        params=[
+            _param("target", "Swings to aim for", "decimal", 12, "Percent, over a year", 1, 100),
+            _param("window", "Sessions to measure", "int", 21, "About a month", 5, 252),
+        ],
+    ),
+    StrategyInfo(
+        kind="trend_allocation",
+        label="Trend allocation",
+        description=(
+            "A fifth of the money for each of five funds: US shares, shares abroad, Treasuries, "
+            "real estate and commodities. Each month's end, a fund is held for the next month if "
+            "it is above the average of its last 10 month-end closes. If not, its fifth sits in "
+            "BIL, a fund of Treasury bills. Faber, 2007. Compared with holding the same five "
+            "equally, and with SPY."
+        ),
+        intraday=False,
+        study=True,
+        timeframe="1Day",
+        portfolio=True,
+        funds=["SPY", "EFA", "IEF", "VNQ", "DBC", "BIL"],
+        initial_cash=Decimal(1_000_000),
+        params=[
+            _param("months", "Months in the average", "int", 10, "Month-end closes", 2, 24),
+        ],
+    ),
 ]
 
 _BUILDERS = {

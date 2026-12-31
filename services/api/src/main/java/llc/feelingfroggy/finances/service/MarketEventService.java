@@ -31,6 +31,9 @@ import org.springframework.transaction.annotation.Transactional;
  * bought it, somebody said they were short. What the shares did afterwards is {@link EventStudyService}'s.
  *
  * <p>A list is saved whole or not at all. Half a list would be a set nobody chose.
+ *
+ * <p>A set is about shares, or about the market itself: then every event in it names SPY, such as the days of
+ * a Federal Reserve statement. The two are measured against different things, so no set has both.
  */
 @Service
 public class MarketEventService {
@@ -105,16 +108,18 @@ public class MarketEventService {
         Long set = jdbc.queryForList("SELECT id FROM event_set WHERE user_id = ? AND lower(name) = lower(?)",
             Long.class, userId, name).stream().findFirst().orElse(null);
         Map<String, Integer> seen = new HashMap<>();
-        if (set != null) {
-            events(userId, set).forEach(e -> seen.put(new Checked(e.symbol(), e.day(), null, e.kind(), e.who(), null,
-                null, null).identity(), 0));
-        }
+        List<Event> already = set == null ? List.of() : events(userId, set);
+        already.forEach(e -> seen.put(new Checked(e.symbol(), e.day(), null, e.kind(), e.who(), null,
+            null, null).identity(), 0));
+        boolean ofMarket = already.isEmpty()
+            ? rows.stream().allMatch(r -> r.symbol() != null && EventStudyService.MARKET.equalsIgnoreCase(r.symbol().strip()))
+            : EventStudyService.MARKET.equals(already.getFirst().symbol());
         var good = new ArrayList<Checked>();
         var refused = new ArrayList<Refused>();
         for (int i = 0; i < rows.size(); i++) {
             Row row = rows.get(i);
             try {
-                Checked checked = check(userId, row);
+                Checked checked = check(userId, row, ofMarket);
                 Integer before = seen.putIfAbsent(checked.identity(), i + 1);
                 if (before != null) {
                     throw new DomainRuleViolation(before == 0
@@ -145,8 +150,13 @@ public class MarketEventService {
         return set(userId, set).orElseThrow();
     }
 
-    private Checked check(Long userId, Row row) {
-        String symbol = share(userId, row.symbol());
+    private Checked check(Long userId, Row row, boolean ofMarket) {
+        String symbol = shareOrMarket(userId, row.symbol());
+        if (EventStudyService.MARKET.equals(symbol) != ofMarket) {
+            throw new DomainRuleViolation(ofMarket
+                ? "This set is about the market itself, SPY. Put events about a share in a set of their own."
+                : "SPY is the market here. Put events about the market itself in a set of their own, with only SPY in it.");
+        }
         String kind = limited(row.kind(), KIND, "The kind");
         if (kind == null) {
             throw new DomainRuleViolation("Say what kind of event it is, such as \"tv pick\".");

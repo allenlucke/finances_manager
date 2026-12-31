@@ -83,7 +83,7 @@ class StrategyTest extends PostgresIntegrationTest {
         when(backtests.catalog()).thenReturn(List.of(new WireStrategyInfo("sma_cross",
             "Moving-average crossover", "Long while fast is above slow.", false, false, null, false, null, List.of(
                 new WireStrategyParam("fast", "Fast average", "int", "Bars", "10", "2", "500", List.of()),
-                new WireStrategyParam("slow", "Slow average", "int", "Bars", "30", "3", "1000", List.of())))));
+                new WireStrategyParam("slow", "Slow average", "int", "Bars", "30", "3", "1000", List.of())), null)));
         when(notifier.configured()).thenReturn(true);
     }
 

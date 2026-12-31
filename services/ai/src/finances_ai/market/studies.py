@@ -27,6 +27,7 @@ from __future__ import annotations
 from datetime import datetime
 from decimal import ROUND_HALF_UP, Decimal
 
+from finances_ai.market.allocation import run_allocation
 from finances_ai.market.backtest import PCT, BacktestError, _count, _thin, pct, standing_doubts
 from finances_ai.market.daily_studies import run_daily
 from finances_ai.market.history import SPACING, History, left_out
@@ -415,6 +416,9 @@ def run_study(
     A list other than the default is part of the question, so it is named in the result's settings.
     The default is not: results kept from before there were two have to stay the same question.
     """
+    info = catalog_entry(request.strategy)
+    if info.funds and universe.key != UNIVERSE.key:
+        raise BacktestError(f"{info.label} always trades its own funds, so it takes no list.")
     if universe.key == UNIVERSE.key:
         return _run(request, history, universe)
     if request.symbol not in universe.symbols:
@@ -445,6 +449,8 @@ def _run(request: BacktestRequest, history: History, universe: StudyUniverse) ->
     if info.timeframe is not None:
         if request.timeframe != info.timeframe:
             raise BacktestError(f"{info.label} reads {info.timeframe} bars.")
+        if info.funds:
+            return run_allocation(request, params, history)
         if info.portfolio:
             return run_rotation(request, params, history, universe)
         return run_daily(request, params, history)

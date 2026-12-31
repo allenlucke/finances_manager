@@ -1,5 +1,5 @@
 import { Component, computed, input } from '@angular/core';
-import { StudyReport, StudySlice, sizeOfList } from '../../core/study-models';
+import { StudyReport, StudySlice, capital, heldAgainst, heldBy } from '../../core/study-models';
 import { shortDate } from '../../core/money';
 import { counted } from '../../core/words';
 import { Side, SidesTableComponent } from './sides-table';
@@ -54,10 +54,12 @@ const row = (s: StudySlice): SliceRow => ({
     @if (study().portfolio; as held) {
       <h4>What it held each month</h4>
       <details>
-        <summary>{{ counted(held.picks.length, 'month') }}, best ranked first</summary>
+        <summary>
+          {{ counted(held.picks.length, 'month') }}{{ held.held ? '' : ', best ranked first' }}
+        </summary>
         <ul>
           @for (p of held.picks; track p.bought_on) {
-            <li>{{ shortDate(p.bought_on) }}: {{ p.symbols.join(', ') }}</li>
+            <li>{{ shortDate(p.bought_on) }}: {{ holdings(p) }}</li>
           }
         </ul>
       </details>
@@ -103,13 +105,21 @@ export class StudyReportComponent {
   protected readonly shortDate = shortDate;
   protected readonly holdLabel = computed(() => {
     const held = this.study().portfolio;
-    return held ? `All ${sizeOfList(held)} equally` : 'Buy and hold';
+    return held ? capital(heldAgainst(held)) : 'Buy and hold';
   });
+  /** One month's symbols, each with its share of the money where the parts were not equal. */
+  protected holdings(month: { symbols: string[]; parts?: string[] | null }): string {
+    return month.symbols
+      .map((symbol, i) =>
+        month.parts ? `${symbol} ${Number(month.parts[i]).toFixed(0)}%` : symbol,
+      )
+      .join(', ');
+  }
   /** Null for a result kept from before the drops were measured. */
   protected readonly sides = computed<Side[] | null>(() => {
     const { whole, portfolio } = this.study();
     if (whole.max_drawdown_pct == null) return null;
-    const name = portfolio ? `Top ${portfolio.top} of ${sizeOfList(portfolio)}` : 'The rule';
+    const name = portfolio && !portfolio.held ? capital(heldBy(portfolio)) : 'The rule';
     const out: Side[] = [
       {
         label: `${name}, after costs`,

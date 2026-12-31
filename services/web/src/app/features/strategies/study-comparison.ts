@@ -5,7 +5,7 @@ import { MatIconModule } from '@angular/material/icon';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { ApiClient } from '../../core/api';
 import { LoadState } from '../../core/load-state';
-import { StudyPooled, StudySummary, sizeOfList } from '../../core/study-models';
+import { StudyPooled, StudySummary, capital, heldAgainst, heldBy } from '../../core/study-models';
 import { counted } from '../../core/words';
 import { Side, SidesTableComponent } from './sides-table';
 import { WORDS, WordsComponent, asKept } from './strategy-words';
@@ -55,12 +55,15 @@ export class StudyComparisonComponent {
     const s = this.summary.value();
     return s ? [s.whole, s.inSample, s.outOfSample].filter((p) => p !== null).map(pooledRow) : [];
   });
-  /** A portfolio's comparison: the whole list held equally is what it chose from, and SPY the market. */
+  /**
+   * A portfolio's comparison: what it has to beat, which for a list is all of it held equally, and
+   * SPY where that is another thing.
+   */
   protected readonly sides = computed<Side[]>(() => {
     const p = this.summary.value()?.portfolio;
     if (!p) return [];
-    const name = `Top ${p.top} of ${sizeOfList(p)}`;
-    return [
+    const name = p.held ? 'The rule' : capital(heldBy(p));
+    const out: Side[] = [
       {
         label: `${name}, after costs`,
         returnPct: p.returnPct,
@@ -74,13 +77,21 @@ export class StudyComparisonComponent {
         inPct: null,
       },
       {
-        label: `All ${sizeOfList(p)} equally`,
+        label: capital(heldAgainst(p)),
         returnPct: p.wholeListReturnPct,
         dropPct: p.wholeListMaxDrawdownPct,
         inPct: 100,
       },
-      { label: 'SPY', returnPct: p.marketReturnPct, dropPct: p.marketMaxDrawdownPct, inPct: 100 },
     ];
+    if (p.marketReturnPct !== null) {
+      out.push({
+        label: 'SPY',
+        returnPct: p.marketReturnPct,
+        dropPct: p.marketMaxDrawdownPct,
+        inPct: 100,
+      });
+    }
+    return out;
   });
   protected readonly years = computed(() => this.summary.value()?.years.map(pooledRow) ?? []);
   protected readonly readings = computed(() => this.summary.value()?.readings.map(pooledRow) ?? []);
@@ -94,7 +105,7 @@ export class StudyComparisonComponent {
   protected readonly points = points;
   protected readonly leadsFrom = LEADS_FROM;
   protected readonly finePct = finePct;
-  protected readonly sizeOfList = sizeOfList;
+  protected readonly heldBy = heldBy;
   protected readonly counted = counted;
 
   constructor() {

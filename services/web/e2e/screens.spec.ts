@@ -199,6 +199,9 @@ test.describe('What each screen opens on', () => {
       await page.getByRole('columnheader', { name: 'Rule returned' }).focus();
       await page.keyboard.press('Shift+Tab');
       await expect(page.locator('.mat-mdc-tooltip')).toContainText(meaning);
+      // The tooltip can sit over the fold below it. Escape puts it away, as it does for a person.
+      await page.keyboard.press('Escape');
+      await expect(page.locator('.mat-mdc-tooltip')).toHaveCount(0);
       const words = page.locator('app-words').filter({ hasText: 'What the rules and the columns' });
       await words.locator('summary').click();
       await expect(words.getByText(meaning)).toBeVisible();
