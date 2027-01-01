@@ -1,4 +1,4 @@
-import { BriefEntry } from '../../core/models';
+import { BriefEntry, SymbolName } from '../../core/models';
 import { shortMoment } from '../../core/money';
 
 const NTH = ['First', 'Second', 'Third'];
@@ -45,4 +45,9 @@ export function wentWrong(entry: BriefEntry): boolean {
 /** Its first lines, run together, for where there is no room for all of it. */
 export function firstLines(body: string): string {
   return body.split('\n').slice(0, 3).join(' ');
+}
+
+/** "XYZ is Example Bond ETF · ABC is Example Corp", under a text that has only the tickers. */
+export function called(names: SymbolName[]): string {
+  return names.map((n) => `${n.symbol} is ${n.name}`).join(' · ');
 }

@@ -67,10 +67,11 @@ public class BriefService {
      * @param noChannel none was set up, so it is kept in the app and nothing failed
      * @param deliveredTo the channels that took it, by name
      * @param unread whether nobody has opened it. One that was kept quiet never is
+     * @param names what the shares in it are called, for those the text has by ticker only
      */
     public record Run(Long id, LocalDate forDate, Instant ranAt, boolean manual, Integer slot, LocalTime slotTime,
                       int items, boolean sent, String deliveryError, String body, boolean noChannel, String deliveredTo,
-                      boolean unread) {
+                      boolean unread, List<SymbolNames.Name> names) {
     }
 
     /** The brief before this one. {@code keys} is null when it is from before they were kept. */
@@ -92,22 +93,29 @@ public class BriefService {
     private record Fired(long id, String message, Instant at, boolean held) {
     }
 
+    /** What needs a look and is about a share. The rest quote payees and what a person typed. */
+    private static final Set<String> ABOUT_SHARES = Set.of("concentration", "filing", "order");
+
+    /** @param shares whether it names shares, so that the first mention of each has its name */
+    private record Line(String text, boolean shares) {
+    }
+
     /**
      * A part of the brief.
      *
      * @param tail the line under its lines when so many of them did not fit, or null when there is none
      */
-    private record Part(String heading, List<String> lines, IntFunction<String> tail) {
+    private record Part(String heading, List<Line> lines, IntFunction<String> tail) {
 
-        List<String> written(int shown) {
-            var all = new ArrayList<String>();
+        List<Line> written(int shown) {
+            var all = new ArrayList<Line>();
             if (heading != null && shown > 0) {
-                all.add(heading);
+                all.add(new Line(heading, false));
             }
             all.addAll(lines.subList(0, shown));
             String last = tail.apply(lines.size() - shown);
             if (last != null) {
-                all.add(last);
+                all.add(new Line(last, false));
             }
             return all;
         }
@@ -115,7 +123,7 @@ public class BriefService {
 
     private record Brief(String body, boolean quiet, boolean news, List<DigestService.Item> items, List<Long> alerts,
                          List<Long> filings, List<SymbolProfileService.Coming> dividends, List<Long> events, List<Long> options,
-                         boolean purchasesSaid) {
+                         boolean purchasesSaid, List<SymbolNames.Name> names) {
     }
 
     private final JdbcTemplate jdbc;
@@ -130,11 +138,13 @@ public class BriefService {
     private final EventStudyService studies;
     private final OptionWatchService options;
     private final JournalService journal;
+    private final SymbolNames names;
 
     public BriefService(JdbcTemplate jdbc, DigestService digest, NoticePreferences preferences, Notifier notifier,
                         Clock clock, PlatformTransactionManager transactions, UnusualMoveService unusualMoves,
                         FilingService filings, SymbolProfileService profiles, EventStudyService studies,
-                        OptionWatchService options, JournalService journal) {
+                        OptionWatchService options, JournalService journal, SymbolNames names) {
+        this.names = names;
         this.journal = journal;
         this.options = options;
         this.studies = studies;
@@ -210,7 +220,7 @@ public class BriefService {
             }
         }
         return record(userId, new Run(null, today, now, slot == null, slot, at, brief.items().size(), sent, error,
-            brief.body(), noChannel, to, true), brief, told);
+            brief.body(), noChannel, to, true, brief.names()), brief, told);
     }
 
     private Run record(Long userId, Run run, Brief brief, boolean told) {
@@ -238,10 +248,11 @@ public class BriefService {
         });
         return new Run(id, run.forDate(), run.ranAt(), run.manual(), run.slot(), run.slotTime(), run.items(),
             run.sent(), run.deliveryError(), run.body(), run.noChannel(), run.deliveredTo(),
-            run.sent() || run.noChannel() || run.deliveryError() != null);
+            run.sent() || run.noChannel() || run.deliveryError() != null, run.names());
     }
 
     public List<Run> runs(Long userId, int size) {
+        var known = names.known(userId);
         return jdbc.query("""
             SELECT r.*, f.unread FROM digest_run r JOIN v_brief_feed f ON f.kind = 'brief' AND f.source_id = r.id
             WHERE r.user_id = ? ORDER BY r.ran_at DESC, r.id DESC LIMIT ?
@@ -250,7 +261,7 @@ public class BriefService {
                 instant(rs, "ran_at"), rs.getBoolean("manual"), rs.getObject("slot", Integer.class),
                 rs.getObject("slot_time", LocalTime.class), rs.getInt("items"), rs.getBoolean("sent"),
                 rs.getString("delivery_error"), rs.getString("body"), rs.getBoolean("no_channel"),
-                rs.getString("delivered_to"), rs.getBoolean("unread")),
+                rs.getString("delivered_to"), rs.getBoolean("unread"), known.leftOut(rs.getString("body"))),
             userId, Math.min(Math.max(size, 1), 100));
     }
 
@@ -293,17 +304,17 @@ public class BriefService {
             parts.add(alertPart(alerts));
         }
         if (!filed.lines().isEmpty()) {
-            parts.add(new Part("Filed with the SEC:", filed.lines().stream().map(l -> "• " + l).toList(),
+            parts.add(new Part("Filed with the SEC:", filed.lines().stream().map(BriefService::bullet).toList(),
                 left -> left == 0 ? null : left + " more " + (left == 1 ? "is" : "are") + " on the symbols' own pages."));
         }
         if (!studied.lines().isEmpty()) {
             parts.add(new Part("Studied before, about the past and not a forecast:",
-                studied.lines().stream().map(l -> "• " + l).toList(),
+                studied.lines().stream().map(BriefService::bullet).toList(),
                 left -> left == 0 ? null : left + " more " + (left == 1 ? "study is" : "studies are")
                     + " on the Event studies screen."));
         }
         if (!dividends.isEmpty()) {
-            parts.add(new Part("Dividends coming:", dividends.stream().map(BriefService::said).toList(),
+            parts.add(new Part("Dividends coming:", dividends.stream().map(d -> new Line(said(d), true)).toList(),
                 left -> left == 0 ? null : left + " more " + (left == 1 ? "goes" : "go") + " ex-dividend within "
                     + DIVIDEND_DAYS + " days."));
         }
@@ -312,7 +323,7 @@ public class BriefService {
             : List.<String>of();
         if (!optionLines.isEmpty()) {
             parts.add(new Part("Options, estimated from a delayed feed:",
-                optionLines.stream().map(l -> "• " + l).toList(),
+                optionLines.stream().map(BriefService::bullet).toList(),
                 left -> left == 0 ? null : left + " more " + (left == 1 ? "is" : "are") + " on the symbols' own pages."));
         }
         if (!items.isEmpty()) {
@@ -322,21 +333,32 @@ public class BriefService {
         // Neither news nor something that needs a look, so a brief is not sent for it and it does not end the quiet.
         String purchases = journal.forBrief(userId);
         if (purchases != null) {
-            parts.add(new Part(null, List.of(purchases), left -> null));
+            parts.add(new Part(null, List.of(new Line(purchases, false)), left -> null));
         }
-        var lines = fitted(parts, news ? LINES : LINES - 1);
+        // After the cut, so that the mention with the name is one that is in the brief.
+        var known = names.known(userId);
+        var said = new HashSet<String>();
+        var lines = new ArrayList<String>();
+        for (Line line : fitted(parts, news ? LINES : LINES - 1)) {
+            lines.add(line.shares() ? known.firstInFull(line.text(), said) : line.text());
+        }
         if (quiet) {
             lines.add(0, "All quiet: nothing needs a look.");
         } else if (!news) {
             lines.add(0, "Nothing new since the last brief.");
         }
-        return new Brief(String.join("\n", lines), quiet, news, items,
+        String body = String.join("\n", lines);
+        return new Brief(body, quiet, news, items,
             alerts.stream().map(Fired::id).toList(), filed.ids(), dividends, studied.events(), news ? optioned.ids() : List.of(),
-            purchases != null && lines.contains(purchases));
+            purchases != null && lines.contains(purchases), known.leftOut(body));
+    }
+
+    private static Line bullet(String about) {
+        return new Line("• " + about, true);
     }
 
     /** Each part takes a line in turn until there is no room for another; what is left over is counted. */
-    private static List<String> fitted(List<Part> parts, int room) {
+    private static List<Line> fitted(List<Part> parts, int room) {
         int[] shown = new int[parts.size()];
         boolean grew = true;
         while (grew) {
@@ -356,8 +378,8 @@ public class BriefService {
         return written(parts, shown);
     }
 
-    private static List<String> written(List<Part> parts, int[] shown) {
-        var all = new ArrayList<String>();
+    private static List<Line> written(List<Part> parts, int[] shown) {
+        var all = new ArrayList<Line>();
         for (int i = 0; i < shown.length; i++) {
             all.addAll(parts.get(i).written(shown[i]));
         }
@@ -372,7 +394,7 @@ public class BriefService {
         long small = moves.size() - named.size() - uncompared;
         String heading = allLarge ? "Moved 2.0% or more:" : "Moved 2.0% or more, or unusually for the share:";
         return new Part(heading, named.stream()
-            .map(n -> said(n.move()) + (n.rank() == null ? "" : ". " + n.rank())).toList(), left -> {
+            .map(n -> new Line(said(n.move()) + (n.rank() == null ? "" : ". " + n.rank()), true)).toList(), left -> {
             var counts = new ArrayList<String>();
             if (left > 0) {
                 counts.add(left + (allLarge ? " more moved 2.0% or more." : " more did too."));
@@ -445,7 +467,7 @@ public class BriefService {
             + (held == 0 ? "" : held == alerts.size() ? ", held back until now"
                 : ", " + held + " of them held back until now") + ":";
         return new Part(heading, alerts.stream()
-            .map(a -> "• " + a.message() + " (" + Dates.moment(a.at(), clock.getZone()) + ")").toList(),
+            .map(a -> bullet(a.message() + " (" + Dates.moment(a.at(), clock.getZone()) + ")")).toList(),
             left -> left == 0 ? null : left + " more " + (left == 1 ? "is" : "are") + " on the Markets screen.");
     }
 
@@ -468,7 +490,8 @@ public class BriefService {
     private static Part lookPart(int all, List<DigestService.Item> fresh, boolean compared) {
         int old = all - fresh.size();
         return new Part("Needs a look:",
-            fresh.stream().map(i -> "• " + (compared ? "New: " : "") + i.text()).toList(), left -> {
+            fresh.stream().map(i -> new Line("• " + (compared ? "New: " : "") + i.text(), ABOUT_SHARES.contains(i.kind())))
+                .toList(), left -> {
                 var counts = new ArrayList<String>();
                 if (left > 0) {
                     counts.add(left + (compared ? " more " + (left == 1 ? "is" : "are") + " new."

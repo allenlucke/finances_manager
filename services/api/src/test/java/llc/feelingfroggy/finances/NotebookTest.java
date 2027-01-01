@@ -180,7 +180,8 @@ class NotebookTest extends PostgresIntegrationTest {
         refused(up("MSFT", "June"), "'June' is not a day written as 2026-06-02.");
         refused(up("SPAXX", "2026-12-31"), "This is cash. It has no price to measure.");
         refused(up("BTC/USD", "2026-12-31"), "A coin has no sessions to count. Only shares and funds can be studied.");
-        assertThat(notebook.add(user, up("spy", "2026-12-31")).symbol()).isEqualTo("SPY");
+        // Still open by the app's own clock, which is what the HTTP list below goes by.
+        assertThat(notebook.add(user, up("spy", LocalDate.now().plusDays(60).toString())).symbol()).isEqualTo("SPY");
 
         var idea = new HashMap<String, Object>(Map.of("author", "assistant", "claim", "This one goes up.", "sureness", "fairly"));
         var no = api.postJson("/api/v1/notebook/ideas", idea);

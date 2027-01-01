@@ -629,6 +629,17 @@ either: it runs on the Mac with `make assistant`, and only `services/api` calls 
   go, once a day, and again in an hour for what did not come; it never spends the second source. The close
   is kept in `official_close`, never in `quote`, which alerts and orders read, and never in `daily_close`,
   whose IEX prices value past days. `MarketTest`, `test_official.py`.
+- **A share is named beside its ticker, once a message, and no name is ever guessed.** `SymbolNames` is the only
+  place a name is made fit to show and the only one that puts it into a sentence. It is the price source's own,
+  or else the positions file's, less what kind of share it is ("Class A Common Stock") and a last "Inc."; with
+  neither the ticker stands alone. In a brief the first line that is really in it, after the cut to 12, has the
+  name. An item's key never has it, so a name that comes in makes nothing new. What is kept is never rewritten:
+  the feed says what the shares a text has by ticker only are called (`names`), found as whole words among what
+  was ever held, watched, alerted on or ordered, and never from capital letters. Only the items about shares are
+  read for tickers in a new brief, because the rest quote payees and what a person typed. Nothing is fetched to
+  draw a page: `SymbolProfileService.fillNames` asks for what is watched or alerted on too. A name is outside
+  text, bound as text. `SymbolNamesTest`, `BriefTest.namedOnce`, `sameItemWithAName`,
+  `BriefFeedTest.namesForAnOldOne`, `briefs.spec.ts`, `e2e/briefs.spec.ts`.
 - **A filing is said once, and nothing is said of it that the SEC's list does not say.** (V48) `FilingService`
   asks about what is held or watched and is a company or not known to be anything, a few with each price
   refresh; opening a page asks nobody. What was filed before a share was first asked about is history and never

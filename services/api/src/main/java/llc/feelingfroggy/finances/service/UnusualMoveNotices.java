@@ -9,6 +9,7 @@ import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.List;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -37,9 +38,11 @@ public class UnusualMoveNotices {
     private final Notifier notifier;
     private final JdbcTemplate jdbc;
     private final Clock clock;
+    private final SymbolNames names;
 
     public UnusualMoveNotices(UnusualMoveService unusual, Interruptions interruptions, Notifier notifier,
-                              JdbcTemplate jdbc, Clock clock) {
+                              JdbcTemplate jdbc, Clock clock, SymbolNames names) {
+        this.names = names;
         this.unusual = unusual;
         this.interruptions = interruptions;
         this.notifier = notifier;
@@ -74,16 +77,18 @@ public class UnusualMoveNotices {
             .map(id -> new Candidate(id, unusual.of(id))).filter(c -> c.verdict().unusual())
             // The rarest first: there may not be room for all of them.
             .sorted(Comparator.comparingDouble(c -> (double) c.verdict().larger() / c.verdict().sessions())).toList();
+        var known = found.isEmpty() ? null : names.known(userId);
         int sent = 0;
         for (Candidate c : found) {
             if (sent >= left) {
                 break;
             }
+            String says = known.firstInFull(c.verdict().says(), new HashSet<>());
             // Kept before it is sent, or a channel that keeps failing would be tried every five minutes.
             Long id = jdbc.queryForObject("""
                 INSERT INTO unusual_move_notice (user_id, security_id, for_date, message, sent_at, no_channel)
                 VALUES (?, ?, ?, ?, ?, ?) RETURNING id
-                """, Long.class, userId, c.securityId(), Date.valueOf(there.toLocalDate()), c.verdict().says(),
+                """, Long.class, userId, c.securityId(), Date.valueOf(there.toLocalDate()), says,
                 now.atOffset(ZoneOffset.UTC), noChannel);
             if (noChannel) {
                 continue;
@@ -91,7 +96,7 @@ public class UnusualMoveNotices {
             boolean delivered = true;
             String error = null;
             try {
-                notifier.send("Unusual move", c.verdict().says());
+                notifier.send("Unusual move", says);
             } catch (Notifier.NotificationFailed e) {
                 delivered = e.reachedAnother();
                 error = e.getMessage();

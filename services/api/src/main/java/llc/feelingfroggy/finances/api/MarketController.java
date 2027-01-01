@@ -24,6 +24,7 @@ import llc.feelingfroggy.finances.service.IndexDividendService;
 import llc.feelingfroggy.finances.service.MarketService;
 import llc.feelingfroggy.finances.service.NotebookService;
 import llc.feelingfroggy.finances.service.Notifier;
+import llc.feelingfroggy.finances.service.SymbolNames;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -63,13 +64,16 @@ public class MarketController {
     private final AlertEventRepository events;
     private final JdbcTemplate jdbc;
     private final CurrentUser currentUser;
+    private final SymbolNames names;
 
     public MarketController(MarketService market, CloseHistoryService closeHistory,
                             IndexDividendService indexDividends, NotebookService notebook,
                             MarketDataClient marketData,
                             MarketProperties properties, Notifier notifier,
                             WatchlistRepository watchlist, PriceAlertRepository alerts,
-                            AlertEventRepository events, JdbcTemplate jdbc, CurrentUser currentUser) {
+                            AlertEventRepository events, JdbcTemplate jdbc, CurrentUser currentUser,
+                            SymbolNames names) {
+        this.names = names;
         this.market = market;
         this.closeHistory = closeHistory;
         this.indexDividends = indexDividends;
@@ -100,13 +104,15 @@ public class MarketController {
 
     @GetMapping("/watchlist")
     public List<WatchlistView> watchlist() {
-        return watchlist.findAllForUser(currentUser.id()).stream().map(WatchlistView::of).toList();
+        var known = names.known(currentUser.id());
+        return watchlist.findAllForUser(currentUser.id()).stream().map(w -> WatchlistView.of(w, known)).toList();
     }
 
     @PostMapping("/watchlist")
     @ResponseStatus(HttpStatus.CREATED)
     public WatchlistView watch(@Valid @RequestBody Watch request) {
-        return WatchlistView.of(market.watch(currentUser.id(), request.symbol(), request.note()));
+        return WatchlistView.of(market.watch(currentUser.id(), request.symbol(), request.note()),
+            names.known(currentUser.id()));
     }
 
     @DeleteMapping("/watchlist/{id}")
@@ -123,8 +129,9 @@ public class MarketController {
     /** The latest quote for every watched or held symbol, with today's move. */
     @GetMapping("/quotes")
     public List<QuoteView> quotes() {
+        var known = names.known(currentUser.id());
         return jdbc.query("""
-            SELECT s.id AS security_id, s.symbol, s.name,
+            SELECT s.id AS security_id, s.symbol,
                    q.price, q.previous_close, q.change_pct, q.as_of, q.source,
                    q.previous_close_at, q.close_date, (q.price IS NULL AND p.outcome = 'none')          AS not_carried,
                    EXISTS (SELECT 1 FROM watchlist w WHERE w.security_id = s.id) AS watched,
@@ -140,7 +147,7 @@ public class MarketController {
             ORDER BY s.symbol
             """,
             (rs, row) -> new QuoteView(rs.getLong("security_id"), rs.getString("symbol"),
-                rs.getString("name"), rs.getBigDecimal("price"), rs.getBigDecimal("previous_close"),
+                known.of(rs.getString("symbol")), rs.getBigDecimal("price"), rs.getBigDecimal("previous_close"),
                 instant(rs.getObject("previous_close_at", OffsetDateTime.class)),
                 rs.getBigDecimal("change_pct"), instant(rs.getObject("as_of", OffsetDateTime.class)),
                 rs.getObject("close_date", LocalDate.class), rs.getString("source"),
@@ -207,14 +214,15 @@ public class MarketController {
 
     @GetMapping("/alerts")
     public List<AlertView> alerts() {
-        return alerts.findAllForUser(currentUser.id()).stream().map(AlertView::of).toList();
+        var known = names.known(currentUser.id());
+        return alerts.findAllForUser(currentUser.id()).stream().map(a -> AlertView.of(a, known)).toList();
     }
 
     @PostMapping("/alerts")
     @ResponseStatus(HttpStatus.CREATED)
     public AlertView addAlert(@Valid @RequestBody NewAlert request) {
         return AlertView.of(market.addAlert(currentUser.id(), request.symbol(), request.rule(),
-            request.threshold(), request.note()));
+            request.threshold(), request.note()), names.known(currentUser.id()));
     }
 
     @PutMapping("/alerts/{id}/active")
@@ -223,7 +231,7 @@ public class MarketController {
         var alert = alerts.findByIdAndUserId(id, currentUser.id())
             .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
         alert.setActive(request.active());
-        return AlertView.of(alerts.save(alert));
+        return AlertView.of(alerts.save(alert), names.known(currentUser.id()));
     }
 
     @DeleteMapping("/alerts/{id}")
@@ -238,8 +246,9 @@ public class MarketController {
     /** Recent firings, newest first, with whether each was delivered. */
     @GetMapping("/alerts/events")
     public List<AlertEventView> alertEvents(@RequestParam(defaultValue = "50") int size) {
+        var known = names.known(currentUser.id());
         return events.findRecentForUser(currentUser.id(), PageRequest.of(0, Math.min(size, 200)))
-            .stream().map(AlertEventView::of).toList();
+            .stream().map(e -> AlertEventView.of(e, known)).toList();
     }
 
     private static Instant instant(OffsetDateTime value) {
@@ -266,9 +275,9 @@ public class MarketController {
 
     public record WatchlistView(Long id, Long securityId, String symbol, String name, String note,
                                 Instant createdAt, boolean crypto) {
-        static WatchlistView of(WatchlistEntry w) {
+        static WatchlistView of(WatchlistEntry w, SymbolNames.Known known) {
             return new WatchlistView(w.getId(), w.getSecurity().getId(), w.getSecurity().getSymbol(),
-                w.getSecurity().getName(), w.getNote(), w.getCreatedAt(), w.getSecurity().isCrypto());
+                known.of(w.getSecurity().getSymbol()), w.getNote(), w.getCreatedAt(), w.getSecurity().isCrypto());
         }
     }
 
@@ -300,11 +309,13 @@ public class MarketController {
                                       BigDecimal liveValue, String noPriceNote, boolean crypto) {
     }
 
-    public record AlertView(Long id, Long securityId, String symbol, String rule,
+    /** @param name what the symbol is called, or null when no name is on record */
+    public record AlertView(Long id, Long securityId, String symbol, String name, String rule,
                             BigDecimal threshold, boolean active, boolean armed,
                             Instant lastFiredAt, String note, boolean crypto) {
-        static AlertView of(PriceAlert a) {
+        static AlertView of(PriceAlert a, SymbolNames.Known known) {
             return new AlertView(a.getId(), a.getSecurity().getId(), a.getSecurity().getSymbol(),
+                known.of(a.getSecurity().getSymbol()),
                 a.getRule(), a.getThreshold(), a.isActive(), a.isArmed(), a.getLastFiredAt(),
                 a.getNote(), a.getSecurity().isCrypto());
         }
@@ -315,13 +326,14 @@ public class MarketController {
      * @param briefedAt when a brief named it, or null when none has
      * @param noChannel none was set up, so it is kept in the app and nothing failed
      */
-    public record AlertEventView(Long id, Long alertId, String symbol, String rule,
+    public record AlertEventView(Long id, Long alertId, String symbol, String name, String rule,
                                  BigDecimal threshold, BigDecimal price, Instant firedAt,
                                  String message, boolean delivered, String deliveryError,
                                  boolean held, Instant briefedAt, boolean noChannel) {
-        static AlertEventView of(AlertEvent e) {
+        static AlertEventView of(AlertEvent e, SymbolNames.Known known) {
             var alert = e.getAlert();
             return new AlertEventView(e.getId(), alert.getId(), alert.getSecurity().getSymbol(),
+                known.of(alert.getSecurity().getSymbol()),
                 alert.getRule(), alert.getThreshold(),
                 e.getQuote() == null ? null : e.getQuote().getPrice(), e.getFiredAt(),
                 e.getMessage(), e.isDelivered(), e.getDeliveryError(), e.isHeld(),

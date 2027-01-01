@@ -31,6 +31,7 @@ import llc.feelingfroggy.finances.service.NotebookService.Idea;
 import llc.feelingfroggy.finances.service.NoticePreferences;
 import llc.feelingfroggy.finances.service.Notifier;
 import llc.feelingfroggy.finances.service.OptionWatchService;
+import llc.feelingfroggy.finances.service.SymbolNames;
 import llc.feelingfroggy.finances.service.SymbolProfileService;
 import llc.feelingfroggy.finances.service.UnusualMoveService;
 import llc.feelingfroggy.finances.support.ApiClient;
@@ -92,7 +93,7 @@ class JournalTest extends PostgresIntegrationTest {
         notebook = new NotebookService(jdbc, market, symbols, orders, closeHistory, clock);
         journal = new JournalService(jdbc, notebook, clock);
         briefs = new BriefService(jdbc, digest, preferences, notifier, clock, transactions,
-            new UnusualMoveService(jdbc, clock), filings, profiles, studies, options, journal);
+            new UnusualMoveService(jdbc, clock), filings, profiles, studies, options, journal, new SymbolNames(jdbc));
         clock.at(TODAY, "08:31");
     }
 

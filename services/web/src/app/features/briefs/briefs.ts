@@ -9,7 +9,7 @@ import { BriefEntry, BriefFeed, DigestSettings, Unread } from '../../core/models
 import { isoDate, shortDate, shortMoment, timeOfDay } from '../../core/money';
 import { UnreadBriefs } from '../../core/unread-briefs';
 import { counted } from '../../core/words';
-import { clockTime, firstLines, kindOf, wentWrong, whatBecame } from './brief-words';
+import { called, clockTime, firstLines, kindOf, wentWrong, whatBecame } from './brief-words';
 
 /** One entry, or briefs one after another with nothing new in them, which are folded under their count. */
 type Row = { key: string; entry: BriefEntry | null; quiet: BriefEntry[] };
@@ -80,6 +80,7 @@ export class BriefsComponent {
   });
 
   protected readonly counted = counted;
+  protected readonly called = called;
   protected readonly kindOf = kindOf;
   protected readonly whatBecame = whatBecame;
   protected readonly wentWrong = wentWrong;

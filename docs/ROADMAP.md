@@ -954,6 +954,15 @@ claim, with who and where.
     *Not checked against the live service.* How far back either source's list of SPY's dividends goes, and
     how soon after the day a new one is in it.
 
+11. **Names beside tickers (13k, asked for and built 2027-01-01).** A brief, a price alert and an unusual move
+    name a share in full the first time, as "XYZ (Example Bond ETF)", and the Briefs page says under an older one
+    what its tickers are called (`SymbolNames`). What is watched or alerted on with no name on record is asked
+    about with the price refreshes, a few at a time.
+
+    *Known.* A name is as good as its source: one only a positions file has is in that file's capitals and
+    abbreviations. The same words on the other screens that quote them, and a strategy's note, have the ticker
+    alone.
+
 **Sources looked into on 2026-12-30, to be checked again when each is used.** SEC EDGAR needs no
 key: `data.sec.gov/submissions/` lists a company's filings, insider and 13F filings are read from
 their own documents or the quarterly data sets, at no more than 10 requests a second, with a

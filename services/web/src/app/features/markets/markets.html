@@ -383,6 +383,9 @@
                   @if (row.crypto) {
                     <span class="muted"> · crypto</span>
                   }
+                  @if (row.name) {
+                    <span class="muted"> {{ row.name }}</span>
+                  }
                 </td>
               </ng-container>
               <ng-container matColumnDef="rule">

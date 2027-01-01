@@ -327,7 +327,8 @@ def market_status() -> Any:
 
 @mcp.tool(annotations=READS)
 def watchlist() -> Any:
-    """Symbols being watched, held or not."""
+    """Symbols being watched, held or not. ``name`` is what each is called, or null when no source
+    or file has said."""
     return _guard(lambda: client().get("/api/v1/market/watchlist"))
 
 
@@ -539,7 +540,8 @@ def options_watch(symbol: str) -> Any:
 
 @mcp.tool(annotations=READS)
 def list_price_alerts() -> Any:
-    """Every price alert, active or paused, with whether it is currently armed."""
+    """Every price alert, active or paused, with whether it is currently armed. ``name`` is what
+    the symbol is called, or null when no name is on record."""
     return _guard(lambda: client().get("/api/v1/market/alerts"))
 
 
@@ -1372,7 +1374,9 @@ def recent_briefs(size: int = 10) -> Any:
     was asked for), whether it was sent or why not, and what it said. ``noChannel`` means no channel
     is set up, so it is kept in the app, which is not a failure. Not sent with neither that nor a
     ``deliveryError`` means nothing in it was new. ``unread`` is true until the person opens it on
-    the Briefs page; reading it here does not change that."""
+    the Briefs page; reading it here does not change that. A brief names a share in full the first
+    time it has it; ``names`` says what the others in it are called, for one written before that.
+    When you repeat a brief, give the name with the ticker."""
     return _guard(lambda: client().get("/api/v1/digest/runs", size=size))
 
 

@@ -121,17 +121,20 @@ public class PriceAlert extends UserOwned {
         return true;
     }
 
-    /** What the person reads when it fires. */
-    public String describe(Quote quote) {
-        String symbol = security.getSymbol();
+    /**
+     * What the person reads when it fires.
+     *
+     * @param share the ticker, with its name when there is one
+     */
+    public String describe(Quote quote, String share) {
         // A daily close is evaluated the morning after. It must not read as a price from today.
         var close = quote.getCloseDate();
         String said = switch (rule) {
-            case "above" -> symbol + " is above " + threshold.stripTrailingZeros().toPlainString()
+            case "above" -> share + " is above " + threshold.stripTrailingZeros().toPlainString()
                 + ": " + quote.getPrice().stripTrailingZeros().toPlainString();
-            case "below" -> symbol + " is below " + threshold.stripTrailingZeros().toPlainString()
+            case "below" -> share + " is below " + threshold.stripTrailingZeros().toPlainString()
                 + ": " + quote.getPrice().stripTrailingZeros().toPlainString();
-            default -> symbol + " moved more than " + threshold.stripTrailingZeros().toPlainString()
+            default -> share + " moved more than " + threshold.stripTrailingZeros().toPlainString()
                 + (close == null ? since(quote) : "% that day: ") + quote.getPrice().stripTrailingZeros().toPlainString()
                 + " against a close of "
                 + (quote.getPreviousClose() == null ? "?" : quote.getPreviousClose().stripTrailingZeros().toPlainString());

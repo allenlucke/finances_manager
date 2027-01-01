@@ -41,6 +41,7 @@ import llc.feelingfroggy.finances.service.PriceLookupService;
 import llc.feelingfroggy.finances.service.RecurringService;
 import llc.feelingfroggy.finances.service.RefreshService;
 import llc.feelingfroggy.finances.service.StatementMatchService;
+import llc.feelingfroggy.finances.service.SymbolNames;
 import llc.feelingfroggy.finances.service.SymbolProfileService;
 import llc.feelingfroggy.finances.service.SymbolService;
 import llc.feelingfroggy.finances.service.UnusualMoveService;
@@ -114,7 +115,7 @@ class FilingsTest extends PostgresIntegrationTest {
         digest = new DigestService(jdbc, reminders, recurring, preferences, clock, giving, refresh, hidden, statements,
             portfolio, filings);
         briefs = new BriefService(jdbc, digest, preferences, notifier, clock, transactions,
-            new UnusualMoveService(jdbc, clock), filings, profiles, studies, options, journal);
+            new UnusualMoveService(jdbc, clock), filings, profiles, studies, options, journal, new SymbolNames(jdbc));
         clock.at(DAY, "09:00");
     }
 

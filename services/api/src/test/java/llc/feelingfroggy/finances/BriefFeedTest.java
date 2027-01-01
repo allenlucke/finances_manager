@@ -232,4 +232,38 @@ class BriefFeedTest extends PostgresIntegrationTest {
         assertThat(entries.get(0).get("deliveredTo").isNull()).isTrue();
         assertThat(entries.get(0).get("deliveryError").asText()).isEqualTo("Slack answered 500");
     }
+
+    @Test
+    @DisplayName("one written before names were says what its shares are called, and what it says stays as it was")
+    void namesForAnOldOne() {
+        long msft = jdbc.queryForObject("INSERT INTO security (user_id, symbol, name) VALUES (?, 'MSFT', 'MICROSOFT CORP') "
+            + "RETURNING id", Long.class, userId);
+        jdbc.update("INSERT INTO watchlist (user_id, security_id) VALUES (?, ?)", userId, msft);
+        // Known to the app, and nobody's: a test was run on it once.
+        jdbc.update("INSERT INTO security (user_id, symbol, name) VALUES (?, 'AM', 'Example Midstream'), "
+            + "(?, 'SEC', 'Example Security')", userId, userId);
+        String old = "Moved 2.0% or more:\n• MSFT +2.40% to $102.40 (Jun 2, 2026, 11:55 AM)\n• AAPL +2.00% to $51.00";
+        brief("2026-06-02T13:30:00Z", 1, false, true, null);
+        jdbc.update("UPDATE digest_run SET body = ?", old);
+        alert("2026-06-02T14:00:00Z", true, false, false, null);
+
+        var feed = api.get("/api/v1/briefs").json().get("entries");
+        // AAPL has no name on record, so nothing is said of it.
+        assertThat(feed.get(0).get("names")).isEmpty();
+        assertThat(feed.get(1).get("names").toString()).isEqualTo("[{\"symbol\":\"MSFT\",\"name\":\"MICROSOFT\"}]");
+
+        jdbc.update("UPDATE security SET name = 'Apple Inc. Common Stock' WHERE symbol = 'AAPL'");
+        feed = api.get("/api/v1/briefs").json().get("entries");
+        assertThat(feed.get(0).get("names").toString()).isEqualTo("[{\"symbol\":\"AAPL\",\"name\":\"Apple\"}]");
+        assertThat(feed.get(1).get("names")).extracting(n -> n.get("name").asText()).containsExactly("MICROSOFT", "Apple");
+        assertThat(feed.get(1).get("body").asText()).isEqualTo(old);
+        assertThat(api.get("/api/v1/briefs/unread").json().get("newest").get("names")).hasSize(1);
+        assertThat(api.get("/api/v1/digest/runs").json().get(0).get("names")).hasSize(2);
+        assertThat(api.get("/api/v1/market/alerts").json().get(0).get("name").asText()).isEqualTo("Apple");
+        assertThat(api.get("/api/v1/market/watchlist").json().get(0).get("name").asText()).isEqualTo("MICROSOFT");
+
+        // One that has the name in it says nothing twice.
+        jdbc.update("UPDATE digest_run SET body = '• MSFT (MICROSOFT) +2.40%'");
+        assertThat(api.get("/api/v1/briefs").json().get("entries").get(1).get("names")).isEmpty();
+    }
 }

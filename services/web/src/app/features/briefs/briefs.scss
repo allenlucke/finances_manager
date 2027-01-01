@@ -104,6 +104,13 @@ li {
   }
 }
 
+.names {
+  max-width: 80ch;
+  margin: 8px 0;
+  overflow-wrap: anywhere;
+  color: var(--mat-sys-on-surface-variant);
+}
+
 .became {
   margin: 8px 0 12px;
 

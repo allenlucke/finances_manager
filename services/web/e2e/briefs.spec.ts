@@ -77,4 +77,81 @@ test.describe('Briefs', () => {
       ),
     ).toBeLessThanOrEqual(0);
   });
+
+  test('an alert written before its share had a name is followed by it, and a later one has it', async ({
+    page,
+  }) => {
+    await resetDatabase();
+    await signIn(page);
+    const post = async (path: string, options: object = {}) => {
+      const token = (await page.context().cookies()).find((c) => c.name === 'XSRF-TOKEN')?.value;
+      const headers = { 'X-XSRF-TOKEN': token ?? '' };
+      const r = await page.request.post(`/api/v1${path}`, { ...options, headers });
+      expect(r.ok(), `${path}: ${await r.text()}`).toBe(true);
+      return r.json();
+    };
+    const above = (threshold: string) =>
+      post('/market/alerts', { data: { symbol: 'MSFT', rule: 'above', threshold } });
+    await above('1');
+    await post('/market/quotes/refresh');
+
+    const entries = page.locator('.entry');
+    await page.goto('/briefs');
+    await expect(entries).toHaveCount(1);
+    await expect(entries.locator('.first')).toContainText('MSFT is above 1:');
+    await expect(page.locator('.names')).toHaveCount(0);
+
+    // The stand-in source's names are made up and never used, so the file is the first to have one.
+    const long = 'EXAMPLE SOFTWARE AND SERVICES OF EVERY KIND FOR HOMES AND OFFICES AND SCHOOLS';
+    const upload = () =>
+      post('/imports/positions', {
+        multipart: {
+          file: {
+            name: 'positions.csv',
+            mimeType: 'text/csv',
+            buffer: Buffer.from(
+              `Account number,Account name,Symbol,Description,Quantity,Last price,Current value,Cost basis total,Type
+Z99990003,Example taxable,MSFT,${long} CORP,10,$150.00,$1500.00,$900.00,Cash
+
+"Date downloaded Aug-14-2026 2:14 p.m ET"
+`,
+            ),
+          },
+        },
+      });
+    const books = (await (await page.request.get('/api/v1/entities')).json()).find(
+      (e: { kind: string }) => e.kind === 'personal',
+    ).id;
+    for (const missing of (await upload()).unlinkedAccounts) {
+      await post('/accounts', {
+        data: {
+          name: missing.name,
+          accountType: 'brokerage',
+          ledgerEntityId: books,
+          mask: missing.mask,
+          externalId: missing.key,
+        },
+      });
+    }
+    await upload();
+    await above('2');
+    await post('/market/quotes/refresh');
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto('/briefs');
+    await expect(entries).toHaveCount(2);
+    await expect(entries.first().locator('.first')).toContainText(`MSFT (${long}) is above 2:`);
+    await expect(entries.first().locator('.names')).toHaveCount(0);
+    await entries.last().locator('summary').click();
+    await expect(entries.last().locator('.said')).toContainText('MSFT is above 1:');
+    const names = entries.last().locator('.names');
+    await expect(names).toBeVisible();
+    await expect(names).toHaveText(`MSFT is ${long}`);
+    expect((await names.boundingBox())!.height).toBeGreaterThan(30);
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      ),
+    ).toBeLessThanOrEqual(0);
+  });
 });

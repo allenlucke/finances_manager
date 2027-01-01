@@ -102,6 +102,9 @@
                           <p [class.bullet]="line.startsWith('•')">{{ line }}</p>
                         }
                       </div>
+                      @if (entry.names.length) {
+                        <p class="names">{{ called(entry.names) }}</p>
+                      }
                       <p class="became" [class.failed]="wentWrong(entry)">
                         {{ whatBecame(entry) }}
                       </p>
@@ -121,6 +124,9 @@
                             <p [class.bullet]="line.startsWith('•')">{{ line }}</p>
                           }
                         </div>
+                        @if (entry.names.length) {
+                          <p class="names">{{ called(entry.names) }}</p>
+                        }
                       }
                     </details>
                   }

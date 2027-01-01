@@ -39,6 +39,7 @@ describe('BriefsComponent', () => {
     deliveryError: null,
     briefedAt: null,
     unread: true,
+    names: [],
     ...more,
   });
   const feed = (entries: BriefEntry[], more: object = {}) => ({
@@ -251,6 +252,38 @@ describe('BriefsComponent', () => {
     expect(rows[2].querySelector('a')).toBeNull();
     expect(text()).toContain('That is all 6.');
     expect(button('Show older')).toBeUndefined();
+  });
+
+  it('a text that has only tickers is followed by what they are called, and one that has the names is not', () => {
+    const bond = { symbol: 'XYZ', name: 'Example <b>Bond</b> ETF' };
+    answer(
+      feed([
+        entry({
+          key: 'brief:3',
+          body: '• XYZ +3.00%\n• AAPL +2.00%',
+          names: [bond, { symbol: 'AAPL', name: 'Apple' }],
+        }),
+        entry({ key: 'brief:2', body: '• AAPL (Apple) +2.00%' }),
+        entry({
+          key: 'brief:1',
+          outcome: 'nothing_new',
+          unread: false,
+          body: 'XYZ moved',
+          names: [bond],
+        }),
+      ]),
+    );
+
+    const entries = element().querySelectorAll('.entry');
+    // Words from a price source are shown as they are, and never read as a page.
+    expect(words(entries[0].querySelector('.names'))).toBe(
+      'XYZ is Example <b>Bond</b> ETF · AAPL is Apple',
+    );
+    expect(element().querySelector('.names b')).toBeNull();
+    expect(words(entries[0].querySelector('.said'))).toBe('• XYZ +3.00%• AAPL +2.00%');
+    expect(entries[1].querySelector('.names')).toBeNull();
+    expect(words(entries[1])).not.toContain('AAPL is');
+    expect(words(element().querySelector('.quiet .names'))).toBe('XYZ is Example <b>Bond</b> ETF');
   });
 
   it('briefs with nothing new are folded under their count, and one with news stands between them', () => {

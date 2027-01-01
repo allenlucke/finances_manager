@@ -566,6 +566,7 @@ describe('MarketsComponent', () => {
             id: 1,
             securityId: 1,
             symbol: 'AAPL',
+            name: 'Apple',
             rule: 'above',
             threshold: 190,
             active: true,
@@ -577,6 +578,7 @@ describe('MarketsComponent', () => {
             id: 2,
             securityId: 1,
             symbol: 'MSFT',
+            name: null,
             rule: 'pct_move',
             threshold: 3,
             active: false,
@@ -593,6 +595,10 @@ describe('MarketsComponent', () => {
     expect(text()).toContain('fired, and re-arms when the condition clears');
     expect(text()).toContain('moves more than 3%');
     expect(text()).toContain('paused');
+    const shares = [
+      ...(fixture.nativeElement as HTMLElement).querySelectorAll('.alerts td.cell-main'),
+    ].map((e) => e.textContent!.replace(/\s+/g, ' ').trim());
+    expect(shares).toEqual(['AAPL Apple', 'MSFT']);
   });
 
   it('shows an undelivered firing with the reason', () => {

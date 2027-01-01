@@ -91,7 +91,10 @@ describe('GivingComponent', () => {
     backend.expectOne((r) => r.url === '/api/v1/reports/over-time').flush(year);
   });
 
-  afterEach(() => backend.verify());
+  afterEach(() => {
+    vi.useRealTimers();
+    backend.verify();
+  });
 
   const flushGiving = (body: unknown, status = 200) =>
     backend
@@ -659,6 +662,9 @@ describe('GivingComponent', () => {
   });
 
   it('draws the tithe beside what was tithed, each month', () => {
+    // February is the month under way in these figures, whatever month the test runs in.
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date(2027, 1, 10, 12));
     flushGiving(standing);
     fixture.detectChanges();
     const chart = (fixture.nativeElement as HTMLElement).querySelector('app-column-chart')!;

@@ -56,6 +56,7 @@ public class MarketService {
     private final Clock clock;
     private final OfficialCloseService officialCloses;
     private final Interruptions interruptions;
+    private final SymbolNames names;
 
     private volatile Instant lastRefreshAt;
     private volatile String lastRefreshOutcome;
@@ -64,7 +65,8 @@ public class MarketService {
                          WatchlistRepository watchlist, QuoteRepository quotes,
                          PriceAlertRepository alerts, AlertEventRepository events,
                          Notifier notifier, PriceLookupService lookups, JdbcTemplate jdbc, Clock clock,
-                         OfficialCloseService officialCloses, Interruptions interruptions) {
+                         OfficialCloseService officialCloses, Interruptions interruptions, SymbolNames names) {
+        this.names = names;
         this.interruptions = interruptions;
         this.officialCloses = officialCloses;
         this.marketData = marketData;
@@ -233,6 +235,7 @@ public class MarketService {
         Instant now = Instant.now(clock);
         int fired = 0;
         int left = interruptions.leftToday(userId);
+        SymbolNames.Known known = null;
         for (PriceAlert alert : alerts.findActiveForUser(userId)) {
             var latest = quotes.findTopBySecurityIdOrderByAsOfDescIdDesc(alert.getSecurity().getId());
             if (latest.isEmpty()) {
@@ -244,7 +247,9 @@ public class MarketService {
                 continue;
             }
             fired++;
-            var event = new AlertEvent(userId, alert, latest.get(), now, alert.describe(latest.get()));
+            known = known == null ? names.known(userId) : known;
+            var event = new AlertEvent(userId, alert, latest.get(), now,
+                alert.describe(latest.get(), known.inFull(alert.getSecurity().getSymbol())));
             if (left <= 0 && notifier.configured()) {
                 event.hold();
             } else {

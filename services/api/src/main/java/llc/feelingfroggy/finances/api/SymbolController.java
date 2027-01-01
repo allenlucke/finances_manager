@@ -11,6 +11,7 @@ import llc.feelingfroggy.finances.repo.PriceAlertRepository;
 import llc.feelingfroggy.finances.service.BacktestQuestionService;
 import llc.feelingfroggy.finances.service.FilingService;
 import llc.feelingfroggy.finances.service.OptionWatchService;
+import llc.feelingfroggy.finances.service.SymbolNames;
 import llc.feelingfroggy.finances.service.SymbolProfileService;
 import llc.feelingfroggy.finances.service.SymbolProfileService.Told;
 import llc.feelingfroggy.finances.service.SymbolService;
@@ -39,10 +40,12 @@ public class SymbolController {
     private final CurrentUser currentUser;
     private final FilingService filings;
     private final OptionWatchService options;
+    private final SymbolNames names;
 
     public SymbolController(SymbolService symbols, SymbolProfileService profiles, BacktestQuestionService tests,
                             PriceAlertRepository alerts, CurrentUser currentUser, FilingService filings,
-                            OptionWatchService options) {
+                            OptionWatchService options, SymbolNames names) {
+        this.names = names;
         this.options = options;
         this.filings = filings;
         this.symbols = symbols;
@@ -108,10 +111,11 @@ public class SymbolController {
     public Detail detail(@RequestParam String symbol) {
         Long user = currentUser.id();
         var security = symbols.find(user, symbol);
+        var known = names.known(user);
         return new Detail(symbols.prices(user, symbol).lastMonthOnly(), symbols.owned(user, symbol),
             security.map(s -> alerts.findAllForUser(user).stream()
                 .filter(a -> a.getSecurity().getId().equals(s.getId()))
-                .map(MarketController.AlertView::of).toList()).orElse(List.of()),
+                .map(a -> MarketController.AlertView.of(a, known)).toList()).orElse(List.of()),
             tested(symbol), about(symbol), actions(symbol), news(symbol));
     }
 

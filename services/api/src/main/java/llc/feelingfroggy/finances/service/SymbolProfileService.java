@@ -88,17 +88,24 @@ public class SymbolProfileService {
     }
 
     /**
-     * Asks what a few held securities are, for the ones nobody has asked about: a price source's own name
-     * for one can say it is a company or an ETF. Runs with the scheduled price refresh. It goes through
+     * Asks what a few securities are, for the ones nobody has asked about. A price source's own name for what
+     * is held can say it is a company or an ETF, and what is held, watched or alerted on with no name on record
+     * gets one that {@link SymbolNames} can show. Runs with the scheduled price refresh. It goes through
      * {@link #about}, so it is one request each, once, and leaves the second source's hour as that does.
      *
      * @return how many were asked about
      */
     public int fillNames(Long userId) {
         List<String> without = jdbc.queryForList("""
-            SELECT DISTINCT h.symbol FROM v_investment_holding h
-            LEFT JOIN symbol_profile p ON p.security_id = h.security_id AND p.part = 'about'
-            WHERE h.user_id = ? AND h.kind = 'unknown'
+            SELECT s.symbol FROM security s
+            JOIN v_security_kind k ON k.security_id = s.id
+            LEFT JOIN symbol_profile p ON p.security_id = s.id AND p.part = 'about'
+            WHERE s.user_id = ? AND NOT s.is_cash
+              AND ((k.kind = 'unknown' AND s.id IN (SELECT security_id FROM v_investment_holding))
+                   OR (s.name IS NULL AND k.source_name IS NULL
+                       AND (s.id IN (SELECT security_id FROM v_investment_holding)
+                            OR EXISTS (SELECT 1 FROM watchlist w WHERE w.security_id = s.id)
+                            OR EXISTS (SELECT 1 FROM price_alert a WHERE a.security_id = s.id AND a.active))))
               AND (p.id IS NULL
                    OR ((p.answer IS NULL OR p.answer ->> 'source' = 'fake') AND p.ask_again_at <= ?))
             ORDER BY 1

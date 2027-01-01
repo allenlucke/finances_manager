@@ -32,6 +32,7 @@ import llc.feelingfroggy.finances.service.JournalService;
 import llc.feelingfroggy.finances.service.NoticePreferences;
 import llc.feelingfroggy.finances.service.Notifier;
 import llc.feelingfroggy.finances.service.OptionWatchService;
+import llc.feelingfroggy.finances.service.SymbolNames;
 import llc.feelingfroggy.finances.service.SymbolProfileService;
 import llc.feelingfroggy.finances.service.UnusualMoveNotices;
 import llc.feelingfroggy.finances.service.UnusualMoveService;
@@ -89,9 +90,10 @@ class UnusualMoveTest extends PostgresIntegrationTest {
         user = jdbc.queryForObject("SELECT id FROM app_user", Long.class);
         when(notifier.configured()).thenReturn(true);
         unusual = new UnusualMoveService(jdbc, clock);
-        notices = new UnusualMoveNotices(unusual, new Interruptions(preferences, jdbc, clock), notifier, jdbc, clock);
+        notices = new UnusualMoveNotices(unusual, new Interruptions(preferences, jdbc, clock), notifier, jdbc, clock,
+            new SymbolNames(jdbc));
         briefs = new BriefService(jdbc, digest, preferences, notifier, clock, transactions, unusual, filings, profiles,
-            studies, options, journal);
+            studies, options, journal, new SymbolNames(jdbc));
         clock.at(DAY, "11:00");
     }
 
@@ -318,6 +320,20 @@ class UnusualMoveTest extends PostgresIntegrationTest {
             Moved 2.0% or more, or unusually for the share:
             • BND +1.20% to $101.20 (Jun 2, 2026, 10:55 AM). In the 200 sessions kept, no day moved more.
             • MSFT +3.00% to $103.00 (Jun 2, 2026, 10:55 AM)""");
+    }
+
+    @Test
+    @DisplayName("one sent on its own has the share's name, and the symbol's own page does not repeat it")
+    void named() {
+        long nvda = watched("NVDA");
+        jdbc.update("UPDATE security SET name = 'Example Chips, Inc. Common Stock' WHERE id = ?", nvda);
+        history(nvda, days(200, 0));
+        trade(nvda, "93.80", "100", "10:55");
+        assertThat(notices.send(user)).isEqualTo(1);
+        String said = "NVDA (Example Chips) fell 6.2% today. In the 200 sessions kept, no day moved more.";
+        verify(notifier).send("Unusual move", said);
+        assertThat(jdbc.queryForObject("SELECT message FROM unusual_move_notice", String.class)).isEqualTo(said);
+        assertThat(unusual.of(nvda).says()).startsWith("NVDA fell 6.2% today.");
     }
 
     @Test

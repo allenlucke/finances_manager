@@ -722,6 +722,7 @@ export interface PriceAlert {
   id: number;
   securityId: number;
   symbol: string;
+  name: string | null;
   rule: AlertRule;
   threshold: number;
   active: boolean;
@@ -735,6 +736,7 @@ export interface AlertEvent {
   id: number;
   alertId: number;
   symbol: string;
+  name: string | null;
   rule: AlertRule;
   threshold: number;
   price: number | null;
@@ -1247,6 +1249,12 @@ export interface DigestRun {
   unread: boolean;
 }
 
+/** What a ticker is called, for a text that has it alone. */
+export interface SymbolName {
+  symbol: string;
+  name: string;
+}
+
 /** A brief, or a price alert or unusual move said on its own, on the Briefs page. */
 export interface BriefEntry {
   /** "brief:12", "alert:5" or "move:7". */
@@ -1265,6 +1273,8 @@ export interface BriefEntry {
   deliveryError: string | null;
   briefedAt: string | null;
   unread: boolean;
+  /** The shares in `body` that it does not name itself, and that have a name on record. */
+  names: SymbolName[];
 }
 
 /** A page of them. `total` and `unread` count all there are, never the page. */

@@ -44,6 +44,7 @@ import llc.feelingfroggy.finances.service.NoticePreferences;
 import llc.feelingfroggy.finances.service.Notifier;
 import llc.feelingfroggy.finances.service.OptionWatchService;
 import llc.feelingfroggy.finances.service.ResultsHistoryService;
+import llc.feelingfroggy.finances.service.SymbolNames;
 import llc.feelingfroggy.finances.service.SymbolProfileService;
 import llc.feelingfroggy.finances.service.SymbolService;
 import llc.feelingfroggy.finances.service.UnusualMoveService;
@@ -109,7 +110,7 @@ class EventStudyTest extends PostgresIntegrationTest {
         older = new ResultsHistoryService(symbols, marketData, jdbc, clock, transactions);
         studies = new EventStudyService(jdbc, events, market, symbols, closeHistory, older, clock);
         briefs = new BriefService(jdbc, digest, preferences, notifier, clock, transactions,
-            new UnusualMoveService(jdbc, clock), filings, profiles, studies, options, journal);
+            new UnusualMoveService(jdbc, clock), filings, profiles, studies, options, journal, new SymbolNames(jdbc));
         clock.at(TODAY, "12:00");
     }
 

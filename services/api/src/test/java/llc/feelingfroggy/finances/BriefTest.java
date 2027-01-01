@@ -41,6 +41,7 @@ import llc.feelingfroggy.finances.service.Notifier;
 import llc.feelingfroggy.finances.service.OfficialCloseService;
 import llc.feelingfroggy.finances.service.OptionWatchService;
 import llc.feelingfroggy.finances.service.PriceLookupService;
+import llc.feelingfroggy.finances.service.SymbolNames;
 import llc.feelingfroggy.finances.service.SymbolProfileService;
 import llc.feelingfroggy.finances.service.UnusualMoveService;
 import llc.feelingfroggy.finances.support.ApiClient;
@@ -128,9 +129,9 @@ class BriefTest extends PostgresIntegrationTest {
         entityId = api.get("/api/v1/entities").json().get(0).get("id").asLong();
         when(notifier.configured()).thenReturn(true);
         briefs = new BriefService(jdbc, digest, preferences, notifier, clock, transactions,
-            new UnusualMoveService(jdbc, clock), filings, profiles, studies, options, journal);
+            new UnusualMoveService(jdbc, clock), filings, profiles, studies, options, journal, new SymbolNames(jdbc));
         market = new MarketService(marketData, securities, watchlist, quotes, alerts, events, notifier, lookups,
-            jdbc, clock, officialCloses, new Interruptions(preferences, jdbc, clock));
+            jdbc, clock, officialCloses, new Interruptions(preferences, jdbc, clock), new SymbolNames(jdbc));
         at(DAY, "06:00");
     }
 
@@ -582,5 +583,96 @@ class BriefTest extends PostgresIntegrationTest {
         at(DAY, "10:00");
         evaluate();
         verify(notifier).send(eq("Price alert"), contains("AAPL"));
+    }
+
+    // ---------- what a share is called ----------
+
+    private void called(String symbol, String name) {
+        jdbc.update("""
+            INSERT INTO symbol_profile (user_id, security_id, part, answer, answered_at, ask_again_at)
+            VALUES (?, ?, 'about', jsonb_build_object('outcome', 'found', 'source', 'alpaca', 'name', ?::text), now(), now())
+            """, userId, security(symbol), name);
+    }
+
+    @Test
+    @DisplayName("a share is named the first time a brief has it and is its ticker after that, and one with no name is its ticker")
+    void namedOnce() {
+        watch("AAPL", "NVDA", "BND");
+        called("AAPL", "Apple Inc. Common Stock");
+        called("BND", "Example Bond ETF");
+        alertAbove("AAPL", "100");
+        alertAbove("BND", "50");
+        trade("AAPL", "105.00", "100.00", "11:55");
+        trade("NVDA", "103.00", "100.00", "11:56");
+        trade("BND", "50.50", "50.00", "11:57");
+        at(DAY, "11:58");
+        evaluate();
+        verify(notifier).send("Price alert", "AAPL (Apple) is above 100: 105");
+        verify(notifier).send("Price alert", "BND (Example Bond ETF) is above 50: 50.5");
+
+        at(DAY, "12:00");
+        var noon = tick();
+        // BND moved 1% and is only counted there, so the alert is the first to have it.
+        assertThat(lines(noon)).containsExactly("Moved 2.0% or more:",
+            "• AAPL (Apple) +5.00% to $105.00 (Jun 2, 2026, 11:55 AM)",
+            "• NVDA +3.00% to $103.00 (Jun 2, 2026, 11:56 AM)",
+            "1 other moved less than 2.0%.",
+            "2 price alerts fired:",
+            "• AAPL is above 100: 105 (Jun 2, 2026, 11:58 AM)",
+            "• BND (Example Bond ETF) is above 50: 50.5 (Jun 2, 2026, 11:58 AM)");
+        assertThat(noon.names()).isEmpty();
+
+        // Nothing is newer, so the names have made nothing new.
+        at(DAY, "16:30");
+        assertThat(tick().body()).isEqualTo("All quiet: nothing needs a look.");
+    }
+
+    @Test
+    @DisplayName("a line that was cut does not use up the name, and the brief is still 12 lines")
+    void namedAfterTheCut() {
+        for (int i = 1; i <= 15; i++) {
+            String symbol = "AAA" + (char) ('A' + i);
+            watch(symbol);
+            called(symbol, "Example " + i + " Corp. Common Stock");
+            trade(symbol, i + 110 + ".00", "100.00", "11:00");
+        }
+        // The smallest move of them, which has no room among the moves.
+        alertAbove("AAAB", "100");
+        at(DAY, "11:30");
+        evaluate();
+        at(DAY, "12:00");
+        var lines = lines(tick());
+        assertThat(lines).hasSize(12).contains("• AAAB (Example 1) is above 100: 111 (Jun 2, 2026, 11:30 AM)");
+        assertThat(lines).filteredOn(l -> l.contains("Example")).hasSize(9);
+    }
+
+    @Test
+    @DisplayName("an item is the same item when its share gets a name: its key is not its words, and it is not new again")
+    void sameItemWithAName() {
+        hold(account(entityId, "Example brokerage", "BROKERAGE"), "AAPL", "10", "1000.00");
+        jdbc.update("UPDATE security SET security_type = 'equity', type_said_by = 'person', type_said_at = now()");
+        at(DAY, "08:30");
+        assertThat(tick().body()).contains("• AAPL is 100.0% of the household's investments");
+        called("AAPL", "Apple Inc. Common Stock");
+
+        at(DAY, "12:00");
+        assertThat(tick().body()).doesNotContain("New:").doesNotContain("AAPL").startsWith("Nothing new since the last brief.");
+        assertThat(jdbc.queryForList("SELECT DISTINCT item_keys::text FROM digest_run", String.class)).singleElement()
+            .asString().contains("concentration:" + security("AAPL")).doesNotContain("Apple");
+
+        // With nothing to compare with it is said again, with its name.
+        jdbc.update("DELETE FROM digest_run");
+        at(DAY, "16:30");
+        assertThat(tick().body()).contains("• AAPL (Apple) is 100.0% of the household's investments");
+    }
+
+    @Test
+    @DisplayName("words a person typed that look like a ticker are left as they were typed")
+    void typedWords() {
+        watch("AAPL");
+        called("AAPL", "Apple Inc. Common Stock");
+        strategyInTrouble("AAPL cross");
+        at(DAY, "08:30");
+        assertThat(tick().body()).contains("• " + trouble("AAPL cross")).doesNotContain("Apple");
     }
 }

@@ -328,6 +328,27 @@ class PortfolioTest extends PostgresIntegrationTest {
         assertThat(holding(portfolio(), "SPY").get("kind").asString()).isEqualTo("unknown");
     }
 
+    @Test
+    @DisplayName("what is watched or alerted on with no name anywhere is asked about too, and what has one is not")
+    void namesOfWhatIsWatched() {
+        for (String symbol : List.of("AAPL", "MSFT")) {
+            jdbc.update("INSERT INTO watchlist (user_id, security_id) VALUES (?, ?)", user, security(symbol));
+        }
+        for (String symbol : List.of("NVDA", "VTI")) {
+            jdbc.update("INSERT INTO price_alert (user_id, security_id, rule, threshold, active) VALUES (?, ?, 'above', 1, ?)",
+                user, security(symbol), "NVDA".equals(symbol));
+        }
+        security("SPY");
+        jdbc.update("UPDATE security SET name = 'MICROSOFT CORP' WHERE symbol = 'MSFT'");
+        when(marketData.about(any(), anyBoolean())).thenReturn(about("found", "Example Bond Fund"));
+
+        assertThat(profiles.fillNames(user)).isEqualTo(2);
+        assertThat(profiles.fillNames(user)).isZero();
+
+        verify(marketData).about(eq("AAPL"), anyBoolean());
+        verify(marketData).about(eq("NVDA"), anyBoolean());
+    }
+
     private static SymbolAbout about(String outcome, String name) {
         return new SymbolAbout(outcome, "alpaca", false, null, name, null, null, null, null, null, null, null, null);
     }

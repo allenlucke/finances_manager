@@ -35,6 +35,7 @@ import llc.feelingfroggy.finances.service.JournalService;
 import llc.feelingfroggy.finances.service.NoticePreferences;
 import llc.feelingfroggy.finances.service.Notifier;
 import llc.feelingfroggy.finances.service.OptionWatchService;
+import llc.feelingfroggy.finances.service.SymbolNames;
 import llc.feelingfroggy.finances.service.SymbolProfileService;
 import llc.feelingfroggy.finances.service.SymbolService;
 import llc.feelingfroggy.finances.service.UnusualMoveService;
@@ -97,7 +98,7 @@ class OptionWatchTest extends PostgresIntegrationTest {
         when(notifier.configured()).thenReturn(true);
         options = new OptionWatchService(symbols, marketData, jdbc, clock, transactions);
         briefs = new BriefService(jdbc, digest, preferences, notifier, clock, transactions,
-            new UnusualMoveService(jdbc, clock), filings, profiles, studies, options, journal);
+            new UnusualMoveService(jdbc, clock), filings, profiles, studies, options, journal, new SymbolNames(jdbc));
         clock.at(DAY, EVENING);
     }
 
