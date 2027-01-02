@@ -30,6 +30,7 @@ from finances_ai.ingest import (
     registered_formats,
 )
 from finances_ai.ingest.common import AccountKeySecretMissing, account_key_secret
+from finances_ai.insider_api import router as insider_router
 from finances_ai.market import (
     CATALOG,
     TIMEFRAME_MINUTES,
@@ -109,6 +110,7 @@ app = FastAPI(
 
 app.include_router(studies_router)
 app.include_router(symbols_router)
+app.include_router(insider_router)
 app.add_exception_handler(RequestValidationError, explain_backtest_refusal)
 
 

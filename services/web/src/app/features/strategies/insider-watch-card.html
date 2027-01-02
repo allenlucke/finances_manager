@@ -1,0 +1,118 @@
+<mat-card class="fold-card accent-purple">
+  <mat-card-content>
+    <details [open]="!!report.error()">
+      <summary>
+        <h2 class="card-title">Insider purchases seen as they were filed</h2>
+        &ngsp;<span class="muted">a record, not a strategy</span>
+      </summary>
+      @if (report.loading()) {
+        <mat-progress-bar mode="indeterminate" aria-label="Loading the record"></mat-progress-bar>
+      }
+      @if (report.error()) {
+        <p class="state-error-inline" role="alert">{{ report.error() }}</p>
+      } @else if (report.value(); as r) {
+        <ul class="first">
+          @for (line of r.cautions; track $index) {
+            <li>{{ line }}</li>
+          }
+        </ul>
+        <p class="standing">{{ r.standing }}</p>
+        <p class="seen">{{ r.seen.says }}</p>
+        @if (r.troubles.length) {
+          <p class="muted">When it could not look, or may have missed some:</p>
+          <ul class="troubles muted">
+            @for (line of r.troubles; track $index) {
+              <li>{{ line }}</li>
+            }
+          </ul>
+        }
+        <h3>Purchases recorded</h3>
+        <p class="muted small">
+          One officer or director who bought $250,000 or more at $5.00 a share or more, once a
+          company in 30 days.
+        </p>
+        @if (!r.purchases.length) {
+          <p class="none">No purchase has been recorded yet.</p>
+        } @else {
+          <p class="moves">{{ r.moves.says }}</p>
+          @if (r.recorded > r.purchases.length) {
+            <p class="muted small">
+              The newest {{ r.purchases.length }} of {{ r.recorded }} are listed.
+            </p>
+          }
+          <table>
+            <thead>
+              <tr>
+                <th scope="col">Share</th>
+                <th scope="col" class="amount">Seconds to see it</th>
+                @for (m of moments; track m.key) {
+                  <th scope="col" class="amount">{{ m.label }}</th>
+                }
+                <th scope="col" class="amount">Close</th>
+                <th scope="col" class="amount">Move to the close</th>
+                <th scope="col" class="amount">SPY's move</th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (p of r.purchases; track p.id) {
+                <tr [attr.data-purchase]="p.id">
+                  <td class="share">
+                    <strong>{{ p.symbol ?? 'No ticker' }}</strong>
+                    @if (p.name) {
+                      &ngsp;<span>{{ p.name }}</span>
+                    }
+                    <div class="muted small">
+                      {{ money(p.dollars) }} by {{ p.relationship === 'director' ? 'a' : 'an' }}
+                      {{ p.relationship }}, accepted {{ shortMoment(p.acceptedAt) }}
+                    </div>
+                  </td>
+                  <td class="amount" data-label="Seconds to see it">
+                    <span
+                      >{{ p.seconds ?? 'not known' }}
+                      @if (!p.timed) {
+                        <span class="muted small">after a gap in looking</span>
+                      }
+                    </span>
+                  </td>
+                  @for (m of moments; track m.key) {
+                    <td class="amount" [attr.data-label]="m.label">
+                      @if (quote(p, m.key); as q) {
+                        <span>
+                          @if (q.ask !== null) {
+                            {{ money(q.ask) }}
+                          } @else {
+                            no ask
+                          }
+                          <span class="muted small">{{
+                            q.ask === null && q.outcome === 'had'
+                              ? 'Nobody was offering it there.'
+                              : q.note
+                          }}</span>
+                        </span>
+                      }
+                    </td>
+                  }
+                  <td class="amount" data-label="Close">
+                    <span>
+                      @if (p.close !== null) {
+                        {{ money(p.close) }}
+                      } @else {
+                        <span class="muted small">{{ p.closeNote }}</span>
+                      }
+                    </span>
+                  </td>
+                  <td class="amount ours" data-label="Move to the close">
+                    <span>{{ move(p.movePct) }}</span>
+                  </td>
+                  <td class="amount spy" data-label="SPY's move">
+                    <span>{{ move(p.spyMovePct) }}</span>
+                  </td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        }
+      }
+    </details>
+  </mat-card-content>
+</mat-card>

@@ -35,7 +35,9 @@ stacks are up.
      and the Markets screen simply says market data is off.
    * **Company filings (M13c), when wanted:** `SEC_CONTACT_EMAIL` is the address the SEC asks an
      automated reader to name. It is sent to the SEC with each request. Blank asks the SEC nothing, and
-     a symbol's page says so.
+     a symbol's page says so. With it set, the SEC's list of new insider filings is also looked at every two
+     to three seconds while the market is open (M13l), and a record is kept on the Event studies page.
+     `INSIDER_WATCH_ENABLED=false` turns only that off.
    * **Orders (M7b), when wanted:** `TRADING_BROKER=alpaca_paper` (same keys; the paper endpoint is
      the only one this release knows), then `TRADING_ENABLED=true` only when you mean it, and
      `TRADING_DAILY_CAP` at a figure you would not mind losing to a mistake. With the switch off,

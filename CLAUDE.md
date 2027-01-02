@@ -595,6 +595,17 @@ either: it runs on the Mac with `make assistant`, and only `services/api` calls 
   the averages the cautions count. A set about the market itself has only SPY in it, and is measured against
   SPY's average over every stretch as long in the same dates. `EventStudyTest` works it by hand;
   `event-studies.spec.ts`.
+- **The watch of insider filings keeps a record, and nothing may come of it.** (V57, M13l) No order, draft, alert,
+  brief or item under Needs a look reads it. `InsiderWatchService` is the only writer, in the regular session only:
+  the SEC's list every 2 to 3 seconds and one request for each new filing, at the pace `SecFilings` shares with every
+  other reader of the SEC. A refusal is an hour with nothing sent, kept with its time and obeyed after a restart. A
+  filing is kept once. Its seconds count only when it was accepted in the session and the list had been read within
+  10 seconds before, or they would measure this app and not the SEC. What is a purchase worth recording is
+  `InsiderPurchaseRules` alone, fixed before the first one; changing a rule after seeing what came of it makes the
+  record worthless. A price not had says why and is never zero, and a moment that was missed is not asked for later. No person's name is
+  kept. The cautions come first, no average under 30 cases, and never the share's move without SPY's. It is off in
+  every test and in the e2e stack. `InsiderWatchTest`, `InsiderPurchaseRulesTest`, `test_insider.py`,
+  `insider-watch-card.spec.ts`.
 - **An idea is kept as it was written, and is scored whether or not anyone acted on it.** (V52, D-19) The
   database refuses an edit: a change of mind is a new idea by the same author, and the old one is still
   scored. So is one that was withdrawn. The person's ideas and the AI's are never added together, and the

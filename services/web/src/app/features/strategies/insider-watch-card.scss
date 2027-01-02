@@ -1,0 +1,105 @@
+.small {
+  font: var(--mat-sys-body-small);
+}
+
+h3 {
+  font: var(--mat-sys-title-medium);
+  margin: 16px 0 4px;
+
+  + p {
+    margin-top: 0;
+  }
+}
+
+.first,
+.troubles {
+  margin: 12px 0;
+  padding-left: 20px;
+}
+
+.first {
+  color: var(--mat-sys-on-surface-variant);
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+th,
+td {
+  padding: 8px;
+  border-bottom: 1px solid var(--mat-sys-outline-variant);
+  text-align: left;
+  vertical-align: top;
+}
+
+th {
+  vertical-align: bottom;
+}
+
+.amount {
+  text-align: right;
+
+  .small {
+    display: block;
+  }
+}
+
+.share {
+  min-width: 160px;
+  overflow-wrap: anywhere;
+}
+
+// Blue is the share and grey is SPY, whichever did better.
+.ours {
+  background: color-mix(in srgb, var(--series-in) 14%, transparent);
+}
+
+.spy {
+  background: color-mix(in srgb, var(--mat-sys-outline) 14%, transparent);
+}
+
+// On a phone each purchase is a short list, with every figure under its own name.
+@media (max-width: 800px) {
+  thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  table,
+  tbody,
+  tr,
+  td {
+    display: block;
+  }
+
+  tr {
+    padding: 8px 0;
+    border-bottom: 1px solid var(--mat-sys-outline-variant);
+  }
+
+  td {
+    padding: 4px 8px;
+    border-bottom: 0;
+  }
+
+  td[data-label] {
+    display: flex;
+    gap: 16px;
+    justify-content: space-between;
+
+    &::before {
+      content: attr(data-label);
+      color: var(--mat-sys-on-surface-variant);
+      text-align: left;
+    }
+
+    > span {
+      min-width: 0;
+    }
+  }
+}

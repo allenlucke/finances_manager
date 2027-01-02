@@ -144,7 +144,9 @@ panel says so.
   address, in the User-Agent beside a generic client name, because it asks every automated reader to
   name a contact; and a company's own number (CIK), in the address asked for. It is never sent a
   ticker, that a share is held or watched, or anything else about the person. With the setting blank
-  nothing is sent at all. The SEC can still see that this address asked about these companies. Two reads use the
+  nothing is sent at all. The watch of new insider filings (M13l) asks for the SEC's public list of them every
+  two to three seconds while the market is open, and for each new filing by its number: the same list for
+  everybody, and nothing about what is held. `INSIDER_WATCH_ENABLED=false` stops it. The SEC can still see that this address asked about these companies. Two reads use the
   paper broker's host with trading off. A symbol's own page asks `/v2/assets/{symbol}` there for its
   name and exchange, with the market-data key. That page also asks the vendor for news and corporate
   actions and the second source for a fund's description. The options watch (M13e) asks the vendor for

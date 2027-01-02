@@ -109,6 +109,8 @@ describe('EventStudiesComponent', () => {
     fixture = TestBed.createComponent(EventStudiesComponent);
     backend = TestBed.inject(HttpTestingController);
     fixture.detectChanges();
+    // The record of insider filings is a card of its own, with its own spec.
+    backend.expectOne('/api/v1/insider-watch').flush('no', { status: 500, statusText: 'Error' });
   });
 
   afterEach(() => backend.verify());

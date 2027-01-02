@@ -282,6 +282,37 @@ class Quote(BaseModel):
     source: str
 
 
+class LiveQuote(BaseModel):
+    """What one share could be bought and sold at, and last traded at, each with its time (M13l).
+
+    Null is a side nobody was quoting, or a price that was not there. It is never zero.
+    """
+
+    symbol: str
+    bid: Decimal | None = None
+    ask: Decimal | None = None
+    quoted_at: datetime | None = None
+    price: Decimal | None = None
+    traded_at: datetime | None = None
+    source: str
+    # Whose quotes: "iex" is one exchange, which is what the free plan has.
+    feed: str
+
+
+class LiveQuotesResponse(BaseModel):
+    """One the source does not have is not in the list."""
+
+    quotes: list[LiveQuote]
+
+
+class MarketSession(BaseModel):
+    """One day's regular session in New York. Both are null on a day the market is shut."""
+
+    day: date
+    opens_at: datetime | None = None
+    closes_at: datetime | None = None
+
+
 class QuotesResponse(BaseModel):
     provider: str
     quotes: list[Quote]

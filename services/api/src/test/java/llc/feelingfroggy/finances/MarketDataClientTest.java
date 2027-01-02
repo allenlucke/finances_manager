@@ -117,6 +117,50 @@ class MarketDataClientTest {
     }
 
     @Test
+    @DisplayName("new insider filings, one filing, the day's hours and live quotes cross the wire, and a null stays one")
+    void parsesTheInsiderRecord() throws IOException {
+        var list = clientFor(200, """
+            {"outcome":"found","detail":null,"quiet_seconds":null,"full":true,"unreadable":1,
+             "answered_at":"2026-06-02T14:15:30Z","filings":[{"accession_number":"0009900001-26-000001","form":"4",
+             "cik":9900077,"issuer_cik":9900001,"accepted_at":"2026-06-02T10:15:07-04:00"}]}
+            """).insiderNewest();
+        assertThat(list.full()).isTrue();
+        assertThat(list.answeredAt()).isEqualTo("2026-06-02T14:15:30Z");
+        assertThat(list.safeFilings().getFirst().issuerCik()).isEqualTo(9900001L);
+        assertThat(list.safeFilings().getFirst().acceptedAt()).isEqualTo("2026-06-02T14:15:07Z");
+        assertThat(clientFor(200, """
+            {"outcome":"could_not_ask","detail":"The SEC refused the request (429)","quiet_seconds":3600,"filings":[],
+             "full":false,"unreadable":0,"answered_at":null}
+            """).insiderNewest().quietSeconds()).isEqualTo(3600);
+
+        var filing = clientFor(200, """
+            {"accession_number":"0009900001-26-000001","outcome":"found","form":"4",
+             "accepted_at":"2026-06-02T10:15:07-04:00","issuer_cik":9900001,"issuer_name":"Example Corp","symbol":"ZZEX",
+             "owners":[{"officer":false,"director":true,"ten_percent":false}],
+             "trades":[{"code":"P","acquired":true,"shares":"10000","price":"30.50"},
+                       {"code":"P","acquired":true,"shares":"5","price":null}]}
+            """).insiderFiling(9900077L, "0009900001-26-000001");
+        assertThat(filing.acceptedAt()).isEqualTo("2026-06-02T14:15:07Z");
+        assertThat(filing.safeOwners().getFirst().director()).isTrue();
+        assertThat(filing.safeTrades().getFirst().price()).isEqualByComparingTo("30.50");
+        assertThat(filing.safeTrades().getLast().price()).isNull();
+
+        var day = clientFor(200, """
+            {"day":"2026-06-02","opens_at":"2026-06-02T09:30:00-04:00","closes_at":"2026-06-02T16:00:00-04:00"}
+            """).session(LocalDate.of(2026, 6, 2));
+        assertThat(day.opensAt()).isEqualTo("2026-06-02T13:30:00Z");
+        assertThat(day.closesAt()).isEqualTo("2026-06-02T20:00:00Z");
+
+        var quote = clientFor(200, """
+            {"quotes":[{"symbol":"AAPL","bid":null,"ask":"189.4","quoted_at":"2026-06-02T14:15:09.5Z","price":null,
+             "traded_at":null,"source":"alpaca","feed":"iex"}]}
+            """).liveQuotes(List.of("AAPL", "SPY")).quotes().getFirst();
+        assertThat(quote.ask()).isEqualByComparingTo("189.4");
+        assertThat(quote.bid()).isNull();
+        assertThat(quote.feed()).isEqualTo("iex");
+    }
+
+    @Test
     @DisplayName("filings cross the wire with their items and words, and no contact is 'off' with the setting named")
     void parsesFilings() throws IOException {
         var answer = clientFor(200, """

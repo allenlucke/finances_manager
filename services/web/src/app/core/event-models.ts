@@ -1,5 +1,48 @@
 /** Event studies (D-19): what shares did after dated events, against the market over the same days. */
 
+/** Insider filings as they were seen (M13l). A record: nothing was bought. */
+export interface InsiderWatch {
+  on: boolean;
+  standing: string;
+  cautions: string[];
+  since: string | null;
+  seen: { filings: number; timed: number; tooFew: boolean; median: number | null; says: string };
+  recorded: number;
+  moves: { counted: number; tooFew: boolean; says: string };
+  troubles: string[];
+  /** The newest of `recorded`. */
+  purchases: InsiderPurchase[];
+}
+
+export interface InsiderPurchase {
+  id: number;
+  symbol: string | null;
+  name: string | null;
+  relationship: string;
+  dollars: number;
+  lowestPrice: number;
+  acceptedAt: string | null;
+  firstSeenAt: string;
+  seconds: number | null;
+  /** Whether `seconds` says anything about the SEC's delay. */
+  timed: boolean;
+  quotes: InsiderQuote[];
+  close: number | null;
+  spyClose: number | null;
+  closeNote: string | null;
+  /** From the ask when it was seen to the close, in percent. */
+  movePct: number | null;
+  spyMovePct: number | null;
+}
+
+export interface InsiderQuote {
+  moment: 'sight' | 'minute_1' | 'minute_5';
+  outcome: string | null;
+  /** Why there is no price, or whose quotes these are. */
+  note: string;
+  ask: number | null;
+}
+
 export interface EventSet {
   id: number;
   name: string;

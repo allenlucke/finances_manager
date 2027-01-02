@@ -25,6 +25,7 @@ import { shortDate } from '../../core/money';
 import { counted } from '../../core/words';
 import { AskFirst } from '../../shared/ask-first';
 import { EventStudyResultComponent } from './event-study-result';
+import { InsiderWatchCard } from './insider-watch-card';
 import { pastedEvents } from './pasted-events';
 
 type Refusal = { error?: { detail?: string | null; refused?: RefusedEvent[] } | null };
@@ -40,6 +41,7 @@ const TIMINGS = {
   selector: 'app-event-studies',
   imports: [
     EventStudyResultComponent,
+    InsiderWatchCard,
     MatButtonModule,
     MatCardModule,
     MatFormFieldModule,

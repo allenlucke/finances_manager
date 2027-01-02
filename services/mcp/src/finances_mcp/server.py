@@ -1117,6 +1117,25 @@ def event_study(study_id: int) -> Any:
 
 
 @mcp.tool(annotations=READS)
+def insider_purchases_seen() -> Any:
+    """A record of insider filings (Form 4) as the SEC listed them: how soon after the SEC accepted
+    one it could be seen, and for large purchases by one officer or director what the share could be
+    bought at then, 1 and 5 minutes later, and where it closed, beside SPY.
+
+    Repeat ``standing`` and every one of ``cautions`` before any figure. Nothing was bought: say
+    so, and never call any of it a reason to buy or sell. ``seen.says`` and ``moves.says`` are the
+    answers with their counts. While ``tooFew`` is true, say that and work out no average yourself.
+
+    Each of ``purchases`` has its ``quotes``, which are one exchange's: ``note`` says whose, or why
+    there is none. A quote that is not there was not had, and is never zero. ``movePct`` is from the
+    ask when it was seen to that day's close: never give it without ``spyMovePct``. When ``timed``
+    is false, ``seconds`` says nothing about the SEC's delay. ``troubles`` are stretches it could
+    not look in, so filings in them may be missing. Who bought is not kept: do not guess.
+    """
+    return _guard(lambda: client().get("/api/v1/insider-watch"))
+
+
+@mcp.tool(annotations=READS)
 def list_ideas(state: str | None = None) -> Any:
     """The notebook: every idea about the market, the person's and yours, newest first, each with
     its replies and what the price has done since.

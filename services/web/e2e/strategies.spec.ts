@@ -88,6 +88,15 @@ test.describe('Backtests and studies', () => {
     await page.getByRole('link', { name: 'Event studies' }).click();
     await expect(page.getByText('No events have been entered yet.')).toBeVisible();
 
+    // The record of insider filings is off on this stack, and says so with nothing in it.
+    const insiders = page.locator('app-insider-watch-card');
+    await insiders
+      .getByRole('heading', { name: 'Insider purchases seen as they were filed' })
+      .click();
+    await expect(insiders.getByText('No filings have been seen yet.')).toBeVisible();
+    await expect(insiders).toContainText('INSIDER_WATCH_ENABLED');
+    await expect(insiders.locator('table')).toHaveCount(0);
+
     // A Wednesday far enough back that 20 sessions have passed.
     const wednesday = new Date();
     wednesday.setDate(wednesday.getDate() - 100);

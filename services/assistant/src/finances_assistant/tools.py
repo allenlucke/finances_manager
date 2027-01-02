@@ -49,6 +49,7 @@ READ: dict[str, str] = {
     "study_summary": "Reading a study",
     "list_event_sets": "Looking at your event studies",
     "event_study": "Reading an event study",
+    "insider_purchases_seen": "Looking at the record of insider filings",
     "list_ideas": "Looking at your notebook",
     "idea": "Reading an idea in the notebook",
     "idea_record": "Looking at how past ideas did",

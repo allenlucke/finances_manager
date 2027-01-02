@@ -745,6 +745,17 @@ def test_an_event_study_runs_on_a_set_or_on_results_days_and_is_read_back(api):
     assert "``SPY`` as every ``symbol``" in tools["add_events"].description
 
 
+def test_the_record_of_insider_filings_only_reads_and_says_what_it_is_not(api):
+    answer = {"on": False, "standing": "It is off.", "cautions": ["Nothing was bought."]}
+    api.reply("GET", "/api/v1/insider-watch", 200, answer)
+    assert server.insider_purchases_seen() == answer
+    assert (api.last.method, api.last.url.path) == ("GET", "/api/v1/insider-watch")
+    tools = {t.name: t for t in server.mcp._tool_manager.list_tools()}
+    tool = tools["insider_purchases_seen"]
+    assert tool.annotations.read_only_hint is True
+    assert "Nothing was bought" in tool.description and "never zero" in tool.description
+
+
 def test_an_idea_is_the_assistants_unless_it_passes_on_the_persons_own_words(api):
     server.add_idea(
         "This one falls.",

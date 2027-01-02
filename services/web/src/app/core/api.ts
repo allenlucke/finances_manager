@@ -80,7 +80,14 @@ import {
   YearReview,
 } from './models';
 import { SymbolPrices } from './symbol-models';
-import { EventSet, EventSetDetail, EventStudy, KeptEventStudy, NewEvent } from './event-models';
+import {
+  EventSet,
+  EventSetDetail,
+  EventStudy,
+  InsiderWatch,
+  KeptEventStudy,
+  NewEvent,
+} from './event-models';
 import { AuthorRecord, Idea, NewIdea, WaitingPurchases } from './notebook-models';
 import {
   AskRequest,
@@ -831,6 +838,11 @@ export class ApiClient {
   /** Every run of the same question. The events stay. */
   removeEventStudy(id: number): Observable<void> {
     return this.http.delete<void>(`${this.base}/event-studies/${id}`);
+  }
+
+  /** Insider filings as they were seen (M13l). It can only be read. */
+  insiderWatch(): Observable<InsiderWatch> {
+    return this.http.get<InsiderWatch>(`${this.base}/insider-watch`);
   }
 
   // --- the notebook (M13g, D-19): ideas, and why each purchase was made ---

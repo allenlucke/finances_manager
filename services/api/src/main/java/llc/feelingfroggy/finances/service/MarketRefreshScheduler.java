@@ -35,6 +35,7 @@ public class MarketRefreshScheduler {
     private final NotebookService notebook;
     private final PerformanceService performance;
     private final IndexDividendService indexDividends;
+    private final InsiderWatchService insiderWatch;
     private final AppUserRepository users;
     private boolean saidOff;
 
@@ -43,7 +44,8 @@ public class MarketRefreshScheduler {
                                   FilingService filings, UnusualMoveNotices unusualMoves,
                                   OptionWatchService options, NotebookService notebook,
                                   ResultsHistoryService resultsHistory, PerformanceService performance,
-                                  IndexDividendService indexDividends) {
+                                  IndexDividendService indexDividends, InsiderWatchService insiderWatch) {
+        this.insiderWatch = insiderWatch;
         this.performance = performance;
         this.indexDividends = indexDividends;
         this.resultsHistory = resultsHistory;
@@ -116,6 +118,12 @@ public class MarketRefreshScheduler {
                 resultsHistory.fill(user.getId());
             } catch (RuntimeException e) {
                 log.warn("asking for older results days failed: {}", e.getMessage());
+            }
+            // What the shares in the record of insider filings closed at, once that is out.
+            try {
+                insiderWatch.fillCloses(user.getId());
+            } catch (RuntimeException e) {
+                log.warn("asking for the insider record's closes failed: {}", e.getMessage());
             }
             // Once a session is over, what a few of the shares' options did in it.
             try {

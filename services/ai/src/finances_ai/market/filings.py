@@ -18,6 +18,8 @@ does it say whether a large holder's filing is about this company or by it about
 
 from __future__ import annotations
 
+import json
+import math
 import re
 from collections.abc import Callable, Iterator
 from datetime import date, datetime, timedelta
@@ -41,6 +43,8 @@ OFF = (
 _SECONDS_BETWEEN = 0.2
 _KEEP_TICKERS = 24 * 60 * 60.0
 _AFTER_REFUSAL = 60 * 60.0
+# The list of every company's ticker is under 1 MB. The longest lists of filings are a few.
+_MOST_BYTES = 30_000_000
 # One answer reads this many lists of older filings at most, and starts no more after this long: the
 # API waits 30 seconds, and a large bank has dozens of lists.
 _OLDER_AT_ONCE = 6
@@ -76,6 +80,14 @@ class FilingsOff(RuntimeError):
     """No contact is set, so nothing is asked. Its words name the setting."""
 
 
+class SecRefused(MarketDataError):
+    """The SEC asked for fewer requests, now or within the hour. ``seconds`` is how long is left."""
+
+    def __init__(self, words: str, seconds: int) -> None:
+        super().__init__(words)
+        self.seconds = seconds
+
+
 class SecFilings:
     """One per process: the pace, the hour after a refusal and the tickers are kept in it."""
 
@@ -97,6 +109,7 @@ class SecFilings:
             headers={"User-Agent": f"{CLIENT_NAME} {contact}"}, timeout=10.0
         )
         self._lock = Lock()
+        self._turns = Lock()
         self._next_at = clock()
         self._refused_until: float | None = None
         self._ciks: dict[str, int] = {}
@@ -111,7 +124,7 @@ class SecFilings:
             )
 
         try:
-            # One at a time, which is also what keeps the pace.
+            # One at a time: the list of tickers is read once for all of them.
             with self._lock:
                 # A class of share has a dot here and a dash there.
                 cik = self._tickers().get(symbol.upper().replace(".", "-"))
@@ -178,29 +191,58 @@ class SecFilings:
         return self._ciks
 
     def _read(self, url: str) -> dict:
-        if self._refused_until is not None and self._clock() < self._refused_until:
-            raise MarketDataError("The SEC asked for fewer requests within the last hour")
-        wait = self._next_at - self._clock()
-        if wait > 0:
-            self._pause(wait)
+        response, text = self.fetch(url)
         try:
-            response = self._client.get(url)
-        except httpx.HTTPError as exc:
-            raise MarketDataError(f"The SEC could not be reached ({type(exc).__name__})") from exc
-        finally:
-            self._next_at = self._clock() + _SECONDS_BETWEEN
-        if response.status_code in (403, 429):
-            self._refused_until = self._clock() + _AFTER_REFUSAL
-            raise MarketDataError(f"The SEC refused the request ({response.status_code})")
-        if response.status_code != 200:
-            raise MarketDataError(f"The SEC answered {response.status_code}")
-        try:
-            body = response.json()
+            body = json.loads(text)
         except ValueError:
             body = None
         if not isinstance(body, dict):
             raise MarketDataError("The SEC answered something that could not be read")
         return body
+
+    def fetch(self, url: str, until: bytes | None = None) -> tuple[httpx.Response, bytes]:
+        """One answer of the SEC's, at the pace every reader of this process shares. With ``until``,
+        nothing is read past the first part that has it.
+
+        A turn is taken and the lock let go before anything is sent, so the watch of new filings
+        (``insider``) is not held up by a long read of older ones.
+        """
+        with self._turns:
+            self._not_refused()
+            turn = max(self._clock(), self._next_at)
+            self._next_at = turn + _SECONDS_BETWEEN
+        wait = turn - self._clock()
+        if wait > 0:
+            self._pause(wait)
+            # Another reader may have been refused meanwhile.
+            self._not_refused()
+        body = bytearray()
+        try:
+            with self._client.stream("GET", url) as response:
+                if response.status_code == 200:
+                    for part in response.iter_bytes():
+                        body += part
+                        if until and until in body[-len(part) - len(until) :]:
+                            break
+                        if len(body) > _MOST_BYTES:
+                            raise MarketDataError("The SEC's answer was too long to read")
+        except httpx.HTTPError as exc:
+            raise MarketDataError(f"The SEC could not be reached ({type(exc).__name__})") from exc
+        if response.status_code in (403, 429):
+            self._refused_until = self._clock() + _AFTER_REFUSAL
+            raise SecRefused(
+                f"The SEC refused the request ({response.status_code})", int(_AFTER_REFUSAL)
+            )
+        if response.status_code != 200:
+            raise MarketDataError(f"The SEC answered {response.status_code}")
+        return response, bytes(body)
+
+    def _not_refused(self) -> None:
+        left = (self._refused_until or 0) - self._clock()
+        if self._refused_until is not None and left > 0:
+            raise SecRefused(
+                "The SEC asked for fewer requests within the last hour", math.ceil(left)
+            )
 
 
 _UNREADABLE = "The SEC's list of filings could not be read"
@@ -339,4 +381,4 @@ def filings_from_env(environ: dict[str, str]) -> SecFilings:
         return _readers[contact]
 
 
-__all__ = ["FilingsOff", "SecFilings", "filings_from_env", "filings_off"]
+__all__ = ["FilingsOff", "SecFilings", "SecRefused", "filings_from_env", "filings_off"]

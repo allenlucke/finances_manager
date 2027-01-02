@@ -33,7 +33,7 @@ from zoneinfo import ZoneInfo
 import httpx
 
 from finances_ai.market.trading_days import trading_days
-from finances_ai.models import Bar, DailyClose, Quote
+from finances_ai.models import Bar, DailyClose, LiveQuote, Quote
 
 PROVIDER_VARIABLE = "MARKET_DATA_PROVIDER"
 ALPACA_DATA_URL = "https://data.alpaca.markets"
@@ -82,6 +82,10 @@ class Provider(Protocol):
         """The latest trade of each crypto pair, a warning for each that came without a price, and
         the pairs it does not have. ``MarketDataError`` when it could not be asked, which says
         nothing about any of them."""
+
+    def live(self, symbols: list[str]) -> list[LiveQuote]:
+        """The latest bid and ask, and the latest trade, each with its own time. One it does not
+        have is not in the list. ``MarketDataError`` when it could not be asked."""
 
     def bars(self, symbol: str, timeframe: str, start: datetime, end: datetime) -> list[Bar]:
         """OHLCV history for one symbol, oldest first (M7c). Empty when the vendor has none."""
@@ -187,6 +191,15 @@ def _price(value: object) -> Decimal | None:
     return price if price is not None and price.is_finite() and price > 0 else None
 
 
+def _stamp(value: object) -> datetime | None:
+    """A moment with its zone, or nothing."""
+    try:
+        at = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return at if at.tzinfo else None
+
+
 def clean_symbols(symbols: list[str]) -> list[str]:
     seen: list[str] = []
     for symbol in symbols:
@@ -248,6 +261,23 @@ class FakeProvider:
         midnight = datetime.combine(datetime.now(chicago).date(), time.min, chicago)
         ended = midnight.astimezone(UTC)
         return [q.model_copy(update={"previous_close_at": ended}) for q in quotes], warnings, []
+
+    def live(self, symbols: list[str]) -> list[LiveQuote]:
+        now = datetime.now(UTC)
+        return [
+            LiveQuote(
+                symbol=s,
+                bid=self.price_of(s)[0] - CENT,
+                ask=self.price_of(s)[0] + CENT,
+                quoted_at=now,
+                price=self.price_of(s)[0],
+                traded_at=now,
+                source=self.name,
+                feed=self.name,
+            )
+            for s in clean_symbols(symbols)
+            if not self._lacks(s)
+        ]
 
     @classmethod
     def _lacks(cls, symbol: str) -> bool:
@@ -395,6 +425,37 @@ class AlpacaProvider:
             else:
                 quotes.append(quote)
         return quotes, warnings
+
+    def live(self, symbols: list[str]) -> list[LiveQuote]:
+        """The same snapshots, read for what a buyer would have paid. On the free feed the bid and
+        ask are one exchange's own, and it sends 0 for a side nobody is quoting: that is no ask, and
+        never an ask of nothing."""
+        wanted = clean_symbols(symbols)
+        if not wanted:
+            return []
+        started = monotonic()
+        try:
+            body = self._snapshots(wanted, lambda asked: self._ask(asked, started), self._read)
+        except ValueError as exc:
+            raise MarketDataError("Alpaca answered something that is not a snapshot map") from exc
+        return [self._live(s, body[s]) for s in wanted if isinstance(body.get(s), dict)]
+
+    def _live(self, symbol: str, snapshot: dict) -> LiveQuote:
+        quote = snapshot.get("latestQuote")
+        trade = snapshot.get("latestTrade")
+        quote = quote if isinstance(quote, dict) else {}
+        trade = trade if isinstance(trade, dict) else {}
+        bid, ask, price = _price(quote.get("bp")), _price(quote.get("ap")), _price(trade.get("p"))
+        return LiveQuote(
+            symbol=symbol,
+            bid=bid,
+            ask=ask,
+            quoted_at=_stamp(quote.get("t")) if bid is not None or ask is not None else None,
+            price=price,
+            traded_at=_stamp(trade.get("t")) if price is not None else None,
+            source=self.name,
+            feed=self.feed,
+        )
 
     def _snapshots(
         self,

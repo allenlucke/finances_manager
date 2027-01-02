@@ -142,6 +142,10 @@ services:
       TRADING_DAILY_CAP: ${TRADING_DAILY_CAP:-1000.00}
       # How often active strategies (M7c) are asked for their opinion. A signal becomes a draft.
       STRATEGY_EVALUATE_EVERY: ${STRATEGY_EVALUATE_EVERY:-PT1M}
+      # Looks at the SEC's list of new insider filings every few seconds while the market is open, and keeps
+      # a record of what it saw and what the shares cost then (M13l). With SEC_CONTACT_EMAIL blank it asks
+      # nothing. It never makes an order, a draft or an alert.
+      INSIDER_WATCH_ENABLED: ${INSIDER_WATCH_ENABLED:-true}
       # The briefs (M8, M13b): what changed and what needs a look, at the times set in the app.
       DIGEST_SCHEDULED: ${DIGEST_SCHEDULED:-true}
       # The in-app assistant (D-27). It runs on the Mac itself and listens on 127.0.0.1 only;

@@ -152,6 +152,28 @@ public class MarketDataClient {
             .queryParam("since", since).queryParam("until", until), ResultsFilings.class);
     }
 
+    /** The Form 4 filings on the SEC's list of new ones (M13l). {@link MarketDataOff} when no contact is set. */
+    public ListedFilings insiderNewest() {
+        return get("/market/insider/newest", uri -> uri, ListedFilings.class);
+    }
+
+    /** What one of them says. {@link MarketDataOff} when no contact is set. */
+    public InsiderFiling insiderFiling(long cik, String accession) {
+        return get("/market/insider/filing", uri -> uri.queryParam("cik", cik).queryParam("accession", accession),
+            InsiderFiling.class);
+    }
+
+    /** When the regular session of a day begins and ends. Worked out on this machine: nobody is asked. */
+    public MarketSession session(LocalDate day) {
+        return get("/market/session", uri -> uri.queryParam("day", day), MarketSession.class);
+    }
+
+    /** The latest bid, ask and trade of each share, with their times. One with none is not in the list. */
+    public LiveQuotes liveQuotes(List<String> symbols) {
+        return get("/market/live-quotes", uri -> uri.queryParam("symbols", String.join(",", symbols)),
+            LiveQuotes.class);
+    }
+
     /**
      * What a share's options did on the session just over. {@link MarketDataOff} when no source is set up.
      *
@@ -381,6 +403,75 @@ public class MarketDataClient {
                              @JsonProperty("filed_on") LocalDate filedOn,
                              @JsonProperty("accepted_at") Instant acceptedAt, List<String> items, String kind,
                              List<String> words, @JsonProperty("primary_document") String primaryDocument) {
+    }
+
+    /**
+     * Mirrors {@code finances_ai.insider_models.ListedFilings}.
+     *
+     * @param outcome {@code found} or {@code could_not_ask}
+     * @param quietSeconds how long the SEC is to be left alone; null when it did not ask for that
+     * @param full whether the list was as long as it can be, so that there may be more
+     * @param answeredAt what the SEC's own clock said
+     */
+    public record ListedFilings(String outcome, String detail, @JsonProperty("quiet_seconds") Integer quietSeconds,
+                                List<ListedFiling> filings, boolean full, int unreadable,
+                                @JsonProperty("answered_at") Instant answeredAt) {
+
+        public List<ListedFiling> safeFilings() {
+            return filings == null ? List.of() : filings;
+        }
+    }
+
+    /** @param cik the number its documents are kept under, which can be the person's */
+    public record ListedFiling(@JsonProperty("accession_number") String accessionNumber, String form, long cik,
+                               @JsonProperty("issuer_cik") Long issuerCik,
+                               @JsonProperty("accepted_at") Instant acceptedAt) {
+    }
+
+    /**
+     * Mirrors {@code finances_ai.insider_models.InsiderFiling}. Nobody's name is in it.
+     *
+     * @param outcome {@code found}, {@code could_not_ask} or {@code unreadable}
+     */
+    public record InsiderFiling(@JsonProperty("accession_number") String accessionNumber, String outcome,
+                                String detail, @JsonProperty("quiet_seconds") Integer quietSeconds, String form,
+                                @JsonProperty("accepted_at") Instant acceptedAt,
+                                @JsonProperty("issuer_cik") Long issuerCik,
+                                @JsonProperty("issuer_name") String issuerName, String symbol,
+                                List<InsiderOwner> owners, List<InsiderTrade> trades) {
+
+        public List<InsiderOwner> safeOwners() {
+            return owners == null ? List.of() : owners;
+        }
+
+        public List<InsiderTrade> safeTrades() {
+            return trades == null ? List.of() : trades;
+        }
+    }
+
+    public record InsiderOwner(boolean officer, boolean director, @JsonProperty("ten_percent") boolean tenPercent) {
+    }
+
+    /** One row of the table of shares. Null is what it does not say. */
+    public record InsiderTrade(String code, Boolean acquired, BigDecimal shares, BigDecimal price) {
+    }
+
+    /** Both are null on a day the market is shut. */
+    public record MarketSession(LocalDate day, @JsonProperty("opens_at") Instant opensAt,
+                                @JsonProperty("closes_at") Instant closesAt) {
+    }
+
+    public record LiveQuotes(List<LiveQuote> quotes) {
+    }
+
+    /** @param feed whose quotes: {@code iex} is one exchange */
+    public record LiveQuote(String symbol, BigDecimal bid, BigDecimal ask, @JsonProperty("quoted_at") Instant quotedAt,
+                            BigDecimal price, @JsonProperty("traded_at") Instant tradedAt, String source,
+                            String feed) {
+
+        public boolean any() {
+            return bid != null || ask != null || price != null;
+        }
     }
 
     /**

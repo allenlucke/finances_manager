@@ -963,6 +963,24 @@ claim, with who and where.
     abbreviations. The same words on the other screens that quote them, and a strategy's note, have the ticker
     alone.
 
+12. **Insider purchases, seen as they are filed (13l, asked for and built 2027-01-01).** A study outside the app
+    found that after one officer or director reports a purchase of $250,000 or more during the day, the share
+    stays flat for about 15 seconds and then rises. What history cannot say is how soon such a filing can be seen,
+    and what a buyer would have paid then.
+
+    *What was built.* A record and nothing else (V57). While the market is open the SEC's list of new Form 4
+    filings is read every two to three seconds. Each filing is kept once with the SEC's time and the time it was
+    first seen. One that is a purchase worth recording gets the bid, ask and last trade when it was seen, 1 and 5
+    minutes later, and the close, with SPY's. A fold on the Event studies page and the MCP tool
+    `insider_purchases_seen` show it. No order, draft, alert or brief comes of it.
+
+    *Left out.* Filings while the market is shut. Options, and purchases reported by more than one person. Who
+    bought.
+
+    *Not checked against the live service.* The shape of the SEC's list is from what others have published. So is
+    the address of a whole filing. Others have measured about half a minute from the SEC's time to the list, which
+    is longer than the 15 seconds the study found.
+
 **Sources looked into on 2026-12-30, to be checked again when each is used.** SEC EDGAR needs no
 key: `data.sec.gov/submissions/` lists a company's filings, insider and 13F filings are read from
 their own documents or the quarterly data sets, at no more than 10 requests a second, with a
